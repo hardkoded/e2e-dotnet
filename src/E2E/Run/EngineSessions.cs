@@ -30,6 +30,13 @@ internal sealed record EngineSessionsOptions
     /// </summary>
     public Engine<object>? Definition { get; init; }
 
+    /// <summary>
+    /// This worker's entry of <see cref="EnginePrepareResult{TWorkerData}.Workers"/>, handed to <see cref="EngineStartOptions{TWorkerData}.Worker"/>:
+    /// upstream hands worker <c>n</c> entry <c>n</c> at <c>start</c>. Null when prepare returned none. .NET-only: the port has no worker pool for
+    /// the run, so the standalone host passes the one entry its prepare returned.
+    /// </summary>
+    public object? Worker { get; init; }
+
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public required string TargetName { get; init; }
 
@@ -295,12 +302,14 @@ internal sealed class EngineSessions
                         _options.InterruptSignal,
                         async signal =>
                         {
-                            var started = await engine
-                                .Start!(
+                            var started = await EngineManifest
+                                .StartAsync(
+                                    engine,
                                     new EngineStartOptions<object>
                                     {
                                         App = _options.App,
                                         ProjectRoot = _options.ProjectRoot,
+                                        Worker = _options.Worker,
                                         Headed = _options.Headed,
                                         Signal = signal,
                                         OnNotice = line => _options.OnNotice?.Invoke(line),

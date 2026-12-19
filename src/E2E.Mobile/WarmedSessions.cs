@@ -106,15 +106,18 @@ internal sealed class WarmedSessions
 
         _closes[session] = null;
         var warmed = new WarmedSession(session, client);
-        _ = Task.Run(async () =>
+        _ = CloseAtOnceAsync();
+
+        async Task CloseAtOnceAsync()
         {
-            // The close at once is not tracked: its outcome is the boot's close, below.
+            // The close at once is not tracked: its outcome is the boot's close, below. It starts inline, as upstream's `void close()` calls
+            // `closeSession(client)` synchronously, so the call is sent before the caller can look at the command stream.
             using var bound = new CancellationTokenSource(RollbackTimeout);
             await client
                 .CallAsync(DeviceMethods.SessionsClose, null, bound.Token)
                 .ContinueWith(static _ => { }, TaskScheduler.Default)
                 .ConfigureAwait(false);
-        });
+        }
         var closing = Task.Run(async () =>
         {
             // A boot that failed still opened the session: close it all the same.

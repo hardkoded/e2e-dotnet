@@ -210,6 +210,99 @@ public sealed record EngineSessionHandle
 
     /// <summary>Releases what the handle holds. Required: a handle without it can never be closed. Upstream's <c>dispose</c>.</summary>
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+
+    /// <summary>
+    /// The engine capabilities the handle's own members declare: the read of an <see cref="EngineSessionHandle"/> as the
+    /// <see cref="EngineCapabilities"/> flags the harness still reports and branches on. Upstream reads the handle's own members at each of those
+    /// places; the flags go away with <see cref="IEngine"/> (#2341).
+    /// </summary>
+    internal EngineCapabilities CapabilitiesOfMembers()
+    {
+        var flags = EngineCapabilities.None;
+        var kinds = Actions?.Kinds ?? [];
+        if (Observe is not null)
+        {
+            flags |= EngineCapabilities.Observation;
+        }
+
+        if (Perform is not null)
+        {
+            flags |= EngineCapabilities.Actions;
+        }
+
+        if (Locate is not null)
+        {
+            flags |= EngineCapabilities.Location;
+        }
+
+        if (Keyboard is not null)
+        {
+            flags |= EngineCapabilities.Keyboard;
+        }
+
+        if (kinds.Contains("swipe") || kinds.Contains("scrollIntoView"))
+        {
+            flags |= EngineCapabilities.Scroll;
+        }
+
+        if (Back is not null)
+        {
+            flags |= EngineCapabilities.History;
+        }
+
+        if (Artifacts?.Screenshot is not null)
+        {
+            flags |= EngineCapabilities.Screenshot;
+        }
+
+        if (Actions?.Modifiers == true)
+        {
+            flags |= EngineCapabilities.TapModifiers;
+        }
+
+        if (Artifacts?.StartVideo is not null)
+        {
+            flags |= EngineCapabilities.Video;
+        }
+
+        if (OpenApp is not null)
+        {
+            flags |= EngineCapabilities.PinnedApp;
+        }
+
+        if (kinds.Contains("setInputFiles"))
+        {
+            flags |= EngineCapabilities.Upload;
+        }
+
+        if (Storage is { Get: not null, Set: not null })
+        {
+            flags |= EngineCapabilities.State;
+        }
+
+        if (Resize is not null)
+        {
+            flags |= EngineCapabilities.Resize;
+        }
+
+        if (Screens is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab | EngineCapabilities.CloseTab;
+        }
+
+        // The bridge's read of an in-tree engine: a handle with an OpenApp is a pinned app, and one with a navigate beside it opens links.
+        if (Navigate is not null && OpenApp is not null)
+        {
+            flags |= EngineCapabilities.OpenLink;
+        }
+
+        if (MeasureViewportIntersection is not null)
+        {
+            flags |= EngineCapabilities.ViewportIntersection;
+        }
+
+        return flags;
+    }
 }
 
 /// <summary>Handed to <see cref="EngineWorker.Open"/> (upstream's <c>EngineOpenOptions</c>).</summary>

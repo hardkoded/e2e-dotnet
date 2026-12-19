@@ -10,11 +10,17 @@ namespace E2E;
 /// <summary>What <see cref="Standalone.OpenWorkerAsync"/> is given. Upstream's <c>StandaloneHostOptions</c> (<c>run/standalone.ts</c>).</summary>
 internal sealed record StandaloneHostOptions
 {
-    /// <summary>The target's engine; set this or <see cref="EngineHandle"/>.</summary>
+    /// <summary>The target's engine; set this, <see cref="EngineHandle"/> or <see cref="Definition"/>.</summary>
     public IEngine? Engine { get; init; }
 
     /// <summary>The target's engine when it is an engine handle (upstream's <c>target.engine</c>).</summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>
+    /// The target's engine when it is a v2 <c>Engine&lt;TWorkerData&gt;</c> (contract v2), started and opened as it is, with no bridge; set this,
+    /// <see cref="Engine"/> or <see cref="EngineHandle"/>. Upstream's <c>target.engine</c> when it is a v2 engine. .NET-only name.
+    /// </summary>
+    public Engine<object>? Definition { get; init; }
 
     /// <summary>
     /// Another host whose engine worker this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
@@ -135,6 +141,7 @@ internal static class Standalone
                 {
                     Engine = options.Engine,
                     EngineHandle = options.EngineHandle,
+                    Definition = options.Definition,
                     TargetName = target,
                     ProjectRoot = Path.GetFullPath(
                         string.IsNullOrEmpty(options.ProjectRoot)
@@ -172,9 +179,12 @@ internal static class Standalone
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        if ((options.Engine is null) == (options.EngineHandle is null))
+        if (
+            new object?[] { options.Engine, options.EngineHandle, options.Definition }.Count(set => set is not null)
+            != 1
+        )
         {
-            throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(options));
+            throw new ArgumentException("Set exactly one of Engine, EngineHandle and Definition.", nameof(options));
         }
 
         var host = new StandaloneHost(options, policy);
@@ -344,6 +354,7 @@ internal sealed class StandaloneHost
         if (
             _options.Engine is IPreparableEngine or IDisposableEngine
             || _options.EngineHandle is { Prepare: not null } or { Finish: not null } or { Dispose: not null }
+            || _options.Definition is { Prepare: not null } or { Start: not null }
         )
         {
             AppDomain.CurrentDomain.ProcessExit += _exit;
@@ -359,10 +370,15 @@ internal sealed class StandaloneHost
             Headed = _options.Headed,
             OnCleanupFailure = failure => Add([failure]),
         };
-        var prepared = _options.EngineHandle is { } handle
-            ? await _engines
-                .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
-                .ConfigureAwait(false)
+        var prepared =
+            _options.Definition is { } definition
+                ? await _engines
+                    .PrepareAsync(definition, _options.TargetName, 1, scope, _options.App, _signal)
+                    .ConfigureAwait(false)
+            : _options.EngineHandle is { } handle
+                ? await _engines
+                    .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
+                    .ConfigureAwait(false)
             : await _engines
                 .PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal)
                 .ConfigureAwait(false);
@@ -372,7 +388,24 @@ internal sealed class StandaloneHost
             _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
 
-        if (_options.EngineHandle is { } initialized)
+        if (_options.Definition is { } starting)
+        {
+            await _engines
+                .StartWorkerOnceAsync(
+                    starting,
+                    _options.TargetName,
+                    scope,
+                    _workerEnv ?? _env,
+                    _options.App,
+                    _options.LaunchTimeout,
+                    _options.CleanupTimeout,
+                    _signal,
+                    prepared?.Workers is { Count: > 0 } entries ? entries[0] : null
+                )
+                .ConfigureAwait(false);
+            _workerSessions = _engines.Worker(starting);
+        }
+        else if (_options.EngineHandle is { } initialized)
         {
             await _engines
                 .StartWorkerOnceAsync(

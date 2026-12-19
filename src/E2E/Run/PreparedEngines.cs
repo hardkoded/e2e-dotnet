@@ -361,14 +361,20 @@ internal sealed class PreparedEngines
         ReferenceEqualityComparer.Instance
     );
 
-    // The handles whose worker init ran or is running, so a handle serves one worker per run (upstream's startWorkerOnce).
-    private readonly Dictionary<EngineHandle, EngineSessions> _workers = new(ReferenceEqualityComparer.Instance);
+    // The handles or v2 engines whose worker init ran or is running, so an engine serves one worker per run (upstream's startWorkerOnce).
+    private readonly Dictionary<object, EngineSessions> _workers = new(ReferenceEqualityComparer.Instance);
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
 
     /// <summary>The worker <see cref="EngineSessions"/> an engine handle's init created, so a caller that holds the worker-scoped instance (an <c>E2ESession</c> that launches attempts on it) can find it; null when the handle has no worker yet.</summary>
     public EngineSessions? Worker(EngineHandle engine)
+    {
+        return _workers.TryGetValue(engine, out var worker) ? worker : null;
+    }
+
+    /// <summary>The worker <see cref="EngineSessions"/> a v2 engine started, so a caller that holds the worker-scoped instance can find it; null when it has no worker yet.</summary>
+    public EngineSessions? Worker(Engine<object> engine)
     {
         return _workers.TryGetValue(engine, out var worker) ? worker : null;
     }
@@ -476,6 +482,47 @@ internal sealed class PreparedEngines
     }
 
     /// <summary>
+    /// <see cref="PrepareAsync(EngineHandle, string, int, PrepareScope, EngineAppInfo?, CancellationToken, bool)"/> for a v2 engine: its
+    /// <see cref="Engine{TWorkerData}.Prepare"/> hook, once per engine, and the registration that owes the worker it starts its end. The engine is
+    /// registered even when it declares no hook, so the worker its <see cref="Engine{TWorkerData}.Start"/> started is disposed at the run's end.
+    /// Upstream's <c>PreparedEngines.prepare</c> (<c>run/provision.ts</c>).
+    /// </summary>
+    public Task<EnginePrepareResult<object>?> PrepareAsync(
+        Engine<object> engine,
+        string targetName,
+        int slots,
+        PrepareScope scope,
+        EngineAppInfo? app,
+        CancellationToken cancellationToken,
+        bool shared = false
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(scope);
+        lock (_targets)
+        {
+            if (!_targets.Any(target => ReferenceEquals(target.Engine, engine)))
+            {
+                _targets.Add((engine, targetName));
+            }
+        }
+
+        if (engine.Prepare is null)
+        {
+            return Task.FromResult<EnginePrepareResult<object>?>(null);
+        }
+
+        return PrepareCoreAsync(
+            engine,
+            engine.Platform,
+            targetName,
+            token => PrepareDefinitionAsync(engine, targetName, slots, scope, app, token),
+            shared,
+            cancellationToken
+        );
+    }
+
+    /// <summary>
     /// Initializes the worker of an engine handle once, with the environment prepare left it: the handle's <see cref="EngineSessions"/> runs the
     /// hook, and a later call waits for the first call's result, failure included. A caller who cancels stops waiting. Upstream's
     /// <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>), called through <see cref="EngineSessions.StartWorkerOnceAsync"/>.
@@ -509,6 +556,59 @@ internal sealed class PreparedEngines
                     new EngineSessionsOptions
                     {
                         Handle = engine,
+                        TargetName = targetName,
+                        RunId = scope.RunId,
+                        LaunchTimeout = launchTimeout,
+                        CleanupTimeout = cleanupTimeout,
+                        HostId = scope.HostId,
+                        Headed = scope.Headed,
+                        Env = env,
+                        App = app,
+                        ProjectRoot = scope.ProjectRoot,
+                        InterruptSignal = _runEnd.Token,
+                        OnLateCleanupFailure = scope.OnCleanupFailure,
+                        OnNotice = line => scope.Notice(targetName, line),
+                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                    }
+                );
+                _workers[engine] = worker;
+            }
+        }
+
+        return worker.StartWorkerOnceAsync().WaitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="StartWorkerOnceAsync(EngineHandle, string, PrepareScope, IReadOnlyDictionary{string, string?}, EngineAppInfo?, TimeSpan, TimeSpan, CancellationToken)"/>
+    /// for a v2 engine: its worker is started once through <see cref="EngineSessions.StartWorkerOnceAsync"/>, and a later call waits for the first
+    /// call's result, failure included. An engine with no <see cref="Engine{TWorkerData}.Start"/> starts the empty worker, as upstream's
+    /// <c>startEmpty</c> does. Upstream's <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>).
+    /// </summary>
+    public Task StartWorkerOnceAsync(
+        Engine<object> engine,
+        string targetName,
+        PrepareScope scope,
+        IReadOnlyDictionary<string, string?> env,
+        EngineAppInfo? app,
+        TimeSpan launchTimeout,
+        TimeSpan cleanupTimeout,
+        CancellationToken cancellationToken,
+        object? workerEntry = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(env);
+        EngineSessions worker;
+        lock (_targets)
+        {
+            if (!_workers.TryGetValue(engine, out worker!))
+            {
+                worker = new EngineSessions(
+                    new EngineSessionsOptions
+                    {
+                        Definition = engine,
+                        Worker = workerEntry,
                         TargetName = targetName,
                         RunId = scope.RunId,
                         LaunchTimeout = launchTimeout,
@@ -671,6 +771,63 @@ internal sealed class PreparedEngines
         return result;
     }
 
+    // Runs a v2 engine's Engine<TWorkerData>.Prepare. What releases it is registered once the hook returns, since the hook cleans up after itself
+    // when it throws part-way, as its contract says. Its worker entries are checked and capped to the slots asked, as PreparedEngines.prepare does.
+    private async Task<EnginePrepareResult<object>?> PrepareDefinitionAsync(
+        Engine<object> engine,
+        string targetName,
+        int slots,
+        PrepareScope scope,
+        EngineAppInfo? app,
+        CancellationToken hookToken
+    )
+    {
+        Action<string> log = line => scope.Notice(targetName, line);
+        var result = await engine
+            .Prepare!(
+                new EnginePrepareOptions
+                {
+                    RunId = scope.RunId,
+                    TargetName = targetName,
+                    ProjectRoot = scope.ProjectRoot,
+                    MaxWorkers = slots,
+                    App = app,
+                    Headed = scope.Headed,
+                    OnNotice = log,
+                    Signal = hookToken,
+                }
+            )
+            .ConfigureAwait(false);
+        lock (_targets)
+        {
+            _finishers[engine] = result.Dispose;
+        }
+
+        if (result.Workers is null)
+        {
+            return result;
+        }
+
+        if (result.Workers.Count == 0)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"prepare() returned no worker entry: the run has nothing to start a worker with while preparing engine {engine.Platform} for target \"{targetName}\""
+            );
+        }
+
+        var slotsAsked = Math.Max(1, slots);
+        if (result.Workers.Count <= slotsAsked)
+        {
+            return result;
+        }
+
+        log(
+            $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {slotsAsked} worker{(slotsAsked == 1 ? "" : "s")}; the run uses the first {slotsAsked}"
+        );
+        return result with { Workers = [.. result.Workers.Take(slotsAsked)] };
+    }
+
     /// <summary>
     /// Runs the <c>finish</c> hook of every prepared target, all at once under one cleanup deadline: releases are independent, and a run
     /// should not wait one budget per target. Each target's worker shutdown (its <see cref="IDisposableEngine"/> dispose, with no reuse grant) runs
@@ -683,7 +840,7 @@ internal sealed class PreparedEngines
         ArgumentNullException.ThrowIfNull(scope);
         (object Engine, string TargetName)[] targets;
         // The workers are captured before the targets are dropped, so the finish disposes them (upstream's EngineSessions.dispose).
-        var workers = new Dictionary<EngineHandle, EngineSessions>();
+        var workers = new Dictionary<object, EngineSessions>(ReferenceEqualityComparer.Instance);
         var finishers = new Dictionary<object, Func<EngineDisposeOptions, Task>?>(ReferenceEqualityComparer.Instance);
         lock (_targets)
         {
@@ -697,24 +854,19 @@ internal sealed class PreparedEngines
                     finishers[target.Engine] = finisher;
                 }
 
-                if (target.Engine is EngineHandle handle)
+                if (
+                    target.Engine is EngineHandle or Engine<object>
+                    && _workers.TryGetValue(target.Engine, out var worker)
+                )
                 {
-                    if (_workers.TryGetValue(handle, out var worker))
-                    {
-                        workers[handle] = worker;
-                    }
-
-                    _workers.Remove(handle);
+                    workers[target.Engine] = worker;
                 }
+
+                _workers.Remove(target.Engine);
             }
         }
 
-        EngineSessions? WorkerOf(object engine) =>
-            engine is EngineHandle handle
-                ? workers.TryGetValue(handle, out var worker)
-                    ? worker
-                    : null
-                : null;
+        EngineSessions? WorkerOf(object engine) => workers.TryGetValue(engine, out var worker) ? worker : null;
 
         _runEnd.Cancel();
         var clock = Stopwatch.StartNew();
@@ -783,7 +935,12 @@ internal sealed class PreparedEngines
         Func<EngineDisposeOptions, Task>? finish
     )
     {
-        var platform = engine is EngineHandle handle ? handle.Platform : ((IEngine)engine).Platform;
+        var platform = engine switch
+        {
+            EngineHandle handle => handle.Platform,
+            Engine<object> definition => definition.Platform,
+            _ => ((IEngine)engine).Platform,
+        };
         var label = $"finishing engine {platform} for target \"{targetName}\"";
         var bounded = scope.CleanupTimeout > TimeSpan.Zero && scope.CleanupTimeout != Timeout.InfiniteTimeSpan;
         TimeSpan Left() =>
@@ -820,6 +977,11 @@ internal sealed class PreparedEngines
         {
             await DisposeOneAsync(disposableEngine.DisposeAsync, platform, targetName, scope, disposeBudget)
                 .ConfigureAwait(false);
+        }
+        else if (engine is Engine<object> && worker is not null)
+        {
+            // A v2 engine's worker ends here (upstream's EngineSessions.dispose); what prepare provisioned is released by its finish below.
+            await worker.DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
         }
 
         // What the hosts that share an engine instance prepared is released by the last of them, whose finish sees every lease.

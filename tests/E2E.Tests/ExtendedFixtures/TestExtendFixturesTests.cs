@@ -242,18 +242,29 @@ public sealed class TestExtendFixturesTests
         var finished = Signal();
         var guard = Fixture("guard", [], (_, use) => use(null), auto: true);
         var engine = new CoreFakeEngine();
-        var outcome = await RunAsync(engine, [Test("times out", [guard], ["screen"], async (_, fixtures) =>
+        var outcome = await RunAsync(
+            engine,
+            [
+                Test("times out", [guard], ["screen"], async (_, fixtures) =>
                 {
                     await release.Task;
                     // Upstream's `.catch(() => undefined)`: what matters is what the engine saw.
                     await Record.ExceptionAsync(() => OpenAsync(fixtures["screen"], "/late"));
                     finished.TrySetResult();
-                }) with { Timeout = TimeSpan.FromMilliseconds(300) }, Test("next test", [guard], ["screen"], async (_, fixtures) =>
+                }) with
+                {
+                    // .NET-only figure: upstream uses 300 ms, which a loaded runner can spend in the auto fixture's thread-pool setup before the body
+                    // starts; the body still times out on its own wait, and the late call still runs while the next test waits.
+                    Timeout = TimeSpan.FromSeconds(5),
+                },
+                Test("next test", [guard], ["screen"], async (_, fixtures) =>
                 {
                     await OpenAsync(fixtures["screen"], "/next");
                     release.TrySetResult();
                     await finished.Task;
-                })]);
+                }),
+            ]
+        );
         Assert.Equal(E2E.Reports.ResultStatus.TimedOut, RunProject.ResultByTitle(outcome, "times out").Status);
         Assert.Equal(E2E.Reports.ResultStatus.Passed, RunProject.ResultByTitle(outcome, "next test").Status);
         // The abandoned attempt's session is already closed once the next test starts, so the late call is refused before reaching the engine.
