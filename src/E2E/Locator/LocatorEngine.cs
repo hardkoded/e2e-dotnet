@@ -96,6 +96,9 @@ internal sealed class LocatorEngineOptions
     /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
     public ISessionWindows? Windows { get; init; }
 
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>, which the engine holds), for the screen's own logs and errors; null for an engine built over bare functions.</summary>
+    public ITargetSession? Session { get; init; }
+
     /// <summary>
     /// These options with every call naming a screen (<see cref="OperationContext.Screen"/>): what <see cref="LocatorEngine.OnScreen(string)"/>
     /// builds an engine from. .NET-only: upstream's engine holds the <c>TargetSession</c>, and names the screen on each operation it builds; the port's
@@ -178,6 +181,9 @@ internal sealed class LocatorEngine
 
     /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
     internal ISessionWindows? Windows => _options.Windows;
+
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>), for a window screen's <c>Logs</c> and <c>Errors</c>; null for an engine built over bare functions.</summary>
+    internal ITargetSession? Session => _options.Session;
 
     /// <summary>
     /// This engine over the same session, budget, and timeouts, with every operation naming <paramref name="screen"/> (<see cref="OperationContext.Screen"/>).

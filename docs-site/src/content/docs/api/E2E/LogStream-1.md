@@ -46,8 +46,8 @@ public Task<IReadOnlyList<T>> SnapshotAsync(CancellationToken cancellationToken 
 ```
 
 
-Every entry this view holds now, as a new list. Runs as the step `app.logs.snapshot` or `app.errors.snapshot`. Throws
-`UNSUPPORTED_CAPABILITY` when the engine does not declare it.
+Every entry this view holds now, as a new list. Runs as the step `app.logs.snapshot` or `app.errors.snapshot`, or the screen's
+`screen.logs.snapshot` or `screen.errors.snapshot`. Throws `UNSUPPORTED_CAPABILITY` when the engine does not declare it.
 
 **Parameters**
 
