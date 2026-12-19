@@ -46,6 +46,43 @@ public sealed class BrowserFixtureTests : E2ETest
     }
 
     [Test]
+    public async Task A_background_tab_keeps_its_own_screen_logs_and_screen_errors_read_without_showing_it_and_after_it_closes()
+    {
+        var second = await ((WindowContext)Context.Context!).NewScreenAsync();
+        await second.NavigateAsync(
+            Content(
+                "<script>console.warn('second tab'); setTimeout(() => { throw new Error('second tab'); });</script>"
+            )
+        );
+
+        await Expect
+            .Poll(async () => (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList())
+            .ToEqualAsync(new List<string> { "second tab" });
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(await WebContext.Screen.Logs.SnapshotAsync(), Is.Empty);
+        Assert.That(await WebContext.Screen.Errors.SnapshotAsync(), Is.Empty);
+        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+
+        await second.CloseAsync();
+
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+    }
+
+    [Test]
     public async Task A_negated_matcher_passes_on_the_first_read_that_sees_the_negation()
     {
         // Each save hides the banner and renames the page for 900 ms, then puts both back.
