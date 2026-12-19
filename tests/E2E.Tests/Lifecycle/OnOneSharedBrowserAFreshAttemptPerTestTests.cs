@@ -505,7 +505,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var second = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal("/", second.Route);
 
-        // The viewport swipe moves three quarters of the viewport height (upstream moves half), down and back up.
+        // The viewport swipe moves half of the viewport height, down and back up.
         var page = WebEngine.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<div style=\"height: 5000px\">tall</div>");
         await session.SwipeAsync(
@@ -513,7 +513,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             CancellationToken.None
         );
         await page.WaitForFunctionAsync("() => window.scrollY > 0");
-        Assert.Equal(540, await page.EvaluateAsync<int>("() => window.scrollY"));
+        Assert.Equal(360, await page.EvaluateAsync<int>("() => window.scrollY"));
         await session.SwipeAsync(
             new LocatorAction.Swipe(ScrollDirection.Up, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
