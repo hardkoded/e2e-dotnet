@@ -17,6 +17,7 @@ Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, eac
 - Video
 - A MAUI app with DevFlow
 - Known limits
+- Scrolling
 
 ## The fixture
 
