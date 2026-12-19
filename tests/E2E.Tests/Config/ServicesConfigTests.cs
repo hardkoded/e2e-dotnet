@@ -20,12 +20,13 @@ public sealed class ServicesConfigTests
         Assert.False(entry.StartsOnItsOwn);
     }
 
-    [Fact(
-        Skip = "autoStart is a bool? parameter in C#, so a non-boolean value like \"no\" is a compile-time error (.NET-only)"
-    )]
+    [Fact]
     public void Refuses_an_autoStart_that_is_not_a_boolean()
     {
-        throw new NotSupportedException();
+        // C# refuses a non-boolean autoStart at compile time: DefineService takes bool?, so only null, true, and false compile.
+        var method = Assert.Single(typeof(Define).GetMethods(), method => method.Name == nameof(Define.DefineService));
+        var autoStart = Assert.Single(method.GetParameters(), parameter => parameter.Name == "autoStart");
+        Assert.Equal(typeof(bool?), autoStart.ParameterType);
     }
 
     private static E2EConfig Parse(string json) =>
