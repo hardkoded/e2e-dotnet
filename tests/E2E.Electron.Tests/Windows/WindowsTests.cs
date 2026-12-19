@@ -350,6 +350,25 @@ public sealed class WindowsTests
     }
 
     [Fact]
+    public void Still_names_the_first_window_first_after_the_app_quits_until_a_window_of_the_next_launch_takes_its_place()
+    {
+        var windows = new WindowRegistry();
+        var page = new FakePage();
+        var first = windows.Add(page.Page) ?? throw new InvalidOperationException("the page was not registered");
+
+        windows.Clear();
+        page.Close();
+
+        Assert.True(windows.IsFirst(first));
+
+        var next = windows.Add(new FakePage().Page)
+            ?? throw new InvalidOperationException("the page was not registered");
+
+        Assert.True(windows.IsFirst(next));
+        Assert.False(windows.IsFirst(first));
+    }
+
+    [Fact]
     public void Refuses_a_ref_from_a_document_the_window_has_left_whose_node_numbers_the_next_document_reuses()
     {
         var windows = new WindowRegistry();

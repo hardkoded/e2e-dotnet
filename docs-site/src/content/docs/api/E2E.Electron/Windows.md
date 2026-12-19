@@ -134,7 +134,7 @@ public void Clear()
 ```
 
 
-Forgets every window: the app quit.
+Forgets every window: the app quit. The first one's serial is kept, so what it logs as it closes still names it, until a launch replaces it.
 
 <a id="E2E_Electron_Windows_Closable_"></a>
 <a id="E2E_Electron_Windows_Closable_System_Int32_"></a>
@@ -283,6 +283,27 @@ public bool IsCrashed(AppWindow window)
 
 
 Whether the window's renderer crashed and has not loaded a page since.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `window` | [AppWindow](/api/E2E.Electron/AppWindow/) |  |
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Electron_Windows_IsFirst_"></a>
+<a id="E2E_Electron_Windows_IsFirst_E2E_Electron_AppWindow_"></a>
+
+### IsFirst(AppWindow)
+
+
+```csharp
+public bool IsFirst(AppWindow window)
+```
+
+
+Whether `window` is the one [FirstScreen](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_FirstScreen) names, open or closed. Upstream's `isFirst`.
 
 **Parameters**
 

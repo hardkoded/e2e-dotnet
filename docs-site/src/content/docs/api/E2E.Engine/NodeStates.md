@@ -167,7 +167,7 @@ public bool Mixed { get; init; }
 ```
 
 
-The node is a checkbox or a button in the mixed state. A role query for `Checked` or `Pressed` of either value skips it. Web only (.NET-only; upstream reads the state as nullable).
+The node's `checked` or `pressed` state is mixed: an indeterminate checkbox or radio under a checked role, or `aria-checked` or `aria-pressed` of `mixed`. A role query for `Checked` or `Pressed` of either value skips it. Web only (.NET-only; upstream reads the state as nullable).
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

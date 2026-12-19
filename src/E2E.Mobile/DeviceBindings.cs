@@ -80,6 +80,22 @@ public static class DeviceBindings
     /// <summary>What a binding's device is known by to the pool: its id, else the name it was configured by. Upstream's <c>deviceKey</c>.</summary>
     internal static string? DeviceKey(SlotBinding? binding) => binding?.DeviceId ?? binding?.Device;
 
+    /// <summary>A listed device's display name, with its id in parentheses when they differ. Upstream's <c>formatListedDevice</c>.</summary>
+    internal static string FormatListedDevice(ListedDevice device) =>
+        device.Name == device.Id ? device.Name : $"{device.Name} ({device.Id})";
+
+    /// <summary>Simulator UDIDs compare case-insensitively. Android serials keep their original case. Upstream's <c>reservationId</c>.</summary>
+    internal static string ReservationId(MobilePlatform platform, string id) =>
+        platform == MobilePlatform.Ios && Udid.IsMatch(id) ? id.ToUpperInvariant() : id;
+
+    /// <summary>An Apple simulator UDID. Upstream's <c>UDID</c>.</summary>
+    private static readonly System.Text.RegularExpressions.Regex Udid = new(
+        @"^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\z",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+            | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
     /// <summary>What a binding calls its device in progress and error lines: the name, else the id, else nothing.</summary>
     public static string? DeviceLabel(SlotBinding? binding) => binding?.Device ?? binding?.DeviceId;
 

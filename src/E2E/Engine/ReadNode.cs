@@ -79,6 +79,7 @@ internal sealed class RawObservedNode
 
     public bool CheckedReported { get; set; }
 
+    /// <summary>Its <c>checked</c> or <c>pressed</c> state is mixed (an indeterminate checkbox or radio under a checked role, or <c>aria-checked</c> or <c>aria-pressed</c> of <c>mixed</c>), which a role query reads as neither true nor false.</summary>
     public bool Mixed { get; set; }
 
     /// <summary>Whether the element holds nothing; null in a tree read, which has no empty state.</summary>

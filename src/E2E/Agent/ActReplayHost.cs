@@ -359,7 +359,7 @@ public sealed partial class Agent
                     budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "switchTab" });
+            feed.ArmAfter(new RecordedAction { Kind = "switchTab", Tab = tab - 1 }, replaying: true);
         }
 
         public async Task CloseTabAsync(int tab, CancellationToken cancellationToken = default)

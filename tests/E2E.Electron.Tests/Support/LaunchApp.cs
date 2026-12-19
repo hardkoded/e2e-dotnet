@@ -61,6 +61,7 @@ internal sealed class LaunchApp : IAsyncDisposable
         var app = new AppProcess(ElectronOptionsResolver.Resolve(null), windows, dialogs);
         _apps.Add(app);
         var logs = new List<string>();
+        var entries = new List<AppLogEntry>();
         var attempt = new EngineAttemptContext
         {
             AttemptId = "attempt",
@@ -71,6 +72,7 @@ internal sealed class LaunchApp : IAsyncDisposable
                 lock (logs)
                 {
                     logs.Add(entry.Text);
+                    entries.Add(entry);
                 }
             },
             Navigation = _ => { },
@@ -90,7 +92,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             Path.Combine(directory, "data"),
             attempt
         );
-        return new Launched(app, windows, dialogs, dialogErrors, logs, directory, setup);
+        return new Launched(app, windows, dialogs, dialogErrors, logs, entries, directory, setup);
     }
 
     /// <summary>The processes started from an app's directory that are still alive. Upstream's <c>processesOf</c>.</summary>
@@ -203,6 +205,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             DialogRouter dialogs,
             List<Exception> dialogErrors,
             List<string> logs,
+            List<AppLogEntry> entries,
             string directory,
             LaunchSetup setup
         )
@@ -212,6 +215,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             Dialogs = dialogs;
             DialogErrors = dialogErrors;
             Logs = logs;
+            Entries = entries;
             Directory = directory;
             _setup = setup;
         }
@@ -226,6 +230,9 @@ internal sealed class LaunchApp : IAsyncDisposable
         public List<Exception> DialogErrors { get; }
 
         public List<string> Logs { get; }
+
+        /// <summary>Every log entry whole, as the handle received it. Guarded by <see cref="Logs"/>. Upstream's <c>entries</c>.</summary>
+        public List<AppLogEntry> Entries { get; }
 
         public string Directory { get; }
 

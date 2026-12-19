@@ -8,8 +8,7 @@ using E2E.Tests.AgentAct;
 namespace E2E.Tests.AgentChangeWait;
 
 /// <summary>
-/// <c>describe('the change wait after an agent action')</c> of <c>agent-change-wait.test.ts</c>. The tab-switch tests (<c>tabReplay</c>) are
-/// not ported: the port's observation feed has no target-tab wait (<c>targetTab</c>).
+/// <c>describe('the change wait after an agent action')</c> of <c>agent-change-wait.test.ts</c>.
 /// </summary>
 public sealed class ChangeWaitAfterAnAgentActionTests
 {
@@ -26,7 +25,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
         };
 
     /// <summary>Replays the actions followed by a tap on Save and verifies the Done anchor (upstream's <c>replayAndSave</c>).</summary>
-    private static async Task ReplayAndSaveAsync(LateRenderingEngine engine, params RecordedAction[] actions)
+    private static async Task ReplayAndSaveAsync(IEngine engine, params RecordedAction[] actions)
     {
         var entry = new CacheEntry
         {
@@ -64,11 +63,59 @@ public sealed class ChangeWaitAfterAnAgentActionTests
         return (fake.BetweenMs, fake.SawSavedBeforeFollowUp);
     }
 
-    /// <summary>Runs one live step that observes, acts once, and observes again; returns the second look (upstream's <c>liveLookAfter</c>).</summary>
-    private static async Task<ExecutorObservation> LiveLookAfterAsync(
-        LateRenderingEngine engine,
-        Func<IExecutorActions, Task> act
+    /// <summary>The same Save button exists on every tab. Only the active tab tells them apart (upstream's <c>tabReplay</c>).</summary>
+    private static async Task<int> TabReplayAsync(
+        int? initial,
+        IReadOnlyList<int?> observed,
+        bool popup = false,
+        bool live = false,
+        IReadOnlyList<int>? counts = null,
+        bool loading = false
     )
+    {
+        var engine = new TabReplayEngine(initial, observed, popup, counts, loading);
+        if (live)
+        {
+            await LiveLookAfterAsync(engine, actions => actions.SwitchTabAsync(2));
+        }
+        else
+        {
+            List<RecordedAction> actions = [];
+            if (popup)
+            {
+                actions.Add(
+                    new RecordedAction
+                    {
+                        Kind = "tap",
+                        Summary = "tap Open",
+                        Role = "button",
+                        Name = "Open",
+                    }
+                );
+                actions.Add(
+                    new RecordedAction
+                    {
+                        Kind = "switchTab",
+                        Tab = 2,
+                        Summary = "switch to tab 3",
+                    }
+                );
+            }
+            actions.Add(
+                new RecordedAction
+                {
+                    Kind = "switchTab",
+                    Tab = 1,
+                    Summary = "switch to tab 2",
+                }
+            );
+            await ReplayAndSaveAsync(engine, [.. actions]);
+        }
+        return engine.Captures;
+    }
+
+    /// <summary>Runs one live step that observes, acts once, and observes again; returns the second look (upstream's <c>liveLookAfter</c>).</summary>
+    private static async Task<ExecutorObservation> LiveLookAfterAsync(IEngine engine, Func<IExecutorActions, Task> act)
     {
         ExecutorObservation? after = null;
         var executor = new TestExecutor("test", async (context, token) =>
@@ -84,7 +131,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
     }
 
     private static async Task<E2ESession> StartAsync(
-        LateRenderingEngine engine,
+        IEngine engine,
         IStepExecutor executor,
         IStepCache? cache,
         CacheMode mode
@@ -112,6 +159,69 @@ public sealed class ChangeWaitAfterAnAgentActionTests
             await session.DisposeAsync();
             throw;
         }
+    }
+
+    [Fact]
+    public async Task Ends_the_replay_wait_after_two_matching_captures_on_the_requested_tab_despite_an_unchanged_tree()
+    {
+        Assert.Equal(2, await TabReplayAsync(0, [1]));
+    }
+
+    [Fact]
+    public async Task Preserves_a_pending_render_from_a_tap_across_a_popup_switch_and_return()
+    {
+        Assert.True(await TabReplayAsync(null, [1], popup: true) >= 6);
+    }
+
+    [Fact]
+    public async Task Preserves_the_wait_for_an_earlier_action_even_across_a_switch_to_a_different_known_tab()
+    {
+        Assert.True(await TabReplayAsync(0, [1], popup: true) >= 6);
+    }
+
+    [Fact]
+    public async Task Keeps_waiting_when_the_starting_tab_was_unknown()
+    {
+        Assert.True(await TabReplayAsync(null, [1]) >= 6);
+    }
+
+    [Fact]
+    public async Task Keeps_waiting_after_a_live_tab_switch()
+    {
+        Assert.True(await TabReplayAsync(0, [1], live: true) >= 6);
+    }
+
+    [Fact]
+    public async Task Requires_the_original_tab_count_to_hold_for_both_captures()
+    {
+        Assert.Equal(4, await TabReplayAsync(0, [1], counts: [2, 2, 3, 3]));
+    }
+
+    [Fact]
+    public async Task Does_not_count_a_transitional_document_as_the_new_tab_settling()
+    {
+        Assert.Equal(4, await TabReplayAsync(0, [1], loading: true));
+    }
+
+    [Fact]
+    public async Task Waits_for_the_requested_tab_to_hold_after_a_delayed_switch_and_a_transient_match()
+    {
+        Assert.Equal(5, await TabReplayAsync(0, [0, 1, 2, 1, 1]));
+    }
+
+    public static TheoryData<string, int?, int?> KeepsWaitingAfterCases =>
+        new()
+        {
+            { "a no-op switch to the active tab", 1, 1 },
+            { "a switch to a different tab than requested", 0, 2 },
+            { "a missing tab report", 0, null },
+        };
+
+    [Theory]
+    [MemberData(nameof(KeepsWaitingAfterCases))]
+    public async Task Keeps_waiting_for_a_delayed_render_after(string _, int? initial, int? active)
+    {
+        Assert.True(await TabReplayAsync(initial, [active]) >= 6);
     }
 
     [Theory]
