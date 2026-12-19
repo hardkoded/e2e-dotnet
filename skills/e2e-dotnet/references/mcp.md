@@ -251,8 +251,8 @@ The loop is:
    By target: web, an `E2ETest` class that opens the screen with
    `Screen.NavigateAsync("/settings/members")` (then `navigate` to that path in the
    session); iOS or Android, a `MobileAppTest` class (topic `mobile`) that opens
-   it with `MobileContext.OpenLinkAsync` or starts on the launch screen, where the
-   DevFlow preview's `OpenLinkAsync` fails with `UNSUPPORTED_CAPABILITY`, so the
+   it with `Screen.NavigateAsync` or starts on the launch screen, where the
+   DevFlow preview's `Screen.NavigateAsync` for a deep link fails with `UNSUPPORTED_CAPABILITY`, so the
    actions from the launch screen are the test's first steps; Windows, a
    `WinAppTest` class (topic `windows`), where `App.OpenAsync()` relaunches the
    app (a target with only `app.bundleId` attaches to the running app, so the

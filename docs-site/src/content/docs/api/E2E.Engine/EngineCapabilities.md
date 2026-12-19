@@ -38,6 +38,21 @@ Actions = 2
 
 **Value:** [EngineCapabilities](./)
 
+<a id="E2E_Engine_EngineCapabilities_CloseApp"></a>
+
+### CloseApp
+
+
+```csharp
+CloseApp = 1048576
+```
+
+
+`CloseAppAsync`, which `app.close()` needs: the engine closes
+the app and keeps the context. Upstream's optional `engine.closeApp`.
+
+**Value:** [EngineCapabilities](./)
+
 <a id="E2E_Engine_EngineCapabilities_CloseTab"></a>
 
 ### CloseTab

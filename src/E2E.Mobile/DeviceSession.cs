@@ -88,6 +88,13 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
     public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
         _surface.OpenLinkAsync(url, context, cancellationToken);
 
+    /// <inheritdoc cref="MobileSurface.CloseAppAsync(CancellationToken)" />
+    public Task CloseAppAsync(CancellationToken cancellationToken) => _surface.CloseAppAsync(cancellationToken);
+
+    /// <inheritdoc cref="MobileSurface.CloseAppAsync(CancellationToken)" />
+    public Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CloseAppAsync(cancellationToken);
+
     /// <inheritdoc cref="MobileSurface.RestartAsync(CancellationToken, InputBudget)" />
     public Task RestartAsync(CancellationToken cancellationToken) => _surface.RestartAsync(cancellationToken);
 

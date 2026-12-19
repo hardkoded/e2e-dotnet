@@ -264,6 +264,48 @@ Discards cookies, storage, and history and leaves the app closed: the test opens
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_"></a>
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### CloseAppAsync(OperationContext, CancellationToken)
+
+
+```csharp
+Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken)
+```
+
+
+[CloseAppAsync(CancellationToken)](#E2E_Engine_IEngineSession_CloseAppAsync_System_Threading_CancellationToken_) with `context`: upstream's `engine.closeApp(call)`. The default drops the context (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_System_Threading_CancellationToken_"></a>
+
+### CloseAppAsync(CancellationToken)
+
+
+```csharp
+Task CloseAppAsync(CancellationToken cancellationToken)
+```
+
+
+Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and routes stay, and the next open starts the app fresh. Upstream's `engine.closeApp` (`session.app.close`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Engine_IEngineSession_CloseScreenAsync_"></a>
 <a id="E2E_Engine_IEngineSession_CloseScreenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 

@@ -121,7 +121,7 @@ public async Task The_app_locks_again_after_going_to_the_background()
     await Expect.That(Screen.GetByTestId("unlock-method")).ToBeVisibleAsync();
 
     await MobileContext.HomeAsync();
-    await MobileContext.OpenAppAsync(AppId);
+    await App.OpenAsync();
 
     await Expect.That(Screen.GetByTestId("lock-notice")).ToHaveTextAsync("Locked when the app went to the background.");
     Assert.That((await MobileContext.ForegroundAppAsync()).BundleId, Is.EqualTo(AppId));

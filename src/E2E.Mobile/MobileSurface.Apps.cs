@@ -36,8 +36,8 @@ public sealed record InstallAppOptions
 /// <param name="BundleId">The identity agent-device reported, when it reported one.</param>
 public sealed record InstalledApp(string App, string? BundleId = null);
 
-/// <summary>How <see cref="MobileSurface.OpenAppAsync"/> launches an app.</summary>
-public sealed record OpenAppOptions
+/// <summary>How <see cref="MobileSurface.OpenAppAsync"/> launches an app. Upstream's internal <c>StartAppOptions</c>.</summary>
+internal sealed record OpenAppOptions
 {
     /// <summary>Terminate the app first, so it starts fresh. Without it a running app is brought forward as it is.</summary>
     public bool Relaunch { get; init; }
@@ -96,7 +96,7 @@ internal sealed partial class MobileSurface
             // Before any device command, so one unknown name leaves the permissions of the others unchanged (upstream's `assertPermissions`).
             foreach (var (permission, state) in given)
             {
-                AssertPermission("context.openApp({ permissions })", permission, state);
+                AssertPermission("app.open({ permissions })", permission, state);
             }
         }
 
@@ -403,7 +403,7 @@ internal sealed partial class MobileSurface
         }
     }
 
-    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileApp.AllPermissions"/> says what it grants on each platform.</summary>
+    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileAppDeclaration.AllPermissions"/> says what it grants on each platform.</summary>
     private async Task SetAllPermissionsAsync(string app, CancellationToken cancellationToken)
     {
         try
@@ -483,7 +483,7 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "openLink needs an app on iOS: pass `app`, or pin one with the target's app.bundleId or app.appPath; the session observes the app a link is opened into"
+                "screen.navigate() needs an app on iOS: pass { app }, or pin one with the target's app.bundleId or app.appPath; the session observes the app a link is opened into"
             );
         }
 
@@ -494,7 +494,7 @@ internal sealed partial class MobileSurface
         try
         {
             result = await CommandAsync(
-                    "context.openLink",
+                    "screen.navigate",
                     (client, token) =>
                         SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
                     cancellationToken
@@ -516,9 +516,16 @@ internal sealed partial class MobileSurface
     /// </summary>
     public async Task CloseAppAsync(CancellationToken cancellationToken = default)
     {
+        if (Options.Provider is { AttachesToRunningApp: true })
+        {
+            throw DeviceSupport.Unsupported(
+                $"app.close() would end agent-device session \"{_name}\", which this run attached to and does not own; relaunch with app.open({{ restart: true }}) instead"
+            );
+        }
+
         var app = _appIdentity ?? PinnedApp;
         await CommandAsync(
-                "context.closeApp",
+                "app.close",
                 DeviceMethods.AppsClose,
                 Selection.ToArgs(("app", app is null ? null : JsonValue.Create(app))),
                 cancellationToken
@@ -561,7 +568,7 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"context.installApp({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
+                $"app.install({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
             );
         }
 

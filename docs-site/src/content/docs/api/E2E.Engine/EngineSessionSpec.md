@@ -42,6 +42,22 @@ public Func<OperationContext, Task>? Back { get; init; }
 
 **Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionSpec_CloseApp_"></a>
+<a id="E2E_Engine_EngineSessionSpec_CloseApp"></a>
+
+### CloseApp
+
+
+```csharp
+public Func<OperationContext, Task>? CloseApp { get; init; }
+```
+
+
+Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
+routes stay, and the next open starts the app fresh. Upstream's `engine.closeApp` (`session.app.close`).
+
+**Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineSessionSpec_CloseTab_"></a>
 <a id="E2E_Engine_EngineSessionSpec_CloseTab"></a>
 
@@ -88,6 +104,23 @@ public Func<string, OperationContext, Task>? Open { get; init; }
 
 
 **Value:** [Func&lt;string, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineSessionSpec_OpenApp_"></a>
+<a id="E2E_Engine_EngineSessionSpec_OpenApp"></a>
+
+### OpenApp
+
+
+```csharp
+public Func<object?, OperationContext, Task>? OpenApp { get; init; }
+```
+
+
+Launches or foregrounds the pinned app for `App.OpenAsync(options)`: the options object is the test's options object (a
+[AppOpenOptions](/api/E2E/AppOpenOptions/) or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
+`openApp` of the session handle.
+
+**Value:** [Func&lt;object, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSessionSpec_OpenLink_"></a>
 <a id="E2E_Engine_EngineSessionSpec_OpenLink"></a>

@@ -24,7 +24,7 @@ public sealed class SmokeTests : BenchmarkTest
         });
         await Expect.That(Screen.GetByTestId("login-button")).ToBeVisibleAsync();
 
-        await MobileContext.BackAsync();
+        await Screen.BackAsync();
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 }

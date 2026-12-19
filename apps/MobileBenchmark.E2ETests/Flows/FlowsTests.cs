@@ -82,7 +82,7 @@ public sealed class FlowsTests : BenchmarkTest
         foreach (var tab in new[] { "home", "feed", "actions" })
         {
             await TapTabAtPointAsync($"tab-{tab}");
-            await MobileContext.BackAsync();
+            await Screen.BackAsync();
             await Expect.That(Screen.GetByLabel("Bottom Tabs. ", exact: false)).ToBeVisibleAsync();
             await Screen.GetByLabel("Bottom Tabs. ", exact: false).TapAsync();
             await Expect.That(Screen.GetByTestId("home-tab-content")).ToBeVisibleAsync();

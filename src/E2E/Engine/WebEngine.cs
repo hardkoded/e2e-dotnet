@@ -438,7 +438,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Upload
         | EngineCapabilities.State
         | EngineCapabilities.Logs
-        | EngineCapabilities.Errors;
+        | EngineCapabilities.Errors
+        | EngineCapabilities.CloseApp;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
@@ -3743,6 +3744,30 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
                     throw WebErrors.Translate(ex, "reload");
+                }
+            });
+
+        public Task CloseAppAsync(CancellationToken cancellationToken) =>
+            CloseAppAsync(OperationContext.Test, cancellationToken);
+
+        // The operation's timeout bounds each tab close (upstream's closeApp(operation)).
+        public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
+            GuardAsync("close app", cancellationToken, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var context = RequireContext();
+                var budget = Budget("close app", cancellationToken, operation.Timeout);
+                await VideoPageClosingAsync().ConfigureAwait(false);
+
+                // The closed tabs leave nothing to read; the context stays.
+                Invalidate();
+                _page = null;
+                _pendingPage = null;
+                ForgetTabs();
+
+                foreach (var page in context.Pages.ToList())
+                {
+                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
                 }
             });
 

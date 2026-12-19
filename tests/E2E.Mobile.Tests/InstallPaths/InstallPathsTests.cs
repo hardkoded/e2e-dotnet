@@ -221,7 +221,7 @@ public sealed class InstallPathsTests
         MobileCoordinates? coordinates = null
     )
     {
-        var app = new MobileApp { BundleId = "com.example.app" };
+        var app = new MobileAppDeclaration { BundleId = "com.example.app" };
         var engine = new MobileEngineAdapter(
             new MobileOptions
             {
@@ -265,7 +265,7 @@ public sealed class InstallPathsTests
     public async Task Fails_to_start_an_Android_target_on_a_daemon_older_than_agent_device_0_21_47_as_a_configuration_error_naming_the_upgrade_and_coordinates_px()
     {
         await using var daemon = new ScriptedDaemon([]);
-        var app = new MobileApp { BundleId = "com.example.app" };
+        var app = new MobileAppDeclaration { BundleId = "com.example.app" };
         var engine = new MobileEngineAdapter(
             new MobileOptions
             {

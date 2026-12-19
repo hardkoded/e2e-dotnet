@@ -1156,7 +1156,7 @@ internal sealed partial class MobileSurface
     /// answer fails, with the reason, instead of guessing. Changes nothing on the device. Upstream's <c>keyboardShown</c>.
     /// </summary>
     public Task<bool> KeyboardShownAsync(CancellationToken cancellationToken) =>
-        KeyboardShownAsync(cancellationToken, InputBudget("context.isKeyboardShown", cancellationToken));
+        KeyboardShownAsync(cancellationToken, InputBudget("screen.keyboard.isShown", cancellationToken));
 
     internal async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken, InputBudget input)
     {
@@ -1213,11 +1213,11 @@ internal sealed partial class MobileSurface
     /// Maestro's <c>hideKeyboard</c> does, in <see cref="DismissKeyboardByGestureAsync"/>.
     /// </summary>
     public Task DismissKeyboardAsync(CancellationToken cancellationToken) =>
-        DismissKeyboardAsync(cancellationToken, InputBudget("context.dismissKeyboard", cancellationToken));
+        DismissKeyboardAsync(cancellationToken, InputBudget("keyboard dismiss", cancellationToken));
 
     /// <summary>
     /// <see cref="DismissKeyboardAsync(CancellationToken)"/> under an input's budget: the
-    /// <c>context.dismissKeyboard</c> fixture gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
+    /// <c>keyboard dismiss</c> budget gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
     /// </summary>
     internal async Task DismissKeyboardAsync(CancellationToken cancellationToken, InputBudget input)
     {

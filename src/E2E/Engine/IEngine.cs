@@ -96,6 +96,12 @@ public enum EngineCapabilities
     /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
     /// </summary>
     Errors = 524288,
+
+    /// <summary>
+    /// <see cref="IEngineSession.CloseAppAsync(OperationContext, CancellationToken)"/>, which <c>app.close()</c> needs: the engine closes
+    /// the app and keeps the context. Upstream's optional <c>engine.closeApp</c>.
+    /// </summary>
+    CloseApp = 1048576,
 }
 
 /// <summary>
@@ -491,6 +497,18 @@ public interface IEngine
     Func<ContextInit, Context>? ContextFactory => null;
 
     /// <summary>
+    /// What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>), given the started session as well because the in-tree adapter knows it only
+    /// once the attempt starts. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend => null;
+
+    /// <summary>
+    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
+    /// the in-tree adapter knows it only then. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, object?, OperationContext, Task>? OpenApp => null;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
@@ -827,6 +845,15 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken) =>
         ClearStateAsync(cancellationToken);
+
+    /// <summary>Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and routes stay, and the next open starts the app fresh. Upstream's <c>engine.closeApp</c> (<c>session.app.close</c>).</summary>
+    Task CloseAppAsync(CancellationToken cancellationToken) => Unsupported("closing the app");
+
+    /// <summary>
+    /// <see cref="CloseAppAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>engine.closeApp(call)</c>. The default drops the context (.NET-only).
+    /// </summary>
+    Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        CloseAppAsync(cancellationToken);
 
     /// <summary>
     /// Captures the viewport as a PNG for <c>toHaveScreenshot</c>, with animations stopped, the text caret hidden,

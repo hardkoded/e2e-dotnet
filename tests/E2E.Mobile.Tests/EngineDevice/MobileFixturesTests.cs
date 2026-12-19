@@ -31,6 +31,9 @@ public sealed class MobileFixturesTests : IDisposable
         var fixtures = session.Members<MobileFixtures>();
 
         Assert.Same(session.Screen, fixtures.Screen);
+        Assert.Same(session.App.Members<MobileApp>(), fixtures.App);
+        Assert.NotNull(session.Screen.Members<MobileScreenMembers>());
+        Assert.IsType<MobileKeyboard>(session.Screen.Keyboard);
         Assert.Equal("ios", session.Platform);
         var raw = fixtures.Context.UnstableRaw;
         Assert.Equal(new MobileMetadata(raw.DeviceId, raw.DeviceName, raw.Session), fixtures.Context.Metadata);

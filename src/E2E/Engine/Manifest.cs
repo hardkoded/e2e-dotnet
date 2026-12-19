@@ -26,6 +26,13 @@ public sealed record EngineSessionSpec
     public Func<string, OperationContext, Task>? Open { get; init; }
 
     /// <summary>
+    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c>: the options object is the test's options object (a
+    /// <see cref="E2E.AppOpenOptions"/> or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
+    /// <c>openApp</c> of the session handle.
+    /// </summary>
+    public Func<object?, OperationContext, Task>? OpenApp { get; init; }
+
+    /// <summary>
     /// Opens a link in the app under test, as a deep link or a universal link would: <c>Screen.NavigateAsync(path)</c> on a target that declares
     /// <c>app.linkBase</c> lands here with the link joined and its scheme checked. A device engine's hook; a target whose engine lacks it
     /// cannot declare <c>linkBase</c>. Upstream's <c>session.openLink</c>.
@@ -59,6 +66,12 @@ public sealed record EngineSessionSpec
     public Func<OperationContext, Task>? Restart { get; init; }
 
     public Func<OperationContext, Task>? Reset { get; init; }
+
+    /// <summary>
+    /// Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
+    /// routes stay, and the next open starts the app fresh. Upstream's <c>engine.closeApp</c> (<c>session.app.close</c>).
+    /// </summary>
+    public Func<OperationContext, Task>? CloseApp { get; init; }
 }
 
 /// <summary>
@@ -98,7 +111,7 @@ public sealed record EngineMembersSpec
     /// </summary>
     public Func<ContextInit, Context>? ContextFactory { get; init; }
 
-    /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen. Requires <see cref="EngineSpec.Screens"/>.</summary>
+    /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen, including a single-screen engine's.</summary>
     public Delegate? Screen { get; init; }
 }
 
@@ -394,8 +407,12 @@ public sealed class EngineHandle
         Add(ref flags, TapModifiers == true, EngineCapabilities.TapModifiers);
         Add(ref flags, Artifacts?.StartVideo is not null, EngineCapabilities.Video);
 
-        // Upstream's launchesPinnedApp: a session with a restart and no open.
-        Add(ref flags, session is { Restart: not null, Open: null }, EngineCapabilities.PinnedApp);
+        // Upstream's launchesPinnedApp: a session with no open and an app it can launch beside it (a restart or an openApp hook).
+        Add(
+            ref flags,
+            session is { Open: null } && (session.Restart is not null || session.OpenApp is not null),
+            EngineCapabilities.PinnedApp
+        );
         Add(ref flags, actions.Contains("setInputFiles"), EngineCapabilities.Upload);
         Add(ref flags, State is not null, EngineCapabilities.State);
         Add(ref flags, session?.Resize is not null, EngineCapabilities.Resize);
@@ -405,6 +422,7 @@ public sealed class EngineHandle
         Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
         Add(ref flags, Logs == true, EngineCapabilities.Logs);
         Add(ref flags, Errors == true, EngineCapabilities.Errors);
+        Add(ref flags, session?.CloseApp is not null, EngineCapabilities.CloseApp);
         return flags;
     }
 

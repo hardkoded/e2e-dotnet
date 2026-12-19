@@ -46,6 +46,27 @@ Navigates back once.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_ISessionApp_CloseAsync_"></a>
+<a id="E2E_Engine_ISessionApp_CloseAsync_E2E_Engine_OperationContext_"></a>
+
+### CloseAsync(OperationContext)
+
+
+```csharp
+Task CloseAsync(OperationContext operation)
+```
+
+
+Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and routes stay, and the next open starts the app fresh.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Engine_ISessionApp_CloseTabAsync_"></a>
 <a id="E2E_Engine_ISessionApp_CloseTabAsync_System_Int32_E2E_Engine_OperationContext_"></a>
 
@@ -65,6 +86,28 @@ Closes the open tab at a zero-based index, in the order the tabs opened.
 | --- | --- | --- |
 | `index` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ISessionApp_OpenAppAsync_"></a>
+<a id="E2E_Engine_ISessionApp_OpenAppAsync_E2E_Engine_OperationContext_System_Object_"></a>
+
+### OpenAppAsync(OperationContext, object?)
+
+
+```csharp
+Task OpenAppAsync(OperationContext operation, object? options = null)
+```
+
+
+Opens the pinned app for `App.OpenAsync(options)`: `options` is the test's options object, or null.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

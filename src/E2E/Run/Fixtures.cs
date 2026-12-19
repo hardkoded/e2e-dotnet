@@ -183,7 +183,10 @@ public class App
         if (options?.Restart == true)
         {
             return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
-                    ? _session.App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                    ? _session.App.OpenAppAsync(
+                        Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)),
+                        options
+                    )
                 : string.IsNullOrWhiteSpace(_baseUrl)
                     ? Task.FromException(
                         new TestException(
@@ -200,7 +203,7 @@ public class App
 
         if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
         {
-            return LaunchPinnedAppAsync(null, cancellationToken);
+            return LaunchPinnedAppAsync(null, cancellationToken, openOptions: options);
         }
 
         return RunStepAsync("app.open", "", () =>
@@ -241,7 +244,8 @@ public class App
         string? url,
         CancellationToken cancellationToken,
         string? screen = null,
-        ActionOptions? options = null
+        ActionOptions? options = null,
+        AppOpenOptions? openOptions = null
     )
     {
         return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
@@ -272,7 +276,9 @@ public class App
                 return;
             }
 
-            await _session.App.RestartAsync(context.WithSignal(Token(cancellationToken))).ConfigureAwait(false);
+            await _session
+                .App.OpenAppAsync(context.WithSignal(Token(cancellationToken)), openOptions)
+                .ConfigureAwait(false);
         });
     }
 
@@ -364,6 +370,17 @@ public class App
             operation = operation with { Timeout = timeout };
         }
         return _session.App.BackAsync(operation.WithSignal(Token(cancellationToken)));
+    }
+
+    /// <summary>
+    /// Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
+    /// routes stay, and the next <see cref="OpenAsync"/> starts the app fresh. Upstream's <c>app.close</c>.
+    /// </summary>
+    public Task CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return RunStepAsync("app.close", "", () =>
+            _session.App.CloseAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+        );
     }
 
     /// <summary>

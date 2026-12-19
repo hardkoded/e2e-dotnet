@@ -82,6 +82,28 @@ and after a screen closes hold what was kept. Needs an engine that declares [Log
 
 ## Methods
 
+<a id="E2E_App_CloseAsync_"></a>
+<a id="E2E_App_CloseAsync_System_Threading_CancellationToken_"></a>
+
+### CloseAsync(CancellationToken)
+
+
+```csharp
+public Task CloseAsync(CancellationToken cancellationToken = default)
+```
+
+
+Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
+routes stay, and the next `OpenAsync` starts the app fresh. Upstream's `app.close`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_App_Members_"></a>
 <a id="E2E_App_Members__1"></a>
 
