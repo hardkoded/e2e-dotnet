@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Electron.Cdp;
@@ -53,6 +54,19 @@ public sealed record AppDownload(string Filename, string Path, string State);
 /// </summary>
 internal sealed partial class AppProcess
 {
+    /// <summary>
+    /// Lines of each kind a launch holds until it ends, the oldest of each dropped first: uncaught errors, console errors and warnings, the rest,
+    /// and the browser's own lines apart, as <c>app.Logs</c> and <c>app.Errors</c> keep them, so chatter never pushes an error out. Upstream's
+    /// <c>HELD_LOG_LIMIT</c>.
+    /// </summary>
+    private const int HeldLogLimit = 500;
+
+    /// <summary>
+    /// Characters the lines of each kind a launch holds may add up to, the oldest dropped first but the newest always kept. Core cuts each field
+    /// only once it has the line, after redaction, so a held line is as long as the app logged it. Upstream's <c>HELD_LOG_CHARS</c>.
+    /// </summary>
+    private const int HeldLogChars = 1_048_576;
+
     /// <summary>How long the app gets to close itself when its data is thrown away anyway: a <c>beforeunload</c> handler would otherwise hold every test end for the full budget. Upstream's <c>DISCARD_CLOSE_MS</c>.</summary>
     public static readonly TimeSpan DiscardCloseTime = TimeSpan.FromSeconds(1);
 
@@ -331,10 +345,11 @@ internal sealed partial class AppProcess
         var timeout = Max(TimeSpan.FromMilliseconds(1), available - reserved);
         var deadline = new Deadline(timeout, budget.Clock);
         RunningApp app;
+        Action launched;
         var opened = false;
         try
         {
-            app = Start(setup);
+            (app, launched) = Start(setup);
         }
         catch (Exception cause)
         {
@@ -348,7 +363,6 @@ internal sealed partial class AppProcess
         }
 
         App = app;
-        Watch(app, setup.Attempt);
         var quitEarly = QuitEarlyAsync(app.Process);
         Ignore(quitEarly);
         try
@@ -433,6 +447,10 @@ internal sealed partial class AppProcess
             }
 
             throw LaunchError(setup, app.Process, new Seen(exited, ready, stuck, timeout, opened), cause);
+        }
+        finally
+        {
+            launched();
         }
     }
 
@@ -857,14 +875,24 @@ internal sealed partial class AppProcess
         : exit.Code is { } code ? $"with exit code {code}"
         : "";
 
-    /// <summary>Upstream's <c>levelOf</c>.</summary>
-    private static AppLogLevel LogLevel(string type) =>
-        type switch
+    /// <summary>Which <see cref="HeldLogLimit"/> and <see cref="HeldLogChars"/> bucket a held line counts against. Upstream's <c>heldKind</c>.</summary>
+    private static HeldKind HeldKindOf(AppLogEntry entry)
+    {
+        // The browser's own lines and dialog notices reach the trace alone: they never push out a line `app.logs` keeps.
+        if (entry.Source == AppLogSource.System || (entry.Source == AppLogSource.Console && entry.TraceOnly))
         {
-            "error" => AppLogLevel.Error,
-            "warning" => AppLogLevel.Warning,
-            _ => AppLogLevel.Info,
-        };
+            return HeldKind.TraceOnly;
+        }
+
+        if (entry.Source == AppLogSource.Error)
+        {
+            return HeldKind.Errors;
+        }
+
+        return entry.Source == AppLogSource.Console && entry.Level is AppLogLevel.Error or AppLogLevel.Warning
+            ? HeldKind.ErrorsAndWarnings
+            : HeldKind.Other;
+    }
 
     /// <summary>Whether a string is a variable name <c>spawn</c> will not split into another variable.</summary>
     private static bool ValidEnvName(string key) => key != "" && !key.Contains('=', StringComparison.Ordinal);
@@ -1068,8 +1096,10 @@ internal sealed partial class AppProcess
         return path is JsonElement { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
     }
 
-    /// <summary>Starts the binary. Nothing is awaited: a binary that cannot start shows as a process that ended.</summary>
-    private RunningApp Start(LaunchSetup setup)
+    /// <summary>
+    /// Starts the binary and follows it (<see cref="Watch"/>). Nothing is awaited: a binary that cannot start shows as a process that ended.
+    /// </summary>
+    private (RunningApp App, Action Launched) Start(LaunchSetup setup)
     {
         var appPath = setup.App.AppPath;
         List<string> args =
@@ -1095,12 +1125,21 @@ internal sealed partial class AppProcess
             TaskContinuationOptions.None,
             TaskScheduler.Default
         );
-        void Log(string type, string text)
+        Action<PageTarget?, AppLogEntry>? watchedLog = null;
+        // The main process is no window: its lines name none, and keep the prefix that tells them from a window's.
+        void Log(string type, string text, LogLocation? location)
         {
-            var app = App;
-            if (app is null || ReferenceEquals(app.Process, process))
+            if (!string.IsNullOrWhiteSpace(text))
             {
-                setup.Attempt.AppLog?.Invoke(new AppLogEntry(AppLogSource.Console, LogLevel(type), $"[main] {text}"));
+                watchedLog?.Invoke(
+                    null,
+                    new AppLogEntry(
+                        AppLogSource.Console,
+                        ConsoleTexts.LevelOf(type),
+                        $"[main] {text}",
+                        Location: location
+                    )
+                );
             }
         }
 
@@ -1121,7 +1160,10 @@ internal sealed partial class AppProcess
             TaskContinuationOptions.None,
             TaskScheduler.Default
         );
-        return new RunningApp(process, main, WithoutMain);
+        var app = new RunningApp(process, main, WithoutMain);
+        var watched = Watch(app, setup.Attempt);
+        watchedLog = watched.Log;
+        return (app, watched.Launched);
     }
 
     private static async Task<MainProcess?> ConnectMainAsync(ElectronProcess process, MainConsole log)
@@ -1146,8 +1188,14 @@ internal sealed partial class AppProcess
     /// Follows one launched app: its page targets, attached as they appear, registered as windows once they answer, its logs sent to the attempt that
     /// launched it, and its own quit noticed. Its logs stop once another launch replaced it, so an app slow to die never writes into a later
     /// attempt; what it logs while it quits still arrives.
+    /// <para>
+    /// What a page logs waits until it is registered as a window or known never to be one, since a page logs before it answers, and until the
+    /// launch that started it chose the window it ends on, which is the first: a splash registered before it is not. The main process's lines wait
+    /// in the same line during the launch, so the two keep the order they came in. It returns where the main process's lines go, and
+    /// <c>Launched</c>, which ends that second wait once the launch is over.
+    /// </para>
     /// </summary>
-    private void Watch(RunningApp app, EngineAttemptContext attempt)
+    private (Action<PageTarget?, AppLogEntry> Log, Action Launched) Watch(RunningApp app, EngineAttemptContext attempt)
     {
         var root = app.Process.Browser.Root;
         bool Current() => ReferenceEquals(App, app);
@@ -1157,14 +1205,90 @@ internal sealed partial class AppProcess
             return running is not null && !ReferenceEquals(running, app);
         }
 
-        var report = new AppReport(
-            entry =>
+        // Each page known to be a window or not: the window it registered as, else null.
+        var windowOf = new ConditionalWeakTable<PageTarget, StrongBox<AppWindow?>>();
+        // What was logged and not yet sent, in the order it came; a null page is the main process. Guarded by `heldGate`, and sent from under it
+        // so lines from different threads keep the order they were held in.
+        var heldGate = new object();
+        List<HeldLog> held = [];
+        var launching = true;
+
+        void Release()
+        {
+            if (launching || Replaced())
             {
-                if (!Replaced())
+                return;
+            }
+
+            // A page not yet known holds only its own entries, so one that never answers stops no other window's or the main process's: the
+            // rest go in the order they came.
+            List<HeldLog> waiting = [];
+            foreach (var next in held)
+            {
+                if (next.Page is not null && !windowOf.TryGetValue(next.Page, out _))
                 {
-                    attempt.AppLog?.Invoke(entry);
+                    waiting.Add(next);
+                    continue;
                 }
-            },
+
+                var window =
+                    next.Page is null ? null
+                    : windowOf.TryGetValue(next.Page, out var box) ? box.Value
+                    : null;
+                var entry = next.Entry;
+                attempt.AppLog?.Invoke(
+                    window is null || entry.Source == AppLogSource.System
+                        ? entry
+                        : entry with
+                        {
+                            ScreenId = Windows.ScreenId(window),
+                            FirstScreen = _windows.IsFirst(window),
+                        }
+                );
+            }
+
+            held = waiting;
+        }
+
+        void Log(PageTarget? page, AppLogEntry entry)
+        {
+            if (Replaced())
+            {
+                return;
+            }
+
+            lock (heldGate)
+            {
+                var kind = HeldKindOf(entry);
+                var chars =
+                    entry.Source == AppLogSource.Error
+                        ? entry.Error is { } parts
+                            ? parts.Name.Length + parts.Message.Length + parts.Stack.Length
+                            : entry.Text.Length
+                        : entry.Text.Length
+                            + (entry.Source == AppLogSource.Console ? entry.Location?.Url.Length ?? 0 : 0);
+                held.Add(new HeldLog(page, entry, kind, chars));
+                var same = held.Where(each => each.Kind == kind).ToList();
+                var count = same.Count;
+                var total = same.Sum(each => (long)each.Chars);
+                foreach (var oldest in same)
+                {
+                    if (count == 1 || (count <= HeldLogLimit && total <= HeldLogChars))
+                    {
+                        break;
+                    }
+
+                    held.Remove(oldest);
+                    count--;
+                    total -= oldest.Chars;
+                }
+
+                Release();
+            }
+        }
+
+        var report = new AppReport(
+            Log,
             url =>
             {
                 if (Current())
@@ -1195,10 +1319,16 @@ internal sealed partial class AppProcess
             app.Pages[targetId] = page;
             // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
             session.On("Page.domContentEventFired", _ => app.WakeLaunch?.Invoke());
+            AppWindow? window = null;
             try
             {
                 // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
                 await FollowAsync(page, report, app.Process.Browser).ConfigureAwait(false);
+                if (Current() && !page.IsClosed())
+                {
+                    window = _windows.Add(page);
+                    app.WakeLaunch?.Invoke();
+                }
             }
             catch
             {
@@ -1206,11 +1336,13 @@ internal sealed partial class AppProcess
                 Ignore(session.SendAsync("Runtime.runIfWaitingForDebugger"));
                 throw;
             }
-
-            if (Current() && !page.IsClosed())
+            finally
             {
-                _windows.Add(page);
-                app.WakeLaunch?.Invoke();
+                lock (heldGate)
+                {
+                    windowOf.AddOrUpdate(page, new StrongBox<AppWindow?>(window));
+                    Release();
+                }
             }
         }
 
@@ -1263,6 +1395,14 @@ internal sealed partial class AppProcess
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default
         );
+        return (Log, () =>
+        {
+            lock (heldGate)
+            {
+                launching = false;
+                Release();
+            }
+        });
     }
 
     /// <summary>
@@ -1283,46 +1423,46 @@ internal sealed partial class AppProcess
         }
 
         session.On("Runtime.consoleAPICalled", @event =>
-            report.Log(
-                new AppLogEntry(
-                    AppLogSource.Console,
-                    LogLevel(@event.GetProperty("type").GetString() ?? "log"),
-                    ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray())
-                )
-            )
-        );
+        {
+            var text = ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray());
+            var location = ConsoleTexts.LocationOf(
+                @event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null
+            );
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                report.Log(
+                    page,
+                    new AppLogEntry(
+                        AppLogSource.Console,
+                        ConsoleTexts.LevelOf(@event.GetProperty("type").GetString() ?? "log"),
+                        text,
+                        Location: location
+                    )
+                );
+            }
+        });
+        // The browser's own lines (a failed load, a deprecation): the app's console calls are `Runtime.consoleAPICalled`.
         session.On("Log.entryAdded", @event =>
         {
             var entry = @event.GetProperty("entry");
-            report.Log(
-                new AppLogEntry(
-                    AppLogSource.Console,
-                    LogLevel(entry.GetProperty("level").GetString() ?? "info"),
-                    entry.GetProperty("text").GetString() ?? ""
-                )
-            );
+            var text = entry.GetProperty("text").GetString() ?? "";
+            var level = entry.GetProperty("level").GetString() ?? "info";
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                report.Log(
+                    page,
+                    new AppLogEntry(
+                        AppLogSource.Console,
+                        level == "verbose" ? AppLogLevel.Debug : ConsoleTexts.LevelOf(level),
+                        text,
+                        TraceOnly: true
+                    )
+                );
+            }
         });
         session.On("Runtime.exceptionThrown", @event =>
-        {
-            var details = @event.GetProperty("exceptionDetails");
-            string? first = null;
-            if (
-                details.TryGetProperty("exception", out var exception)
-                && exception.TryGetProperty("description", out var description)
-                && description.ValueKind == JsonValueKind.String
-            )
-            {
-                first = description.GetString()!.Split('\n')[0];
-            }
-
-            report.Log(
-                new AppLogEntry(
-                    AppLogSource.Error,
-                    AppLogLevel.Error,
-                    first ?? details.GetProperty("text").GetString() ?? ""
-                )
-            );
-        });
+            report.Log(page, ConsoleTexts.ExceptionEvent(@event.GetProperty("exceptionDetails")))
+        );
         // A beforeunload guard is accepted: dismissing it would keep the window open through the engine's own quit. Any
         // other dialog goes to the handler `context.onDialog` registered.
         session.On("Page.javascriptDialogOpening", @event =>
@@ -1339,7 +1479,10 @@ internal sealed partial class AppProcess
                 return;
             }
 
-            report.Log(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, $"{type} dialog opened: {message}"));
+            report.Log(
+                page,
+                new AppLogEntry(AppLogSource.System, AppLogLevel.Info, $"{type} dialog opened: {message}")
+            );
             _dialogs.Dispatch(
                 new OpenDialog
                 {
@@ -1355,7 +1498,16 @@ internal sealed partial class AppProcess
         {
             _windows.MarkCrashed(page);
             page.Crashed();
-            report.Log(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, "a window's renderer crashed"));
+            var crash = new ErrorParts("Crash", "a window's renderer crashed", "");
+            report.Log(
+                page,
+                new AppLogEntry(
+                    AppLogSource.Error,
+                    AppLogLevel.Error,
+                    global::E2E.AppLogRoute.ErrorLine(crash),
+                    Error: crash
+                )
+            );
             page.Emit(PageEvent.Crash);
         });
         session.On("Page.loadEventFired", _ =>
@@ -1444,7 +1596,19 @@ internal sealed partial class AppProcess
     }
 
     /// <summary>Where one launched app's events go: the attempt that launched it, for as long as that app is the running one. Upstream's <c>AppReport</c>.</summary>
-    private sealed record AppReport(Action<AppLogEntry> Log, Action<string> Navigated, Func<bool> Current);
+    private sealed record AppReport(Action<PageTarget?, AppLogEntry> Log, Action<string> Navigated, Func<bool> Current);
+
+    /// <summary>A <see cref="HeldLogLimit"/> and <see cref="HeldLogChars"/> bucket.</summary>
+    private enum HeldKind
+    {
+        Errors,
+        ErrorsAndWarnings,
+        Other,
+        TraceOnly,
+    }
+
+    /// <summary>One line logged and not yet sent, with the bucket it counts against and its length.</summary>
+    private sealed record HeldLog(PageTarget? Page, AppLogEntry Entry, HeldKind Kind, int Chars);
 
     /// <summary>What a failed launch saw of the app, for its message.</summary>
     private sealed record Seen(ProcessExit? Exited, bool? Ready, int Stuck, TimeSpan Timeout, bool Opened);
