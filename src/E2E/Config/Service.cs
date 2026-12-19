@@ -196,7 +196,8 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
 
 /// <summary>
 /// The function that builds <c>app.command.env</c> from the services (upstream's <c>env</c> function, <c>types.ts</c> <c>CommandConfig</c>).
-/// The run calls it once, after the services start and before any app command starts, and checks what it returns like an <c>env</c> object.
+/// The run calls it once for each distinct set of services its targets see, after the services start and before any app command starts, and
+/// checks what it returns like an <c>env</c> object.
 /// A null value is dropped, so the app keeps the variable it inherits. <paramref name="cancellationToken"/> is cancelled when the run is.
 /// </summary>
 public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(

@@ -237,7 +237,9 @@ internal static class TargetServiceValues
             return values;
         }
 
-        var key = string.Join("\0", visible.Where(name => values.ContainsKey(name)));
+        var key = string.Concat(
+            visible.Where(name => values.ContainsKey(name)).Select(name => name.Length + ":" + name)
+        );
         var byKey = Views.GetOrCreateValue(values);
         lock (byKey)
         {

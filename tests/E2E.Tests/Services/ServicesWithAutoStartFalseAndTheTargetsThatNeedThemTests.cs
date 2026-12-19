@@ -265,11 +265,12 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
             selected: "web"
         );
 
-        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], async _ =>
+        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ =>
         {
             var seen = TargetServiceValues.Of(E2E.RunApps.ServicesOf(config), config.ServiceEntries, config.Targets[0]);
             var beta = seen.Get<ClientHolder>("beta");
             project.Log("web got " + beta.Client.Ping());
+            return Task.CompletedTask;
         });
 
         Assert.Empty(RunErrors(outcome));
