@@ -20,9 +20,9 @@ public sealed class KeyContextChangesTests
     [Fact]
     public void Names_what_changed_since_the_recording_with_the_values_a_reader_can_act_on()
     {
-        var recorded = Context with { EngineName = "bidi", AppIdentity = new string('b', 64) };
+        var recorded = Context with { EngineName = "mobile", AppIdentity = new string('b', 64) };
         Assert.Equal(
-            ["the engine (bidi -> web)", "the app's identity (app.identity, else its URL) or environment"],
+            ["the engine (mobile -> web)", "the app's identity (app.identity, else its URL) or environment"],
             Identity.KeyContextChanges(recorded, Context)
         );
     }

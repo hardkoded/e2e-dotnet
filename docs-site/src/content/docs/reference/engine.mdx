@@ -602,7 +602,7 @@ await budget.RunAsync(async () =>
 | `Withdraw()` | Takes back what `SendAsync` marked, for an input that reached nothing after all, such as a refusal; returns what marks it sent again. Only for the call's first input. |
 | `RunAsync(work)` | Checks, then runs `work` within the deadline and the call's signal, and passes a failure to `translate` with `Sent`. A call that already ended never runs `work`. |
 
-`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Bidi and Electron engines derive their budgets from `CallBudget`.
+`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Electron engine derives its budget from `CallBudget`.
 
 ### State
 

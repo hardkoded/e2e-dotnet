@@ -25,7 +25,7 @@ The context of an engine with more than one screen: the web, Electron, and the d
 
 **Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
-**Derived:** [BidiContext](/api/E2E.Bidi/BidiContext/), [DesktopContext](/api/E2E.Desktop/DesktopContext/), [ElectronContext](/api/E2E.Electron/ElectronContext/), [WebContext](/api/E2E/WebContext/)
+**Derived:** [DesktopContext](/api/E2E.Desktop/DesktopContext/), [ElectronContext](/api/E2E.Electron/ElectronContext/), [WebContext](/api/E2E/WebContext/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Context.cs)
 
