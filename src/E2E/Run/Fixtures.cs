@@ -132,8 +132,8 @@ public class App
     public T Members<T>()
         where T : class => (EngineMembers ?? E2E.EngineMembers.None("the app")).Get<T>("app.Members");
 
-    /// <summary>Copies an app, which <see cref="WebApp"/> extends (upstream's <c>WebApp extends App</c>).</summary>
-    private protected App(App other)
+    /// <summary>Copies an app onto one screen (<see cref="OnScreen"/>).</summary>
+    private App(App other)
     {
         _session = other._session;
         _baseUrl = other._baseUrl;
