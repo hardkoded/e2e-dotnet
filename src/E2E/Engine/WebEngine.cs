@@ -299,11 +299,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         ArgumentNullException.ThrowIfNull(context);
         return new WebFixtures(
-            new WebApp(
-                context.App,
-                context.App.BaseUrl
-                    ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
-            )
+            context.App as WebApp
+                ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
         );
     }
 
