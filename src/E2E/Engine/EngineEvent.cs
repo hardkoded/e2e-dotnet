@@ -17,14 +17,25 @@ public abstract record EngineEvent
     /// <param name="Message">One line. Keep secrets out of it.</param>
     public sealed record Notice(string Message) : EngineEvent;
 
-    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console' }</c>.</summary>
-    /// <param name="Level">How bad the line was.</param>
-    /// <param name="Text">The line.</param>
-    public sealed record Console(AppLogLevel Level, string Text) : EngineEvent;
+    /// <summary>
+    /// A line of the app's console. It is what <see cref="App.Logs"/> reads on a handle that declares <see cref="EngineCapabilities.Logs"/>,
+    /// unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'console' }</c>.
+    /// </summary>
+    /// <param name="Level"><see cref="AppLogLevel.Debug"/> reaches <see cref="App.Logs"/> only: the trace page leaves it out.</param>
+    /// <param name="Text">The whole line, such as <c>TypeError: x is undefined</c>. The trace clips it; <see cref="App.Logs"/> cuts it past 65,536 characters.</param>
+    /// <param name="Location">Where in the app's code it came from.</param>
+    /// <param name="TraceOnly">It is for the trace page alone, such as a notice of the engine's own: <see cref="App.Logs"/> never holds it.</param>
+    public sealed record Console(AppLogLevel Level, string Text, LogLocation? Location = null, bool TraceOnly = false)
+        : EngineEvent;
 
-    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError' }</c>.</summary>
-    /// <param name="Text">The error.</param>
-    public sealed record PageError(string Text) : EngineEvent;
+    /// <summary>
+    /// An error nothing in the app caught. It is what <see cref="App.Errors"/> reads on a handle that declares
+    /// <see cref="EngineCapabilities.Errors"/>, unless it is <paramref name="TraceOnly"/>. A malformed one is dropped whole. Upstream's <c>{ type: 'pageError' }</c>.
+    /// </summary>
+    /// <param name="Text">One line for the trace. With <paramref name="Error"/>, it may be left out: the trace then shows the error's <c>name: message</c> and the top frame of its stack.</param>
+    /// <param name="Error">The error's parts, which <see cref="App.Errors"/> returns; without them its message is <paramref name="Text"/>, and its name and stack are empty.</param>
+    /// <param name="TraceOnly">It is for the trace page alone: <see cref="App.Errors"/> never holds it.</param>
+    public sealed record PageError(string? Text = null, ErrorParts? Error = null, bool TraceOnly = false) : EngineEvent;
 
     /// <summary>A request: failed, or answered with an error status. Upstream's <c>{ type: 'network' }</c>.</summary>
     /// <param name="Method">The request's method.</param>

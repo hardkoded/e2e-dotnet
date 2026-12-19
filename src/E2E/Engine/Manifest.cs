@@ -32,6 +32,14 @@ public sealed record EngineSessionSpec
     /// </summary>
     public Func<string, OperationContext, Task>? OpenLink { get; init; }
 
+    /// <summary>
+    /// Opens <see cref="EngineNavigateOptions.Url"/> as the test wrote it and takes the engine-specific
+    /// <see cref="EngineNavigateOptions.Options"/> of <c>Screen.NavigateAsync(url, options)</c>. When set it replaces <see cref="Open"/> and
+    /// <see cref="OpenLink"/> as the engine's navigate; without it, <c>Options</c> is refused with <c>INVALID_ARGUMENT</c>, since the
+    /// engine takes none. Upstream's <c>navigate</c> of the session handle.
+    /// </summary>
+    public Func<EngineNavigateOptions, OperationContext, Task>? Navigate { get; init; }
+
     public Func<OperationContext, Task>? Back { get; init; }
 
     public Func<ViewportSize, OperationContext, Task>? Resize { get; init; }
@@ -155,6 +163,12 @@ public sealed record EngineSpec
 
     /// <summary>Whether the tap actions accept modifier keys; only with <see cref="Perform"/>.</summary>
     public bool? TapModifiers { get; init; }
+
+    /// <summary>Whether the handle reports the app's console as <c>console</c> events, which <c>app.Logs</c> reads.</summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>Whether the handle reports each error the app did not catch as a <c>pageError</c> event, which <c>app.Errors</c> reads.</summary>
+    public bool? Errors { get; init; }
 
     /// <summary>
     /// <see cref="Prepare"/> binds the target to the device <c>EnginePrepareInfo.Device</c> names, for <c>e2e run --device</c>, over the device
@@ -287,6 +301,12 @@ public sealed class EngineHandle
     /// <summary>Whether the tap actions take modifier keys; null when the spec does not declare it.</summary>
     public bool? TapModifiers => Spec.TapModifiers == true ? true : null;
 
+    /// <summary>Whether the handle reports the app's console; null when the spec does not declare it.</summary>
+    public bool? Logs => Spec.Logs == true ? true : null;
+
+    /// <summary>Whether the handle reports the errors the app did not catch; null when the spec does not declare it.</summary>
+    public bool? Errors => Spec.Errors == true ? true : null;
+
     /// <summary>The pointer action kinds <see cref="PerformAt"/> honors, or null without the pointer capability.</summary>
     public IReadOnlyList<string>? PointerActions => Spec.PointerActions;
 
@@ -383,6 +403,8 @@ public sealed class EngineHandle
         Add(ref flags, session?.CloseTab is not null, EngineCapabilities.CloseTab);
         Add(ref flags, session?.OpenLink is not null, EngineCapabilities.OpenLink);
         Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
+        Add(ref flags, Logs == true, EngineCapabilities.Logs);
+        Add(ref flags, Errors == true, EngineCapabilities.Errors);
         return flags;
     }
 

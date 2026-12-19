@@ -38,6 +38,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AnthropicModelOptions](/api/E2E/AnthropicModelOptions/) |  |
 | [App](/api/E2E/App/) | Opens and resets the app under test. A relative URL is resolved against BaseUrl; no URL opens the base URL. |
 | [AppConfig](/api/E2E/AppConfig/) |  |
+| [AppError](/api/E2E/AppError/) | One error nothing in the app caught, secrets redacted (upstream's AppError). |
 | [AppOpenOptions](/api/E2E/AppOpenOptions/) | What OpenAsync opens the app with (upstream's AppOpenOptions). |
 | [AppScreenshotOptions](/api/E2E/AppScreenshotOptions/) | The part of the screen Screen.ScreenshotAsync takes. Upstream's AppScreenshotOptions. |
 | [AssertOptions](/api/E2E/AssertOptions/) | agent.assert: one judgment and one repair round within Timeout, or opt-in bounded viewport exploration (Explore). |
@@ -131,6 +132,9 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [LocatorExpect](/api/E2E/LocatorExpect/) | Matchers that retry until they pass or the assertion timeout elapses. Each takes an optional timeout that replaces the assertion timeout for that call. |
 | [LocatorExpression](/api/E2E/LocatorExpression/) | A locator expression. Query kinds (role, text, label, testid, placeholder, displayValue) search the descendants of Parent when it is set. filter and index narrow Source. union matches either Left or Right, each node once, in document order. custom is the open node an engine defines for what the shared vocabulary has no word for: a platform selector, a query inside a nested document or a WebView. Core passes it to the engine untouched and walks its Source and Parent (upstream's scope) for descriptions and absence checks. |
 | [LocatorWaitForOptions](/api/E2E/LocatorWaitForOptions/) | Options for WaitForAsync. |
+| [LogEntry](/api/E2E/LogEntry/) | One entry the app wrote to its console, secrets redacted (upstream's LogEntry). |
+| [LogLocation](/api/E2E/LogLocation/) | Where in the app's code a console entry came from (upstream's LogLocation, types.ts). |
+| [LogStream&lt;T&gt;](/api/E2E/LogStream-1/) | What an attempt kept of the app's console or its errors, oldest first (upstream's LogStream). It keeps 500 errors, 500 console errors and warnings, and 500 other console entries, each dropping its oldest past the cap, so chatter never pushes an error out. Each test, retry, and context starts with none. |
 | [LongPressOptions](/api/E2E/LongPressOptions/) | Options for LongPressAsync. |
 | [ModelCallUsage](/api/E2E/ModelCallUsage/) |  |
 | [ModelImage](/api/E2E/ModelImage/) | An image a model reads: the encoded bytes of a screenshot, already sized for the model. |
@@ -196,12 +200,12 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ServiceStartContext](/api/E2E/ServiceStartContext/) | Context passed to a service's Start function (upstream's ServiceStartContext, types/services.ts). |
 | [ServiceValues](/api/E2E/ServiceValues/) | The values the configured services yielded, keyed by name (upstream's ServiceValues, types/services.ts): what the services fixture holds and what an app.command.env function receives. A service the config sets to nothing has no entry. |
 | [SessionEvent](/api/E2E/SessionEvent/) | What happened outside operations, on a host or any session of it, as OnEvent hears it. Upstream's SessionEvent (engine/session.ts), the engine events other than a download or a snapshot: SessionEvent.Notice, SessionEvent.Console, SessionEvent.PageError, SessionEvent.Network, SessionEvent.System, SessionEvent.Navigation, and SessionEvent.Failure. |
-| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text }. |
+| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text, location?, traceOnly? }. |
 | [SessionEvent.Failure](/api/E2E/SessionEvent.Failure/) | A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's { type: 'error', error }. |
 | [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/) | Where the app went on its own, as one line: navigated to /login. Upstream's { type: 'navigation', line }. |
 | [SessionEvent.Network](/api/E2E/SessionEvent.Network/) | A request that failed, or was answered with an error status. Upstream's { type: 'network', method, url, status?, error? }. |
 | [SessionEvent.Notice](/api/E2E/SessionEvent.Notice/) | Progress such as provisioning, downloads, and device leases. Upstream's { type: 'notice', message }. |
-| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text }. |
+| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, traceOnly? }. |
 | [SessionEvent.System](/api/E2E/SessionEvent.System/) | The system the app runs on: a crash, an OS log. Upstream's { type: 'system', level, text }. |
 | [SkipException](/api/E2E/SkipException/) | Thrown by Skip when a test stops early and is reported skipped. |
 | [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/) | The browser matchers of BrowserExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does. |
@@ -279,7 +283,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | --- | --- |
 | [ActionName](/api/E2E/ActionName/) | The name ActionEvent reports a committed action under (upstream's ActionName). A clear reads Type. |
 | [ActionSource](/api/E2E/ActionSource/) | Who chose an action an ActionEvent reports. |
-| [AppLogLevel](/api/E2E/AppLogLevel/) | How bad a line the app logged was. |
+| [AppLogLevel](/api/E2E/AppLogLevel/) | How bad a line the app logged was (upstream's LogLevel). |
 | [AppLogSource](/api/E2E/AppLogSource/) | Where a line the app logged came from (upstream's AppLogSource). |
 | [AppPermissionState](/api/E2E/AppPermissionState/) | What a permission is set to before a launch (upstream's AppPermissionState): held, refused, or not asked for yet, so the OS asks again. |
 | [CacheMode](/api/E2E/CacheMode/) | How the replay cache is used. |

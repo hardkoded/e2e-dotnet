@@ -7,13 +7,13 @@ using E2E.Engine;
 namespace E2E.Tests.ScrollTo;
 
 /// <summary>
-/// Upstream's <c>describe('scrollTo through the engine')</c> (<c>packages/web/tests/integration/scroll-to.test.ts</c>): the reason an endless feed
+/// Upstream's <c>describe('scrolling through the engine')</c> (<c>packages/web/tests/integration/scroll-to.test.ts</c>): the reason an endless feed
 /// ran out of budget survives the engine's classification, on the screen and the locator form. The screen form is the port's
 /// <see cref="IEngineSession.ScrollToAsync(ScrollEdge, OperationContext, CancellationToken)"/>, which stands for upstream's
 /// <c>perform(root.ref, scrollTo)</c>: the port's engine has no node for the observation root.
 /// </summary>
 [Collection(BrowserCollection.Name)]
-public sealed class ScrollToThroughTheEngineTests
+public sealed class ScrollingThroughTheEngineTests
 {
     private static readonly string Endless = $$"""
         <!doctype html><div data-testid="feed">{{ScrollToPage.Rows}}</div>

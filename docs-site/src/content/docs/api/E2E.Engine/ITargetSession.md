@@ -162,6 +162,36 @@ The pointer action kinds the engine declared for `performAt`; empty without the 
 
 **Value:** [IReadOnlySet&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1)
 
+<a id="E2E_Engine_ITargetSession_ReportsErrors_"></a>
+<a id="E2E_Engine_ITargetSession_ReportsErrors"></a>
+
+### ReportsErrors
+
+
+```csharp
+bool ReportsErrors { get; }
+```
+
+
+Whether the handle declared `Errors`, so `app.Errors` reads what it reports. Upstream's `reportsErrors`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_ITargetSession_ReportsLogs_"></a>
+<a id="E2E_Engine_ITargetSession_ReportsLogs"></a>
+
+### ReportsLogs
+
+
+```csharp
+bool ReportsLogs { get; }
+```
+
+
+Whether the handle declared `Logs`, so `app.Logs` reads what it reports. Upstream's `reportsLogs`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_ITargetSession_RestoreState_"></a>
 <a id="E2E_Engine_ITargetSession_RestoreState"></a>
 

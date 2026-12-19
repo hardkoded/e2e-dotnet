@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using static E2E.Mobile.Tests.RawNodes;
 using static E2E.Mobile.Tests.Screens;
 
@@ -1636,6 +1637,13 @@ public sealed class ContextAppsAndSettingsTests
             await LabelOf(() => device.OpenLinkAsync("https://user:pw@app.example.com/magic?token=s3cret#frag"))
         );
         Assert.Equal("<link>", await LabelOf(() => device.OpenLinkAsync("verify?token=s3cret"), "INVALID_ARGUMENT"));
+        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("myapp://orders/42?ref=mail"));
+        Assert.Equal(
+            "https://app.example.com/magic",
+            Urls.NavigationLabel("https://user:pw@app.example.com/magic?token=s3cret#frag")
+        );
+        Assert.Equal("myapp://verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
+        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("/example-credential@orders/42", "myapp://"));
         // Clipboard text is often a code or token the test copied, never a configured secret the ledger would redact.
         Assert.Equal("6 chars", await LabelOf(() => device.SetClipboardAsync("482913")));
     }

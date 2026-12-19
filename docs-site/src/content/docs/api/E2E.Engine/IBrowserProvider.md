@@ -23,9 +23,12 @@ A source of hosted browsers: the seam a hosted browser service plugs into (upstr
 [Worker](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Worker) scope `AcquireAsync` is called once per worker slot, for every
 slot at once, in the runner; a worker whose browser drops calls it again, from its own process, for a replacement.
 In [Attempt](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Attempt) scope every attempt start calls it from the worker. `ReleaseAsync`
-is called exactly once per lease, by the process that acquired it, also after an acquire of another slot failed; a worker
-that dies first never calls it, and `SweepAsync` releases what it left. A provider must not rely on
-runner-process state to serve a request from a worker. Nothing here knows any vendor.
+is called exactly once per lease, by the process that acquired it, also after an acquire of another slot failed, for a lease
+that arrived after its request was cancelled, and for one with an id the engine refuses; a worker that dies first never
+calls it, and `SweepAsync` releases what it left. A provider must not rely on runner-process state to serve a
+request from a worker. Nothing here knows any vendor. The token `AcquireAsync` takes cancels on interrupt,
+when the worker or handle that needs the browser is cancelled or exceeds its budget, and when another worker slot of
+the same run fails to lease.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/BrowserProvider.cs)
 

@@ -43,8 +43,14 @@ public sealed record EnginePointerActions
     public required IReadOnlyList<string> Kinds { get; init; }
 }
 
-/// <summary>Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it.</summary>
-public sealed record EngineNavigateOptions(string Url);
+/// <summary>
+/// Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it, and the engine-specific options of
+/// <c>Screen.NavigateAsync(url, options)</c>. <see cref="Options"/> is the options object a test passed (core reads
+/// <see cref="ActionOptions.Timeout"/> from it); null when the call passed none or only a timeout.
+/// </summary>
+/// <param name="Url">The path or URL to open.</param>
+/// <param name="Options">The test's options object when it carries engine-specific members; the engine validates it and rejects a member it does not take.</param>
+public sealed record EngineNavigateOptions(string Url, object? Options = null);
 
 /// <summary>Upstream's <c>EngineTypeOptions</c>.</summary>
 public sealed record EngineTypeOptions(string Text)
@@ -153,6 +159,18 @@ public sealed record EngineSessionHandle
 
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
+
+    /// <summary>
+    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <c>app.Logs</c>. Without it
+    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>
+    /// The handle reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <c>app.Errors</c>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Errors { get; init; }
 
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }

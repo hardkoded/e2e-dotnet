@@ -43,6 +43,7 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
 /// <param name="ReadyUrl">Readiness probe for <paramref name="Command"/>; set whenever the command is.</param>
 /// <param name="BasicAuth">The target's <c>app.basicAuth</c>, as declared: a plain password the config registers as a secret, or a <c>Secrets.Get</c> handle.</param>
+/// <param name="UnreachableHint">The hint an <c>APP_UNREACHABLE</c> error words, from <paramref name="Command"/> (<c>unreachableHint</c>); null when the target has neither a base nor a command.</param>
 internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
     PortRequest? PortRequest,
@@ -59,7 +60,8 @@ internal sealed record ResolvedApp(
     CommandConfig? Command,
     string? ReadyUrl,
     EngineBasicAuth? BasicAuth,
-    string? AppIdentity = null
+    string? AppIdentity = null,
+    string? UnreachableHint = null
 );
 
 /// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved on the port the run assigned when <c>app.url</c> asked for a free one.</summary>
@@ -566,6 +568,8 @@ internal static partial class TargetApps
         }
 
         var hostname = baseUrl is null || file ? null : new Uri(baseUrl.Href).Host;
+        // A target that has neither a base URL nor a command has no app to open, so no hint; upstream's unreachableHint is set when the target has a base or a command.
+        var unreachableHint = command is not null || baseUrl is not null ? UnreachableHint(command) : null;
         return new ResolvedApp(
             baseUrl,
             portRequest,
@@ -588,8 +592,25 @@ internal static partial class TargetApps
             command,
             command is null ? null : readyUrl,
             basicAuth,
-            appIdentity
+            appIdentity,
+            unreachableHint
         );
+    }
+
+    /// <summary>A reused process may have no output in the command log. Upstream's <c>unreachableHint</c>: the hint an <c>APP_UNREACHABLE</c> error words, which the target's app command decides (a target with a base but no command gets the no-command hint).</summary>
+    internal static string UnreachableHint(CommandConfig? command)
+    {
+        if (command is null)
+        {
+            return "start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it";
+        }
+
+        if (command.ReuseExisting == true)
+        {
+            return "check that the process serving the target's app.url still runs. With reuseExisting the runner may use a process it did not start, and app.command.log captures only a command the runner started";
+        }
+
+        return "check the target's app.command output and app.url. Set app.command.log if output is not captured";
     }
 
     /// <summary>

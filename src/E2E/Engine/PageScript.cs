@@ -702,6 +702,15 @@ internal static class PageScript
         () => globalThis.__pwClock?.controller.now()
         """;
 
+    // Runs in a frame: clears a fixed time on the page clock without moving it, so pauseAt at a later time advances it
+    // (Playwright 1.65's in-page clock keeps isFixedTime across pauseAt; upstream's in-page clock clears it, e2e-inc/e2e#3286).
+    public const string ClearClockFixedTime = """
+        () => {
+          const controller = globalThis.__pwClock?.controller;
+          if (controller !== undefined) controller.setSystemTime(controller.now());
+        }
+        """;
+
     // The ref an iframe element carries, so the host can hang that frame's
     // observation under the iframe node.
     public const string RefOf = """

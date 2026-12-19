@@ -436,7 +436,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.CloseTab
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.Upload
-        | EngineCapabilities.State;
+        | EngineCapabilities.State
+        | EngineCapabilities.Logs
+        | EngineCapabilities.Errors;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
@@ -920,7 +922,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             target = await connect.CdpEndpoint(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or EngineException))
+        catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
@@ -4375,6 +4377,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 Url = response.Url,
                 Status = response.Status,
+                StatusText = response.StatusText,
                 Headers = response.Headers,
                 Request = RequestView(response.Request),
                 Body = AsText(read.Task),
@@ -5003,11 +5006,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var setup = _documentSetup;
-                    var clock = RequireContext().Clock;
+                    var context = RequireContext();
                     _clockState.Used = true;
                     try
                     {
-                        await budget.WithinAsync(WebClock.ApplyClockCallAsync(clock, call)).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(WebClock.ApplyClockCallAsync(context, call, cancellationToken))
+                            .ConfigureAwait(false);
                     }
                     finally
                     {
@@ -6388,7 +6393,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
                 else
                 {
-                    await WebClock.ApplyClockCallAsync(context.Clock, setup.Clock!.Value).ConfigureAwait(false);
+                    await WebClock
+                        .ApplyClockCallAsync(context, setup.Clock!.Value, CancellationToken.None)
+                        .ConfigureAwait(false);
                 }
             }
 
@@ -7623,6 +7630,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Url = response.Url,
                     Status = response.Status,
+                    StatusText = response.StatusText,
                     Headers = response.Headers.ToDictionary(
                         pair => pair.Key.ToLowerInvariant(),
                         pair => pair.Value,

@@ -226,7 +226,12 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         };
         var (model, _, observed) = ObserveUntilForced(() => observe++);
 
-        await FallbackRun.ActAsync(new FallbackSetup { EngineHandle = engine.Handle, Model = model });
+        // Upstream's runStep has no step deadline. FallbackRun.ActAsync defaults to 1.5 s, which a loaded machine spends on the 900-row
+        // listing before the thirteenth observe, so this test gives the step the room the session's test timeout leaves.
+        await FallbackRun.ActAsync(
+            new FallbackSetup { EngineHandle = engine.Handle, Model = model },
+            TimeSpan.FromSeconds(45)
+        );
 
         // The third observe saw the listing come back, so ten unchanged looks are counted from the fourth: thirteen in all.
         Assert.Equal(13, observed());

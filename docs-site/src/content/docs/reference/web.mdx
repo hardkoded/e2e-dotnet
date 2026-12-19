@@ -159,6 +159,20 @@ public class BrowserLease
 
 For an authenticated CDP connection, implement `CdpHeadersAsync(lease, request, ct)` and read credentials from `request.Env` in the worker. Headers never travel in lease JSON and do not become page request headers.
 
+`ReleaseAsync` also runs for a lease nothing ends up using:
+
+- A lease with an `Id` but no usable `CdpEndpoint` or `ReconnectEndpoint` is refused with `ENGINE_FAILURE` and released.
+- A lease that arrives after its request was cancelled is released with 30 seconds of its own, on a token separate from the cancelled request's. If that release fails, the `CANCELLED` error and a progress line name the lease.
+- When one worker slot's `AcquireAsync` fails or the run is cancelled, the leases the other slots hold are released at once. A slot still waiting on `AcquireAsync` has its `CancellationToken` cancelled and gets 30 seconds: a lease it returns in that time is released before the run fails, and the error counts the requests left unanswered.
+
+An error thrown from `AcquireAsync` is reported with one of these codes, whether the lease was for a worker slot, a replacement, or an attempt:
+
+| `AcquireAsync` throws | Code |
+| --- | --- |
+| Anything, once its request was cancelled | `CANCELLED` |
+| A `ConfigurationException`, such as `INVALID_CONFIG` for a missing API key | The error's own code |
+| Any other error, an `EngineException` included | `ENGINE_FAILURE` |
+
 `BrowserProviderScope.Worker`, the default, leases one browser per worker slot when the run starts, all slots at once, and each worker attaches to its own for every attempt it runs. A runner calls `WebEngine.PrepareAsync` once per target before any worker starts, `Init` in each worker, and `FinishAsync` after the last worker ended. Every lease granted is held, so a slot that fails to lease ends the run before any test and the leases that succeeded are released first, within 30 seconds; the error names each lease that could not be released. `FinishAsync` stops waiting for the releases once its cleanup budget ends, and the error names each lease still pending; it then skips the sweep, which is only a backstop. When a worker's browser drops, the worker leases a replacement itself at its next attempt and releases it when the worker is disposed (`DisposeAsync`); the dead lease stays with the runner, which releases it in `FinishAsync`. A worker that dies cannot release what it acquired. Implement `SweepAsync` to have `FinishAsync` release those too: it runs once per target after the leases the runner holds were released, finds every lease tagged with the run id and the target at the service, releases it, and returns the ids, which are logged. A sweep that fails is logged and fails nothing.
 
 `BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), and no `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.
@@ -290,6 +304,17 @@ Add the `E2E.Kernel` package, set `Browser = new KernelProvider()` with `Viewpor
 Add the `E2E.TestMu` package, set `Browser = new TestMuBrowsers()` with `Viewport = null`, and set `LT_USERNAME` and `LT_ACCESS_KEY` (or `TESTMU_USERNAME` and `TESTMU_ACCESS_KEY`). `TestMuBrowsersOptions` sets `BrowserName` (a Chromium browser), `BrowserVersion`, `Platform` (default `Windows 11`), `Build`, `Video`, `Network`, `Console`, `TunnelName`, `GeoLocation`, and `Capabilities`. A `Capabilities` entry named `LT:Options`, `browserName`, `user`, `accessKey`, or `name` throws `ConfigurationException`. The engine connects with Playwright's own protocol (`BrowserLease.Protocol` is `Playwright`), not CDP, and the dashboard shows the sessions without a Passed or Failed mark.
 
 None of these calls was checked against a live account.
+
+## Console logs and errors
+
+`WebEngine` declares `EngineCapabilities.Logs` and `Errors`: it collects console messages and uncaught errors from every tab, frame, and worker of the context, and `App.Logs` and `App.Errors` read them (see [App logs and errors](/reference/context/#app-logs-and-errors)). A service worker's uncaught errors are not collected.
+
+- Console methods map to log levels: `console.error()` and `console.assert()` produce `AppLogLevel.Error`, `console.warn()` produces `Warning`, `console.debug()`, `console.trace()`, and Chrome's verbose messages produce `Debug`, and every other method produces `Info`.
+- The engine skips the browser's own `Failed to load resource:` message for a failed request, because the trace already records the request. It keeps an app's own `console.error('Failed to load resource: ...')` call, which has an argument.
+- It keeps the other messages the browser makes, such as Chrome's deprecation and Content Security Policy notices.
+- A `LogEntry.Location` holds the URL and the 1-based line and column of the call.
+- When code throws a value that is not an `Error`, such as a string, `AppError.Message` holds its whole text, and `Name` and `Stack` are empty. Playwright splits such a text at its first colon and drops the character after it (`'token:hunter2'` reads as `token` and `unter2`), so in Chromium the engine reads the value itself from the page through a CDP session and waits up to a second for it. A value that never arrives, as one a frame in another process throws, is reported as Playwright split it.
+- `console` events that `LaunchOptions.OnEvent` hears now carry the location in `SessionEvent.Console.Location`, not at the end of `Text`, and include `console.debug()` and `console.trace()` messages with the `Debug` level, so a handler that switches over every `AppLogLevel` needs a case for it.
 
 ## Inert content
 
