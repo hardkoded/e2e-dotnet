@@ -71,7 +71,6 @@ export default defineConfig({
                         { label: "Windows", slug: "get-started/windows" },
                         { label: "macOS", slug: "get-started/macos" },
                         { label: "Electron", slug: "get-started/electron" },
-                        { label: "WebDriver BiDi", slug: "get-started/bidi" },
                     ],
                 },
                 {

@@ -8,14 +8,6 @@
     "slug": "api/E2E"
   },
   {
-    "label": "E2E.Bidi",
-    "slug": "api/E2E.Bidi"
-  },
-  {
-    "label": "E2E.Bidi.Install",
-    "slug": "api/E2E.Bidi.Install"
-  },
-  {
     "label": "E2E.Decision",
     "slug": "api/E2E.Decision"
   },

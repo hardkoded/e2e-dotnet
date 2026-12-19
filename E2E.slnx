@@ -5,7 +5,6 @@
     <Project Path="apps/WebBenchmark/WebBenchmark.csproj" />
     <Project Path="apps/WinAppBenchmark.E2ETests/WinAppBenchmark.E2ETests.csproj" />
     <Project Path="apps/DesktopTestbed.E2ETests/DesktopTestbed.E2ETests.csproj" />
-    <Project Path="apps/BidiTestbed/BidiTestbed.E2ETests.csproj" />
     <Project Path="apps/ElectronTestbed/ElectronTestbed.E2ETests.csproj" />
     <Project Path="apps/DesktopTestbed.MenuBar.E2ETests/DesktopTestbed.MenuBar.E2ETests.csproj" />
     <Project Path="apps/DesktopTestbed.SwiftUI.E2ETests/DesktopTestbed.SwiftUI.E2ETests.csproj" />
@@ -24,10 +23,6 @@
     <Project Path="src/E2E.Acp/E2E.Acp.csproj" />
     <Project Path="src/E2E.Acp.McpStdioRelay/E2E.Acp.McpStdioRelay.csproj" />
     <Project Path="src/E2E.BrowserStack/E2E.BrowserStack.csproj" />
-    <Project Path="src/E2E.Bidi/E2E.Bidi.csproj" />
-    <Project Path="src/E2E.Bidi.NUnit/E2E.Bidi.NUnit.csproj" />
-    <Project Path="src/E2E.Bidi.TUnit/E2E.Bidi.TUnit.csproj" />
-    <Project Path="src/E2E.Bidi.XUnit.V3/E2E.Bidi.XUnit.V3.csproj" />
     <Project Path="src/E2E.Cli/E2E.Cli.csproj" />
     <Project Path="src/E2E.Decision/E2E.Decision.csproj" />
     <Project Path="src/E2E.Desktop.NUnit/E2E.Desktop.NUnit.csproj" />
@@ -65,7 +60,6 @@
     <Project Path="tests/E2E.Acp.Tests.Agent/E2E.Acp.Tests.Agent.csproj" />
     <Project Path="tests/E2E.Acp.Tests/E2E.Acp.Tests.csproj" />
     <Project Path="tests/E2E.Agent.Tests/E2E.Agent.Tests.csproj" />
-    <Project Path="tests/E2E.Bidi.Tests/E2E.Bidi.Tests.csproj" />
     <Project Path="tests/E2E.BrowserStack.Tests/E2E.BrowserStack.Tests.csproj" />
     <Project Path="tests/E2E.Cli.Tests/E2E.Cli.Tests.csproj" />
     <Project Path="tests/E2E.Decision.Tests/E2E.Decision.Tests.csproj" />

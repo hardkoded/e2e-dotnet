@@ -97,7 +97,7 @@ public class WindowScreen : Screen
         (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true;
 
     /// <summary>
-    /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: bidi and Electron bring
+    /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: Electron brings
     /// it there.
     /// </summary>
     public Task ActivateAsync(CancellationToken cancellationToken = default) =>

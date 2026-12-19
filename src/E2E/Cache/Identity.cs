@@ -198,7 +198,7 @@ internal static class Identity
     };
 
     /// <summary>
-    /// What differs between the context an entry was recorded under and this run's: <c>the engine (web -> bidi)</c>, <c>the app's
+    /// What differs between the context an entry was recorded under and this run's: <c>the engine (web -> mobile)</c>, <c>the app's
     /// identity ...</c>. Empty when nothing differs or the entry recorded no context.
     /// </summary>
     public static IReadOnlyList<string> KeyContextChanges(TraceKeyContext? recorded, TraceKeyContext now)
