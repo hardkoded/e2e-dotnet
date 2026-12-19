@@ -727,11 +727,18 @@ internal sealed partial class ListReporter
             Failure = own?.Failure,
             ScreenPath = own is null ? null : ScreenPathOf(own.Failure, last.Attempt?.Artifacts),
             AppLog = AppLogSummaryOf(own?.AppLog ?? []),
+            // The member's own and the shared session's, never another member's.
             CleanupErrors =
             [
-                .. group
-                    .Attempts.Where(attempt => attempt.Cleanup == AttemptCleanup.Failed)
-                    .SelectMany(attempt => attempt.SecondaryErrors.Where(secondary => secondary.Phase == "cleanup")),
+                .. ReportRecords.CleanupErrorsOf(
+                    runs.Select(run =>
+                        (
+                            run.Attempt.Cleanup,
+                            (IReadOnlyList<ReportError>)
+                                [.. run.Member?.SecondaryErrors ?? [], .. run.Attempt.SecondaryErrors]
+                        )
+                    )
+                ),
             ],
             SkipReason = neverRan ? null : own!.Skip?.Reason,
             Replays = ListSteps.ReplayNotices(steps.Select(each => (IReadOnlyList<StepRecord>)[.. each]), configured),

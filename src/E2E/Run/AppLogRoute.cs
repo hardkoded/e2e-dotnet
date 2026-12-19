@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E;
@@ -114,21 +115,46 @@ internal sealed class AppLogRoute
 
     /// <summary>
     /// <paramref name="entry"/> with each text field cut by <see cref="CutField"/>, so a held entry is no larger than the one <c>app.Logs</c>
-    /// keeps (upstream's <c>cutEntry</c>).
+    /// keeps, and the fields it cut in <see cref="AppLogEntry.Cut"/> (upstream's <c>cutEntry</c>). It arrives redacted, and a field is cut after
+    /// that: a secret cut first would leave its head behind.
     /// </summary>
-    private static AppLogEntry CutEntry(AppLogEntry entry) =>
-        entry with
+    private static AppLogEntry CutEntry(AppLogEntry entry)
+    {
+        List<AppLogField> cut = [];
+        string CutText(AppLogField field, string text)
         {
-            Text = CutField(entry.Text),
-            Location = entry.Location is null ? null : entry.Location with { Url = CutField(entry.Location.Url) },
+            var result = CutField(text);
+            if (!string.Equals(result, text, StringComparison.Ordinal))
+            {
+                cut.Add(field);
+            }
+
+            return result;
+        }
+
+        return entry with
+        {
+            Text = CutText(AppLogField.Text, entry.Text),
+            Location = entry.Location is null
+                ? null
+                : entry.Location with
+                {
+                    Url = CutText(AppLogField.Url, entry.Location.Url),
+                },
             Error = entry.Error is null
                 ? null
                 : new ErrorParts(
-                    CutField(entry.Error.Name),
-                    CutField(entry.Error.Message),
-                    CutField(entry.Error.Stack)
+                    CutText(AppLogField.Name, entry.Error.Name),
+                    CutText(AppLogField.Message, entry.Error.Message),
+                    CutText(AppLogField.Stack, entry.Error.Stack)
                 ),
+            Cut = cut.Count == 0 ? null : cut,
         };
+    }
+
+    /// <summary>The marker <see cref="CutField"/> ends a cut field with, as found at the end of a text (upstream's <c>CUT_MARKER</c>).</summary>
+    internal static Regex CutMarker { get; } =
+        new(@"…\[cut: \d+ more characters\]\z", RegexOptions.None, TimeSpan.FromSeconds(1));
 
     /// <summary>
     /// <paramref name="text"/> cut to at most <see cref="MaxAppLogFieldChars"/> with a marker saying how much it left out, never inside a
@@ -161,6 +187,13 @@ internal sealed class AppLogRoute
     /// or the whole header, with no name, when the secret took the name's end or the <c>: </c> after it.
     /// </summary>
     internal static T RedactErrorParts<T>(T error, Func<string, string> redact)
+        where T : class => RedactErrorParts(error, (text, _) => redact(text));
+
+    /// <summary>
+    /// <see cref="RedactErrorParts{T}(T, Func{string, string})"/> with <paramref name="redact"/> told which part it redacts, so a caller can
+    /// redact each by its own rule.
+    /// </summary>
+    internal static T RedactErrorParts<T>(T error, Func<string, ErrorPart, string> redact)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(error);
@@ -171,13 +204,13 @@ internal sealed class AppLogRoute
             AppError app => (app.Name, app.Message, app.Stack),
             _ => throw new ArgumentException("Not an error's parts.", nameof(error)),
         };
-        var redactedName = redact(name);
-        var redactedMessage = redact(message);
-        var redactedStack = redact(stack);
+        var redactedName = redact(name, ErrorPart.Name);
+        var redactedMessage = redact(message, ErrorPart.Message);
+        var redactedStack = redact(stack, ErrorPart.Stack);
         (string, string) result = (redactedName, redactedMessage);
         if (name.Length > 0 && message.Length > 0)
         {
-            var header = redact($"{name}: {message}");
+            var header = redact($"{name}: {message}", ErrorPart.Header);
             if (header != $"{redactedName}: {redactedMessage}")
             {
                 result = header.StartsWith($"{redactedName}: ", StringComparison.Ordinal)
@@ -409,4 +442,13 @@ internal sealed class AppLogRoute
             // Dropped.
         }
     }
+}
+
+/// <summary>The part of an error a redaction is told it redacts: its name, message, stack, or the <c>name: message</c> header.</summary>
+internal enum ErrorPart
+{
+    Name,
+    Message,
+    Stack,
+    Header,
 }

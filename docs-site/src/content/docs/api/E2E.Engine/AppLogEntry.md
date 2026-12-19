@@ -31,13 +31,13 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 ## Constructors
 
 <a id="E2E_Engine_AppLogEntry__ctor_"></a>
-<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_E2E_LogLocation_E2E_Engine_ErrorParts_System_Boolean_"></a>
+<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_E2E_LogLocation_E2E_Engine_ErrorParts_System_Boolean_System_Collections_Generic_IReadOnlyList_E2E_Engine_AppLogField__"></a>
 
-### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?, LogLocation?, ErrorParts?, bool)
+### `AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?, LogLocation?, ErrorParts?, bool, IReadOnlyList<AppLogField>?)`
 
 
 ```csharp
-public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null, LogLocation? Location = null, ErrorParts? Error = null, bool TraceOnly = false)
+public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null, LogLocation? Location = null, ErrorParts? Error = null, bool TraceOnly = false, IReadOnlyList<AppLogField>? Cut = null)
 ```
 
 
@@ -55,8 +55,24 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 | `Location` | [LogLocation](/api/E2E/LogLocation/) | Where in the app's code a [Console](/api/E2E/AppLogSource/#E2E_AppLogSource_Console) entry came from. |
 | `Error` | [ErrorParts](/api/E2E.Engine/ErrorParts/) | The parts of an [Error](/api/E2E/AppLogSource/#E2E_AppLogSource_Error) entry, which [Errors](/api/E2E/App/#E2E_App_Errors) returns. |
 | `TraceOnly` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | For the trace page alone: [Logs](/api/E2E/App/#E2E_App_Logs) and [Errors](/api/E2E/App/#E2E_App_Errors) never hold it. |
+| `Cut` | [IReadOnlyList&lt;AppLogField&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The fields the session's app log route cut at their limit. The app's text can end in what looks like a cut marker, so only this says a field was cut. |
 
 ## Properties
+
+<a id="E2E_Engine_AppLogEntry_Cut_"></a>
+<a id="E2E_Engine_AppLogEntry_Cut"></a>
+
+### Cut
+
+
+```csharp
+public IReadOnlyList<AppLogField>? Cut { get; init; }
+```
+
+
+The fields the session's app log route cut at their limit. The app's text can end in what looks like a cut marker, so only this says a field was cut.
+
+**Value:** [IReadOnlyList&lt;AppLogField&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Engine_AppLogEntry_Error_"></a>
 <a id="E2E_Engine_AppLogEntry_Error"></a>

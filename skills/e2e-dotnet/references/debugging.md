@@ -102,7 +102,11 @@ mean a race), what the app logged, where the page went, the cache's decision
 for an agent step, and how the screen changed (`unchanged` after an action
 means no visible effect). Then `## App log`, `## Agent turns of step N`, and
 `## Screen at failure` (also `attempt-<n>/screen-at-failure.txt`). Text from the
-app is shown as code or escaped, and secrets are redacted. Add `.e2e/results/`
+app is shown as code or escaped, and secrets are redacted. A kept attempt also
+writes every console entry and uncaught error the app produced, redacted, as one
+JSON object per line in `attempt-<n>/logs/default.jsonl`, and
+`logs/<name>.jsonl` for each context the test made; the `## App log` section
+links them, and the report lists each as a `log` artifact. Add `.e2e/results/`
 to `.gitignore`.
 
 Full reference: docs/features/debugging.md.

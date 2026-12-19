@@ -232,7 +232,7 @@ A failed test opens the session with its failure: the failing line with the code
 - **Teardown.** Tear-down hooks run at `close_session`, or when the session closes on its own. Their failures show as `Cleanup` lines.
 - **Rerun.** Build the test project, `close_session`, then `open_session {test}` again. The assembly loads again on every `open_session`, so a rebuilt test runs as it is now.
 - **Replay cache.** The test reads and writes the cache as a run's first attempt. A failure evicts the entries no check confirmed.
-- **Not part of it.** No test result, report, or trace page.
+- **Not part of it.** No test result, report, trace page, or [app log file](/reference/config/#app-log-files).
 - **Several sessions.** Test code in two sessions takes turns: a second `open_session {test}` waits for the one before it.
 
 | Throws | When |

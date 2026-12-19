@@ -27,6 +27,9 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The test's own <c>video</c> option (<c>TestOptions.video</c>), in place of the config's.</summary>
     public RecordingMode? Video { get; init; }
 
+    /// <summary>The test's own <c>trace</c> option (<c>TestOptions.trace</c>), in place of the config's.</summary>
+    public RecordingMode? Trace { get; init; }
+
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
 
@@ -1416,6 +1419,9 @@ internal static partial class Runner
         /// <summary>The shared session of the serial group attempt this fixture runs a member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>).</summary>
         public SharedSerialSession? SharedSession { get; init; }
 
+        /// <summary>The member's id in the report, which its artifact ids are minted from.</summary>
+        public string? MemberId { get; init; }
+
         /// <summary>The video the group attempt planned for the session this fixture launches as the group's.</summary>
         public VideoRecording? PlannedVideo { get; init; }
 
@@ -1435,15 +1441,17 @@ internal static partial class Runner
 
         internal override SharedSerialSession? Shared => SharedSession;
 
+        internal override string? SerialMemberId => MemberId;
+
         internal override VideoRecording? GivenVideo => PlannedVideo;
 
         internal override IReadOnlyList<string>? ArtifactDirSegments => GroupSegments;
 
         protected override ResolvedRecording Trace =>
             // The plan already holds the attempt's decision (`PairRecordings` of the group's attempt): the launching session takes the screens whenever it says traced, on any attempt.
-            InGroup
-                ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
-                : base.Trace;
+            Launcher ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
+            : registered.Trace is { } mode ? new ResolvedRecording(mode, RecordingSource.Test)
+            : base.Trace;
 
         protected override E2EConfig Config => config;
 

@@ -43,6 +43,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         IReadOnlyList<string>? videoLinks = null,
         bool fills = false,
         bool locate = false,
+        bool logs = false,
+        bool errors = false,
         string platform = "fake",
         string version = "1"
     )
@@ -60,7 +62,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             | (state ? EngineCapabilities.State : 0)
             | (device ? EngineCapabilities.PinnedApp : 0)
             | (links ? EngineCapabilities.OpenLink : 0)
-            | (video ? EngineCapabilities.Video : 0);
+            | (video ? EngineCapabilities.Video : 0)
+            | (logs ? EngineCapabilities.Logs : 0)
+            | (errors ? EngineCapabilities.Errors : 0);
     }
 
     /// <summary>Links <c>StopVideoAsync</c> reports before its file, as <c>video/mp4</c> segments starting with it. Upstream's <c>videoLinks</c>.</summary>
@@ -211,6 +215,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Throws when a session opens this URL's path; the message is the engine's own.</summary>
     public Func<string, Exception?>? OnNavigate { get; init; }
+
+    /// <summary>Runs when a session opens a URL, with the index of the session: upstream's <c>onNavigate(url, index)</c>, where a test reports what the app logs.</summary>
+    public Action<string, int>? OnNavigateAt { get; init; }
 
     /// <summary>A navigation that returns its own task: one that never completes is a call a close has to cut.</summary>
     public Func<string, Task?>? OnNavigateTask { get; init; }
@@ -413,7 +420,13 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.CompletedTask;
         }
 
-        public Task OpenAsync(string url, CancellationToken cancellationToken) =>
+        public Task OpenAsync(string url, CancellationToken cancellationToken)
+        {
+            owner.OnNavigateAt?.Invoke(url, Index);
+            return Open(url);
+        }
+
+        private Task Open(string url) =>
             owner.OnNavigate?.Invoke(url) is { } failure
                 ? Task.FromException(failure)
                 : owner.OnNavigateTask?.Invoke(url) ?? Task.CompletedTask;

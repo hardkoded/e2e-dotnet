@@ -195,7 +195,14 @@ internal sealed record LaunchedSession(
     SessionRecordings Recordings,
     ExecuteVideo? Video,
     PendingErrors Pending
-);
+)
+{
+    /// <summary>
+    /// Where the engine's app log lines go while the session is in use: the session that launched it routes them to its own recorder, and a serial
+    /// group's member routes them to its own while it runs (upstream's <c>session.appLog.route</c> of <c>runAttempt</c>).
+    /// </summary>
+    internal AppLogRoute? AppLog { get; set; }
+}
 
 /// <summary>
 /// The engine side of one worker: the engine's init and dispose, and each attempt's session from launch to close. Upstream's <c>EngineSessions</c>

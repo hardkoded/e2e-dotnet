@@ -99,7 +99,7 @@ public class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
-        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(steps, session);
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(steps, session);
     }
 
     /// <summary>

@@ -117,6 +117,10 @@ internal sealed record Outcome(
     /// </summary>
     public static bool ListedInCi(ReportResult result) => result.Selected || result.Skip?.Filter is not null;
 
+    /// <summary>Whether <paramref name="artifact"/> is an attempt's app log file, <c>logs/&lt;context&gt;.jsonl</c>: a <c>.jsonl</c> download is not. Upstream's <c>isAppLogArtifact</c>.</summary>
+    public static bool IsAppLogArtifact(ArtifactRecord artifact) =>
+        artifact.Kind == ArtifactKind.Log && artifact.MediaType == "application/x-ndjson";
+
     /// <summary>What a result that never ran an attempt reads as.</summary>
     private static readonly AttemptView NoAttempt = new() { Ran = false, Status = AttemptStatus.Skipped };
 
@@ -189,7 +193,8 @@ internal sealed record Outcome(
     }
 
     // The test ids whose records name each artifact of a group attempt: a step's artifact ids, a step as the artifact's producer, a failure's
-    // screenshot and screen. An artifact no member names is the group's own. Worked out once per attempt.
+    // screenshot and screen, and the member whose part of the attempt wrote an app log file, by its id. An artifact no member names is the group's
+    // own. Worked out once per attempt.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
         ReportSerialAttempt,
         Dictionary<string, HashSet<string>>
@@ -236,6 +241,18 @@ internal sealed record Outcome(
                 )
                 {
                     Name(artifact.Id, owner);
+                }
+
+                // An app log file names no step, though a member's part mints its artifact ids from the member's own, `<member id>:artifact:<n>`.
+                if (
+                    IsAppLogArtifact(artifact)
+                    && attempt.Members.FirstOrDefault(member =>
+                        artifact.Id.StartsWith(member.Id + ":artifact:", StringComparison.Ordinal)
+                    )
+                        is { } logged
+                )
+                {
+                    Name(artifact.Id, logged.TestId);
                 }
             }
 
