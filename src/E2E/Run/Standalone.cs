@@ -399,7 +399,8 @@ internal sealed class StandaloneHost
                     _options.App,
                     _options.LaunchTimeout,
                     _options.CleanupTimeout,
-                    _signal
+                    _signal,
+                    prepared?.Workers is { Count: > 0 } entries ? entries[0] : null
                 )
                 .ConfigureAwait(false);
             _workerSessions = _engines.Worker(starting);

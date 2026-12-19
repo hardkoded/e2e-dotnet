@@ -592,7 +592,8 @@ internal sealed class PreparedEngines
         EngineAppInfo? app,
         TimeSpan launchTimeout,
         TimeSpan cleanupTimeout,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        object? workerEntry = null
     )
     {
         ArgumentNullException.ThrowIfNull(engine);
@@ -607,6 +608,7 @@ internal sealed class PreparedEngines
                     new EngineSessionsOptions
                     {
                         Definition = engine,
+                        Worker = workerEntry,
                         TargetName = targetName,
                         RunId = scope.RunId,
                         LaunchTimeout = launchTimeout,

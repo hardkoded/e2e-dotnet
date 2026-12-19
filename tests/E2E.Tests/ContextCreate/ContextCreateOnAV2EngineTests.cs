@@ -33,6 +33,7 @@ public sealed class ContextCreateOnAV2EngineTests
                 return Task.FromResult(
                     new EnginePrepareResult<object>
                     {
+                        Workers = [label + "-lease"],
                         Dispose = _ =>
                         {
                             lock (calls)
@@ -45,11 +46,11 @@ public sealed class ContextCreateOnAV2EngineTests
                     }
                 );
             },
-            Start = _ =>
+            Start = options =>
             {
                 lock (calls)
                 {
-                    calls.Add("start:" + label);
+                    calls.Add("start:" + label + ":" + (options.Worker as string ?? "none"));
                 }
 
                 return Task.FromResult(
@@ -114,7 +115,7 @@ public sealed class ContextCreateOnAV2EngineTests
             );
             try
             {
-                Assert.Equal(["start:test", "open:test"], calls);
+                Assert.Equal(["start:test:none", "open:test"], calls);
 
                 var context = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "second" });
                 string[] during;
@@ -123,7 +124,10 @@ public sealed class ContextCreateOnAV2EngineTests
                     during = [.. calls];
                 }
 
-                Assert.Equal(["start:test", "open:test", "prepare:sibling", "start:sibling", "open:sibling"], during);
+                Assert.Equal(
+                    ["start:test:none", "open:test", "prepare:sibling", "start:sibling:sibling-lease", "open:sibling"],
+                    during
+                );
 
                 await context.CloseAsync();
                 string[] closed;
@@ -134,10 +138,10 @@ public sealed class ContextCreateOnAV2EngineTests
 
                 Assert.Equal(
                     [
-                        "start:test",
+                        "start:test:none",
                         "open:test",
                         "prepare:sibling",
-                        "start:sibling",
+                        "start:sibling:sibling-lease",
                         "open:sibling",
                         "dispose:sibling",
                         "stop:sibling",
@@ -155,7 +159,7 @@ public sealed class ContextCreateOnAV2EngineTests
             Assert.Equal("dispose:test", calls[^2]);
             Assert.Equal("stop:test", calls[^1]);
             Assert.DoesNotContain("prepare:test", calls);
-            Assert.Equal(1, calls.Count(call => call == "start:test"));
+            Assert.Equal(1, calls.Count(call => call.StartsWith("start:test", StringComparison.Ordinal)));
         }
         finally
         {
@@ -190,11 +194,11 @@ public sealed class ContextCreateOnAV2EngineTests
             try
             {
                 var context = await session.Context.Context!.CreateAsync(new ContextOptions { Name = "second" });
-                Assert.Equal(["start:test", "open:test", "open:test"], calls);
+                Assert.Equal(["start:test:none", "open:test", "open:test"], calls);
 
                 await context.CloseAsync();
                 // The borrowed worker stays the test's: only the context's own handle closes.
-                Assert.Equal(["start:test", "open:test", "open:test", "dispose:test"], calls);
+                Assert.Equal(["start:test:none", "open:test", "open:test", "dispose:test"], calls);
             }
             finally
             {
@@ -202,7 +206,7 @@ public sealed class ContextCreateOnAV2EngineTests
                 await session.DisposeAsync();
             }
 
-            Assert.Equal(1, calls.Count(call => call == "start:test"));
+            Assert.Equal(1, calls.Count(call => call.StartsWith("start:test", StringComparison.Ordinal)));
             Assert.Equal(2, calls.Count(call => call == "open:test"));
             Assert.Equal("stop:test", calls[^1]);
         }
