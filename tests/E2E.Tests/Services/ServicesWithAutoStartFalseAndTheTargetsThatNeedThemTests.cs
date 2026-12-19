@@ -147,7 +147,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
         [.. outcome.Report.Run.Errors.Select(error => (error.Code, error.Message))];
 
     [Fact]
-    public async Task Starts_a_service_with_autoStart_false_only_for_a_target_that_needs_it_and_hides_it_from_the_other_targets()
+    public async Task Partial_Starts_a_service_with_autoStart_false_only_for_a_target_that_needs_it_and_hides_it_from_the_other_targets()
     {
         var project = new Project();
         var config = ConfigOf(
@@ -167,7 +167,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Reads_a_hidden_service_named_like_an_Object_member_as_undefined()
+    public async Task Partial_Reads_a_hidden_service_named_like_an_Object_member_as_undefined()
     {
         var project = new Project();
         var config = ConfigOf(
@@ -240,7 +240,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Keeps_the_functions_of_an_object_two_services_yield_for_a_target_that_sees_only_the_second()
+    public async Task Partial_Keeps_the_functions_of_an_object_two_services_yield_for_a_target_that_sees_only_the_second()
     {
         var project = new Project();
         var client = new PongClient(() => "pong");
@@ -278,7 +278,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Starts_no_service_with_autoStart_false_for_a_target_that_target_leaves_out()
+    public async Task Partial_Starts_no_service_with_autoStart_false_for_a_target_that_target_leaves_out()
     {
         var project = new Project();
         var config = ConfigOf(
@@ -298,7 +298,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Starts_no_service_with_autoStart_false_for_a_target_with_no_test_to_run_and_still_starts_its_app_command_without_it()
+    public async Task Partial_Starts_no_service_with_autoStart_false_for_a_target_with_no_test_to_run_and_still_starts_its_app_command_without_it()
     {
         var project = new Project();
         var port = AppProgram.FreePort();
@@ -328,7 +328,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Starts_each_service_once_in_key_order_when_several_targets_need_it_and_stops_them_in_reverse()
+    public async Task Partial_Starts_each_service_once_in_key_order_when_several_targets_need_it_and_stops_them_in_reverse()
     {
         var project = new Project();
         var config = ConfigOf(

@@ -227,7 +227,10 @@ public sealed partial class E2eMcpTests
 
         var ios = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "ios" }));
 
-        await Assert.ThrowsAnyAsync<E2EException>(() => host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+        var second = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+        );
+        Assert.Equal("SERVICE_START_FAILED", second.Code);
         Assert.Equal(["start alpha", "start beta", "stop alpha", "start alpha", "start beta"], EventLines());
 
         await host.CloseAsync("done", ios);
@@ -517,6 +520,7 @@ public sealed partial class E2eMcpTests
         }
     }
 
+    [SlopwatchSuppress("SW003", "The app exits while answering, so the request may fail after the server is gone")]
     private static async Task ExitAppAsync(int port)
     {
         try
