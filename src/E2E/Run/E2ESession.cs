@@ -3108,18 +3108,20 @@ public sealed class E2ESession : IAsyncDisposable
         // A model outage says nothing about the recording, so it stays, unless a failure on the app implicated it too.
         // Strict mode never reaches here: it writes nothing.
         var preserve = (AttemptScope.KeepsCache(error) || _scope.KeepCache) && !_scope.ImplicatesUnconfirmed;
-        var writes = new Dictionary<int, CacheWrite>(Flush(_scope.Cache, _scope.Acts, preserve));
+        // A failed test confirms only what a check verified before it failed (upstream's lastVerifiedAtFailure), so checks in teardown never confirm.
+        var settlement = new AttemptSettlement(
+            error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
+            !preserve,
+            []
+        );
+
+        // The test's own recordings settle like a made context's: a passing check confirms an action only when it started after the action finished.
+        var writes = new Dictionary<int, CacheWrite>(CacheContexts.SettleStagedTraces(_scope.ActCache()!, settlement));
 
         // What each made context's agent steps recorded settles by the test's record, where every context's steps stand in the order they began: a check
-        // that passed on any context confirms what another did before it. A failed test confirms only what a check verified before it failed (upstream's
-        // lastVerifiedAtFailure), so checks in teardown never confirm.
+        // that passed on any context confirms what another did before it.
         if (_contextRecordings is { } recordings)
         {
-            var settlement = new AttemptSettlement(
-                error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
-                !preserve,
-                []
-            );
             foreach (var (index, write) in recordings.Settle(settlement))
             {
                 writes[index] = write;
