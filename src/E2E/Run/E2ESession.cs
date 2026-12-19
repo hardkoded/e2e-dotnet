@@ -800,7 +800,15 @@ public sealed class E2ESession : IAsyncDisposable
                         scope.TargetName,
                         hasAppIdentity
                     )
-                    : new App(target, baseUrl, () => budget.Token, scope.Steps, pinnedApp, scope.TargetName, hasAppIdentity);
+                    : new App(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    );
             app.ArtifactsDir = attemptDir;
             app.LinkBase = options.LinkBase;
             app.EngineName = scope.EngineName;
