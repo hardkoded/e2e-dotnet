@@ -77,6 +77,7 @@ internal sealed class DeviceActions : IDeviceActions
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(action);
+        session.RequireApp();
 
         // The harness's token does not abort at the action timeout, so each input enforces its own budget.
         // A scroll to an edge runs as long as the operation's budget says, however many drags that takes.
@@ -512,6 +513,7 @@ internal sealed class DeviceActions : IDeviceActions
     public Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return PressFocusedAsync(session, key, session.InputBudget(budgetLabel, cancellationToken), cancellationToken);
     }
 
@@ -569,6 +571,7 @@ internal sealed class DeviceActions : IDeviceActions
     public Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return session.MaskedScreenshotAsync(session.InputBudget("screenshot", cancellationToken), cancellationToken);
     }
 
@@ -579,6 +582,7 @@ internal sealed class DeviceActions : IDeviceActions
     )
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return session.MaskedScreenshotAsync(
             session.InputBudget("screenshot", timeout, cancellationToken),
             cancellationToken

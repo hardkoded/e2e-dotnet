@@ -169,6 +169,7 @@ internal sealed partial class MobileSurface
     )
     {
         ArgumentNullException.ThrowIfNull(expression);
+        RequireApp();
         var raw = await LocateSnapshotAsync(InputBudget("locate", timeout, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
         if (raw is null)
@@ -265,6 +266,7 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        RequireApp();
         var entry = Resolve(node);
         if (entry.OriginUnknown)
         {
@@ -958,6 +960,7 @@ internal sealed partial class MobileSurface
 
     internal async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken, InputBudget input)
     {
+        RequireApp();
         var (_, answer) = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
         return answer.Shown
             ?? throw new EngineException(answer.Unknown!.Code, answer.Unknown.Message, retryable: false);
@@ -1016,6 +1019,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     internal async Task DismissKeyboardAsync(CancellationToken cancellationToken, InputBudget input)
     {
+        RequireApp();
         var before = _latestScreen;
         try
         {

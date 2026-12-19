@@ -448,6 +448,7 @@ public sealed class DeviceProviderTests
         var h = Harness.Create(options => options with { Provider = cloud, Platform = platform, TargetName = name });
         var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, name), CancellationToken.None);
         var session = await h.Boot(name, 0, Harness.WorkerEnv(result));
+        await session.RestartAsync(CancellationToken.None);
         var before = h.Fake.Calls.Count;
         var pressed = session.PressAsync("Backspace", CancellationToken.None);
 

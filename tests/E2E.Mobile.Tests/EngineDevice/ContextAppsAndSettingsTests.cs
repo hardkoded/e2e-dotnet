@@ -299,17 +299,17 @@ public sealed class ContextAppsAndSettingsTests
         await device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match);
         await device.SetBiometricsAsync(BiometricSensor.Fingerprint, BiometricResult.NonMatch);
         await device.EnrollBiometricsAsync(BiometricSensor.TouchId, true);
+        await device.BackAsync();
+        await device.DismissKeyboardAsync();
         await device.OpenAppAsync("Reminders", new OpenAppOptions { Relaunch = true });
         await device.CloseAppAsync();
         Assert.Equal(new ForegroundApp("Settings", "com.apple.Preferences"), await device.ForegroundAppAsync());
         await device.HomeAsync();
-        await device.BackAsync();
         await device.ShakeAsync();
         await device.LockAsync();
         await device.UnlockAsync();
         Assert.False(await device.IsLockedAsync());
         await device.AlertAsync(AlertAction.Accept);
-        await device.DismissKeyboardAsync();
         Assert.Equal("pasted", await device.ClipboardAsync());
         await device.SetClipboardAsync("x");
         JsonAssert.Calls(
@@ -330,19 +330,19 @@ public sealed class ContextAppsAndSettingsTests
             ("settings.update", """{"platform":"ios","setting":"faceid","state":"match"}"""),
             ("settings.update", """{"platform":"ios","setting":"fingerprint","state":"nonmatch"}"""),
             ("settings.update", """{"platform":"ios","setting":"touchid","state":"enroll"}"""),
+            ("command.back", """{"settle":true,"settleQuietMs":150}"""),
+            ("command.keyboard", """{"action":"dismiss"}"""),
             ("apps.open", """{"app":"Reminders","platform":"ios","relaunch":true}"""),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             // The close names the app the session observed, so agent-device terminates it before the session ends.
             ("apps.close", """{"platform":"ios","app":"com.apple.Preferences"}"""),
             ("command.appState", "{}"),
             ("command.home", """{"platform":"ios"}"""),
-            ("command.back", """{"settle":true,"settleQuietMs":150}"""),
             ("command.shake", """{"platform":"ios"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"lock"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"unlock"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"status"}"""),
             ("command.alert", """{"platform":"ios","action":"accept"}"""),
-            ("command.keyboard", """{"action":"dismiss"}"""),
             ("command.clipboard", """{"platform":"ios","action":"read"}"""),
             ("command.clipboard", """{"platform":"ios","action":"write","text":"x"}""")
         );

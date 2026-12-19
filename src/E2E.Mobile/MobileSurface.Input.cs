@@ -26,6 +26,7 @@ internal sealed partial class MobileSurface
     {
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(context);
+        RequireApp();
         var input = InputBudget(PointerLabel(action), cancellationToken, context.TimeoutSignal);
         var before = _latestScreen;
         await CommandAsync(
@@ -87,6 +88,7 @@ internal sealed partial class MobileSurface
     )
     {
         ArgumentNullException.ThrowIfNull(text);
+        RequireApp();
         if (replace)
         {
             throw DeviceSupport.Unsupported(

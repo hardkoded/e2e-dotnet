@@ -286,9 +286,8 @@ public sealed class LifecycleTests
         Assert.Equal([Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)], h.Sessions);
     }
 
-    // Partial: the port's device engine keeps no closed-app state, so a read before app.open() is not refused with INVALID_STATE as upstream's is.
     [Fact]
-    public async Task Partial_Leaves_the_app_closed_after_a_storage_clear_so_app_open_launches_it_fresh_again()
+    public async Task Leaves_the_app_closed_after_a_storage_clear_so_app_open_launches_it_fresh_again()
     {
         var h = Harness.Create();
         var session = await h.Boot();
@@ -298,6 +297,8 @@ public sealed class LifecycleTests
             """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"Settings"}""",
             h.Fake.LastArgs("settings.update")
         );
+        var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
+        Assert.Equal("INVALID_STATE", closed.Code);
         // The clear launches nothing: what follows reads a closed app until the test opens it.
         Assert.Single(Methods(h, "apps.open"));
         await session.RestartAsync(CancellationToken.None);
@@ -877,11 +878,15 @@ public sealed class LifecycleTests
     public async Task Carries_the_configured_settle_window_on_back_and_none_when_settle_is_false_and_both_budgets_are_non_negative()
     {
         var slow = Harness.Create(options => options with { SettleMilliseconds = 600 });
-        await (await slow.Boot()).BackAsync(CancellationToken.None);
+        var slowSession = await slow.Boot();
+        await slowSession.RestartAsync(CancellationToken.None);
+        await slowSession.BackAsync(CancellationToken.None);
         JsonAssert.Args("""{"settle":true,"settleQuietMs":600}""", slow.Fake.LastArgs("command.back"));
 
         var none = Harness.Create(options => options with { Settle = false });
-        await (await none.Boot()).BackAsync(CancellationToken.None);
+        var noneSession = await none.Boot();
+        await noneSession.RestartAsync(CancellationToken.None);
+        await noneSession.BackAsync(CancellationToken.None);
         JsonAssert.Args("{}", none.Fake.LastArgs("command.back"));
 
         Assert.Contains(

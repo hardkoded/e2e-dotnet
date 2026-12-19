@@ -480,13 +480,20 @@ public sealed class ObservationTests
             ["pixelDensity"] = 3,
         });
         var session = await OpenAttempt(free);
+        var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
+        Assert.Equal("INVALID_STATE", closed.Code);
+        free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+        await session.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
+        free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError("SESSION_NOT_FOUND", "No active app session")
+        );
         var empty = await session.ObserveAsync(CancellationToken.None);
         var root = Assert.Single(empty.Roots);
         Assert.Equal("root", root.Ref.Id);
         Assert.Equal("screen", root.Role);
         Assert.Equal(new BoundingBox(0, 0, 390, 844), root.Rect);
         Assert.Empty(root.Children ?? []);
-        Assert.Equal("", empty.Route);
+        Assert.Equal("com.apple.Preferences", empty.Route);
         Assert.False(empty.Truncated);
         await session.ObserveAsync(CancellationToken.None);
         Assert.Single(free.Fake.Methods(), method => method == "capture.screenshot");
@@ -496,6 +503,7 @@ public sealed class ObservationTests
         blind.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => new JsonObject { ["nodes"] = new JsonArray() });
         blind.Fake.Respond(DeviceMethods.CaptureScreenshot, _ => new JsonObject());
         var blindSession = await OpenAttempt(blind);
+        await blindSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         var unknown = await Assert.ThrowsAsync<EngineException>(() =>
             blindSession.ObserveAsync(CancellationToken.None)
         );
