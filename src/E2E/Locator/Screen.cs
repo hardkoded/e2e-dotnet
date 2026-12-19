@@ -18,7 +18,7 @@ namespace E2E;
 public class Screen
 {
     private readonly Action _verified;
-    private readonly Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? _swipe;
+    private readonly Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? _swipe;
     private readonly Screen? _scopeOf;
     private readonly Func<LocatorExpression, LocatorExpression>? _wrap;
     private ScreenshotContext? _screenshots;
@@ -41,7 +41,7 @@ public class Screen
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
-        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null,
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
         Func<string, bool, OperationContext, CancellationToken, Task>? typeText = null,
@@ -84,7 +84,7 @@ public class Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures = null,
-        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe = null
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe = null
     )
     {
         Engine = engine;
@@ -404,7 +404,8 @@ public class Screen
     }
 
     /// <summary>
-    /// Scrolls the viewport in a direction, <see cref="SwipeOptions.Momentum"/> deciding how far. Upstream's <c>screen.swipe({ direction })</c>.
+    /// Scrolls the viewport in a direction, <see cref="SwipeOptions.Distance"/> and <see cref="SwipeOptions.Duration"/> deciding how far and
+    /// how fast. Upstream's <c>screen.swipe({ direction })</c>.
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <see cref="ActionOptions.Timeout"/> is set: a viewport swipe has none, as upstream's options have no <c>timeout</c> key.</exception>
     public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken = default)
@@ -414,10 +415,18 @@ public class Screen
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "swipe options has no key \"timeout\"; a viewport swipe takes direction and momentum"
+                "swipe options has no key \"timeout\"; a viewport swipe takes direction, distance and duration"
             );
         }
 
+        var action = Swipe.Action(
+            "swipe",
+            options.Direction,
+            options.Distance,
+            options.Duration,
+            Swipe.DefaultDistance,
+            Swipe.DefaultDuration
+        );
         var swipe = _swipe
             ?? throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
@@ -435,7 +444,7 @@ public class Screen
         {
             var token = Token(cancellationToken);
             await AppNotOpen
-                .GuardAsync(() => swipe(options.Direction, options.Momentum, false, token))
+                .GuardAsync(() => swipe(action, Engine.OperationWithin(Engine.DeadlineFor()), token))
                 .ConfigureAwait(false);
         });
     }
@@ -490,7 +499,7 @@ public class Screen
         ArgumentNullException.ThrowIfNull(options);
         var from = RequireScreenPoint(options.From, "swipe from");
         var to = RequireScreenPoint(options.To, "swipe to");
-        var duration = ValidateSwipeDuration(options.Duration);
+        var duration = Swipe.ValidateSwipeDuration("swipe", options.Duration);
         return RunStepAsync(StepKind.Screen, "screen.swipe", DescribePoint(from) + " → " + DescribePoint(to), () =>
             Engine.PerformAtAsync(
                 from,
@@ -554,24 +563,6 @@ public class Screen
     /// <summary>A point as the report shows it, as written. Upstream's <c>describePoint</c>.</summary>
     internal static string DescribePoint(ScreenPoint point) => $"({point.X}, {point.Y})";
 
-    /// <summary>The shared swipe duration bound: whole milliseconds from 16 through 10000, none named leaving the gesture to the engine's default.</summary>
-    internal static TimeSpan? ValidateSwipeDuration(TimeSpan? duration)
-    {
-        if (duration is not { } length)
-        {
-            return null;
-        }
-
-        var milliseconds = length.TotalMilliseconds;
-        return milliseconds != Math.Floor(milliseconds) || milliseconds < 16 || milliseconds > 10_000
-            ? throw new TestException(
-                "INVALID_ARGUMENT",
-                "swipe duration must be an integer from 16 through 10000, got "
-                    + milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            )
-            : length;
-    }
-
     private static string DirectionName(ScrollDirection direction) =>
         direction switch
         {
@@ -582,9 +573,10 @@ public class Screen
         };
 
     /// <summary>
-    /// Scrolls the viewport until <paramref name="target"/> is visible: polls the target and swipes between polls, down and slowly
-    /// unless <see cref="ScrollUntilVisibleOptions"/> say otherwise. Every swipe is bounded by the scroll's own deadline, not the
-    /// action timeout. Upstream's <c>screen.scrollUntilVisible</c>.
+    /// Scrolls until <paramref name="target"/> is visible: polls the target and swipes between polls, scrolling the container under the
+    /// screen's center when this is a screen, else the node the scope resolves to. Once found, the engine brings the node into view when it
+    /// supports <c>scrollIntoView</c>. Every swipe is bounded by the scroll's own deadline, not the action timeout. Upstream's
+    /// <c>screen.scrollUntilVisible</c>.
     /// </summary>
     /// <exception cref="TestException"><c>LOCATOR_NOT_FOUND</c> when the target did not become visible in time; <c>INVALID_LOCATOR</c> when it belongs to another screen or attempt.</exception>
     public Task ScrollUntilVisibleAsync(
@@ -605,13 +597,19 @@ public class Screen
         OwnLocator(target, "scrollUntilVisible");
         var timeout = options?.Timeout ?? ScrollUntilVisibleOptions.DefaultTimeout;
         ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero, "timeout");
-        var direction = options?.Direction ?? ScrollDirection.Down;
-        var momentum = options?.Momentum ?? Momentum.Slow;
+        var step = Swipe.Action(
+            "scrollUntilVisible",
+            options?.Direction ?? ScrollDirection.Down,
+            options?.Distance,
+            options?.Duration,
+            ScrollStep.Distance,
+            ScrollStep.Duration
+        );
         var token = Token(cancellationToken);
         var label = target.Query.Describe();
         await RunStepAsync(StepKind.Screen, "screen.scrollUntilVisible", label, async () =>
             {
-                var deadline = new Deadline(timeout, Clock);
+                var deadline = Engine.DeadlineFor(timeout);
                 var startedAt = Clock.GetTimestamp();
                 TestException NotVisible(Exception? cause)
                 {
@@ -623,52 +621,115 @@ public class Screen
                 }
 
                 var reads = Reads(deadline);
-                // Whether this search has swiped yet: only a further swipe is a continuation of it.
+                var sampled = false;
                 var swiped = false;
+                var stale = 0;
+                // When scrollIntoView gives up, run one more read to confirm the node is still visible. Give that read a fresh window even if
+                // the deadline expired during scrollIntoView.
+                Exception? gaveUp = null;
+                var hasGaveUp = false;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
+                    var window = !hasGaveUp ? reads : reads.Confirming(Time.PollInterval);
                     SemanticNode? node;
                     try
                     {
-                        node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
+                        node = await target.ResolveSingleAsync(token, window).ConfigureAwait(false);
+                        sampled = true;
                     }
-                    catch (Exception ex) when (swiped && reads.CutOff(ex))
+                    catch (Exception ex)
                     {
-                        throw NotVisible(ex);
+                        // If a confirmation read times out before the search deadline, the read itself hung, so surface its timeout instead of notVisible.
+                        if (
+                            sampled
+                            && (
+                                window.CutOff(ex)
+                                || (hasGaveUp && deadline.Expired(Clock.GetUtcNow()) && Time.IsOperationTimeout(ex))
+                            )
+                        )
+                        {
+                            throw NotVisible(hasGaveUp ? gaveUp : ex);
+                        }
+
+                        throw;
                     }
 
                     if (LocatorEngine.IsNodeVisible(node))
                     {
+                        // Bring the node into view even on the first read, since a visible row can still be clipped at a container edge or
+                        // below the fold. Act on the ref we just read so a device skips an extra capture, skip if the deadline is already
+                        // spent, and cap the scroll so a moving node can't consume the whole search timeout.
+                        if (Engine.Supports("scrollIntoView") && !deadline.Expired(Clock.GetUtcNow()) && !hasGaveUp)
+                        {
+                            try
+                            {
+                                var remaining = deadline.Remaining(Clock.GetUtcNow());
+                                await Engine
+                                    .SessionPerformAsync(
+                                        node!,
+                                        new LocatorAction.ScrollIntoView(),
+                                        new Deadline(
+                                            remaining < Swipe.ScrollIntoViewLimit
+                                                ? remaining
+                                                : Swipe.ScrollIntoViewLimit,
+                                            Clock
+                                        ),
+                                        token
+                                    )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception cause)
+                            {
+                                if (token.IsCancellationRequested)
+                                {
+                                    throw new TestException(ErrorSerializer.Cancelled, "operation cancelled", cause);
+                                }
+
+                                // If the node left the screen before scrollIntoView ran, re-read to confirm it is still visible.
+                                if (cause is EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true })
+                                {
+                                    if (
+                                        deadline.Expired(Clock.GetUtcNow())
+                                        || stale >= ErrorSerializer.MaxStaleRelocations
+                                    )
+                                    {
+                                        throw NotVisible(cause);
+                                    }
+
+                                    stale += 1;
+                                    continue;
+                                }
+
+                                // Don't fail the search if scrollIntoView times out or the engine rejects a moving node. Re-read once more
+                                // because the node may have left the screen since the last read.
+                                if (!Swipe.ScrollIntoViewGaveUp(cause))
+                                {
+                                    throw LocatorEngine.TranslateLocatorError(cause, target.Query);
+                                }
+
+                                gaveUp = cause;
+                                hasGaveUp = true;
+                                continue;
+                            }
+                        }
+
                         return;
                     }
 
                     if (deadline.Expired(Clock.GetUtcNow()))
                     {
-                        throw NotVisible(null);
+                        throw NotVisible(gaveUp);
                     }
 
-                    // Every swipe is bounded by the scroll's own deadline: the token a swipe runs under ends with it.
-                    using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    bounded.CancelAfter(deadline.Remaining(Clock.GetUtcNow()));
+                    hasGaveUp = false;
+                    gaveUp = null;
+
+                    // Every swipe is bounded by the scroll's own deadline: it runs inside the scroll's operation budget.
                     try
                     {
-                        await SwipeStepAsync(scope, direction, momentum, deadline, swiped, bounded.Token)
-                            .ConfigureAwait(false);
+                        await SwipeStepAsync(scope, step, deadline, swiped, token).ConfigureAwait(false);
                         swiped = true;
-                    }
-                    catch (Exception ex) when (bounded.IsCancellationRequested && !token.IsCancellationRequested)
-                    {
-                        // The deadline ended the swipe: the scroll timed out, as an engine reporting a timeout on its budget would say.
-                        throw NotVisible(
-                            Time.IsOperationTimeout(ex)
-                                ? ex
-                                : new EngineException(
-                                    EngineErrorCodes.OperationTimeout,
-                                    "swipe exceeded the scroll timeout",
-                                    retryable: false
-                                )
-                        );
                     }
                     catch (Exception ex)
                         when (!token.IsCancellationRequested
@@ -678,11 +739,14 @@ public class Screen
                                     Time.IsOperationTimeout(ex)
                                     && deadline.Remaining(Clock.GetUtcNow()) < Time.PollInterval
                                 )
+                                || Time.IsInputBudgetTimeout(ex)
                             )
                         )
                     {
                         // The engine's timer can wake a moment before this clock reads the deadline, so a swipe that ran out of its
                         // budget within a poll interval of the deadline is the deadline too, whichever timer fired first.
+                        // Treat an early refusal for insufficient remaining time, such as a device swipe that can't fit its drags, as
+                        // the search timing out.
                         throw NotVisible(ex);
                     }
                 }
@@ -690,19 +754,41 @@ public class Screen
             .ConfigureAwait(false);
     }
 
-    private Task SwipeStepAsync(
+    private async Task SwipeStepAsync(
         Locator? scope,
-        ScrollDirection direction,
-        Momentum momentum,
+        LocatorAction.Swipe step,
         Deadline deadline,
         bool continuation,
         CancellationToken token
-    ) =>
-        scope is null
-            ? (
-                _swipe ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.")
-            ).Invoke(direction, momentum, continuation, token)
-            : scope.PerformUntilAsync(new LocatorAction.Swipe(direction, momentum), deadline, token);
+    )
+    {
+        if (scope is not null)
+        {
+            await scope.PerformUntilAsync(step, deadline, token).ConfigureAwait(false);
+            return;
+        }
+
+        var swipe = _swipe
+            ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.");
+        try
+        {
+            await swipe(
+                    continuation ? step with { Continuation = true } : step,
+                    Engine.OperationWithin(deadline),
+                    token
+                )
+                .ConfigureAwait(false);
+        }
+        catch (EngineException ex)
+            when (ex.Code is EngineErrorCodes.NotActionable or EngineErrorCodes.ActionMayHaveCommitted
+                && !Time.IsInputBudgetTimeout(ex)
+            )
+        {
+            // A viewport swipe that failed for a reason other than the time left reaches the test as the action
+            // failure it is, as a locator swipe's does (upstream's step boundary translation).
+            throw (Exception)LocatorEngine.TranslateLocatorError(ex);
+        }
+    }
 
     /// <summary>
     /// Refuses a locator not made by this screen: one made elsewhere would be evaluated through this target's engine, so it is
@@ -1249,13 +1335,21 @@ public sealed class Locator
     }
 
     /// <summary>
-    /// Scrolls the node about three quarters of its extent along <see cref="SwipeOptions.Direction"/>, further or less far with
-    /// <see cref="SwipeOptions.Momentum"/>. The viewport swipe is the screen's.
+    /// Scrolls the node <see cref="SwipeOptions.Distance"/> of its extent along <see cref="SwipeOptions.Direction"/>, over
+    /// <see cref="SwipeOptions.Duration"/> on a touch device. The viewport swipe is the screen's.
     /// </summary>
     public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return ActAsync(new LocatorAction.Swipe(options.Direction, options.Momentum), options, cancellationToken);
+        var action = Swipe.Action(
+            "swipe",
+            options.Direction,
+            options.Distance,
+            options.Duration,
+            Swipe.DefaultDistance,
+            Swipe.DefaultDuration
+        );
+        return ActAsync(action, options, cancellationToken);
     }
 
     public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
@@ -2146,11 +2240,19 @@ public sealed class SwipeOptions : ActionOptions
     /// <summary>Which way the content moves into view, as for <see cref="ScrollDirection"/>.</summary>
     public required ScrollDirection Direction { get; init; }
 
-    /// <summary>The stride of the gesture. Without one the engine strides as it does for a scroll.</summary>
-    public Momentum? Momentum { get; init; }
+    /// <summary>
+    /// Fraction of the target box to scroll along <see cref="Direction"/>, above 0 and up to 1. On a locator the box is the node itself; on
+    /// a screen the web and mobile engines target the scroll container under the screen's center. Defaults to 0.5.
+    /// </summary>
+    public double? Distance { get; init; }
+
+    /// <summary>
+    /// Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 400 ms.
+    /// </summary>
+    public TimeSpan? Duration { get; init; }
 }
 
-/// <summary>Options for <c>Screen.ScrollUntilVisibleAsync</c> and <c>Locator.ScrollUntilVisibleAsync</c>.</summary>
+/// <summary>Options for <c>Screen.ScrollUntilVisibleAsync</c> and <c>Locator.ScrollUntilVisibleAsync</c>. Upstream's <c>ScrollUntilVisibleOptions</c>.</summary>
 public sealed class ScrollUntilVisibleOptions
 {
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
@@ -2158,8 +2260,11 @@ public sealed class ScrollUntilVisibleOptions
     /// <summary>Which way to scroll. Defaults to <see cref="ScrollDirection.Down"/>.</summary>
     public ScrollDirection? Direction { get; init; }
 
-    /// <summary>The stride of each step. Defaults to <see cref="Momentum.Slow"/>.</summary>
-    public Momentum? Momentum { get; init; }
+    /// <summary>Fraction of the scroll container to scroll per step, above 0 and up to 1. Defaults to 0.65.</summary>
+    public double? Distance { get; init; }
+
+    /// <summary>Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 800 ms.</summary>
+    public TimeSpan? Duration { get; init; }
 
     /// <summary>How long to scroll before giving up, every swipe included. Defaults to 30 seconds.</summary>
     public TimeSpan? Timeout { get; init; }

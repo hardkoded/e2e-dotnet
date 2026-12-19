@@ -11,15 +11,6 @@ namespace E2E.Desktop;
 
 internal sealed partial class DesktopSurface
 {
-    /// <summary>How far a swipe scrolls, in screens of the scrolled area, by its momentum: the web engine's strides, so a momentum means the same on every engine.</summary>
-    private static double SwipePages(Momentum? momentum) =>
-        momentum switch
-        {
-            Momentum.Fast => 1.5,
-            Momentum.Slow => 0.75,
-            _ => 0.5,
-        };
-
     /// <summary>The names the driver gives a scroll's direction.</summary>
     private static string DirectionName(ScrollDirection direction) =>
         direction switch
@@ -92,8 +83,7 @@ internal sealed partial class DesktopSurface
                 throw NotActionable($"the window has nothing that scrolls {(horizontal ? "sideways" : "up and down")}");
             }
 
-            await ScrollAsync(Binding(target, where), rootSwipe.Direction, rootSwipe.Momentum, operation)
-                .ConfigureAwait(false);
+            await ScrollAsync(Binding(target, where), rootSwipe, operation).ConfigureAwait(false);
             await SettleAsync(operation).ConfigureAwait(false);
             return;
         }
@@ -258,7 +248,7 @@ internal sealed partial class DesktopSurface
                 await SelectAsync(binding, OptionLabel(select), operation).ConfigureAwait(false);
                 break;
             case LocatorAction.Swipe swipe:
-                await ScrollAsync(binding, swipe.Direction, swipe.Momentum, operation).ConfigureAwait(false);
+                await ScrollAsync(binding, swipe, operation).ConfigureAwait(false);
                 break;
             default:
                 // Not declared in `actions` (engine.ts), so the harness never sends them; kept exhaustive.
@@ -429,17 +419,13 @@ internal sealed partial class DesktopSurface
             ?? throw Unsupported("a desktop list selects an option by its label; select by { index } is not supported");
     }
 
-    private Task ScrollAsync(
-        NodeBinding binding,
-        ScrollDirection direction,
-        Momentum? momentum,
-        DesktopOperation operation
-    ) =>
+    /// <summary>Scrolls by <paramref name="action"/>'s distance of the target area, matching the web engine. Ignores the duration because desktop scrolls have no drag.</summary>
+    private Task ScrollAsync(NodeBinding binding, LocatorAction.Swipe action, DesktopOperation operation) =>
         RefCommandAsync(
             "scroll",
             binding,
             operation,
-            new ActExtras { Direction = DirectionName(direction), Pages = SwipePages(momentum) }
+            new ActExtras { Direction = DirectionName(action.Direction), Pages = action.Distance }
         );
 
     /// <summary>

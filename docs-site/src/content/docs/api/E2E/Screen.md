@@ -620,9 +620,10 @@ public Task ScrollUntilVisibleAsync(Locator target, ScrollUntilVisibleOptions? o
 ```
 
 
-Scrolls the viewport until `target` is visible: polls the target and swipes between polls, down and slowly
-unless [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) say otherwise. Every swipe is bounded by the scroll's own deadline, not the
-action timeout. Upstream's `screen.scrollUntilVisible`.
+Scrolls until `target` is visible: polls the target and swipes between polls, scrolling the container under the
+screen's center when this is a screen, else the node the scope resolves to. Once found, the engine brings the node into view when it
+supports `scrollIntoView`. Every swipe is bounded by the scroll's own deadline, not the action timeout. Upstream's
+`screen.scrollUntilVisible`.
 
 **Parameters**
 
@@ -702,7 +703,8 @@ public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken
 ```
 
 
-Scrolls the viewport in a direction, [Momentum](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Momentum) deciding how far. Upstream's `screen.swipe({ direction })`.
+Scrolls the viewport in a direction, [Distance](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Distance) and [Duration](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Duration) deciding how far and
+how fast. Upstream's `screen.swipe({ direction })`.
 
 **Parameters**
 

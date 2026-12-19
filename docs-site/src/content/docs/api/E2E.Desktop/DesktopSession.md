@@ -629,13 +629,13 @@ they write instead.
 **Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Desktop_DesktopSession_SwipeAsync_"></a>
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)
+### SwipeAsync(Swipe, OperationContext, CancellationToken)
 
 
 ```csharp
-public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, CancellationToken cancellationToken)
+public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -645,54 +645,30 @@ The window's swipe: upstream swipes the screen root through `perform(root, swipe
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, CancellationToken)
+### SwipeAsync(Swipe, CancellationToken)
 
 
 ```csharp
-public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken)
+public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
 ```
 
 
-`SwipeAsync` with the stride of the gesture: upstream's `swipe(direction,
-momentum)`. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
+Scrolls the viewport, or the scroll container under it: upstream's `session.swipe(action, operation)`, whose action is the
+distance and duration of the gesture. Engines that declare [Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Threading_CancellationToken_"></a>
-
-### SwipeAsync(ScrollDirection, CancellationToken)
-
-
-```csharp
-public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
-```
-
-
-Scrolls the viewport about three quarters of a screen. Engines that declare
-[Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

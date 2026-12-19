@@ -97,7 +97,7 @@ public sealed class WindowActions : IWindowActions
                 );
             }
 
-            await SwipeAsync(session, screenSwipe.Direction, cancellationToken).ConfigureAwait(false);
+            await SwipeAsync(session, screenSwipe, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -350,12 +350,13 @@ public sealed class WindowActions : IWindowActions
     }
 
     /// <summary>
-    /// Scrolls the viewport: the largest element of the last observation that scrolls along <paramref name="direction"/>, by the
+    /// Scrolls the viewport: the largest element of the last observation that scrolls along <paramref name="swipe"/>'s direction, by the
     /// wheel (up and down) or its scroll pattern, else the wheel over the middle of the main window.
     /// </summary>
-    public async Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken)
+    public async Task SwipeAsync(WindowSession session, LocatorAction.Swipe swipe, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        var direction = swipe.Direction;
         var window = session.MainWindow;
         var scrollable = session
             .Latest.Where(entry =>

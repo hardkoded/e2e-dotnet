@@ -208,7 +208,10 @@ public sealed class CreateEngineSessionTests
             StringComparison.Ordinal
         );
         var swipe = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.SwipeAsync(ScrollDirection.Down, null, Snapshot.Operation)
+            session.SwipeAsync(
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                Snapshot.Operation
+            )
         );
         Assert.Contains("no engine capability for swipe gestures", swipe.Message, StringComparison.Ordinal);
         Assert.Empty(calls);
@@ -280,16 +283,31 @@ public sealed class CreateEngineSessionTests
             }
         );
 
-        await session.SwipeAsync(ScrollDirection.Down, null, Snapshot.Operation);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            Snapshot.Operation
+        );
         Assert.Equal(1, observes);
-        Assert.Equal((new NodeRef("screen", "b1"), new LocatorAction.Swipe(ScrollDirection.Down, null)), performed[0]);
+        Assert.Equal(
+            (
+                new NodeRef("screen", "b1"),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400))
+            ),
+            performed[0]
+        );
 
         // A later observation names the root again; the swipe reuses it without observing.
         await session.ObserveAsync(Snapshot.Operation);
-        await session.SwipeAsync(ScrollDirection.Left, Momentum.Fast, Snapshot.Operation);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Left, 0.65, TimeSpan.FromMilliseconds(150)),
+            Snapshot.Operation
+        );
         Assert.Equal(2, observes);
         Assert.Equal(
-            (new NodeRef("screen", "b2"), new LocatorAction.Swipe(ScrollDirection.Left, Momentum.Fast)),
+            (
+                new NodeRef("screen", "b2"),
+                new LocatorAction.Swipe(ScrollDirection.Left, 0.65, TimeSpan.FromMilliseconds(150))
+            ),
             performed[1]
         );
     }
@@ -340,7 +358,10 @@ public sealed class CreateEngineSessionTests
         var budgets = new List<TimeSpan?>();
         var session = SlowSession(TimeSpan.FromMilliseconds(300), clock, budgets);
 
-        await session.SwipeAsync(ScrollDirection.Down, null, OneSecond);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            OneSecond
+        );
 
         var budget = Assert.Single(budgets);
         Assert.InRange(budget!.Value, TimeSpan.Zero.Add(TimeSpan.FromTicks(1)), TimeSpan.FromMilliseconds(720));
@@ -354,7 +375,13 @@ public sealed class CreateEngineSessionTests
         var session = SlowSession(TimeSpan.FromMilliseconds(300), clock, budgets);
 
         await Assert.ThrowsAnyAsync<Exception>(() =>
-            session.SwipeAsync(ScrollDirection.Down, null, OneSecond with { Timeout = TimeSpan.FromMilliseconds(100) })
+            session.SwipeAsync(
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                OneSecond with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(100),
+                }
+            )
         );
 
         Assert.Empty(budgets);
@@ -370,7 +397,10 @@ public sealed class CreateEngineSessionTests
 
         // No observation runs, so no time comes out of the budget: each clock read is a second later.
         clock.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
-        await session.SwipeAsync(ScrollDirection.Down, null, OneSecond);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            OneSecond
+        );
 
         Assert.Equal<TimeSpan?>([OneSecond.Timeout], budgets);
     }

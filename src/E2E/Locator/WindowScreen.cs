@@ -27,7 +27,7 @@ public class WindowScreen : Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures,
-        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe
     )
         : base(engine, verified, softFailures, swipe)
     {

@@ -77,6 +77,15 @@ public sealed record RawNode
     /// <summary>Whether agent-device marked the node as the soft keyboard's own (its suggestion bar, its dock); null when the capture does not say.</summary>
     public bool? KeyboardOwned { get; init; }
 
+    /// <summary>Whether Android marked the view as scrollable; null when the capture does not say.</summary>
+    public bool? Scrollable { get; init; }
+
+    /// <summary>Whether agent-device reports content hidden above the scroll container; null when the capture does not say.</summary>
+    public bool? HiddenContentAbove { get; init; }
+
+    /// <summary>Whether agent-device reports content hidden below the scroll container; null when the capture does not say.</summary>
+    public bool? HiddenContentBelow { get; init; }
+
     public string? BundleId { get; init; }
 
     public string? AppName { get; init; }

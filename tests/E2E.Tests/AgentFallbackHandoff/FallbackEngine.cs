@@ -215,9 +215,9 @@ internal sealed class FallbackEngine
 
         public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
         {
-            engine.Swipe?.Invoke(direction);
+            engine.Swipe?.Invoke(swipe.Direction);
             return Task.CompletedTask;
         }
 

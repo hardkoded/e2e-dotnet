@@ -162,10 +162,10 @@ public sealed class HandleTests
             var snapshot = await handle.Observe!(OperationContext.Test, null);
             await handle.Perform!(
                 snapshot.Root.Ref,
-                new LocatorAction.Swipe(ScrollDirection.Down),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 OperationContext.Test
             );
-            Assert.NotNull(harness.Fake.LastArgs("interactions.scroll"));
+            Assert.NotNull(harness.Fake.LastArgs("interactions.pan"));
         }
         finally
         {

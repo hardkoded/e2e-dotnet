@@ -3381,9 +3381,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.Swipe swipe:
-                    // The pointer moves to the point first so the scrollable under it receives the wheel.
-                    await mouse.MoveAsync(x, y).ConfigureAwait(false);
-                    await PerformViewportSwipeAsync(swipe.Direction, swipe.Momentum ?? Momentum.None)
+                    await PerformPointSwipeAsync(new Point(x, y), swipe.Direction, swipe.Distance, cancellationToken)
                         .ConfigureAwait(false);
                     break;
                 default:
@@ -5130,36 +5128,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _context = context;
         }
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-            SwipeAsync(direction, null, cancellationToken);
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+            SwipeAsync(swipe, OperationContext.Test, cancellationToken);
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-            SwipeAsync(direction, momentum, OperationContext.Test, cancellationToken);
-
-        /// <summary><see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
+        /// <summary><see cref="SwipeAsync(LocatorAction.Swipe, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
         public Task SwipeAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
+            LocatorAction.Swipe swipe,
             OperationContext context,
             CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
-                context,
-                () => SwipeOnTabAsync(direction, momentum, cancellationToken),
-                cancellationToken: cancellationToken
-            );
+        ) => OnTabAsync(context, () => SwipeOnTabAsync(swipe, cancellationToken), cancellationToken: cancellationToken);
 
-        private Task SwipeOnTabAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
-            CancellationToken cancellationToken
-        ) => ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
+        private Task SwipeOnTabAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+            ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
                 {
                     RequireObservation();
                     var budget = Budget("scroll", cancellationToken);
                     try
                     {
-                        await budget.WithinAsync(PerformViewportSwipeAsync(direction, momentum)).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(PerformViewportSwipeAsync(swipe, budget, cancellationToken))
+                            .ConfigureAwait(false);
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
@@ -5168,7 +5156,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
                     {
                         // As upstream's viewport swipe, a scroll the deadline cut off may have moved the page.
-                        throw WebErrors.ClassifyAction(ex, new LocatorAction.Swipe(direction, momentum));
+                        throw WebErrors.ClassifyAction(ex, swipe);
                     }
                 }));
 
@@ -5205,17 +5193,67 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }));
 
-        /// <summary>Upstream's <c>performViewportSwipe</c>: a wheel gesture of the viewport's extent, sized by the momentum.</summary>
-        private async Task PerformViewportSwipeAsync(ScrollDirection direction, Momentum? momentum)
+        /// <summary>
+        /// Upstream's <c>swipeViewport</c>: a wheel at the viewport's center, sized by the scroll container under it. The page needs no observation
+        /// named behind it.
+        /// </summary>
+        private async Task PerformViewportSwipeAsync(
+            LocatorAction.Swipe swipe,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
         {
-            var viewport = await VideoRecorder.CurrentViewportAsync(Page).ConfigureAwait(false);
-            var distance = SwipeDistance(
-                direction is ScrollDirection.Up or ScrollDirection.Down ? viewport.Height : viewport.Width,
-                momentum
+            var viewport = await WebSupport.CurrentViewportAsync(Page, budget).ConfigureAwait(false);
+            await PerformPointSwipeAsync(
+                    new Point(viewport.Width / 2.0, viewport.Height / 2.0),
+                    swipe.Direction,
+                    swipe.Distance,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Upstream's <c>performPointSwipe</c>: sends a wheel event at <paramref name="point"/> for <paramref name="distance"/> of the nearest
+        /// element under it that scrolls in <paramref name="direction"/>, or the viewport if none does. Sends no further input once
+        /// <paramref name="cancellationToken"/> is cancelled.
+        /// </summary>
+        private async Task PerformPointSwipeAsync(
+            Point point,
+            ScrollDirection direction,
+            double distance,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await Page.Mouse.MoveAsync((float)point.X, (float)point.Y).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var extent = await Page.EvaluateAsync<double>(
+                    PageScript.ScrollExtent,
+                    new
+                    {
+                        direction = DirectionName(direction),
+                        at = new { x = point.X, y = point.Y },
+                        closedRootsKey = DocumentScripts.ClosedShadowRootsKey,
+                    }
+                )
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var (deltaX, deltaY) = WheelDelta(
+                direction,
+                Math.Max(1, Math.Round(extent * distance, MidpointRounding.AwayFromZero))
             );
-            var (deltaX, deltaY) = WheelDelta(direction, distance);
             await WheelRenderedAsync(deltaX, deltaY).ConfigureAwait(false);
         }
+
+        private static string DirectionName(ScrollDirection direction) =>
+            direction switch
+            {
+                ScrollDirection.Up => "up",
+                ScrollDirection.Down => "down",
+                ScrollDirection.Left => "left",
+                _ => "right",
+            };
 
         /// <summary>
         /// Upstream's <c>performElementSwipe</c>: a wheel gesture over the node, sized by its own box. A node the pointer
@@ -5258,10 +5296,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            var distance = SwipeDistance(
-                swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width,
-                swipe.Momentum
-            );
+            var extent = swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
+            var distance = Math.Max(1, Math.Round(extent * swipe.Distance, MidpointRounding.AwayFromZero));
             var (deltaX, deltaY) = WheelDelta(swipe.Direction, distance);
             if (aimed.Aim == "centre")
             {
@@ -7349,20 +7385,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     KeyModifier.Meta => KeyboardModifier.Meta,
                     _ => KeyboardModifier.ControlOrMeta,
                 }
-            );
-
-        // Upstream's swipeDistance: none half the extent, slow three quarters, fast one and a half.
-        // A swipe naming no momentum keeps the port's three quarters.
-        private static double SwipeDistance(double extent, Momentum? momentum) =>
-            Math.Round(
-                extent
-                    * momentum switch
-                    {
-                        Momentum.None => 0.5,
-                        Momentum.Fast => 1.5,
-                        _ => 0.75,
-                    },
-                MidpointRounding.AwayFromZero
             );
 
         // Upstream's wheelDelta.

@@ -39,8 +39,11 @@ public abstract record PointerAction
 
     public sealed record DragTo(Point Target) : PointerAction;
 
-    /// <summary>A scroll gesture started at the point, as far as <paramref name="Momentum"/> says.</summary>
-    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null) : PointerAction;
+    /// <summary>
+    /// A scroll gesture started at the point: <paramref name="Distance"/> of the nearest scroll container under the point along
+    /// <paramref name="Direction"/>, run for <paramref name="Duration"/> on a touch engine and ignored by a wheel engine.
+    /// </summary>
+    public sealed record Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration) : PointerAction;
 }
 
 /// <summary>

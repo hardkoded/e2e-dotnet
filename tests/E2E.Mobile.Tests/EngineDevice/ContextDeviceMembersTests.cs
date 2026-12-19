@@ -71,16 +71,13 @@ public sealed class ContextDeviceMembersTests
 
         await session.PerformAsync(
             screen,
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             OperationContext.Test,
             CancellationToken.None
         );
 
         Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - dismissedAt);
-        JsonAssert.Args(
-            """{"direction":"down","postGestureStabilization":false}""",
-            h.Fake.LastArgs("interactions.scroll")
-        );
+        JsonAssert.Args("""{"x":195,"y":633,"dx":0,"dy":-422,"durationMs":400}""", h.Fake.LastArgs("interactions.pan"));
     }
 
     [Fact]

@@ -172,13 +172,12 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken = default
     ) => DeviceActions.DragToAsync(this, node, destination, cancellationToken);
 
-    /// <summary>A swipe inside a node's bounds, as far as <paramref name="momentum"/> says. On the screen root it scrolls the whole viewport.</summary>
+    /// <summary>A swipe over one node or the screen root, through the harness's action path.</summary>
     public Task SwipeAsync(
         SemanticNode node,
-        ScrollDirection direction,
-        Momentum? momentum = null,
+        LocatorAction.Swipe swipe,
         CancellationToken cancellationToken = default
-    ) => DeviceActions.SwipeAsync(this, node, direction, momentum, cancellationToken);
+    ) => DeviceActions.SwipeAsync(this, node, swipe, cancellationToken);
 
     private static string PointerLabel(PointerAction action) =>
         action switch

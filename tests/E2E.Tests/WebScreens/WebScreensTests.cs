@@ -346,7 +346,11 @@ public sealed class WebScreensTests : IAsyncLifetime
             );
 
             await opened.Handle.PerformAtAsync(new Point(5, 5), new PointerAction.Tap(), At(popup.Id), None);
-            await opened.PerformAsync(observed.Roots[0], new LocatorAction.Swipe(ScrollDirection.Down), popup.Id);
+            await opened.PerformAsync(
+                observed.Roots[0],
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                popup.Id
+            );
             Assert.True(
                 (
                     await PollAsync(

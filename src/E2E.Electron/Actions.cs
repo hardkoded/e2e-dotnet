@@ -53,15 +53,6 @@ internal static class Actions
     /// <summary>The time between two moves of a paced drag: one frame at 60 Hz.</summary>
     private const double FrameMs = 16;
 
-    /// <summary>The share of a box one wheel scroll covers, by momentum, as the web engine scrolls.</summary>
-    private static double WheelShare(Momentum? momentum) =>
-        momentum switch
-        {
-            Momentum.Slow => 0.75,
-            Momentum.Fast => 1.5,
-            _ => 0.5,
-        };
-
     /// <summary>Performs a locator action on a node of the shown window. Upstream's <c>performOnNode</c>.</summary>
     public static async Task PerformOnNodeAsync(
         ActionContext context,
@@ -209,7 +200,7 @@ internal static class Actions
                         at,
                         (await window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!,
                         swipe.Direction,
-                        swipe.Momentum
+                        swipe.Distance
                     )
                     .ConfigureAwait(false);
                 break;
@@ -233,7 +224,7 @@ internal static class Actions
                 Actionability.Whole(new Point(size.Width / 2, size.Height / 2)),
                 size,
                 action.Direction,
-                action.Momentum
+                action.Distance
             )
             .ConfigureAwait(false);
     }
@@ -1063,7 +1054,7 @@ internal static class Actions
                 point,
                 new Size { Width = box.Width, Height = box.Height },
                 action.Direction,
-                action.Momentum
+                action.Distance
             )
             .ConfigureAwait(false);
     }
@@ -1161,24 +1152,27 @@ internal static class Actions
         }
     }
 
-    /// <summary>A wheel scroll with the pointer at a point, its distance a share of <paramref name="box"/> by momentum, then a frame for the app to render it.</summary>
+    /// <summary>
+    /// A wheel scroll with the pointer at a point for <paramref name="distance"/> of <paramref name="box"/>, then a frame for the app to render
+    /// it. Ignores the action's duration because wheel events have no drag.
+    /// </summary>
     private static async Task SwipeAsync(
         Budget budget,
         AppWindow window,
         Point at,
         Size box,
         ScrollDirection direction,
-        Momentum? momentum
+        double distance
     )
     {
         var extent = direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
-        var distance = Math.Max(1, Math.Floor((extent * WheelShare(momentum)) + 0.5));
+        var distanceInPixels = Math.Max(1, Math.Floor((extent * distance) + 0.5));
         var (deltaX, deltaY) = direction switch
         {
-            ScrollDirection.Down => (0d, distance),
-            ScrollDirection.Up => (0d, -distance),
-            ScrollDirection.Right => (distance, 0d),
-            _ => (-distance, 0d),
+            ScrollDirection.Down => (0d, distanceInPixels),
+            ScrollDirection.Up => (0d, -distanceInPixels),
+            ScrollDirection.Right => (distanceInPixels, 0d),
+            _ => (-distanceInPixels, 0d),
         };
         await budget.SendAsync(() => window.Page.Mouse.MoveAsync(at.X, at.Y)).ConfigureAwait(false);
         await SendWheelAsync(budget, window, deltaX, deltaY).ConfigureAwait(false);

@@ -42,17 +42,33 @@ Which way the content moves into view, as for [ScrollDirection](/api/E2E.Engine/
 
 **Value:** [ScrollDirection](/api/E2E.Engine/ScrollDirection/)
 
-<a id="E2E_SwipeOptions_Momentum_"></a>
-<a id="E2E_SwipeOptions_Momentum"></a>
+<a id="E2E_SwipeOptions_Distance_"></a>
+<a id="E2E_SwipeOptions_Distance"></a>
 
-### Momentum
+### Distance
 
 
 ```csharp
-public Momentum? Momentum { get; init; }
+public double? Distance { get; init; }
 ```
 
 
-The stride of the gesture. Without one the engine strides as it does for a scroll.
+Fraction of the target box to scroll along [Direction](#E2E_SwipeOptions_Direction), above 0 and up to 1. On a locator the box is the node itself; on
+a screen the web and mobile engines target the scroll container under the screen's center. Defaults to 0.5.
 
-**Value:** `Momentum?`
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_SwipeOptions_Duration_"></a>
+<a id="E2E_SwipeOptions_Duration"></a>
+
+### Duration
+
+
+```csharp
+public TimeSpan? Duration { get; init; }
+```
+
+
+Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 400 ms.
+
+**Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)

@@ -114,7 +114,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `.typeText(t)`, `.replaceText(t)` | `.FillAsync(t)` replaces the content |
 | `.clearText()` | `.ClearAsync()` |
 | `.tapReturnKey()`, `.tapBackspaceKey()` | `.PressAsync("Enter")`, `.PressAsync("Backspace")`. On an Android device from BrowserStack, TestMu AI, or Revyl, and on Revyl iOS, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
-| `.swipe('up', 'fast')` | `.SwipeAsync(new SwipeOptions { Direction = ..., Momentum = ... })`: Detox names the finger's direction, e2e the content's |
+| `.swipe('up', 'fast', 0.5)` | `.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down, Distance = 0.5, Duration = TimeSpan.FromMilliseconds(150) })`. Detox takes finger direction and a fraction of the screen; e2e takes content direction and a fraction of the element. Keep card or pager swipes at `Distance = 0.65` or less, because larger values split into two drags |
 | `.scroll(200, 'down')` | `Screen.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down })`, or `Locator.SwipeAsync` on the scroll view. It does not keep the 200-point distance: for a test that scrolls to reach a control, use `list.ScrollUntilVisibleAsync(target)`; check a distance-sensitive test on your device before dropping the Detox call |
 | `waitFor(el).toBeVisible().whileElement(list).scroll(...)` | `list.ScrollUntilVisibleAsync(el)`, with `new ScrollUntilVisibleOptions { Direction = ScrollDirection.Up }` when Detox scrolls up |
 | `list.scrollTo('bottom')`, `scrollTo('top')` | `list.ScrollToAsync(ScrollEdge.Bottom)`, `list.ScrollToAsync(ScrollEdge.Top)` |

@@ -1,6 +1,6 @@
 ---
 title: "ScrollUntilVisibleOptions"
-description: "Options for Screen.ScrollUntilVisibleAsync and Locator.ScrollUntilVisibleAsync."
+description: "Options for Screen.ScrollUntilVisibleAsync and Locator.ScrollUntilVisibleAsync. Upstream's ScrollUntilVisibleOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class ScrollUntilVisibleOptions
 ```
 
 
-Options for `Screen.ScrollUntilVisibleAsync` and `Locator.ScrollUntilVisibleAsync`.
+Options for `Screen.ScrollUntilVisibleAsync` and `Locator.ScrollUntilVisibleAsync`. Upstream's `ScrollUntilVisibleOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -42,20 +42,35 @@ Which way to scroll. Defaults to [Down](/api/E2E.Engine/ScrollDirection/#E2E_Eng
 
 **Value:** `ScrollDirection?`
 
-<a id="E2E_ScrollUntilVisibleOptions_Momentum_"></a>
-<a id="E2E_ScrollUntilVisibleOptions_Momentum"></a>
+<a id="E2E_ScrollUntilVisibleOptions_Distance_"></a>
+<a id="E2E_ScrollUntilVisibleOptions_Distance"></a>
 
-### Momentum
+### Distance
 
 
 ```csharp
-public Momentum? Momentum { get; init; }
+public double? Distance { get; init; }
 ```
 
 
-The stride of each step. Defaults to [Slow](/api/E2E.Engine/Momentum/#E2E_Engine_Momentum_Slow).
+Fraction of the scroll container to scroll per step, above 0 and up to 1. Defaults to 0.65.
 
-**Value:** `Momentum?`
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
+
+<a id="E2E_ScrollUntilVisibleOptions_Duration_"></a>
+<a id="E2E_ScrollUntilVisibleOptions_Duration"></a>
+
+### Duration
+
+
+```csharp
+public TimeSpan? Duration { get; init; }
+```
+
+
+Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 800 ms.
+
+**Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
 
 <a id="E2E_ScrollUntilVisibleOptions_Timeout_"></a>
 <a id="E2E_ScrollUntilVisibleOptions_Timeout"></a>
