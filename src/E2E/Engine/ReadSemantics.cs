@@ -849,11 +849,18 @@ internal static class ReadSemantics
           };
           // Whether the element reports a checked state at all: a native checkbox or radio, or an aria-checked attribute.
           const checkedReportedOf = (el) => (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) || el.getAttribute("aria-checked") !== null;
-          // The mixed state of a checkbox (indeterminate, or aria-checked) or a
-          // button (aria-pressed): a role query for either value skips it.
-          const mixedOf = (el) => el instanceof HTMLInputElement && el.type === "checkbox"
-            ? el.indeterminate
-            : el.getAttribute("aria-checked") === "mixed" || el.getAttribute("aria-pressed") === "mixed";
+          // The roles Playwright's role selector reads `aria-checked` on.
+          const ARIA_CHECKED_ROLES = ["checkbox", "menuitemcheckbox", "option", "radio", "switch", "menuitemradio", "treeitem"];
+          // Whether the element's `checked` or `pressed` state is mixed, as
+          // Playwright's role selector reads it: an indeterminate checkbox or radio
+          // whose effective role takes `checked`, `aria-checked="mixed"` on a role
+          // that takes it, or `aria-pressed="mixed"` on a button.
+          const isMixed = (el, role) => {
+            if (role === "button") return (el.getAttribute("aria-pressed") ?? "").toLowerCase() === "mixed";
+            if (role === null || ARIA_CHECKED_ROLES.indexOf(role) === -1) return false;
+            if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.indeterminate;
+            return (el.getAttribute("aria-checked") ?? "").toLowerCase() === "mixed";
+          };
           // The roles `aria-level` applies to, read as Playwright's role selector reads a level, which the web engine's role queries
           // run on: a heading tag's own level wins over `aria-level`, and a role="heading" with no aria-level has no level a query
           // can ask for. A null level is absent in the node the host builds.
@@ -1074,7 +1081,7 @@ internal static class ReadSemantics
               disabled: disabledOf(el, role),
               checked: checkedOf(el),
               checkedReported: checkedReportedOf(el),
-              mixed: mixedOf(el),
+              mixed: isMixed(el, role),
               // Playwright's toBeEmpty: an input or textarea by its value as it is, any other element by its trimmed text content.
               empty: !secure && ((el.localName === "input" || el.localName === "textarea") && isHtml(el) ? el.value === "" : (el.textContent ?? "").trim() === ""),
               expandedAbsent: !["true", "false"].includes(el.getAttribute("aria-expanded") || ""),

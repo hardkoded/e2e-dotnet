@@ -41,7 +41,7 @@ public sealed class NodeStates
     /// <summary>The node has no <c>aria-expanded</c> of true or false. A role query for <c>Expanded = false</c> skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
     public bool ExpandedAbsent { get; init; }
 
-    /// <summary>The node is a checkbox or a button in the mixed state. A role query for <c>Checked</c> or <c>Pressed</c> of either value skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
+    /// <summary>The node's <c>checked</c> or <c>pressed</c> state is mixed: an indeterminate checkbox or radio under a checked role, or <c>aria-checked</c> or <c>aria-pressed</c> of <c>mixed</c>. A role query for <c>Checked</c> or <c>Pressed</c> of either value skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
     public bool Mixed { get; init; }
 
     /// <summary>The node renders a box with no width or no height. It is not visible, though role queries and the agent still read it (.NET-only; upstream puts this in its <c>hidden</c> state). Web only.</summary>
