@@ -79,7 +79,7 @@ public sealed class WebEngineLifecycleTests
         var state = await session.CaptureStateAsync(CancellationToken.None);
         var captured = JsonNode.Parse(Encoding.UTF8.GetString(state.Data))!.AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
-        Assert.Equal(1, (int?)captured["version"]);
+        Assert.Equal(2, (int?)captured["version"]);
 
         await session.ClearStateAsync(CancellationToken.None);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
@@ -150,7 +150,7 @@ public sealed class WebEngineLifecycleTests
             .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
             .AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
-        Assert.Equal(1, (int?)captured["version"]);
+        Assert.Equal(2, (int?)captured["version"]);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
         Assert.Equal("kept", await HeadingAsync(session));
     }

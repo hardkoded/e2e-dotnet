@@ -3849,7 +3849,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var envelope = new JsonObject
                     {
                         ["format"] = StateFormat,
-                        ["version"] = 1,
+                        ["version"] = 2,
                         ["state"] = JsonNode.Parse(storageState),
                     };
                     return new EngineStorageData(Encoding.UTF8.GetBytes(envelope.ToJsonString()));
@@ -3910,7 +3910,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             try
             {
-                await RestoreStorageAsync(candidate, data.ToJsonString(), budget).ConfigureAwait(false);
+                await RestoreStorageAsync(candidate, StorageState.ToPlaywrightStorageState(data).ToJsonString(), budget).ConfigureAwait(false);
                 await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
             }
             catch
@@ -4015,7 +4015,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 || formatText != StateFormat
                 || version is not JsonValue versionValue
                 || !versionValue.TryGetValue<double>(out var versionNumber)
-                || versionNumber != 1
+                || (versionNumber != 1 && versionNumber != 2)
             )
             {
                 throw new ConfigurationException("SESSION_INVALID", "unsupported browser storage format or version");

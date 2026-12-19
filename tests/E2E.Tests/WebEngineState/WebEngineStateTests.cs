@@ -133,7 +133,7 @@ public sealed class WebEngineStateTests
 
     [Theory]
     [InlineData("other-format", 1)]
-    [InlineData("playwright-storage-state", 2)]
+    [InlineData("playwright-storage-state", 3)]
     public async Task Refuses_a_state_of_another_format_or_version(string format, int version)
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
