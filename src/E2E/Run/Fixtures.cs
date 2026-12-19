@@ -292,7 +292,7 @@ public class App
     /// Upstream's destructuring of <c>timeout</c> out of the options in <c>navigate</c> (<c>run/app.ts</c>).
     /// </summary>
     private static ActionOptions? EngineOptionsOf(ActionOptions? options) =>
-        options is not null && Options.HasEngineMembers(options) ? options : null;
+        options is not null ? Options.WithoutTimeout(options) : null;
 
     /// <summary>
     /// The refusal of <c>screen.navigate</c> on an engine that opens no URL or link (an Electron, desktop, or mobile target with no <c>app.linkBase</c>):

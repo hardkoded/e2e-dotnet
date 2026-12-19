@@ -27,6 +27,27 @@ internal static class Options
     }
 
     /// <summary>
+    /// The engine-specific part of <paramref name="options"/>: a copy with <see cref="ActionOptions.Timeout"/> cleared, which core spends, or null
+    /// when no member beyond the timeout is set. Upstream destructures <c>timeout</c> out of the options and forwards the rest.
+    /// </summary>
+    internal static ActionOptions? WithoutTimeout(ActionOptions options)
+    {
+        if (!HasEngineMembers(options))
+        {
+            return null;
+        }
+
+        var copy = (ActionOptions)MemberwiseCloneMethod.Invoke(options, null)!;
+        typeof(ActionOptions).GetProperty(nameof(ActionOptions.Timeout))!.SetValue(copy, null);
+        return copy;
+    }
+
+    private static readonly MethodInfo MemberwiseCloneMethod = typeof(object).GetMethod(
+        "MemberwiseClone",
+        BindingFlags.Instance | BindingFlags.NonPublic
+    )!;
+
+    /// <summary>
     /// Refuses an options object that carries a member beyond the ones <paramref name="allowed"/> declares, as upstream's
     /// <c>rejectUnknownOptions</c> refuses an unknown key. A typed options object has no unknown keys of its own, so a subclass of
     /// <paramref name="allowed"/> is the "unknown key": an engine that takes options validates its own type, and one that takes none calls this.
