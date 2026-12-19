@@ -78,6 +78,7 @@ public static class EngineHandleBridge
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
             Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,
             Reset = session?.Reset is { } reset ? call => reset(Operation(call)) : null,
+            CloseApp = session?.Close is { } close ? call => close(Operation(call)) : null,
             Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call, attemptId)) : null,
             Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard, Operation) : null,
             Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,

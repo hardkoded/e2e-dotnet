@@ -145,6 +145,9 @@ public interface ISessionApp
     /// <summary>Recreates the app context without clearing persisted state; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task RestartAsync(OperationContext operation);
 
+    /// <summary>Closes every tab and keeps the context and its storage; shows nothing until <see cref="OpenAsync"/>. Upstream's <c>app.close</c>.</summary>
+    Task CloseAppAsync(OperationContext operation);
+
     /// <summary>Clears persisted client state and recreates the context; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task ResetAsync(OperationContext operation);
 }

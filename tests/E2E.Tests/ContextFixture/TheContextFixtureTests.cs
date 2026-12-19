@@ -48,6 +48,19 @@ public sealed class TheContextFixtureTests
         );
     }
 
+    [Fact]
+    public async Task Keeps_the_app_open_when_the_engine_cannot_reset_it()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior { Storage = true, CloseApp = true }
+        );
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => windowed.Context.Storage.ClearAsync());
+
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        Assert.Empty(windowed.Fake.OperationsOf("session.close"));
+    }
+
     // Partial: the port's agent is built with the attempt, so there is no lazy read to observe; a context with no agent configured is made all the same,
     // and holds the attempt's own.
     [Fact]
