@@ -199,7 +199,8 @@ public sealed record MobileOptions
     /// wait, the action fails with a retryable <c>NODE_STALE</c> and a locator resolves it again. Unmoved controls are acted
     /// on immediately only when keyboard visibility is unchanged. Opening or closing the keyboard also uses the remaining
     /// budget. A test's screen swipe waits out the remaining budget. Within one <c>Screen.ScrollUntilVisibleAsync</c> call, only the first
-    /// swipe uses the full budget: repeat swipes cap it at 500 ms. Raise it for slower transitions.
+    /// swipe uses the full budget: repeat swipes cap it at 500 ms. Actions at a point chosen blind, with no read since the last action, wait out
+    /// the remaining budget first in tests. Raise it for slower transitions.
     /// </summary>
     public int TransitionMilliseconds { get; init; } = DefaultTransitionMilliseconds;
 
