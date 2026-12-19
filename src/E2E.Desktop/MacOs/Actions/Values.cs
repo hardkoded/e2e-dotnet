@@ -337,6 +337,41 @@ internal static partial class Actions
             ? number
             : null;
 
+    /// <summary>
+    /// Whether an <see cref="AxValue"/> read back after a numeric write matches <paramref name="expected"/>, either exactly or as
+    /// its 32-bit float round-trip: AppKit controls such as <c>NSSlider</c> can store their value as a 32-bit float, so writing
+    /// <c>0.6</c> reads back as <c>0.6000000238418579</c>.
+    /// </summary>
+    internal static bool NumericMatches(AxValue actual, double expected)
+    {
+        if (!double.IsFinite(expected))
+        {
+            return false;
+        }
+
+        double number;
+        if (actual is AxValue.NumberValue numberValue && double.IsFinite(numberValue.Value))
+        {
+            number = numberValue.Value;
+        }
+        else if (actual is AxValue.TextValue textValue && Finite(textValue.Value) is { } parsed)
+        {
+            number = parsed;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (number == expected)
+        {
+            return true;
+        }
+
+        var rounded = (float)expected;
+        return double.IsFinite(rounded) && rounded != 0.0f && number == (double)rounded;
+    }
+
     private static void SetValue(Element element, string text, Instant deadline)
     {
         // A disabled field takes no value: wait for it to be enabled, as a fill's actionability wait does.
@@ -434,8 +469,10 @@ internal static partial class Actions
             throw failure.Delivered();
         }
 
-        var number = numeric ? Finite(text) : null;
-        var written = number is { } parsed ? element.SetNumber("AXValue", parsed) : element.SetText("AXValue", text);
+        var targetNumber = numeric ? Finite(text) : null;
+        var written = targetNumber is { } parsed
+            ? element.SetNumber("AXValue", parsed)
+            : element.SetText("AXValue", text);
 
         // A write the app answered with anything but a refusal may have run its change handler (one that replaced the field answers a
         // gone element): only a refusal says nothing was sent.
@@ -458,18 +495,21 @@ internal static partial class Actions
             throw Failure.Unconfirmed(Codes.ActionFailed, "the secure field did not take the whole text set");
         }
 
-        var expected = numeric ? (Finite(text) is { } formatted ? AxFormat.Number(formatted) : text) : text;
-
         // An empty AppKit text field may answer no value at all, which reads as empty, as the projection reads it.
         bool Shown()
         {
             var read = element.Attribute("AXValue");
             if (read.IsOk)
             {
-                return read.Value!.Display() == expected;
+                if (targetNumber is { } expected)
+                {
+                    return NumericMatches(read.Value!, expected);
+                }
+
+                return read.Value!.Display() == text;
             }
 
-            return read.Error == AxError.NoValue && Roles.TakesText(role) && expected.Length == 0;
+            return read.Error == AxError.NoValue && targetNumber is null && Roles.TakesText(role) && text.Length == 0;
         }
 
         if (!Until(deadline, Shown))
