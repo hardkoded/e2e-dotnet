@@ -210,7 +210,7 @@ Assert.That(warnings, Is.Empty);
 - Each stream keeps 500 errors (`App.Errors`), 500 `Error` and `Warning` console entries, and 500 `Info` and `Debug` ones (`App.Logs`). Past a cap, the oldest of its group is dropped, so chatter never pushes out an error.
 - The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and on each `SnapshotAsync()`, and before it passes an entry to a `Subscribe()` listener, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. A secret learned later is also masked when the cut keeps only its first 8 or more characters, or half of a secret shorter than 16. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
 - Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.
-- Each attempt, retry, and [`CreateAsync`](#createasync) context starts with an empty stream.
+- Each attempt, retry, serial group member, and [`CreateAsync`](#createasync) context starts with an empty stream.
 - When an attempt that keeps its [trace](/features/debugging/#traces) ends, e2e writes what `Logs` and `Errors` kept to [a file per context](/reference/config/#app-log-files).
 - An uncaught error does not fail a test on its own. Assert that `App.Errors.SnapshotAsync()` is empty to fail on one.
 - An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web and Electron engines declare both; see [Console logs and errors](/reference/web/#console-logs-and-errors) and, on Electron, [Console logs and errors](/reference/electron/#console-logs-and-errors).

@@ -644,7 +644,7 @@ engine with screens (the web engine), each `WindowScreen` has its own
 `Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
 `SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
 the entries arriving after the call. Entries are redacted and cut past 65,536
-characters, and each attempt, retry, and `context.CreateAsync()` context starts
+characters, and each attempt, retry, serial group member, and `context.CreateAsync()` context starts
 with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
 other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
 docs/reference/context.mdx.
