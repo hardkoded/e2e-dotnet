@@ -104,6 +104,12 @@ public sealed class DesktopKeyboard
         });
     }
 
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's refusal of <c>keyboard.press</c> in <c>core/internal/keys.ts</c>.</summary>
+    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("press");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's refusal of <c>keyboard.type</c> in <c>core/internal/keys.ts</c>.</summary>
+    public Task TypeAsync(Secret text, CancellationToken cancellationToken = default) => throw SecretRefused("type");
+
     /// <summary>Types text into the focused field, key by key. Upstream's <c>keyboard.type</c>.</summary>
     public Task TypeAsync(string text, CancellationToken cancellationToken = default)
     {
@@ -124,6 +130,9 @@ public sealed class DesktopKeyboard
             }
         );
     }
+
+    private static ConfigurationException SecretRefused(string method) =>
+        new("POLICY_DENIED", $"context.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
 }
 
 /// <summary>
