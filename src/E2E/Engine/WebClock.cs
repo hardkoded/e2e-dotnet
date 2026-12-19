@@ -258,10 +258,11 @@ internal static partial class WebClock
                     try
                     {
                         await frame.EvaluateAsync(PageScript.ClearClockFixedTime).ConfigureAwait(false);
+                        return true;
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
-                        // A frame that detaches or navigates while it is cleared has no clock to clear.
+                        return false;
                     }
                 })
             )
