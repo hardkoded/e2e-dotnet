@@ -127,7 +127,7 @@ public class Screen
     /// Opens <paramref name="url"/> as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
     /// policy. After <c>App.CloseAsync</c> on the web it opens a fresh tab. Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no
     /// base URL, <c>POLICY_DENIED</c> for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is
-    /// admitted), and <c>APP_UNREACHABLE</c> when nothing answers there. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
+    /// admitted; when the app is a file, a <c>file:</c> URL for a file in the app file's directory or below it is admitted too), and <c>APP_UNREACHABLE</c> when nothing answers there. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
     /// (Electron, desktop, or a device target with no <c>app.linkBase</c>): it launches the app and takes no path. Upstream's <c>screen.navigate</c>.
     /// </summary>
     /// <param name="url">The path or URL to open.</param>

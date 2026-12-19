@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { redirectHtml } from "./redirect.mjs";
 import { decode, plainText } from "./text.mjs";
 
+let sourceFiles;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const yamlDir = path.join(root, ".api-yaml");
 const staging = path.join(root, "src/content/docs/.api-staging");
@@ -463,14 +465,41 @@ function typePagesParent(type) {
     return type.parent && typePage.has(type.parent);
 }
 
+// The tracked .cs files under src/ by file name, skipping build output.
+function trackedSourceFor(item) {
+    if (!sourceFiles) {
+        sourceFiles = new Map();
+        const repoRoot = path.resolve(root, "..");
+        const visit = (directory) => {
+            for (const entry of readdirSync(path.join(repoRoot, directory), { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    if (entry.name !== "obj" && entry.name !== "bin") visit(`${directory}/${entry.name}`);
+                } else if (entry.name.endsWith(".cs") && !entry.name.endsWith(".g.cs")) {
+                    const list = sourceFiles.get(entry.name) ?? [];
+                    list.push(`${directory}/${entry.name}`);
+                    sourceFiles.set(entry.name, list);
+                }
+            }
+        };
+        visit("src");
+    }
+    const name = String(item.name ?? "").replace(/<.*$/, "").replace(/^.*\./, "");
+    const matches = sourceFiles.get(`${name}.cs`) ?? [];
+    return matches.length === 1 ? matches[0] : "";
+}
+
 function sourceHref(item) {
     const source = item.source;
     if (!source) return "";
     let file = "";
-    if (source.remote?.path) file = String(source.remote.path).replace(/\\/g, "/");
+    const slash = (value) => String(value).replace(/\\/g, "/");
+    // A source generator's file (obj/**/*.g.cs) is not tracked, so link the type's own tracked file instead.
+    const generated = (value) => /(?:^|\/)obj\//.test(value) || /\.g\.cs$/.test(value);
+    const raw = source.remote?.path ? slash(source.remote.path) : source.path ? slash(source.path) : "";
+    if (raw && generated(raw)) file = trackedSourceFor(item);
+    else if (source.remote?.path) file = raw;
     else if (source.path) {
-        const normalized = String(source.path).replace(/\\/g, "/");
-        const match = normalized.match(/(?:^|\/)(src\/.+)$/);
+        const match = raw.match(/(?:^|\/)(src\/.+)$/);
         file = match ? match[1] : "";
     }
     if (!file || file.includes("..")) return "";
