@@ -24,12 +24,20 @@ public sealed class AnEngineThatDoesNotDeclareLogsOrErrorsTests
             _ = kind == "logs" ? attempt.App.Logs.Watch() : (object)attempt.App.Errors.Watch();
         }
 
+        void Subscribe()
+        {
+            _ = kind == "logs" ? attempt.App.Logs.Subscribe(_ => { }) : attempt.App.Errors.Subscribe(_ => { });
+        }
+
         var snapshot = await Assert.ThrowsAsync<ConfigurationException>(Snapshot);
         Assert.Equal("UNSUPPORTED_CAPABILITY", snapshot.Code);
         Assert.Equal(message, snapshot.Message);
         var watch = Assert.Throws<ConfigurationException>(Watch);
         Assert.Equal("UNSUPPORTED_CAPABILITY", watch.Code);
         Assert.Equal(message, watch.Message);
+        var subscribe = Assert.Throws<ConfigurationException>(Subscribe);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", subscribe.Code);
+        Assert.Equal(message, subscribe.Message);
         Assert.Equal(
             [($"app.{kind}.snapshot", StepStatus.Failed)],
             attempt.Steps.All().Select(step => (step.Api, step.Status))
