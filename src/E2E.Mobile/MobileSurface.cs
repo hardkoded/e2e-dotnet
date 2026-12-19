@@ -491,12 +491,13 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// <c>navigate</c> (<c>Screen.NavigateAsync(path)</c>, the agent's <c>navigate</c> verb): the link as the test or the agent wrote it, joined to the
-    /// target's <c>app.linkBase</c> and checked by <see cref="DeviceLinks.NavigationLink"/>, opens in the pinned app as
-    /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
+    /// The engine session's link open: an agent's link is locked to http(s) and <c>app.linkBase</c>'s scheme
+    /// (<see cref="DeviceLinks.NavigationLink"/>), a test's <c>Screen.NavigateAsync</c> takes a custom deep link too
+    /// (<see cref="DeviceLinks.ScreenLink"/>), by <see cref="OperationContext.Origin"/> as upstream's <c>navigate</c> of the handle in
+    /// <c>mobile/src/handle.ts</c> does.
     /// </summary>
     public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
-        NavigateAsync(url, null, context with { Origin = OperationOrigin.Agent }, cancellationToken);
+        NavigateAsync(url, null, context, cancellationToken);
 
     /// <summary>
     /// <c>navigate</c> of the handle: an agent's link is locked to http(s) and <c>app.linkBase</c>'s scheme (<see cref="DeviceLinks.NavigationLink"/>), a
