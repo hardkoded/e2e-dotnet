@@ -34,4 +34,14 @@ internal static class FramePlacement
         var corner = new Point((origin?.X ?? rect.X) + frame.X, (origin?.Y ?? rect.Y) + frame.Y);
         return corner.X == placed.X && corner.Y == placed.Y ? (placed, null) : (placed, corner);
     }
+
+    /// <summary>The part of <paramref name="rect"/> inside <paramref name="bounds"/>, null when nothing of it is. Upstream's <c>clipRect</c>.</summary>
+    internal static BoundingBox? Clip(BoundingBox rect, BoundingBox bounds)
+    {
+        var x = Math.Max(rect.X, bounds.X);
+        var y = Math.Max(rect.Y, bounds.Y);
+        var width = Math.Min(rect.X + rect.Width, bounds.X + bounds.Width) - x;
+        var height = Math.Min(rect.Y + rect.Height, bounds.Y + bounds.Height) - y;
+        return width > 0 && height > 0 ? new BoundingBox(x, y, width, height) : null;
+    }
 }

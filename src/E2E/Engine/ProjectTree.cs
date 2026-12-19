@@ -8,10 +8,18 @@ namespace E2E.Engine;
 internal sealed record FrameChild(SemanticNode Tree, BoundingBox Inset);
 
 /// <summary>
-/// Where the frame a node was located in sits: its element's border box and the content box inside it. Null for a frame with no
-/// box. Upstream's <c>LocatedFrame</c> (<c>dom/project.ts</c>).
+/// Where the frame a node was located in sits: its element's border box and the content box inside it, with the same for every
+/// frame around it (<paramref name="Ancestors"/>, outermost first). Null for a frame with no box. Upstream's <c>LocatedFrame</c>
+/// (<c>dom/project.ts</c>).
 /// </summary>
-internal sealed record LocatedFrame(BoundingBox Border, BoundingBox Inset);
+internal sealed record LocatedFrame(
+    BoundingBox Border,
+    BoundingBox Inset,
+    IReadOnlyList<LocatedFrameBox>? Ancestors = null
+);
+
+/// <summary>A frame element's border box and the content box inside it. Upstream's <c>FrameBox</c> (<c>dom/project.ts</c>).</summary>
+internal sealed record LocatedFrameBox(BoundingBox Border, BoundingBox Inset);
 
 /// <summary>
 /// The host side of a read: the flat node list each document's reader answered, built into the contract's tree, with every child
@@ -92,11 +100,22 @@ internal static class ProjectTree
             return node with { Rect = null, Origin = null };
         }
 
-        var (rect, origin) = FramePlacement.PlaceBoxInFrame(
-            node.Rect,
-            node.Origin,
-            ContentBox(frame.Border, frame.Inset)
-        );
+        var box = ContentBox(frame.Border, frame.Inset);
+        // The tree is clipped once per frame it is placed in; a located node meets all its frames at once.
+        BoundingBox? shown = box;
+        foreach (var ancestor in frame.Ancestors ?? [])
+        {
+            shown = shown is { } bounds
+                ? FramePlacement.Clip(bounds, ContentBox(ancestor.Border, ancestor.Inset))
+                : null;
+        }
+
+        if (shown is not { } visible)
+        {
+            return node with { Rect = null, Origin = null };
+        }
+
+        var (rect, origin) = FramePlacement.PlaceBoxInFrame(node.Rect, node.Origin, box, visible);
         return node with { Rect = rect, Origin = origin };
     }
 
