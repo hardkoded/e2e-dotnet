@@ -310,6 +310,33 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for a v2 engine definition, whose validate may leave out.</summary>
+    internal static string? CheckFileAppUrl(EngineAppDeclaration app, IEngineDefinition engine, string targetName)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(engine);
+        if (app.Url is not { } url || !Urls.NamesFile(url))
+        {
+            return null;
+        }
+
+        EngineValidateResult? result;
+        try
+        {
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true });
+        }
+        catch (Exception cause)
+        {
+            throw new ConfigurationException(
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"target \"{targetName}\": {cause.Message}",
+                cause
+            );
+        }
+
+        return AppIdentityOf(targetName, engine.Name, result);
+    }
+
     /// <summary>
     /// A declared build path as an app identity: relative and with <c>/</c> separators on every OS, so the same build names the same app
     /// on every machine (upstream's <c>path.posix.normalize(appPath.split(path.sep).join('/'))</c> in each engine's validate, kept as the

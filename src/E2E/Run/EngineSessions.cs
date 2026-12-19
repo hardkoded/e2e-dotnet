@@ -295,8 +295,9 @@ internal sealed class EngineSessions
                         _options.InterruptSignal,
                         async signal =>
                         {
-                            var started = await engine
-                                .Start!(
+                            var started = await EngineManifest
+                                .StartAsync(
+                                    engine,
                                     new EngineStartOptions<object>
                                     {
                                         App = _options.App,
