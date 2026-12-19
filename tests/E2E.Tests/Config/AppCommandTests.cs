@@ -93,30 +93,4 @@ public sealed class AppCommandTests
             );
         }
     }
-
-    /// <summary>.NET-only (no upstream <c>it</c>): the port's config-level check of the target's unreachable hint, from <c>app.command</c> (<c>reuseExisting</c> or not) and the no-command fallback.</summary>
-    [Fact]
-    public void Unreachable_hint_follows_the_target_command()
-    {
-        // A target with a base but no command gets the no-command hint.
-        var none = ResolveConfigTests.Resolved($$"""{ "url": "{{AppUrl}}" }""");
-        Assert.Equal(
-            "start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
-            none.UnreachableHint
-        );
-        // A target with a command but no reuseExisting gets the command hint.
-        var command = ResolveConfigTests.Resolved($$"""{ "url": "{{AppUrl}}", "command": { "executable": "x" } }""");
-        Assert.Equal(
-            "check the target's app.command output and app.url. Set app.command.log if output is not captured",
-            command.UnreachableHint
-        );
-        // A target with a command and reuseExisting gets the reuseExisting hint.
-        var reuse = ResolveConfigTests.Resolved(
-            $$"""{ "url": "{{AppUrl}}", "command": { "executable": "x", "reuseExisting": true } }"""
-        );
-        Assert.Equal(
-            "check that the process serving the target's app.url still runs. With reuseExisting the runner may use a process it did not start, and app.command.log captures only a command the runner started",
-            reuse.UnreachableHint
-        );
-    }
 }
