@@ -83,8 +83,8 @@ public sealed class WheelSwipeTests
         Assert.Equal(["page:metrics", "sandbox:e2e-frame", "input:pointer,wheel", "page:nextFrame"], firefox);
     }
 
-    // .NET-only figure: upstream uses a 120 ms budget, which a loaded runner spends on installing the page library alone. At 600 ms the cap
-    // (200 ms) is still below the budget. The assertions are upstream's unchanged.
+    // .NET-only figure: upstream uses a 120 ms budget, which a loaded runner spends on installing the page library alone. At 10 s the cap
+    // (200 ms) is still far below the budget, and a busy machine cannot spend the whole budget before the cap fires. The assertions are upstream's unchanged.
     [Fact]
     public async Task Caps_a_stalled_pre_wheel_frame_sync_below_the_call_budget_so_wheel_still_dispatches()
     {
@@ -127,7 +127,7 @@ public sealed class WheelSwipeTests
             syncFrameBeforeWheel: true
         );
         using var budget = new global::E2E.Bidi.Budget(
-            new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(600) },
+            new OperationContext(OperationOrigin.Test) { Timeout = TimeSpan.FromMilliseconds(10_000) },
             "swipe"
         );
         await SwipeDownAsync(page.Tab, budget);

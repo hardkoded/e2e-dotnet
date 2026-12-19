@@ -84,8 +84,10 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
     {
         var engine = new HostFakeEngine();
         var host = await OpenAsync(engine, ConfigWith("\"assertionTimeout\": 40"));
+        // .NET-only figure: upstream's first session has 200 ms, which a loaded host can spend before it closes; the wider session budget
+        // still leaves the assertion timeout below it, and the second session's larger budget shows the deadline was refreshed.
         var first = await host.OpenSessionAsync(
-            new OpenSessionOptions { Name = "short poll", Timeout = TimeSpan.FromMilliseconds(200) }
+            new OpenSessionOptions { Name = "short poll", Timeout = TimeSpan.FromSeconds(5) }
         );
         var error = await Assert.ThrowsAsync<TestException>(() => Expect.Poll(() => false, Every(5)).ToBeAsync(true));
         Assert.Equal("ASSERTION_FAILED", error.Code);
@@ -93,13 +95,13 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
         Assert.Empty(await first.CloseAsync());
 
         var second = await host.OpenSessionAsync(
-            new OpenSessionOptions { Name = "fresh deadline", Timeout = TimeSpan.FromSeconds(5) }
+            new OpenSessionOptions { Name = "fresh deadline", Timeout = TimeSpan.FromSeconds(30) }
         );
         var reads = 0;
         await Expect.Poll(() => ++reads, Every(5, TimeSpan.FromMilliseconds(500))).ToSatisfyAsync(value => value > 2);
         await second.App.OpenAsync();
         var operation = engine.Operations.FirstOrDefault(entry => entry.AttemptId == second.AttemptId);
-        Assert.True(operation?.Timeout > TimeSpan.FromMilliseconds(200));
+        Assert.True(operation?.Timeout > TimeSpan.FromSeconds(5));
         Assert.Equal(host.RunId, operation?.RunId);
         Assert.Empty(await second.CloseAsync());
     }

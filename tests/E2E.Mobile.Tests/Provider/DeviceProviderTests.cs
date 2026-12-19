@@ -821,6 +821,7 @@ public sealed class DeviceProviderTests
     {
         var cloud = new ToyCloud { OnRelease = _ => new TaskCompletionSource().Task };
         var h = Over(cloud);
+        h.Fake.Immediate = true;
         var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(1), CancellationToken.None);
         if (closePending)
         {
@@ -836,11 +837,8 @@ public sealed class DeviceProviderTests
             abort.Token
         );
         await Eventually(() => cloud.Released.Count == 1);
-        if (!closePending)
-        {
-            // The session close answers at once here: cancel only after it was asked, so a slow runner cannot cut it off.
-            await Eventually(() => h.Fake.Methods().Contains(DeviceMethods.SessionsClose));
-        }
+        // The close answers synchronously here, so by the time the release is asked for, the close has already settled too.
+        Assert.Contains(DeviceMethods.SessionsClose, h.Fake.Methods());
 
         await abort.CancelAsync();
         const string timedOut =

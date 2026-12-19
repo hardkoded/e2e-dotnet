@@ -1038,6 +1038,21 @@ internal static partial class ReportWire
         return new JsonObject { ["schemaVersion"] = "report-1", ["run"] = wire };
     }
 
+    // The wire's fixed literals: a status, kind, phase, cause, or level names a value the schema fixes, so a secret that happened to match
+    // one (case-insensitively, as the redactor matches) must not rewrite it into a marker the typed report cannot read back.
+    private static readonly HashSet<string> FixedLiterals = new(StringComparer.Ordinal)
+    {
+        "status",
+        "kind",
+        "phase",
+        "cause",
+        "type",
+        "level",
+        "outcome",
+        "cleanup",
+        "redaction",
+    };
+
     /// <summary>Replaces each secret in every text of <paramref name="node"/> by <paramref name="redact"/>, in place.</summary>
     public static void Redact(JsonNode node, Func<string, string> redact)
     {
@@ -1049,7 +1064,11 @@ internal static partial class ReportWire
                     switch (obj[name])
                     {
                         case JsonValue value when value.TryGetValue<string>(out var text):
-                            obj[name] = WellFormed(redact(text));
+                            if (!FixedLiterals.Contains(name))
+                            {
+                                obj[name] = WellFormed(redact(text));
+                            }
+
                             break;
                         case JsonNode child:
                             Redact(child, redact);
