@@ -189,6 +189,9 @@ public static partial class DeviceErrors
     /// cold-starting app on a slow emulator does this until it renders. Mirrors agent-device's <c>isUnreadableCaptureContentError</c>,
     /// which its root entry does not export (0.21.25).
     /// </summary>
+    private const string IncompleteCaptureException =
+        "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
+
     private static readonly HashSet<string> UnreadableCaptureReasons =
     [
         "empty-helper-output",
@@ -324,6 +327,26 @@ public static partial class DeviceErrors
         error?.InnerException is { } cause
         && Details(cause).GetValueOrDefault("androidSnapshotHelperFailureReason") is string reason
         && UnreadableCaptureReasons.Contains(reason);
+
+    /// <summary>
+    /// True for a translated failure of the Android helper before it captured a hierarchy at startup. Only launch readiness may
+    /// retry this: reading it as an empty screen in a locator could let an assertion about a missing element pass. Upstream's
+    /// <c>isIncompleteAndroidCapture</c>.
+    /// </summary>
+    public static bool IsIncompleteAndroidCapture(Exception? error)
+    {
+        if (error?.InnerException is not AgentDeviceError { Code: "COMMAND_FAILED" } cause)
+        {
+            return false;
+        }
+
+        // Instrumentation reports the exception directly. Persistent sessions nest it under helper.
+        var details = Details(cause);
+        var type =
+            details.GetValueOrDefault("errorType")
+            ?? (details.GetValueOrDefault("helper") is IReadOnlyDictionary<string, object?> helper ? helper.GetValueOrDefault("errorType") : null);
+        return type is IncompleteCaptureException;
+    }
 
     /// <summary>
     /// True for a translated read the iOS runner refused because XCTest sees the app as not running. A physical device

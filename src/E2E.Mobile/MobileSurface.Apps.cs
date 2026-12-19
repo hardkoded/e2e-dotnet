@@ -151,6 +151,7 @@ internal sealed partial class MobileSurface
         && (
             DeviceErrors.IsAppNotRunning(error)
             || DeviceErrors.IsUnreadableCapture(error)
+            || DeviceErrors.IsIncompleteAndroidCapture(error)
             || DeviceErrors.IsSnapshotPresentationFailure(error)
         );
 

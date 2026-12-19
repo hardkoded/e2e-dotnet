@@ -1846,6 +1846,41 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Retries_an_incomplete_Android_capture_only_while_opening_without_launching_the_app_twice()
+    {
+        const string errorType =
+            "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
+        // Instrumentation reports the exception directly. The helper session nests it.
+        var shapes = new[]
+        {
+            new Dictionary<string, object?> { ["errorType"] = errorType },
+            new Dictionary<string, object?> { ["helper"] = new Dictionary<string, object?> { ["errorType"] = errorType } },
+        };
+        foreach (var details in shapes)
+        {
+            var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+            var incomplete = new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Android accessibility capture remained incomplete after 500 ms",
+                details
+            );
+            var reads = 0;
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++reads == 2 ? FakeDeviceClient.SettingsSnapshot() : throw incomplete);
+            var session = await h.Boot();
+            await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+            Assert.Single(h.Fake.Methods(), method => method == DeviceMethods.AppsOpen);
+
+            // A failed capture must never count as an empty screen for a negative assertion.
+            var about = LocatorExpression.For("text", TextMatch.FromString("About"), new TextMatchOptions(), "value");
+            var failure = await Assert.ThrowsAsync<EngineException>(() =>
+                session.LocateAsync(about, TimeSpan.FromSeconds(5), CancellationToken.None)
+            );
+            Assert.Equal("ENGINE_FAILURE", failure.Code);
+            await session.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task App_open_retries_a_deferred_sparse_snapshot_on_iOS_and_still_opens_a_permanently_sparse_screen()
     {
         var h = Harness.Create();
