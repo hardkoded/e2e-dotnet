@@ -161,10 +161,26 @@ Assert.That(errors, Is.Empty);
 Assert.That(await App.Errors.SnapshotAsync(), Is.Empty);
 ```
 
-A `LogStream<T>` has two members:
+A `LogStream<T>` has three members:
 
 - `SnapshotAsync()` returns a new list of every entry in the stream so far, oldest first. Each call records an `app.logs.snapshot` or `app.errors.snapshot` step.
 - `Watch()` returns a new stream that collects only the entries arriving after the call.
+- `Subscribe(listener, cancellationToken?)` calls `listener` with every entry in the stream, oldest first, and then with each new entry as it arrives. It stops when you dispose the returned `IDisposable`, when `cancellationToken` is canceled, or when the attempt ends. The existing entries arrive just after `Subscribe()` returns, so the listener can dispose the subscription from its first entry. Every listener receives entries in the order the stream holds them, even when a listener logs. Call `Watch().Subscribe(...)` to receive only new entries. The harness ignores anything `listener` throws, so a failing listener does not block later entries or fail the attempt.
+
+```csharp
+var warnings = new List<string>();
+using var subscription = App.Logs.Subscribe(entry =>
+{
+    if (entry.Level == AppLogLevel.Warning)
+    {
+        warnings.Add(entry.Text);
+    }
+});
+
+await Screen.GetByRole("button", "Sync").TapAsync();
+await Expect.That(Screen.GetByText("Synced")).ToBeVisibleAsync();
+Assert.That(warnings, Is.Empty);
+```
 
 | Type | Members |
 | --- | --- |
@@ -174,7 +190,7 @@ A `LogStream<T>` has two members:
 
 - Entries come from every tab and window of the context, closed ones included, across navigations, `App.OpenAsync(new AppOpenOptions { Restart = true })`, and `App.CloseAsync`. Before `App.OpenAsync`, `SnapshotAsync()` returns an empty list.
 - Each stream keeps 500 errors (`App.Errors`), 500 `Error` and `Warning` console entries, and 500 `Info` and `Debug` ones (`App.Logs`). Past a cap, the oldest of its group is dropped, so chatter never pushes out an error.
-- The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and again on each `SnapshotAsync()`, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
+- The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and on each `SnapshotAsync()`, and before it passes an entry to a `Subscribe()` listener, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
 - Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.
 - Each attempt, retry, and [`CreateAsync`](#createasync) context starts with an empty stream.
 - An uncaught error does not fail a test on its own. Assert that `App.Errors.SnapshotAsync()` is empty to fail on one.
