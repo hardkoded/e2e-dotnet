@@ -819,6 +819,15 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts: the next navigation opens a fresh first tab. Upstream's <c>closeApp</c>.</summary>
+    Task CloseAppAsync(CancellationToken cancellationToken) => Unsupported("app.close");
+
+    /// <summary>
+    /// <see cref="CloseAppAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.close</c>. The default drops the context (.NET-only).
+    /// </summary>
+    Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        CloseAppAsync(cancellationToken);
+
     /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
     Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");
 

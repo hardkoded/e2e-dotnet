@@ -3830,6 +3830,32 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
             });
 
+        public Task CloseAppAsync(CancellationToken cancellationToken) =>
+            CloseAppAsync(OperationContext.Test, cancellationToken);
+
+        // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
+        public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
+            GuardAsync("close", cancellationToken, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var context = RequireContext();
+                var budget = Budget("close", cancellationToken, operation.Timeout);
+                await VideoPageClosingAsync().ConfigureAwait(false);
+
+                Invalidate();
+                lock (_pageLock)
+                {
+                    _page = null;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                foreach (var page in context.Pages.ToList())
+                {
+                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+                }
+            });
+
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
             ClearStateAsync(OperationContext.Test, cancellationToken);
 
