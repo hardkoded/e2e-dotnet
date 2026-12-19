@@ -98,17 +98,13 @@ public sealed class AppCommandTests
     public void Unreachable_hint_follows_the_command()
     {
         // A target with a base but no command gets the no-command hint.
-        var none = ResolveConfigTests.Resolved(
-            $$"""{ "url": "{{AppUrl}}" }"""
-        );
+        var none = ResolveConfigTests.Resolved($$"""{ "url": "{{AppUrl}}" }""");
         Assert.Equal(
             "start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
             none.UnreachableHint
         );
         // A target with a command but no reuseExisting gets the command hint.
-        var command = ResolveConfigTests.Resolved(
-            $$"""{ "url": "{{AppUrl}}", "command": { "executable": "x" } }"""
-        );
+        var command = ResolveConfigTests.Resolved($$"""{ "url": "{{AppUrl}}", "command": { "executable": "x" } }""");
         Assert.Equal(
             "check the target's app.command output and app.url. Set app.command.log if output is not captured",
             command.UnreachableHint

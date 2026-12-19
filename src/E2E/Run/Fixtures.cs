@@ -568,7 +568,8 @@ public class App
                 )
                 .ConfigureAwait(false);
         }
-        catch (Exception cause) when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url)), UnreachableHint) is { } unreachable)
+        catch (Exception cause)
+            when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url)), UnreachableHint) is { } unreachable)
         {
             throw unreachable;
         }
