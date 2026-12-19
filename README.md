@@ -546,9 +546,10 @@ Most unit tests use `DocumentEngine` and a scripted model. No test needs an API 
 | `@e2e-dev/revyl` | `E2E.Revyl.Mobile` (`RevylDevices`), Revyl hosted iOS simulators and Android emulators for `MobileOptions.Provider` |
 | `@e2e-dev/limrun` | `E2E.Limrun` (`LimrunSimulators`) |
 | `@e2e-dev/browserstack` | `E2E.BrowserStack` (`BrowserStackDevices`), BrowserStack App Automate real devices; the shared lease helper (`@e2e-dev/mobile/lease`) is in `E2E.Mobile` |
+| `@e2e-dev/argent-cloud` | `E2E.Argent.Mobile` (`ArgentDevices`), Argent Cloud hosted iOS simulators for `MobileOptions.Provider`; macOS and Linux only |
 | `@e2e-dev/testmu` | `E2E.TestMu.Mobile` (`TestMuDevices`), TestMu AI emulators, simulators, and real devices for `MobileOptions.Provider`; also a .NET-only Appium client, a preview |
 | none (.NET only) | `E2E.Mobile.DevFlow` (`DevFlowAgents`), .NET MAUI apps through the MAUI DevFlow agent; preview |
 | `@e2e-dev/testmu` (`testmuBrowsers()`, ported in part) | `E2E.TestMu` (`TestMuBrowsers`), hosted browsers for `WebEngineOptions.Browser` |
 | `e2e login`, `e2e logout`, `e2e models`, `e2e guide`, `e2e mcp`, `e2e explore`, `e2e doctor`, `e2e-web install` (as `e2e install`) | `E2E.Cli` (the `e2e` .NET tool) |
 
-`@e2e-dev/mobile` is ported in part (the snapshot model and the engine) as `E2E.Mobile`. The Expo Simulators, Limrun, and BrowserStack providers are their own packages, `E2E.Expo`, `E2E.Limrun`, and `E2E.BrowserStack`. `E2E.TestMu` ports upstream's `testmuBrowsers()` in part. The Kernel provider is its own package, `E2E.Kernel`, and so is Revyl's hosted Chrome, `E2E.Revyl`. `@e2e-dev/github` is `E2E.GitHub`, ported in part. Details are in [COMPATIBILITY.md](COMPATIBILITY.md).
+`@e2e-dev/mobile` is ported in part (the snapshot model and the engine) as `E2E.Mobile`. The Expo Simulators, Limrun, BrowserStack, and Argent Cloud providers are their own packages, `E2E.Expo`, `E2E.Limrun`, `E2E.BrowserStack`, and `E2E.Argent.Mobile`. `E2E.TestMu` ports upstream's `testmuBrowsers()` in part. The Kernel provider is its own package, `E2E.Kernel`, and so is Revyl's hosted Chrome, `E2E.Revyl`. `@e2e-dev/github` is `E2E.GitHub`, ported in part. Details are in [COMPATIBILITY.md](COMPATIBILITY.md).

@@ -176,6 +176,11 @@ See [Pull request comments](/integrations/github/).
 | `REVYL_API_URL` | `REVYL_API_URL=<url>` | value | The Revyl backend `RevylBrowsers` and `RevylDevices` use. Default `https://backend.revyl.ai` |
 | `LT_USERNAME`, `LT_ACCESS_KEY` | `LT_USERNAME=acme` | value | The TestMu AI username and access key `TestMuBrowsers` and the `E2E.TestMu.Mobile` provider lease with. With either unset, the lease fails |
 | `TESTMU_USERNAME`, `TESTMU_ACCESS_KEY` | `TESTMU_USERNAME=acme` | value | Aliases of `LT_USERNAME` and `LT_ACCESS_KEY`, used when those are unset. .NET-only |
+| `ARGENT_CLOUD_API_KEY` | `ARGENT_CLOUD_API_KEY=<key>` | value | The API key `ArgentDevices` (`E2E.Argent.Mobile`) leases machines with. Unset, the lease fails with `INVALID_CONFIG`. See [Argent Cloud](/integrations/argent/) |
+| `ARGENT_CLOUD_URL` | `ARGENT_CLOUD_URL=<url>` | value | The Argent Cloud router `ArgentDevices` leases machines from. Default `https://cloud.argent.swmansion.com:3000`, built into `argent-cloud` |
+| `ARGENT_CLOUD_BIN` | `ARGENT_CLOUD_BIN=/opt/bin/argent-cloud` | value | The `argent-cloud` executable `ArgentDevices` runs when `ArgentDevicesOptions.ArgentCloud` is unset. Default: the client the package installs from npm into its cache; `PATH` is not searched. A relative path is resolved against the project root. A path that isn't an executable fails the lease with `INVALID_CONFIG` |
+| `XDG_CACHE_HOME`, `HOME` | `XDG_CACHE_HOME=~/.cache` | value | Where `ArgentDevices` keeps agent-device's iOS runner, the `argent-cloud` client and failed leases' logs: `$XDG_CACHE_HOME/e2e-argent` on Linux, default `~/.cache/e2e-argent`; `~/Library/Caches/e2e-argent` on macOS. See [Argent Cloud](/integrations/argent/#run-in-ci) |
+| `DEVELOPER_DIR` | `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` | value | The Xcode `ArgentDevices` reports to agent-device. Set to a directory without Xcode, the lease fails with `INVALID_CONFIG`. Unset, with no Xcode on the machine, `ArgentDevices` uses a stand-in |
 | `E2E_WEB_BROWSERS_<TARGET>_<digest>` | - | value | The web engine writes it in `PrepareAsync`; each worker reads it to find its leased browser. Don't set it by hand |
 
 #### Mobile

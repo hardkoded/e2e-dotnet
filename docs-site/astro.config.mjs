@@ -140,6 +140,7 @@ export default defineConfig({
                         {
                             label: "Browsers and devices",
                             items: [
+                                { label: "Argent Cloud", slug: "integrations/argent" },
                                 { label: "Limrun", slug: "integrations/limrun" },
                                 { label: "BrowserStack", slug: "integrations/browserstack" },
                                 { label: "Revyl", slug: "integrations/revyl" },
