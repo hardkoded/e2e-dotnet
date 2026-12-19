@@ -89,8 +89,16 @@ public sealed class QuitTests : IAsyncDisposable
         // Electron cancels the unload with no JavaScript dialog unless the app handles will-prevent-unload, so nothing accepts it.
         await guarded.Page.Mouse.ClickAsync(10, 10);
         await guarded.Page.EvaluateInPageAsync("() => { globalThis.marker = 1; }", null);
+        var operation = new OperationContext(OperationOrigin.Test)
+        {
+            Signal = CancellationToken.None,
+            Timeout = TimeSpan.FromSeconds(30),
+            RunId = "run",
+            AttemptId = "attempt",
+        };
+        using var budget = new E2E.Electron.Budget(operation, "window.reload");
         var reloaded = guarded
-            .Page.ReloadAsync()
+            .Page.ReloadAsync(budget, operation.Signal)
             .ContinueWith(task => task.IsCompletedSuccessfully ? "reloaded" : "closed", TaskScheduler.Default);
         var first = await Task.WhenAny(reloaded, Task.Delay(1500).ContinueWith(_ => "held", TaskScheduler.Default));
         Assert.Equal("held", await first);
