@@ -200,6 +200,9 @@ public sealed record EngineSessionHandle
     /// <summary>Recreates the app's execution, keeping persisted storage.</summary>
     public Func<EngineCall, Task>? Restart { get; init; }
 
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's <c>closeApp</c>).</summary>
+    public Func<EngineCall, Task>? CloseApp { get; init; }
+
     /// <summary>Clears persisted storage and recreates the app's execution, as <see cref="Restart"/> does.</summary>
     public Func<EngineCall, Task>? Reset { get; init; }
 

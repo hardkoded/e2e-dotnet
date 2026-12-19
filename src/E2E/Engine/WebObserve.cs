@@ -53,7 +53,8 @@ internal static class WebObserve
         ViewportSize viewport,
         bool fullPage = false,
         ScreenshotScale? scale = null,
-        Func<IPage, PageScreenshotOptions, Task<byte[]>>? capture = null
+        Func<IPage, PageScreenshotOptions, Task<byte[]>>? capture = null,
+        double? deviceScaleFactor = null
     )
     {
         var masks = await budget.WithinAsync(SecureFieldMasksAsync(page)).ConfigureAwait(false);
@@ -97,7 +98,8 @@ internal static class WebObserve
         var ratio = scroll is not null || viewport.Width <= 0 ? 1 : (double)width / viewport.Width;
         if (scroll is not null && scale == ScreenshotScale.Device)
         {
-            ratio = await DevicePixelRatioAsync(page).ConfigureAwait(false);
+            // The engine's configured factor, so page script cannot spoof the density a mask or crop is cut at.
+            ratio = deviceScaleFactor ?? await DevicePixelRatioAsync(page).ConfigureAwait(false);
         }
         return new PixelCapture(
             new EngineScreenshot(png, ratio, counts.Sum(count => count ?? 0), scroll),

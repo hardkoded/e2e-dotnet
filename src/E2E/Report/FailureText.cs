@@ -1050,10 +1050,29 @@ internal static partial class FailureText
         }
 
         var appLog = AppLogLines(told.Steps, told.AppLog ?? []);
+
+        // `Owned`, so a serial member's page links its own file and not a sibling's.
+        var appLogFiles = told.Owned.Select(owned => owned.Artifact).Where(Outcome.IsAppLogArtifact).ToList();
+        if (appLog.Count > 0 || appLogFiles.Count > 0)
+        {
+            lines.AddRange(["## App log", ""]);
+        }
+
         if (appLog.Count > 0)
         {
-            lines.AddRange(["## App log", "", "What the app logged, oldest first, with the step it happened in.", ""]);
+            lines.AddRange(["What the app logged, oldest first, with the step it happened in.", ""]);
             lines.AddRange(appLog.Select(line => "- " + line));
+            lines.Add("");
+        }
+
+        if (appLogFiles.Count > 0)
+        {
+            lines.AddRange(["Every console entry and uncaught error the attempt kept, one JSON object per line:", ""]);
+            lines.AddRange(
+                appLogFiles.Select(file =>
+                    "- " + ArtifactPath(file, options, file.Actor is null ? "app log" : $"{file.Actor} app log")
+                )
+            );
             lines.Add("");
         }
 

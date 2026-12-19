@@ -36,6 +36,12 @@ public sealed class E2ESession : IAsyncDisposable
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
     private TraceOutput? _trace;
+
+    // The route a serial group's member took from the session that launched it, which it lets go of when its entries end.
+    private AppLogRoute? _sharedAppLog;
+
+    // Goes before the names of the app log files, as before a context's video: a serial group's members share one artifact directory.
+    private string _filePrefix = "";
     private AttemptSessions? _sessions;
     private int _evidenceTried;
     private FailureEvidence? _evidence;
@@ -614,6 +620,9 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
 
+        // A group's members take the session's app log in turn: the session that launched it holds the route.
+        var sharedAppLog = options.Shared is not null ? launched.AppLog : null;
+        launched.AppLog ??= appLog;
         // A v2 engine declares what it can do on the handle it opened, so the capabilities are read from it now.
         var engineCapabilities = options.Definition is not null
             ? launched.Handle.CapabilitiesOfMembers()
@@ -663,6 +672,8 @@ public sealed class E2ESession : IAsyncDisposable
                 LaunchSharing = options.LaunchSharing,
                 Models = options.Models ?? new WorkerModels(),
                 AttemptId = attemptId,
+                ArtifactsAttemptId = options.MemberId,
+                StoreAttemptId = options.Shared?.AttemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
@@ -787,7 +798,7 @@ public sealed class E2ESession : IAsyncDisposable
             );
 
             // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
-            appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            (sharedAppLog ?? appLog).Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
@@ -1225,6 +1236,8 @@ public sealed class E2ESession : IAsyncDisposable
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
+                    _filePrefix = options.Shared is null ? "" : attemptId + "-",
+                    _sharedAppLog = sharedAppLog,
                     _sessions = options.Sessions,
                     _credentials = hold,
                     _holdSecrets = options.HoldSecrets,
@@ -1265,7 +1278,8 @@ public sealed class E2ESession : IAsyncDisposable
                             {
                                 Keep = recording?.Keep,
                                 // A serial member's sessions share one directory with the other members', so each names its files with its own attempt.
-                                VideoPrefix = options.Shared is null ? "" : attemptId + "-",
+                                Trace = trace.Keep,
+                                FilePrefix = options.Shared is null ? "" : attemptId + "-",
                                 CleanupTimeout = Bounded(options.CleanupTimeout)
                                     ? options.CleanupTimeout
                                     : Timeout.InfiniteTimeSpan,
@@ -2147,6 +2161,7 @@ public sealed class E2ESession : IAsyncDisposable
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
         // What the engine reports from here belongs to no attempt: nothing more is kept for app.Logs, and its subscriptions end.
         _scope.Steps.AppLogs.Close();
+        _sharedAppLog?.Route(null, traceOnly: true);
         // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
         Exception? unkept = null;
         try
@@ -2302,6 +2317,7 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The video is finalized before the engine goes, and a required one that cannot be is reported once the engine is released.
         Exception? videoFailure = null;
+        Exception? logFailure = null;
         try
         {
             // A failure that first landed in the teardown has had no look yet.
@@ -2312,58 +2328,69 @@ public sealed class E2ESession : IAsyncDisposable
 
             // The recording the test left running and the attempt's own video are collected, and the engine goes, in EngineSessions.CloseSessionAsync.
             // What the test opened and left open ends before the engine goes, its videos among the attempt's own.
-            await _scope
-                .Debug.Time("session.close", async () =>
-                {
-                    var record = new ClosingRecord { Status = _status };
-                    try
+            try
+            {
+                await _scope
+                    .Debug.Time("session.close", async () =>
                     {
-                        if (_sharesLaunch)
+                        var record = new ClosingRecord { Status = _status };
+                        try
                         {
-                            // The group's host closes the session the members shared; what this member opened beside it ends with the member.
-                            if (_guests is { } own)
+                            if (_sharesLaunch)
                             {
-                                foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
+                                // The group's host closes the session the members shared; what this member opened beside it ends with the member.
+                                if (_guests is { } own)
                                 {
-                                    _cleanupErrors.Add(cause);
-                                    CleanupFailed = true;
-                                }
-                            }
-
-                            return;
-                        }
-
-                        videoFailure = await _engineSessions
-                            .CloseSessionAsync(
-                                _launched,
-                                new SessionClose(_scope.AttemptId, _video),
-                                record,
-                                _scope.Artifacts?.Sink,
-                                _cleanupErrors,
-                                async () =>
-                                {
-                                    if (_guests is { } guests)
+                                    foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
                                     {
-                                        foreach (var cause in await guests.SettleAsync(_status).ConfigureAwait(false))
-                                        {
-                                            _cleanupErrors.Add(cause);
-                                            CleanupFailed = true;
-                                        }
+                                        _cleanupErrors.Add(cause);
+                                        CleanupFailed = true;
                                     }
                                 }
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        CleanupFailed |= record.CleanupFailed;
-                        if (_video is not null)
-                        {
-                            Videos = _video.Kept;
+
+                                return;
+                            }
+
+                            videoFailure = await _engineSessions
+                                .CloseSessionAsync(
+                                    _launched,
+                                    new SessionClose(_scope.AttemptId, _video),
+                                    record,
+                                    _scope.Artifacts?.Sink,
+                                    _cleanupErrors,
+                                    async () =>
+                                    {
+                                        if (_guests is { } guests)
+                                        {
+                                            foreach (
+                                                var cause in await guests.SettleAsync(_status).ConfigureAwait(false)
+                                            )
+                                            {
+                                                _cleanupErrors.Add(cause);
+                                                CleanupFailed = true;
+                                            }
+                                        }
+                                    }
+                                )
+                                .ConfigureAwait(false);
                         }
-                    }
-                })
-                .ConfigureAwait(false);
+                        finally
+                        {
+                            CleanupFailed |= record.CleanupFailed;
+                            if (_video is not null)
+                            {
+                                Videos = _video.Kept;
+                            }
+                        }
+                    })
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                // Read with the ledger as the attempt ends, before the contexts stop sharing their secrets with it, after theirs are written, and
+                // also when the engine could not close: the failure of the close stays the one that surfaces.
+                logFailure = await WriteAppLogFileAsync().ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -2406,9 +2433,10 @@ public sealed class E2ESession : IAsyncDisposable
             }
         }
 
-        if (videoFailure is not null)
+        // An app log file that could not be written fails the run's cleanup as a video that could not be finalized does.
+        if ((videoFailure ?? logFailure) is { } releaseFailure)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(videoFailure);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(releaseFailure);
         }
     }
 
@@ -2630,6 +2658,36 @@ public sealed class E2ESession : IAsyncDisposable
         {
             _evidence = null;
         }
+    }
+
+    // What the test's own app logged, as `logs/default.jsonl`, when the attempt keeps its trace. A file that cannot be written is a cleanup failure.
+    private async Task<Exception?> WriteAppLogFileAsync()
+    {
+        if (
+            _trace is not { Keep: { } keep }
+            || !RecordingModes.Keeps(keep, _status)
+            || _scope.Artifacts?.Sink is not { } sink
+        )
+        {
+            return null;
+        }
+
+#pragma warning disable CA1031 // A file that cannot be written is the attempt's cleanup failure.
+        try
+        {
+            await ArtifactPaths
+                .WriteAppLogFileAsync(sink, _filePrefix + "default", _scope.Steps.AppLogs.Lines())
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            _cleanupErrors.Add(cause);
+            CleanupFailed = true;
+            return cause;
+        }
+#pragma warning restore CA1031
+
+        return null;
     }
 
     // The page is a courtesy as well: one that cannot be written must not hide the test's own result.
@@ -3326,6 +3384,9 @@ public sealed record E2ESessionOptions
     /// the ones before its own. The host that launched the shared session closes it.
     /// </summary>
     internal SharedSerialSession? Shared { get; init; }
+
+    /// <summary>The member's id in the report when <see cref="Shared"/> is set: its artifact ids are minted from it.</summary>
+    internal string? MemberId { get; init; }
 
     /// <summary>How many finished steps the session keeps, for a program whose session has no report. Upstream's <c>retainSteps</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal int? RetainSteps { get; init; }
