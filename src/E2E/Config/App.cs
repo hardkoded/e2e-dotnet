@@ -178,6 +178,19 @@ internal static partial class TargetApps
         }
     }
 
+    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for a v2 engine definition.</summary>
+    internal static string? ValidateIdentity(string targetName, IEngineDefinition engine, AppConfig app)
+    {
+        try
+        {
+            return Validate(targetName, engine, app);
+        }
+        catch (ConfigurationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
     /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
@@ -402,7 +415,7 @@ internal static partial class TargetApps
         CheckAllPermissions(allPermissions, engine.Name, engine.GrantsAllPermissions == true, where);
     }
 
-    private static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
+    internal static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
     {
         if (allPermissions && !grants)
         {

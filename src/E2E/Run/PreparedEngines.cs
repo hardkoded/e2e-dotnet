@@ -368,7 +368,7 @@ internal sealed class PreparedEngines
     private readonly CancellationTokenSource _runEnd = new();
 
     /// <summary>The worker <see cref="EngineSessions"/> an engine handle's init created, so a caller that holds the worker-scoped instance (an <c>E2ESession</c> that launches attempts on it) can find it; null when the handle has no worker yet.</summary>
-    public EngineSessions? Worker(EngineHandle engine)
+    public EngineSessions? Worker(object engine)
     {
         return _workers.TryGetValue(engine, out var worker) ? worker : null;
     }
@@ -579,10 +579,9 @@ internal sealed class PreparedEngines
     }
 
     /// <summary>
-    /// <see cref="StartWorkerOnceAsync(EngineHandle, string, PrepareScope, IReadOnlyDictionary{string, string?}, EngineAppInfo?, TimeSpan, TimeSpan, CancellationToken)"/>
-    /// for a v2 engine: its worker is started once through <see cref="EngineSessions.StartWorkerOnceAsync"/>, and a later call waits for the first
-    /// call's result, failure included. An engine with no <see cref="Engine{TWorkerData}.Start"/> starts the empty worker, as upstream's
-    /// <c>startEmpty</c> does. Upstream's <c>startWorkerOnce</c> (<c>run/engine-sessions.ts</c>).
+    /// Starts the worker of a v2 engine once, as <see cref="StartWorkerOnceAsync(EngineHandle, string, PrepareScope, IReadOnlyDictionary{string, string}, EngineAppInfo, TimeSpan, TimeSpan, CancellationToken)"/>
+    /// does for a handle: its <see cref="EngineSessions"/> runs the engine's <c>Start</c> with <paramref name="workerData"/>, this worker's entry of
+    /// what <c>Prepare</c> returned, and a later call waits for the first call's result, failure included. Upstream's <c>startWorkerOnce</c>.
     /// </summary>
     public Task StartWorkerOnceAsync(
         Engine<object> engine,
@@ -590,10 +589,10 @@ internal sealed class PreparedEngines
         PrepareScope scope,
         IReadOnlyDictionary<string, string?> env,
         EngineAppInfo? app,
+        object? workerData,
         TimeSpan launchTimeout,
         TimeSpan cleanupTimeout,
-        CancellationToken cancellationToken,
-        object? workerEntry = null
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(engine);
@@ -604,11 +603,16 @@ internal sealed class PreparedEngines
         {
             if (!_workers.TryGetValue(engine, out worker!))
             {
+                if (!_targets.Any(target => ReferenceEquals(target.Engine, engine)))
+                {
+                    _targets.Add((engine, targetName));
+                }
+
                 worker = new EngineSessions(
                     new EngineSessionsOptions
                     {
                         Definition = engine,
-                        Worker = workerEntry,
+                        WorkerData = workerData,
                         TargetName = targetName,
                         RunId = scope.RunId,
                         LaunchTimeout = launchTimeout,
@@ -783,21 +787,31 @@ internal sealed class PreparedEngines
     )
     {
         Action<string> log = line => scope.Notice(targetName, line);
-        var result = await engine
-            .Prepare!(
-                new EnginePrepareOptions
-                {
-                    RunId = scope.RunId,
-                    TargetName = targetName,
-                    ProjectRoot = scope.ProjectRoot,
-                    MaxWorkers = slots,
-                    App = app,
-                    Headed = scope.Headed,
-                    OnNotice = log,
-                    Signal = hookToken,
-                }
-            )
-            .ConfigureAwait(false);
+        var label = $" while preparing engine {engine.Name} for target \"{targetName}\"";
+        EnginePrepareResult<object> result;
+        try
+        {
+            result = await engine
+                .Prepare!(
+                    new EnginePrepareOptions
+                    {
+                        RunId = scope.RunId,
+                        TargetName = targetName,
+                        ProjectRoot = scope.ProjectRoot,
+                        MaxWorkers = slots,
+                        App = app,
+                        Headed = scope.Headed,
+                        OnNotice = log,
+                        Signal = hookToken,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException and not E2EException)
+        {
+            throw new EngineException(EngineErrorCodes.EngineFailure, $"prepare failed{label}: {cause.Message}", cause);
+        }
+
         lock (_targets)
         {
             _finishers[engine] = result.Dispose;
@@ -812,7 +826,7 @@ internal sealed class PreparedEngines
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
-                $"prepare() returned no worker entry: the run has nothing to start a worker with while preparing engine {engine.Platform} for target \"{targetName}\""
+                $"prepare() returned no worker entry: the run has nothing to start a worker with{label}"
             );
         }
 
@@ -938,7 +952,7 @@ internal sealed class PreparedEngines
         var platform = engine switch
         {
             EngineHandle handle => handle.Platform,
-            Engine<object> definition => definition.Platform,
+            IEngineDefinition definition => definition.Platform,
             _ => ((IEngine)engine).Platform,
         };
         var label = $"finishing engine {platform} for target \"{targetName}\"";
@@ -972,6 +986,11 @@ internal sealed class PreparedEngines
                     }
                 ).DisposeUnstartedAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
             }
+        }
+        else if (engine is Engine<object> && worker is not null)
+        {
+            // A v2 engine's worker is disposed with the run's own cleanup budget (upstream's EngineSessions.dispose).
+            await worker.DisposeAsync(onFailure: scope.OnFailure).ConfigureAwait(false);
         }
         else if (engine is IDisposableEngine disposableEngine && !scope.SharesWorker)
         {

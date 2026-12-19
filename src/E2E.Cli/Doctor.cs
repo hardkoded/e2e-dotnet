@@ -396,7 +396,8 @@ internal static partial class Doctor
         ResolvedApp App,
         IEngine? Engine,
         Exception? Failure,
-        EngineHandle? Handle = null
+        EngineHandle? Handle = null,
+        IEngineDefinition? Definition = null
     );
 
     private sealed record Loaded(E2EConfig Config, string ProjectRoot, IReadOnlyList<TargetItem> Targets);
@@ -455,14 +456,21 @@ internal static partial class Doctor
             IEngine? engine = null;
             Exception? failure = null;
             EngineHandle? held = null;
+            IEngineDefinition? definition = null;
             try
             {
-                // An explicit CreateEngine stays ahead of every handle, as it was before handles could be built here.
-                held = options.CreateEngine is null
-                    ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
-                    : null;
-                // A handle is checked as it is, with its own doctor, not through an IEngine built for it.
-                if (held is not null)
+                // An explicit CreateEngine stays ahead of every engine the target declares, as it was before handles could be built here.
+                definition = options.CreateEngine is null ? target.Engine : null;
+                held =
+                    options.CreateEngine is null && definition is null
+                        ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
+                        : null;
+                // A v2 engine is checked as it is, with its own doctor, and so is a handle: not through an IEngine built for it.
+                if (definition is not null)
+                {
+                    TargetApps.CheckTargetApp(target, definition);
+                }
+                else if (held is not null)
                 {
                     // TargetEngines.Create is not reached for a handle, so its app check is made here, as explore makes it.
                     TargetApps.CheckTargetApp(target, held);
@@ -479,7 +487,7 @@ internal static partial class Doctor
                 failure = ex;
             }
 
-            items.Add(new TargetItem(selected, target, app, engine, failure, engine is null ? held : null));
+            items.Add(new TargetItem(selected, target, app, engine, failure, engine is null ? held : null, definition));
         }
 
         return new Loaded(config, projectRoot, items);
@@ -500,15 +508,19 @@ internal static partial class Doctor
             return [Failed("engine", item.Failure, name)];
         }
 
-        var engineName = item.Handle?.Name ?? item.Engine!.Name;
-        Func<EngineDoctorInfo, CancellationToken, Task<IReadOnlyList<EngineDoctorCheck>>>? hook = item.Handle
-            is { } held
-            ? held.Doctor is { } handleDoctor
-                ? (info, _) => handleDoctor(info)
+        var engineName = item.Definition?.Name ?? item.Handle?.Name ?? item.Engine!.Name;
+        Func<EngineDoctorInfo, CancellationToken, Task<IReadOnlyList<EngineDoctorCheck>>>? hook = item.Definition
+            is { } definition
+            ? definition.Doctor is { } definitionDoctor
+                ? (info, _) => definitionDoctor(info)
                 : null
-            : item.Engine is IDoctorEngine doctorEngine
-                ? doctorEngine.DoctorAsync
-                : null;
+            : item.Handle is { } held
+                ? held.Doctor is { } handleDoctor
+                    ? (info, _) => handleDoctor(info)
+                    : null
+                : item.Engine is IDoctorEngine doctorEngine
+                    ? doctorEngine.DoctorAsync
+                    : null;
         if (hook is null)
         {
             return
