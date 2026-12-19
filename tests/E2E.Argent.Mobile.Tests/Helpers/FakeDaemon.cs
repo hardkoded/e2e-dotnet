@@ -95,21 +95,27 @@ internal sealed class FakeDaemon : IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (!process.HasExited)
+            try
             {
-                process.Kill(entireProcessTree: true);
-                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                try
+                if (!process.HasExited)
                 {
-                    await process.WaitForExitAsync(stop.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw new TimeoutException("the fake daemon launcher did not exit after being killed");
+                    process.Kill(entireProcessTree: true);
+                    using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    try
+                    {
+                        await process.WaitForExitAsync(stop.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw new TimeoutException("the fake daemon launcher did not exit after being killed");
+                    }
                 }
             }
+            finally
+            {
+                KillStartedDaemon(pidFile);
+            }
 
-            KillStartedDaemon(pidFile);
             throw new TimeoutException("the fake daemon did not report ready within 30 s");
         }
 
@@ -137,6 +143,8 @@ internal sealed class FakeDaemon : IDisposable
         {
             if (int.TryParse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture, out var pid))
             {
+                // The daemon leads its own process group, so its child (When.Now) goes with it.
+                Posix.Kill(-pid, Posix.Sigkill);
                 Posix.Kill(pid, Posix.Sigkill);
             }
         }
