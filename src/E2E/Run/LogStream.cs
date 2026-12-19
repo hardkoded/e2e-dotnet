@@ -258,18 +258,7 @@ internal sealed class AppLogStore
                 }
 
                 had = kept.Index;
-                try
-                {
-                    // A test may set a provider key after the entry arrived, as before a step.
-                    Secrecy.RegisterProviderKeys();
-                    listener(kind.Redact(kept.Value));
-                }
-#pragma warning disable CA1031 // A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
-                catch (Exception)
-#pragma warning restore CA1031
-                {
-                    // Ignored, as upstream's listener errors are.
-                }
+                Notify(listener, kind.Redact, kept.Value);
             };
 
             lock (_gate)
@@ -332,6 +321,24 @@ internal sealed class AppLogStore
         }
 
         return new LogStream<T>(Snapshot, Last, Require, Subscribe, 0);
+    }
+
+    // Calls `listener` with `value` redacted. A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
+    [SlopwatchSuppress("SW003", "A failing listener is ignored, as upstream's is: it must not fail the attempt")]
+    private static void Notify<T>(Action<T> listener, Func<T, T> redact, T value)
+    {
+        try
+        {
+            // A test may set a provider key after the entry arrived, as before a step.
+            Secrecy.RegisterProviderKeys();
+            listener(redact(value));
+        }
+#pragma warning disable CA1031 // See above.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Ignored.
+        }
     }
 
     // Every entry of `kind` after `after`, in the order they arrived.
