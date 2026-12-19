@@ -327,7 +327,6 @@ public abstract partial class E2ETest : E2EFixture
                 EngineInUse,
                 EngineHandleInUse,
                 session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
-                EngineDefinitionInUse,
                 EngineDefinitionInUse
             )
         )
