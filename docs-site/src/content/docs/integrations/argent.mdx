@@ -1,0 +1,95 @@
+---
+title: Argent Cloud
+description: "Run e2e mobile tests on Argent Cloud's hosted iOS simulators from a .NET test project with E2E.Argent.Mobile, which installs your app and releases each machine."
+---
+
+`E2E.Argent.Mobile` ports upstream's `@e2e-dev/argent-cloud` (`docs/integrations/argent.mdx`). `ArgentDevices` (upstream's `argent()`) is a [device provider](/get-started/mobile/) that runs your iOS tests on [Argent Cloud](https://argent.swmansion.com) simulators. Each worker slot gets its own cloud machine and simulator, with your app installed. The machine is released when the run ends.
+
+## Requirements
+
+- An Argent Cloud API key.
+- A Mac with Apple silicon, or Linux on x86_64 or arm64 with glibc 2.35 or later, such as Ubuntu 22.04. No Xcode is needed to run tests. Intel Macs and Windows are not supported.
+- Node 22.12 or newer, and network access to the npm registry and `github.com`.
+- Your app, built for the iOS simulator.
+
+## Set up
+
+Install the package next to `E2E.Mobile.NUnit` (or `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit`):
+
+```bash
+dotnet add package E2E.Mobile.NUnit
+dotnet add package E2E.Argent.Mobile
+```
+
+Set `ARGENT_CLOUD_API_KEY` in the environment that starts the tests. In CI, store it as a secret. Without it, the lease fails with `INVALID_CONFIG`.
+
+Build a `.app` for the iOS simulator, for example on a Mac:
+
+```bash
+xcodebuild build -scheme HelloApp -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+```
+
+Then set `MobileOptions.Provider` to an `ArgentDevices` and `App.AppPath` to your build:
+
+```csharp
+using E2E.Argent.Mobile;
+using E2E.Mobile;
+
+var options = new MobileOptions
+{
+    Platform = MobilePlatform.Ios,
+    Provider = new ArgentDevices(),
+    App = new MobileApp
+    {
+        BundleId = "dev.e2e.examples.swiftui",
+        AppPath = "build/Build/Products/Debug-iphonesimulator/HelloApp.app",
+    },
+};
+```
+
+The first run on a machine installs the `argent-cloud` client from npm and downloads agent-device's iOS runner from GitHub. Later runs start right away.
+
+## Choose device options
+
+`ArgentDevicesOptions` sets:
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `Device` | A booted iPhone, else the first iPhone on the newest iOS | Simulator to lease by name, such as `"iPhone 17 Pro"`. |
+| `AcquireTimeout` | `600` | Seconds to wait for a free machine. |
+| `ReversePorts` | None | Local ports the simulator reaches, such as Metro's `8081`. |
+| `ArgentCloud` | `ARGENT_CLOUD_BIN`, then the client the package installs | Path to an `argent-cloud` executable, resolved against the project root. |
+
+## Run in CI
+
+- Store `ARGENT_CLOUD_API_KEY` as a secret.
+- Cache the runner and the client between jobs, so each job skips the downloads:
+  - macOS: `~/Library/Caches/e2e-argent/runner-*` and `argent-cloud-*`
+  - Linux: `$XDG_CACHE_HOME/e2e-argent/runner-*` and `argent-cloud-*`, by default `~/.cache/e2e-argent/`
+
+  Cache only those directories. The `logs` directory next to them holds the logs of failed leases, which can include device state from your tests.
+
+## Troubleshooting
+
+**The first run can't download from github.com.** The first run on a machine downloads agent-device's iOS runner from GitHub. The runner comes from [agent-device](https://github.com/callstack/agent-device), which publishes it only as a GitHub release, not with its npm package. Behind a firewall the run stops before leasing a machine, with an error that starts `ArgentDevices could not download`. To fix it, allow `github.com` and `release-assets.githubusercontent.com`, or copy the runner from a machine that has run the tests (the `runner-*` directory of the cache above).
+
+## How it works
+
+**The Argent Cloud client.** The provider talks to Argent Cloud through `argent-cloud`, Argent Cloud's client.
+
+- The client comes from the `argent-cloud` npm package. Upstream depends on it; the port has no npm dependency, so `ArgentDevices` installs the version it is tested with (`1.9.2`) into its cache the first time, with `npm`. Its binary for your platform is an optional dependency of that package, so the install must not omit optional dependencies.
+- `E2E.Argent.Mobile` is Apache-2.0, but `argent-cloud` is proprietary software of Software Mansion, licensed only for use with Argent and Argent Cloud. See its [license](https://www.npmjs.com/package/argent-cloud?activeTab=code).
+- agent-device's iOS runner is downloaded from github.com on first use, checked against the sha256 that `E2E.Argent.Mobile` pins for its agent-device version, and kept in the cache directory above.
+- To use another build, set `ARGENT_CLOUD_BIN` to it. The provider doesn't look for `argent-cloud` on `PATH`.
+
+**Machines and cleanup.**
+
+- Each worker slot gets its own `argent-cloud` session, one Argent Cloud machine, and its own agent-device daemon on the test runner. The daemon runs with `xcrun`, `xcodebuild` and `plutil` shims (POSIX shell and Node scripts, embedded in the package) that run simulator commands on the machine.
+- The provider runs the agent-device version `E2E.Mobile` pins, and checks it before leasing a machine.
+- Every machine is released when the run finishes or is interrupted. If the test host process dies first, or the release can't log out, a watchdog (a small Node process the provider starts) releases it.
+- When a lease fails, its logs are kept in the `logs` directory of the cache, readable only by you. The newest 20 are kept.
+- Leave `DEVELOPER_DIR` unset unless it names a full Xcode. Without Xcode, the provider uses a stand-in.
+
+Not verified against a live account.

@@ -265,6 +265,20 @@ var provider = new BrowserStackDevices(new BrowserStackDevicesOptions
 
 The provider leases one BrowserStack App Automate real device for each worker slot, installs `App` (so leave `MobileApp.AppPath` out), and ends the session when the run ends, through the daemon before stopping it. A release fails the run when agent-device cannot confirm it ended the session: when BrowserStack session cleanup fails (with more than 20 seconds of `CleanupTimeout` remaining) or goes unconfirmed across daemon stop, or when the daemon exits during the run. On Windows, ending the session before daemon stop also needs more than 20 seconds of remaining `CleanupTimeout` (keep the default 30 seconds). Set `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` in the environment that starts the tests (`BROWSERSTACK_API_ENDPOINT` reaches another API). `Device` and `OsVersion` must match the App Automate catalog exactly. Set `AppiumVersion`, or BrowserStack runs Appium 1.x. Options: `Project`, `Build`, `SessionName`, `Orientation`, `GeoLocation`, `Timezone`, `Language`, `Locale`, `NetworkProfile` or `CustomNetwork`, and `NoResignApp` (iOS only). `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
 
+**A hosted Argent Cloud iOS simulator.** Add the `E2E.Argent.Mobile` package and set `MobileOptions.Provider`:
+
+```csharp
+using E2E.Argent.Mobile;
+
+var provider = new ArgentDevices(new ArgentDevicesOptions
+{
+    Device = "iPhone 17 Pro", // optional: else a booted iPhone, else the first iPhone on the newest iOS
+    ReversePorts = [8081],    // optional: local ports the simulator reaches
+});
+```
+
+The provider leases one Argent Cloud machine and iOS simulator for each worker slot through the `argent-cloud` client (installed from npm into the cache on first use, so the runner needs Node 22.12 or newer and network access to npm and github.com; Apple silicon macOS or Linux only, no Xcode), installs the build from `MobileApp.AppPath` itself, and logs out of the machine when the run ends (a watchdog does it if the test host dies). Set `ARGENT_CLOUD_API_KEY` in the environment that starts the tests (`ARGENT_CLOUD_BIN` or `ArgentDevicesOptions.ArgentCloud` runs another client). Options: `Device`, `AcquireTimeout` (seconds, default 600), `ReversePorts`, `ArgentCloud`. `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
+
 **A hosted TestMu AI device.** Add the `E2E.TestMu.Mobile` package and set `MobileOptions.Provider`:
 
 ```csharp
