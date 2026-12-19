@@ -42,7 +42,16 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
     private readonly JsonObject _settings;
     private readonly Func<CancellationToken, Task<DaemonEndpoint>> _endpoint;
     private readonly HttpClient _http;
+    private readonly object _gate = new();
+    private Task<bool>? _convertsDp;
     private int _requests;
+
+    /// <summary>
+    /// <c>dp</c> to ask the daemon for density-independent pixels on every command (<c>meta.coordinateUnit</c>), which a daemon that does not
+    /// report the <c>android-dp-coordinates</c> capability in its health check cannot answer: the client then refuses every command, unsent, with
+    /// <see cref="DeviceErrors.DpUnsupportedReason"/>. Null leaves the unit unset. Upstream's <c>coordinateUnit</c> client setting.
+    /// </summary>
+    internal string? CoordinateUnit { get; set; }
 
     /// <param name="session">The agent-device session every command runs under.</param>
     /// <param name="settings">The client configuration of a lease (<see cref="DeviceConnection.Client"/>): flags every command carries.</param>
@@ -66,6 +75,17 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
     {
         var command = DeviceCommands.Translate(method, options);
         var endpoint = await _endpoint(cancellationToken).ConfigureAwait(false);
+        if (CoordinateUnit == "dp" && !await ConvertsDpAsync(endpoint, cancellationToken).ConfigureAwait(false))
+        {
+            throw new AgentDeviceError(
+                "UNSUPPORTED_OPERATION",
+                "the daemon does not support dp coordinates",
+                new Dictionary<string, object?>(StringComparer.Ordinal)
+                {
+                    ["reason"] = DeviceErrors.DpUnsupportedReason,
+                }
+            );
+        }
         var flags = (JsonObject)_settings.DeepClone();
         foreach (var (key, value) in command.Flags)
         {
@@ -75,6 +95,11 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
         var requestId = $"e2e-{Guid.NewGuid():N}"[..20];
         var lease = DeviceCommands.IsLease(command.Name);
         var meta = new JsonObject { ["requestId"] = requestId };
+        if (CoordinateUnit is { } unit)
+        {
+            meta["coordinateUnit"] = unit;
+        }
+
         foreach (var key in LeaseMetaKeys)
         {
             if (_settings[key] is { } value)
@@ -166,6 +191,56 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
             _ => data ?? new JsonObject(),
         };
     }
+
+    /// <summary>
+    /// Whether the daemon reports it converts Android coordinates to dp: <c>android-dp-coordinates</c> among the <c>capabilities</c> of
+    /// <c>GET /health</c>, asked once per client. A health check that fails is asked again on the next command.
+    /// </summary>
+    private Task<bool> ConvertsDpAsync(DaemonEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        Task<bool> asked;
+        lock (_gate)
+        {
+            if (_convertsDp is null || _convertsDp.IsFaulted || _convertsDp.IsCanceled)
+            {
+                _convertsDp = ReadDpCapabilityAsync(endpoint);
+            }
+
+            asked = _convertsDp;
+        }
+
+        return asked.WaitAsync(cancellationToken);
+    }
+
+    private async Task<bool> ReadDpCapabilityAsync(DaemonEndpoint endpoint)
+    {
+        using var message = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri(endpoint.BaseUrl.AbsoluteUri.TrimEnd('/') + "/health")
+        );
+        if (!string.IsNullOrEmpty(endpoint.Token))
+        {
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Token);
+        }
+
+        // The answer is shared by every caller of this client, so no caller's token cancels it; this bound does.
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try
+        {
+            using var reply = await _http.SendAsync(message, bound.Token).ConfigureAwait(false);
+            reply.EnsureSuccessStatusCode();
+            var health = JsonNode.Parse(await reply.Content.ReadAsStringAsync(bound.Token).ConfigureAwait(false));
+            return health?["capabilities"] is JsonArray capabilities
+                && capabilities.Any(item => Text(item) == DpCapability);
+        }
+        catch (Exception cause) when (cause is HttpRequestException or JsonException or OperationCanceledException)
+        {
+            throw new AgentDeviceError("COMMAND_FAILED", $"Daemon request failed: {cause.Message}", inner: cause);
+        }
+    }
+
+    /// <summary>The capability a daemon reports in its health check when it converts Android coordinates to dp (agent-device 0.21.47 and newer).</summary>
+    private const string DpCapability = "android-dp-coordinates";
 
     /// <summary>
     /// The daemon's error as agent-device's client raises it: its code and message, and the details it declared with

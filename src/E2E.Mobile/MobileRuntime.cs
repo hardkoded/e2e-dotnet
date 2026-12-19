@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using E2E.Engine;
 
 namespace E2E.Mobile;
@@ -379,10 +380,30 @@ internal sealed partial class MobileRuntime
     internal static DeviceClientFactory ClientsOf(MobileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return options.Provider is IDeviceClientSource source
-            ? source.CreateClient
-            : static (session, connection) => DeviceClientConfig.For(session, connection).Connect();
+        var unit = CoordinateUnitOf(options);
+        if (options.Provider is IDeviceClientSource source)
+        {
+            return (session, connection) =>
+            {
+                var client = source.CreateClient(session, connection);
+                if (client is AgentDeviceRpcClient rpc)
+                {
+                    rpc.CoordinateUnit = unit;
+                }
+
+                return client;
+            };
+        }
+
+        return (session, connection) => DeviceClientConfig.For(session, connection, unit).Connect();
     }
+
+    /// <summary>
+    /// The unit the client asks agent-device for: dp on Android unless <see cref="MobileOptions.Coordinates"/> is px, nothing on iOS (points need no
+    /// conversion) or under px (agent-device keeps physical pixels). The client refuses dp before sending to a daemon older than 0.21.47.
+    /// </summary>
+    internal static string? CoordinateUnitOf(MobileOptions options) =>
+        options.Platform == MobilePlatform.Android && options.Coordinates != MobileCoordinates.Px ? "dp" : null;
 
     private static void Validate(MobileOptions options)
     {
@@ -412,6 +433,33 @@ internal sealed partial class MobileRuntime
             throw new ConfigurationException(
                 "INVALID_CONFIG",
                 "mobile: `transition` must be a non-negative integer of milliseconds"
+            );
+        }
+
+        CheckCoordinates(options);
+    }
+
+    /// <summary>Checks the <see cref="MobileOptions.Coordinates"/> option, which only Android takes: iOS always uses points. Upstream's <c>checkCoordinates</c>.</summary>
+    private static void CheckCoordinates(MobileOptions options)
+    {
+        if (options.Coordinates is not { } coordinates)
+        {
+            return;
+        }
+
+        if (options.Platform != MobilePlatform.Android)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: `coordinates` is Android only; iOS always uses points, so leave it out"
+            );
+        }
+
+        if (!Enum.IsDefined(coordinates))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"mobile: `coordinates` must be 'dp' or 'px', got {((int)coordinates).ToString(CultureInfo.InvariantCulture)}"
             );
         }
     }

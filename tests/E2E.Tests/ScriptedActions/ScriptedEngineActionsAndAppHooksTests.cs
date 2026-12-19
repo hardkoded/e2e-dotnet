@@ -77,7 +77,14 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
         await submit.ScrollIntoViewAsync();
         await screen
             .GetByRole("list", "Feed")
-            .SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down, Momentum = Momentum.Slow });
+            .SwipeAsync(
+                new SwipeOptions
+                {
+                    Direction = ScrollDirection.Down,
+                    Distance = 0.25,
+                    Duration = TimeSpan.FromMilliseconds(1500),
+                }
+            );
         await screen.GetByRole("list", "Feed").SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Left });
         await screen.GetByRole("button", "Increment").TapAsync();
         await screen.GetByRole("button", "Increment").TapAsync();
@@ -118,8 +125,8 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
                 ("submit", new LocatorAction.Hover()),
                 ("drag", new LocatorAction.DragTo(dropNode)),
                 ("submit", new LocatorAction.ScrollIntoView()),
-                ("feed", new LocatorAction.Swipe(ScrollDirection.Down, Momentum.Slow)),
-                ("feed", new LocatorAction.Swipe(ScrollDirection.Left)),
+                ("feed", new LocatorAction.Swipe(ScrollDirection.Down, 0.25, TimeSpan.FromMilliseconds(1500))),
+                ("feed", new LocatorAction.Swipe(ScrollDirection.Left, 0.5, TimeSpan.FromMilliseconds(400))),
                 ("increment", new LocatorAction.Tap()),
                 ("increment", new LocatorAction.Tap()),
                 ("bold", new LocatorAction.Tap()),

@@ -34,6 +34,13 @@ internal static class ErrorSerializer
 {
     private const int MaxMessageBytes = 8192;
 
+    /// <summary>
+    /// Maximum retries after the engine reports a node as stale. The first retry covers a re-render between reading and acting, and the second
+    /// covers another render tick right before the retry lands. A node that disappears faster than that is reported as gone. Upstream's
+    /// <c>MAX_STALE_RELOCATIONS</c>.
+    /// </summary>
+    public const int MaxStaleRelocations = 2;
+
     private const int MaxCauseDepth = 3;
 
     /// <summary>Bytes one detail text keeps.</summary>

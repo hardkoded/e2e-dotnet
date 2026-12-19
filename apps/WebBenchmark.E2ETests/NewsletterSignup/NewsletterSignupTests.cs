@@ -15,7 +15,7 @@ public sealed class NewsletterSignupTests : BenchmarkTest
         await Screen.NavigateAsync("/e/newsletter-signup");
         var email = Screen.GetByPlaceholder("you@example.com");
         await email.FillAsync("maria.novak@example.com");
-        var logged = App.Logs.Watch();
+        var logged = ((WindowScreen)Screen).Logs.Watch();
         await Screen.GetByRole("button", "Subscribe").TapAsync();
 
         await Expect

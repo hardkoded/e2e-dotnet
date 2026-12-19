@@ -757,6 +757,92 @@ public static partial class SnapshotProjection
         return false;
     }
 
+    /// <summary>Android's <c>HorizontalScrollView</c>, which scrolls sideways only, so a vertical drag on it moves nothing.</summary>
+    private const string HorizontalScrollKind = "horizontal-scroll-view";
+
+    /// <summary>
+    /// Platform element types that scroll: <c>scroll-view</c> (iOS and Android <c>ScrollView</c>, React Native's <c>ScrollView</c>),
+    /// <c>table</c> and <c>collection-view</c> (iOS <c>UITableView</c> and <c>UICollectionView</c>, SwiftUI lists), and the Android lists
+    /// (<c>RecyclerView</c>, <c>ListView</c>, <c>GridView</c>, React Native's <c>FlatList</c>). Upstream's <c>SCROLL_KINDS</c>.
+    /// </summary>
+    private static readonly HashSet<string> ScrollKinds =
+    [
+        "scroll-view",
+        "horizontal-scroll-view",
+        "nested-scroll-view",
+        "table",
+        "collection-view",
+        "recycler-view",
+        "list-view",
+        "abs-list-view",
+        "grid-view",
+    ];
+
+    /// <summary>
+    /// Returns the nearest vertical scroll container at or above <paramref name="entry"/>, or null if none exists. Upstream's
+    /// <c>scrollBoxOf</c>.
+    /// </summary>
+    public static ScrollBox? ScrollBoxOf(ProjectedNode? entry)
+    {
+        for (var current = entry; current is not null; current = current.Parent)
+        {
+            var box = current.Kind == HorizontalScrollKind ? null : ScrollBoxOfEntry(current);
+            if (box is not null)
+            {
+                return box;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the node's <see cref="ScrollBox"/> if it is a visible, non-empty scroll container in <see cref="ScrollKinds"/> or marked
+    /// scrollable by Android. Upstream's <c>scrollBox</c>.
+    /// </summary>
+    private static ScrollBox? ScrollBoxOfEntry(ProjectedNode entry)
+    {
+        var rect = entry.Node.Rect;
+        var scrolls = ScrollKinds.Contains(entry.Kind) || entry.Raw.Scrollable == true;
+        if (!scrolls || rect is not { } box || box.Width <= 0 || box.Height <= 0 || entry.Node.States?.Hidden == true)
+        {
+            return null;
+        }
+
+        return new ScrollBox(
+            box.X,
+            box.Y,
+            box.Width,
+            box.Height,
+            entry.Raw.HiddenContentAbove == true,
+            entry.Raw.HiddenContentBelow == true
+        );
+    }
+
+    /// <summary>
+    /// Returns the smallest scroll container containing <paramref name="point"/> that can scroll in <paramref name="direction"/>.
+    /// Upstream's <c>scrollBoxAt</c>.
+    /// </summary>
+    public static ScrollBox? ScrollBoxAt(IReadOnlyList<ProjectedNode> index, Point point, ScrollDirection direction)
+    {
+        var vertical = direction is ScrollDirection.Up or ScrollDirection.Down;
+        ScrollBox? found = null;
+        foreach (var entry in index)
+        {
+            var box = vertical && entry.Kind == HorizontalScrollKind ? null : ScrollBoxOfEntry(entry);
+            if (
+                box is { } candidate
+                && DeviceSupport.Contains(candidate.Rect, point)
+                && (found is not { } current || candidate.Width * candidate.Height < current.Width * current.Height)
+            )
+            {
+                found = candidate;
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>
     /// React Native has no UIKit trait for <c>checkbox</c>, <c>radio</c>, and the other roles above, so on
     /// iOS it spells the role and the checked or expanded state into the view's accessibility value,
@@ -1251,7 +1337,8 @@ public static partial class SnapshotProjection
             return false;
         }
 
-        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height;
+        // After agent-device's dp conversion, an edge-to-edge bar can end a floating-point rounding error short of the screen height.
+        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height - 1e-6;
     }
 
     /// <summary>Quotes one selector term value the way agent-device's parser reads it back.</summary>

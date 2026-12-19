@@ -55,7 +55,14 @@ public sealed class FlowsListsTests : BenchmarkTest
         // `Direction` is the scroll direction: content to the right comes into view when the finger moves left.
         await Screen
             .GetByTestId("swipe-target")
-            .SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Right, Momentum = Momentum.Fast });
+            .SwipeAsync(
+                new SwipeOptions
+                {
+                    Direction = ScrollDirection.Right,
+                    Distance = 0.65,
+                    Duration = TimeSpan.FromMilliseconds(150),
+                }
+            );
         await Expect.That(Screen.GetByText("Step 3 of 3")).ToBeVisibleAsync();
     }
 
@@ -71,7 +78,14 @@ public sealed class FlowsListsTests : BenchmarkTest
             .LongPressAsync(new LongPressOptions { Duration = TimeSpan.FromMilliseconds(1200) });
         await Screen
             .GetByTestId("swipe-target")
-            .SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Right, Momentum = Momentum.Fast });
+            .SwipeAsync(
+                new SwipeOptions
+                {
+                    Direction = ScrollDirection.Right,
+                    Distance = 0.65,
+                    Duration = TimeSpan.FromMilliseconds(150),
+                }
+            );
         await Screen.GetByTestId("double-tap-target").DoubleTapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("All gestures completed");
     }
@@ -124,7 +138,12 @@ public sealed class FlowsListsTests : BenchmarkTest
                     }
 
                     await list.SwipeAsync(
-                        new SwipeOptions { Direction = ScrollDirection.Up, Momentum = Momentum.Fast }
+                        new SwipeOptions
+                        {
+                            Direction = ScrollDirection.Up,
+                            Distance = 0.65,
+                            Duration = TimeSpan.FromMilliseconds(150),
+                        }
                     );
                     return false;
                 },

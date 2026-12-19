@@ -111,7 +111,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             );
             await session.Screen.Engine.SessionPerformAtAsync(
                 new Point(210, 410),
-                new PointerAction.Swipe(ScrollDirection.Down),
+                new PointerAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 session.Screen.Engine.DeadlineFor(),
                 CancellationToken.None
             );
@@ -505,13 +505,19 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         var second = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal("/", second.Route);
 
-        // The viewport swipe moves three quarters of the viewport height (upstream moves half), down and back up.
+        // The viewport swipe moves half of the viewport height, down and back up.
         var page = WebEngine.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<div style=\"height: 5000px\">tall</div>");
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         await page.WaitForFunctionAsync("() => window.scrollY > 0");
-        Assert.Equal(540, await page.EvaluateAsync<int>("() => window.scrollY"));
-        await session.SwipeAsync(ScrollDirection.Up, CancellationToken.None);
+        Assert.Equal(360, await page.EvaluateAsync<int>("() => window.scrollY"));
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         await page.WaitForFunctionAsync("() => window.scrollY === 0");
     }
 
@@ -535,7 +541,11 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         )[0];
 
         var refused = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(feed, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None)
+            session.PerformAsync(
+                feed,
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                CancellationToken.None
+            )
         );
         Assert.Equal("NOT_ACTIONABLE", refused.Code);
     }

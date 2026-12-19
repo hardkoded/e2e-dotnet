@@ -97,6 +97,8 @@ There is no context deadline.
 
 Await every call. A call nothing awaits fails when its context is closed.
 
+A failed operation, including a window read such as `ScreensAsync()` or `WindowScreen.TitleAsync()`, throws a redacted `E2EException` with a `Code` and no `InnerException`. An agent error keeps its `Screenshot` path, redacted. A custom code that contains a secret becomes a generic code for the error category.
+
 ### Agent
 
 Configure agents by name in `LaunchOptions.Agents`. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent. A built-in agent without a model fails with `MODEL_UNAVAILABLE`.

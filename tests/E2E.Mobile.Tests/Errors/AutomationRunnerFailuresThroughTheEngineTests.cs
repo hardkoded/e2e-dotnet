@@ -218,9 +218,13 @@ public sealed class AutomationRunnerFailuresThroughTheEngineTests
             tap.Message,
             StringComparison.Ordinal
         );
-        h.Fake.Respond(DeviceMethods.InteractionsScroll, _ => throw RunnerBusy());
+        h.Fake.Respond(DeviceMethods.InteractionsPan, _ => throw RunnerBusy());
         var scroll = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(screen, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None)
+            session.PerformAsync(
+                screen,
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                CancellationToken.None
+            )
         );
         Assert.Equal("ENGINE_FAILURE", scroll.Code);
         Assert.Contains(

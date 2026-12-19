@@ -1164,8 +1164,13 @@ internal sealed class StepRecorder : IStepReport
             );
             if (cut is not null)
             {
-                Rethrown(group, cut);
-                ExceptionDispatchInfo.Throw(cut);
+                // A cut is built here, so it is copied as any other error a program with no report around it reads.
+                var onward =
+                    _redactThrown && _redact is not null && cut is E2EException
+                        ? OpeningRedaction.RedactedCopy(cut, _redact)
+                        : cut;
+                Rethrown(group, onward);
+                ExceptionDispatchInfo.Throw(onward);
             }
 
             if (!ReferenceEquals(cause, thrown))
@@ -1180,20 +1185,14 @@ internal sealed class StepRecorder : IStepReport
                 throw;
             }
 
-            // A .NET exception's message is read-only, so one that carries a secret is rebuilt with the redacted text, keeping its type and code.
-            var safe = ErrorRedaction.Cause(cause, _redact)!;
-            if (ReferenceEquals(safe, cause))
+            // A cancellation stays one; any other error is rebuilt from its sanitized fields, classified, with its text redacted and without its cause.
+            if (cause is OperationCanceledException)
             {
-                // Classified too: an error with no code is a test failure with code ERROR, as ErrorSerializer.Classify reads it.
-                if (cause is E2EException or OperationCanceledException)
-                {
-                    Rethrown(group, thrown);
-                    throw;
-                }
-
-                safe = new TestException(record.Error.Code, cause.Message, cause);
+                Rethrown(group, thrown);
+                throw;
             }
 
+            var safe = OpeningRedaction.RedactedCopy(cause, _redact);
             Rethrown(group, safe);
             ExceptionDispatchInfo.Throw(safe);
             throw safe;
@@ -1223,6 +1222,20 @@ internal sealed class StepRecorder : IStepReport
                 SettleScreen(record);
                 PublishEnd(record);
             }
+        }
+    }
+
+    /// <summary>Window reads leave no step record, but their failures still reach the caller. Upstream's <c>unrecorded</c>.</summary>
+    public async Task<T> UnrecordedAsync<T>(Func<Task<T>> read)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (Exception cause) when (_redactThrown && _redact is not null && cause is not OperationCanceledException)
+        {
+            Secrecy.RegisterProviderKeys();
+            throw OpeningRedaction.RedactedCopy(cause, _redact);
         }
     }
 

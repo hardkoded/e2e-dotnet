@@ -240,7 +240,11 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 var op = Operation(5_000);
                 await session.ObserveAsync(op, None);
-                await session.SwipeAsync(ScrollDirection.Down, null, op, None);
+                await session.SwipeAsync(
+                    new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                    op,
+                    None
+                );
                 var page = WebEngine.SurfaceOf(session)!.Page();
                 Assert.True(await page.EvaluateAsync<double>("() => window.scrollY") > 0);
                 var footer = Assert.Single(

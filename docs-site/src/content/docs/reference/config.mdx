@@ -14,7 +14,7 @@ app commands, and stop in reverse after them; the same holds in `e2e explore`, `
 reads the values with `Context.Services.Get<T>(name)`.
 `config.WithCommandEnv(target, (services, ct) => ...)` makes `app.command.env` a function of them: it runs once (also when several targets share the function), after the
 services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
-`INVALID_SERVICE_VALUE` are the failures. Details: docs page `services`.
+`INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
 The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
 spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to

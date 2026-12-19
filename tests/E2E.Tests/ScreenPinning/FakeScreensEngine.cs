@@ -24,6 +24,12 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares <c>screens</c>: one tab titled <c>Main</c> to start with. With <see cref="OpensScreens"/>, <c>screens.open</c> too.</summary>
     public bool Screens { get; init; }
 
+    /// <summary>Declares <c>logs</c>, so <c>app.Logs</c> and <c>screen.Logs</c> read the <c>console</c> events the test emits (upstream's <c>logs</c>).</summary>
+    public bool Logs { get; init; }
+
+    /// <summary>Declares <c>errors</c>, so <c>app.Errors</c> and <c>screen.Errors</c> read the <c>pageError</c> events the test emits (upstream's <c>errors</c>).</summary>
+    public bool Errors { get; init; }
+
     public bool OpensScreens { get; init; }
 
     /// <summary>Declares a keyboard; every call is a <c>keyboard</c> record. With <see cref="DismissibleKeyboard"/>, <c>keyboard.dismiss</c> too.</summary>
@@ -682,6 +688,16 @@ internal sealed class FakeScreensEngine
         if (Windows is not null)
         {
             spec = spec with { Screens = Windows.Hooks };
+        }
+
+        if (_behavior.Logs)
+        {
+            spec = spec with { Logs = true };
+        }
+
+        if (_behavior.Errors)
+        {
+            spec = spec with { Errors = true };
         }
 
         if (_behavior.Members)

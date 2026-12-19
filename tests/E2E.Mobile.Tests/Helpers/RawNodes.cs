@@ -35,7 +35,10 @@ internal static class RawNodes
         bool? visibleToUser = null,
         bool? hittable = null,
         string? bundleId = null,
-        bool? keyboardOwned = null
+        bool? keyboardOwned = null,
+        bool? scrollable = null,
+        bool? hiddenContentAbove = null,
+        bool? hiddenContentBelow = null
     ) =>
         new()
         {
@@ -64,6 +67,9 @@ internal static class RawNodes
             Hittable = hittable,
             BundleId = bundleId,
             KeyboardOwned = keyboardOwned,
+            Scrollable = scrollable,
+            HiddenContentAbove = hiddenContentAbove,
+            HiddenContentBelow = hiddenContentBelow,
         };
 
     public static Rect R(double x, double y, double width, double height) => new(x, y, width, height);

@@ -40,24 +40,15 @@ internal interface IDeviceActions
     Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken) =>
         PressAsync(session, key, cancellationToken);
 
-    Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(MobileSurface session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
 
-    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    /// <summary><see cref="SwipeAsync(MobileSurface, LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
     Task SwipeAsync(
         MobileSurface session,
-        ScrollDirection direction,
+        LocatorAction.Swipe swipe,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => SwipeAsync(session, direction, cancellationToken);
-
-    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint (<see cref="LocatorAction.Swipe.Continuation"/>). The default drops it.</summary>
-    Task SwipeAsync(
-        MobileSurface session,
-        ScrollDirection direction,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(session, direction, context, cancellationToken);
+    ) => SwipeAsync(session, swipe, cancellationToken);
 
     Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
 

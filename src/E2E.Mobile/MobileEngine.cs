@@ -173,13 +173,7 @@ public static class MobileEngine
             return action switch
             {
                 LocatorAction.ScrollTo scrollTo => surface.ScrollToAsync(scrollTo.Edge, operation, operation.Signal),
-                LocatorAction.Swipe swipe => surface.SwipeAsync(
-                    swipe.Direction,
-                    swipe.Momentum,
-                    operation,
-                    swipe.Continuation,
-                    operation.Signal
-                ),
+                LocatorAction.Swipe swipe => surface.SwipeAsync(swipe, operation, operation.Signal),
                 _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
             };
         }

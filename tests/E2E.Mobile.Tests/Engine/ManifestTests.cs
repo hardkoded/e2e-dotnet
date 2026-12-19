@@ -42,6 +42,7 @@ public sealed class ManifestTests
                 "dragTo",
                 "swipe",
                 "scrollTo",
+                "scrollIntoView",
             ],
             DeviceActions.NodeActionKinds
         );

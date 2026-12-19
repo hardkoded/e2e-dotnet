@@ -54,8 +54,8 @@ public sealed class LogStream<T>
     }
 
     /// <summary>
-    /// Every entry this view holds now, as a new list. Runs as the step <c>app.logs.snapshot</c> or <c>app.errors.snapshot</c>. Throws
-    /// <c>UNSUPPORTED_CAPABILITY</c> when the engine does not declare it.
+    /// Every entry this view holds now, as a new list. Runs as the step <c>app.logs.snapshot</c> or <c>app.errors.snapshot</c>, or the screen's
+    /// <c>screen.logs.snapshot</c> or <c>screen.errors.snapshot</c>. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine does not declare it.
     /// </summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     public Task<IReadOnlyList<T>> SnapshotAsync(CancellationToken cancellationToken = default) =>

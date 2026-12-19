@@ -79,6 +79,23 @@ internal sealed class ReadWindow
     }
 
     /// <summary>
+    /// Returns a window for one confirmation read that can extend past this deadline. It gives at least <paramref name="min"/>, the slowest
+    /// read seen so far, or the remaining time, whichever is longest, capped by the phase deadline. Upstream's <c>confirming</c>.
+    /// </summary>
+    public ReadWindow Confirming(TimeSpan min)
+    {
+        var now = _clock.GetUtcNow();
+        var length = _slowest > min ? _slowest : min;
+        var remaining = Deadline.Remaining(now);
+        if (remaining > length)
+        {
+            length = remaining;
+        }
+
+        return new ReadWindow(new Deadline(now + length), _clock, _cap);
+    }
+
+    /// <summary>
     /// Whether <paramref name="cause"/> is a read the deadline cut off: an operation timeout of this window's latest read when it
     /// started with less than one poll tick, or the longest read this wait finished, of the deadline left, so it timed out because the
     /// wait did, not because the app stopped answering. A read that started with more and still timed out hung, and its timeout is the
@@ -233,7 +250,13 @@ public static class Time
     )
     {
         CheckStepTimeout(timeout, api);
-        return timeout == TimeSpan.Zero ? phase ?? new Deadline(Never) : new Deadline(timeout ?? fallback, clock);
+        if (timeout == TimeSpan.Zero)
+        {
+            return phase ?? new Deadline(Never);
+        }
+
+        var step = new Deadline(timeout ?? fallback, clock);
+        return phase is null ? step : Deadline.Min(step, phase);
     }
 
     /// <summary>
@@ -300,6 +323,24 @@ public static class Time
     public static bool IsOperationTimeout(Exception cause) =>
         (cause as EngineException ?? cause.InnerException as EngineException)
             is { Code: EngineErrorCodes.OperationTimeout };
+
+    /// <summary>
+    /// Reports whether <paramref name="cause"/> is a timeout where the engine refused or cut off input for lack of time, such as a device
+    /// swipe's drags. Matches a bare or wrapped <c>OPERATION_TIMEOUT</c> or <c>ACTION_MAY_HAVE_COMMITTED</c> that has an
+    /// <c>OPERATION_TIMEOUT</c> cause. Upstream's <c>isInputBudgetTimeout</c>.
+    /// </summary>
+    public static bool IsInputBudgetTimeout(Exception cause)
+    {
+        var engine = cause as EngineException;
+        var failure = engine is null ? cause.InnerException as EngineException : engine;
+        if (failure is null)
+        {
+            return false;
+        }
+
+        return failure.Code is EngineErrorCodes.OperationTimeout or EngineErrorCodes.ActionMayHaveCommitted
+            && failure.InnerException is EngineException { Code: EngineErrorCodes.OperationTimeout };
+    }
 
     /// <summary>
     /// Polls a condition until a read sees it hold (or, when negated, until a read sees it not hold), throwing the
