@@ -121,7 +121,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   agent, `WebContext`, and `Expect.That(WebContext)` act on the active tab, and
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
-  windows").
+  windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
 - **WebMCP:** to list or call the tools a page registers through WebMCP, set
   `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
   (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
