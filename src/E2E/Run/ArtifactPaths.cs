@@ -210,6 +210,11 @@ internal static partial class ArtifactPaths
             {
                 continue;
             }
+            catch (UnauthorizedAccessException) when (Directory.Exists(Path.Combine(sink.Dir, relative)))
+            {
+                // Windows refuses a directory at the name as an access error.
+                continue;
+            }
 
             _ = sink.Register(ArtifactKind.Log, relative, registration);
             return;

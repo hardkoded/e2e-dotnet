@@ -271,6 +271,15 @@ public sealed partial class TheAppLogFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Takes_the_next_free_name_when_a_directory_is_at_its_path()
+    {
+        _ = Directory.CreateDirectory(Path.Combine(_artifacts.Dir, "logs/default.jsonl"));
+
+        var record = Assert.Single(await WriteAsync("default", [Ours]));
+        Assert.Equal("logs/default~copy2.jsonl", record.Path);
+    }
+
+    [Fact]
     public async Task Fails_when_the_directory_cannot_be_made_writing_and_registering_nothing()
     {
         await File.WriteAllTextAsync(Path.Combine(_artifacts.Dir, "logs"), "a file where the directory goes");
