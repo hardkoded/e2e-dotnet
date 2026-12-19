@@ -2,11 +2,11 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using E2E.Mobile;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Mobile;
 
 namespace E2E.Argent.Mobile.Tests.Shims;
 
