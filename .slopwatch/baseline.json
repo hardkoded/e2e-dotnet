@@ -6393,15 +6393,6 @@
       "codeSnippet": "Task.Delay(300)",
       "message": "Test uses Task.Delay(300) which may indicate a timing-dependent test",
       "baselinedAt": "2026-12-17T00:53:55.3067556+00:00"
-    },
-    {
-      "hash": "3548ec825787c4cf",
-      "ruleId": "SW003",
-      "filePath": "src/E2E.Mobile/MobileSurface.Screen.cs",
-      "lineNumber": 1236,
-      "codeSnippet": "catch (IOException)\n                            {\n                                // The capture is best effort and so is its cleanup.\n                            }",
-      "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-12-19T09:46:05.9523893+00:00"
     }
   ]
 }

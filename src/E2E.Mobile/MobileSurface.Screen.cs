@@ -1238,9 +1238,10 @@ internal sealed partial class MobileSurface
                             {
                                 directory.Delete(recursive: true);
                             }
-                            catch (IOException)
+                            catch (IOException cause)
                             {
                                 // The capture is best effort and so is its cleanup.
+                                System.Diagnostics.Debug.WriteLine(cause.Message);
                             }
                         }
                     },
