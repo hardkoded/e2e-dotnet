@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage
+  xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+  xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+  x:Class="MobileBenchmark.TapAfterScroll"
+  Title="Tap After Scroll"
+>
+  <!-- Upstream's fixed header over a 100-row FlatList. The header sits outside the list, where a scroll cannot move it. -->
+  <Grid RowDefinitions="56,*">
+    <VerticalStackLayout Grid.Row="0" Padding="8,0" VerticalOptions="Center" BackgroundColor="White">
+      <Label x:Name="LastPressed" AutomationId="scroll-tap-last-pressed" Text="Pressed: none" />
+      <Label x:Name="PressCount" AutomationId="scroll-tap-press-count" Text="Presses: 0" />
+    </VerticalStackLayout>
+    <CollectionView Grid.Row="1" x:Name="List" AutomationId="scroll-tap-list" ItemSizingStrategy="MeasureFirstItem">
+      <CollectionView.ItemTemplate>
+        <DataTemplate x:DataType="x:Int32">
+          <Button
+            AutomationId="{Binding ., StringFormat='row-{0}'}"
+            Text="{Binding ., StringFormat='Row {0}'}"
+            HeightRequest="56"
+            BackgroundColor="Transparent"
+            TextColor="Black"
+            HorizontalOptions="Fill"
+            Clicked="OnRowClicked"
+          />
+        </DataTemplate>
+      </CollectionView.ItemTemplate>
+    </CollectionView>
+  </Grid>
+</ContentPage>

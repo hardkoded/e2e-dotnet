@@ -28,5 +28,6 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(PhotoPicker), typeof(PhotoPicker));
         Routing.RegisterRoute(nameof(ApplePay), typeof(ApplePay));
         Routing.RegisterRoute(nameof(ApplePayBillingAddress), typeof(ApplePayBillingAddress));
+        Routing.RegisterRoute(nameof(TapAfterScroll), typeof(TapAfterScroll));
     }
 }
