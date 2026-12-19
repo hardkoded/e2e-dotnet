@@ -41,6 +41,9 @@ public static partial class DeviceLinks
         return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
     }
 
+    /// <summary>The schemes a device refuses beside the ones every link refuses. Upstream's <c>DEVICE_REFUSED_SCHEMES</c>.</summary>
+    private static readonly HashSet<string> DeviceRefusedSchemes = ["intent:", "content:"];
+
     /// <summary>The C0 controls and the space, which a browser trims off both ends of a URL.</summary>
     private static readonly char[] EdgeCharacters = [.. Enumerable.Range(0, 0x21).Select(code => (char)code)];
 
@@ -391,9 +394,6 @@ public static partial class DeviceLinks
         var path = (cut < 0 ? rest : rest[..cut]).Replace(" ", "%20", StringComparison.Ordinal);
         return special && path.Length == 0 ? "/" : path;
     }
-
-    /// <summary>The schemes a device refuses beside the ones every link refuses. Upstream's <c>DEVICE_REFUSED_SCHEMES</c>.</summary>
-    private static readonly HashSet<string> DeviceRefusedSchemes = ["intent:", "content:"];
 
     private static void DenyForbiddenScheme(string protocol)
     {

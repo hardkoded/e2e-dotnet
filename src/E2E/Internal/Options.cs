@@ -39,8 +39,14 @@ internal static class Options
         var extra = options
             .GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .FirstOrDefault(property => !known.Contains(property.Name));
-        var name = extra is null ? options.GetType().Name : char.ToLowerInvariant(extra.Name[0]) + extra.Name[1..];
+            .FirstOrDefault(property => !known.Contains(property.Name) && property.GetValue(options) is not null);
+        if (extra is null)
+        {
+            // Nothing beyond the allowed members is set: nothing to refuse.
+            return;
+        }
+
+        var name = char.ToLowerInvariant(extra.Name[0]) + extra.Name[1..];
         throw new TestException("INVALID_ARGUMENT", $"{api}() has unknown option \"{name}\"");
     }
 }
