@@ -368,38 +368,117 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
     public async Task Refuses_to_drag_when_every_point_above_the_keyboard_is_on_a_control()
     {
         var (h, session) = await Ready();
-        Captures(h, () =>
-            KeyboardUp(
-                FormNodes[0],
-                N(
-                    "@e2",
-                    index: 1,
-                    parentIndex: 0,
-                    depth: 1,
-                    type: "button",
-                    label: "Canvas",
-                    rect: new Rect(0, 0, 390, 583)
+        foreach (var type in new[] { "button", "cell" })
+        {
+            Captures(h, () =>
+                KeyboardUp(
+                    FormNodes[0],
+                    N("@e2", index: 1, parentIndex: 0, depth: 1, type: type, rect: new Rect(0, 0, 390, 583))
                 )
-            )
-        );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
-        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
-        Assert.Matches(@"(?s)every point above it .*is on a control.*Done or close control", failure.Message);
-        Assert.Empty(Swipes(h));
+            );
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+            Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+            Assert.Matches(@"(?s)every point above it .*is on a control.*Done or close control", failure.Message);
+        }
+
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
-    public async Task Fails_naming_the_alternatives_when_both_drags_leave_the_keyboard_up()
+    public async Task Drags_down_across_the_keyboard_in_a_scroll_view_behind_a_full_screen_toolbar()
+    {
+        var (h, session) = await Ready();
+        RawNode[] screen =
+        [
+            .. FormNodes.Take(3),
+            N("@e4", index: 3, parentIndex: 0, type: "Toolbar", rect: new Rect(0, 0, 390, 844)),
+        ];
+        RawNode[] moved =
+        [
+            .. screen,
+            N("@e5", index: 4, parentIndex: 3, type: "Button", rect: new Rect(20, 400, 350, 44)),
+        ];
+        Captures(h, () => KeyboardUp(screen), () => KeyboardUp(screen), () => KeyboardUp(moved), KeyboardGone);
+        await session.Device.DismissKeyboardAsync();
+
+        // The last capture puts a toolbar button over the centre. Start above it and end halfway down the keyboard.
+        JsonAssert.Args(
+            """{"x":195,"y":383,"dx":0,"dy":330.5,"durationMs":300}""",
+            h.Fake.LastArgs("interactions.pan")
+        );
+    }
+
+    [Fact]
+    public async Task Avoids_a_regular_toolbar_and_skips_the_downward_pan_outside_scroll_views()
+    {
+        var (h, session) = await Ready();
+        var bar = N("@e2", index: 1, parentIndex: 0, type: "Toolbar", rect: new Rect(0, 400, 390, 44));
+        Captures(h, () => KeyboardUp(FormNodes[0], bar));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Equal(195, h.Fake.LastArgs("interactions.swipe")!["from"]!["x"]!.GetValue<double>());
+        Assert.Equal(383, h.Fake.LastArgs("interactions.swipe")!["from"]!["y"]!.GetValue<double>());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Uses_only_a_downward_pan_between_fields_in_a_dense_SwiftUI_form()
+    {
+        var (h, session) = await Ready();
+        var rows = Enumerable
+            .Range(0, 10)
+            .SelectMany(i =>
+            {
+                var index = 2 + (i * 2);
+                var y = 100 + (i * 52);
+                return new[]
+                {
+                    N($"@r{index}", index: index, parentIndex: 1, type: "Cell", rect: new Rect(16, y, 358, 52)),
+                    N(
+                        $"@r{index + 1}",
+                        index: index + 1,
+                        parentIndex: index,
+                        type: "TextField",
+                        rect: new Rect(36, y + 15, 318, 22)
+                    ),
+                };
+            });
+        RawNode[] form =
+        [
+            FormNodes[0],
+            FormNodes[1] with { Type = "CollectionView" },
+            .. rows,
+            N("@e22", index: 22, parentIndex: 0, type: "NavigationBar", rect: new Rect(0, 0, 390, 844)),
+        ];
+        Captures(h, () => KeyboardUp(form), KeyboardGone);
+        await session.Device.DismissKeyboardAsync();
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
+        JsonAssert.Args(
+            """{"x":195,"y":412.25,"dx":0,"dy":301.25,"durationMs":300}""",
+            h.Fake.LastArgs("interactions.pan")
+        );
+    }
+
+    [Fact]
+    public async Task Distinguishes_a_visible_keyboard_from_one_that_never_settles_after_the_downward_pan()
     {
         var (h, session) = await Ready();
         Captures(h, () => KeyboardUp());
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
-        Assert.Matches(
-            @"(?s)stayed up through a horizontal and a vertical drag.*Done or close control.*Enter",
-            failure.Message
-        );
+        Assert.Matches(@"(?s)stayed up after dragging.*Done or close control.*Enter", failure.Message);
         Assert.Equal(2, Swipes(h).Count);
+        Assert.Single(h.Fake.Methods(), method => method == "interactions.pan");
+
+        var moving = FakeDeviceClient.SnapshotOf(
+            FormNodes,
+            ("keyboard", new JsonObject { ["kind"] = "tree-rejected", ["derivation"] = "docked-tree" })
+        );
+        Captures(h, () => KeyboardUp(), () => KeyboardUp(), () => KeyboardUp(), () => moving);
+        var unsettled = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        Assert.Equal("ENGINE_FAILURE", unsettled.Code);
+        Assert.Contains("Read it again", unsettled.Message, StringComparison.Ordinal);
     }
 
     [Fact]
