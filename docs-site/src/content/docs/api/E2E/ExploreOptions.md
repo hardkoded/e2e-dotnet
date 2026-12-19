@@ -169,6 +169,23 @@ The engine to drive. Defaults to the engine of the target's platform: a [WebEngi
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 
+<a id="E2E_ExploreOptions_EngineDefinition_"></a>
+<a id="E2E_ExploreOptions_EngineDefinition"></a>
+
+### EngineDefinition
+
+
+```csharp
+public IEngineDefinition? EngineDefinition { get; init; }
+```
+
+
+The v2 engine to drive, as it is (upstream's `engine` of a target, an `Engine<T>`); an `Engine<T>`
+the selected target declares (`WithTarget<T>`) is driven without setting it. Set one of this,
+[Engine](#E2E_ExploreOptions_Engine) and [EngineHandle](#E2E_ExploreOptions_EngineHandle). .NET-only name: [Engine](#E2E_ExploreOptions_Engine) is the in-tree engine, and a property cannot be generic.
+
+**Value:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/)
+
 <a id="E2E_ExploreOptions_EngineHandle_"></a>
 <a id="E2E_ExploreOptions_EngineHandle"></a>
 

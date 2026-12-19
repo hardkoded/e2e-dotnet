@@ -78,6 +78,36 @@ each context closes alone, and the last one to close ends the engine. Its steps 
 
 **Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Launch_LaunchAsync__1_E2E_Engine_Engine___0__E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
+
+### `LaunchAsync<TWorkerData>(Engine<TWorkerData>, LaunchOptions?, CancellationToken)`
+
+
+```csharp
+public static Task<Context> LaunchAsync<TWorkerData>(Engine<TWorkerData> engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Launches a v2 engine (`Engine<T>`), as upstream's `launch` takes the `Engine` a target declares: see
+`LaunchAsync`. Its `Prepare` runs first, its `Start` opens one worker for the
+contexts, and each context is a handle that worker opens.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `Engine<TWorkerData>` |  |
+| `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Launch_LaunchAsync__1_E2E_Engine_IEngine___0__E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
 
 ### `LaunchAsync<TFixtures>(IEngine<TFixtures>, LaunchOptions?, CancellationToken)`
