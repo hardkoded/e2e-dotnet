@@ -112,7 +112,7 @@ public sealed class DeviceProviderTests
     }
 
     private const string RejectedLease =
-        "returned a lease without an id and a daemon baseUrl or JSON client configuration";
+        "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session`, daemon keys, `coordinateUnit`, or `coordinateDensity`, since the coordinates follow `MobileOptions.Coordinates`)";
 
     private static Harness Over(IDeviceProvider provider, Func<MobileApp, MobileApp>? app = null, bool pinned = true) =>
         Harness.Create(options => options with { Provider = provider }, pinned, app);
@@ -488,6 +488,16 @@ public sealed class DeviceProviderTests
             {
                 Id = "transport",
                 Client = new JsonObject { ["leaseId"] = "x", ["daemonTransport"] = "http" },
+            },
+            new DeviceLease
+            {
+                Id = "coordinate-unit",
+                Client = new JsonObject { ["leaseId"] = "x", ["coordinateUnit"] = "native" },
+            },
+            new DeviceLease
+            {
+                Id = "coordinate-density",
+                Client = new JsonObject { ["leaseId"] = "x", ["coordinateDensity"] = 2.625 },
             },
             new DeviceLease
             {

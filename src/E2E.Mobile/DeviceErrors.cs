@@ -79,6 +79,26 @@ public static partial class DeviceErrors
     /// </summary>
     private const string OutOfBoundsReason = "GESTURE_TRAJECTORY_OUT_OF_BOUNDS";
 
+    /// <summary>
+    /// Why agent-device refused a command in density-independent pixels on Android, before sending any input: the device reported no
+    /// display density to convert with. Its own hint names client settings the engine sets for the user, so the message names the
+    /// <see cref="MobileOptions.Coordinates"/> option instead. Upstream's <c>DENSITY_UNKNOWN_REASON</c>.
+    /// </summary>
+    private const string DensityUnknownReason = "coordinate_unit_density_unknown";
+
+    /// <summary>
+    /// Why the agent-device client refused a command in density-independent pixels without sending it: the daemon is older than 0.21.47
+    /// and does not convert. It refuses every command the same way, a close included, so the daemon never opens a session. Upstream's
+    /// <c>DP_UNSUPPORTED_REASON</c>.
+    /// </summary>
+    public const string DpUnsupportedReason = "dp_coordinates_unsupported";
+
+    /// <summary>The <see cref="Exception.Data"/> key of the refusal <see cref="DensityUnknown"/> builds. .NET-only: <see cref="EngineException"/> is sealed, so upstream's <c>DensityUnknownError</c> subclass is a marker.</summary>
+    private const string DensityUnknownMarker = "e2e.densityUnknown";
+
+    internal const string PixelsOption =
+        "new MobileOptions { Platform = MobilePlatform.Android, Coordinates = MobileCoordinates.Px }";
+
     private static readonly HashSet<string> UnsupportedCodes =
     [
         "UNSUPPORTED_OPERATION",
@@ -190,6 +210,29 @@ public static partial class DeviceErrors
         || Details(cause).GetValueOrDefault("reason") is NoSessionReason;
 
     /// <summary>
+    /// Fails <paramref name="operation"/> on an Android device that reports no display density to convert its coordinates to
+    /// density-independent pixels (dp) with, naming <c>Coordinates = Px</c>. Upstream's <c>densityUnknown</c>.
+    /// </summary>
+    public static EngineException DensityUnknown(string operation, Exception? cause = null)
+    {
+        var error = new EngineException(
+            EngineErrorCodes.UnsupportedCapability,
+            $"{operation} failed: this Android device reports no display density, so its coordinates can't be converted to density-independent pixels (dp). Use physical pixels on it with {PixelsOption}",
+            retryable: false,
+            cause
+        );
+        error.Data[DensityUnknownMarker] = true;
+        return error;
+    }
+
+    /// <summary>Whether <paramref name="error"/> is the refusal <see cref="DensityUnknown"/> builds. Upstream's <c>isDensityUnknown</c>.</summary>
+    public static bool IsDensityUnknown(Exception? error) => error?.Data[DensityUnknownMarker] is true;
+
+    /// <summary>Whether the agent-device client refused a command, unsent, because the daemon does not convert Android coordinates to dp. Upstream's <c>isDpUnsupported</c>.</summary>
+    public static bool IsDpUnsupported(Exception? cause) =>
+        cause is not null && Details(cause).GetValueOrDefault("reason") is DpUnsupportedReason;
+
+    /// <summary>
     /// Translates an unexpected agent-device error at the contract boundary. <paramref name="where"/> names
     /// the session and device the command ran under, for the messages whose recovery is per device.
     /// </summary>
@@ -210,6 +253,20 @@ public static partial class DeviceErrors
         if (IsNoSession(cause))
         {
             return new EngineException(EngineErrorCodes.InvalidState, text, retryable: false, cause);
+        }
+
+        if (Details(cause).GetValueOrDefault("reason") is DensityUnknownReason)
+        {
+            return DensityUnknown(operation, cause);
+        }
+
+        if (IsDpUnsupported(cause))
+        {
+            return new ConfigurationException(
+                EngineErrorCodes.UnsupportedCapability,
+                $"{operation} failed: the agent-device daemon doesn't convert Android coordinates to density-independent pixels (dp). Upgrade the daemon to agent-device 0.21.47 or newer, or use physical pixels with {PixelsOption}",
+                cause
+            );
         }
 
         if (
@@ -491,37 +548,53 @@ public static partial class DeviceErrors
             y = NumberIn(point["y"]);
         }
 
-        var belowCut =
-            !timed
-            && checkedRect is { } rect
-            && x is { } px
-            && y is { } py
-            && px >= rect.X + 1
-            && px <= rect.X + rect.Width
-            && py > rect.Y + rect.Height;
-        ViewportSize? size = null;
-        if (belowCut)
+        var inDp =
+            details.GetValueOrDefault("coordinates") is JsonObject coordinates
+            && coordinates["unit"] is JsonValue unit
+            && unit.TryGetValue<string>(out var unitName)
+            && unitName == "dp";
+        var text = WithHint(cause, Message(cause));
+        if (checkedRect is { } rect && x is { } px && y is { } py)
         {
-            try
+            var belowCut = !timed && px >= rect.X + 1 && px <= rect.X + rect.Width && py > rect.Y + rect.Height;
+            ViewportSize? size = null;
+            if (belowCut)
             {
-                size = await screen().ConfigureAwait(false);
+                try
+                {
+                    size = await screen().ConfigureAwait(false);
+                }
+                catch (Exception read) when (read is not OperationCanceledException)
+                {
+                    size = null;
+                }
             }
-            catch (Exception read) when (read is not OperationCanceledException)
+
+            var offset = rect.X == 0 && rect.Y == 0 ? "" : $" at ({Hundredths(rect.X)}, {Hundredths(rect.Y)})";
+            var refused = inDp
+                ? $"Gesture point ({Hundredths(px)}, {Hundredths(py)}) is outside the usable area of the {Hundredths(rect.Width)}x{Hundredths(rect.Height)} dp viewport{offset}."
+                : Message(cause);
+
+            // `screen` reports whole dp, so under dp the widths only have to agree to within one.
+            bool SameWidth(double width) => inDp ? Math.Abs(rect.Width - width) < 1 : rect.Width == width;
+
+            if (
+                size is { } screenSize
+                && SameWidth(screenSize.Width)
+                && rect.Height < screenSize.Height
+                && py <= screenSize.Height - 1
+            )
             {
-                size = null;
+                text =
+                    $"{refused} Hint: Nothing was sent. The open soft keyboard cuts the {Number(screenSize.Height)}-{(inDp ? "dp" : "point")} screen to that viewport for a swipe with no duration; {(origin == OperationOrigin.Agent ? "dismiss the keyboard first, or end the swipe above it" : "pass duration to send the path as given, across the keyboard")}.";
+            }
+            else if (inDp)
+            {
+                text =
+                    $"{refused} Hint: Nothing was sent. {(origin == OperationOrigin.Agent ? "Choose a point farther inside the screenshot, away from its edges." : "Use the density-independent pixels (dp) the screen reports, not screenshot pixels, and move the gesture away from the edge.")}";
             }
         }
 
-        var keyboardCut =
-            size is { } screenSize
-            && checkedRect is { } cut
-            && y is { } cutY
-            && cut.Width == screenSize.Width
-            && cut.Height < screenSize.Height
-            && cutY <= screenSize.Height - 1;
-        var text = keyboardCut
-            ? $"{Message(cause)} Hint: Nothing was sent. The open soft keyboard cuts the {size!.Value.Height}-point screen to that viewport for a swipe with no duration; {(origin == OperationOrigin.Agent ? "dismiss the keyboard first, or end the swipe above it" : "pass duration to send the path as given, across the keyboard")}."
-            : WithHint(cause, Message(cause));
         return new EngineException(
             EngineErrorCodes.NotActionable,
             $"{operation} failed: {text}",
@@ -529,6 +602,11 @@ public static partial class DeviceErrors
             cause
         );
     }
+
+    /// <summary>A number as agent-device writes it in a refusal: to two decimal places. Upstream's <c>hundredths</c>.</summary>
+    private static string Hundredths(double value) => Number(Math.Round(value * 100) / 100);
+
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     private static (double X, double Y, double Width, double Height)? RectIn(object? value)
     {

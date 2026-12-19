@@ -77,10 +77,8 @@ public sealed class StepRecorderLastVerifiedStepIndexTests
         Assert.Equal(5, steps.LastVerifiedStepIndex);
     }
 
-    // A .NET exception's message cannot be edited in place, so where upstream checks that the thrown error was redacted as it stands, this
-    // checks that the error that reaches the caller, and its cause, carry no secret.
     [Fact]
-    public async Task Throws_a_failed_steps_error_classified_and_redacted_when_asked_to()
+    public async Task Throws_a_failed_steps_error_classified_redacted_and_without_its_cause_when_asked_to()
     {
         static string Redact(string text) => text.Replace("hunter2", "[SECRET]", StringComparison.Ordinal);
         var thrown = new InvalidOperationException(
@@ -94,19 +92,75 @@ public sealed class StepRecorderLastVerifiedStepIndexTests
         );
 
         Assert.Equal("ERROR", caught.Code);
+        Assert.Contains("the page printed [SECRET]", caught.Message, StringComparison.Ordinal);
+        Assert.Null(caught.InnerException);
         Assert.DoesNotContain("hunter2", caught.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("hunter2", caught.InnerException!.Message, StringComparison.Ordinal);
+        // The test's own error is not rewritten.
+        Assert.Contains("hunter2", thrown.Message, StringComparison.Ordinal);
+    }
 
-        var kept = new InvalidOperationException("the page printed hunter2");
-        var left = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new StepRecorder("attempt", new StepRecorderOptions { Redact = Redact }).RunAsync(
-                StepKind.App,
-                "app.open",
-                "/",
-                () => Task.FromException(kept)
+    [Theory]
+    [InlineData("INVALID_CONFIG", "configuration")]
+    [InlineData("ENGINE_FAILURE", "infrastructure")]
+    public async Task Replaces_a_custom_error_code_containing_a_secret(string code, string category)
+    {
+        const string secret = "private-driver-token";
+        static string Redact(string text) => text.Replace(secret, "<secret:TOKEN>", StringComparison.Ordinal);
+        var steps = new StepRecorder("attempt", new StepRecorderOptions { Redact = Redact, RedactThrown = true });
+        E2EException thrown =
+            category == "configuration"
+                ? new ConfigurationException($"DRIVER_{secret}", $"driver saw {secret}")
+                : new EngineException($"DRIVER_{secret}", $"driver saw {secret}", false);
+
+        var caught = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            steps.RunAsync(StepKind.App, "app.open", "/", () => Task.FromException(thrown))
+        );
+
+        Assert.Equal(code, caught.Code);
+        Assert.Equal("driver saw <secret:TOKEN>", caught.Message);
+        Assert.DoesNotContain(secret, caught.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Keeps_an_agent_errors_class_code_and_blocked_flag_but_not_its_cause()
+    {
+        static string Redact(string text) => text.Replace("hunter2", "[SECRET]", StringComparison.Ordinal);
+        var mine = new InvalidOperationException("the test stopped the run with hunter2");
+        var steps = new StepRecorder("attempt", new StepRecorderOptions { Redact = Redact, RedactThrown = true });
+        var thrown = new AgentException("ACTION_FAILED", "hook failed: hunter2", true, mine);
+
+        var caught = await Assert.ThrowsAsync<AgentException>(() =>
+            steps.RunAsync(StepKind.Agent, "agent.act", "x", () => Task.FromException(thrown))
+        );
+
+        Assert.Equal("ACTION_FAILED", caught.Code);
+        Assert.True(caught.Blocked);
+        Assert.Equal("hook failed: [SECRET]", caught.Message);
+        Assert.Equal("hook failed: [SECRET]", caught.Explanation);
+        Assert.Null(caught.InnerException);
+    }
+
+    [Fact]
+    public async Task Redacts_an_agent_errors_screenshot_path()
+    {
+        const string secret = "sk-fake-screenshot-61b0";
+        static string Redact(string text) => text.Replace(secret, "<secret:k>", StringComparison.Ordinal);
+        var thrown = new AgentException("ACTION_FAILED", "the step failed", false)
+        {
+            Screenshot = $"/artifacts/{secret}/failure.png",
+        };
+
+        var caught = await Assert.ThrowsAsync<AgentException>(() =>
+            new StepRecorder("attempt", new StepRecorderOptions { Redact = Redact, RedactThrown = true }).RunAsync(
+                StepKind.Agent,
+                "agent.act",
+                "x",
+                () => Task.FromException(thrown)
             )
         );
-        Assert.Contains("hunter2", left.Message, StringComparison.Ordinal);
+
+        Assert.Equal("ACTION_FAILED", caught.Code);
+        Assert.Equal("/artifacts/<secret:k>/failure.png", caught.Screenshot);
     }
 
     [Fact]

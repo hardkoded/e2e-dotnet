@@ -14,6 +14,18 @@ public enum SnapshotMode
     Interactive,
 }
 
+/// <summary>
+/// The unit of element boxes, the viewport, and points on Android. Upstream's <c>coordinates</c> option of <c>mobile()</c>, <c>'dp' | 'px'</c>.
+/// </summary>
+public enum MobileCoordinates
+{
+    /// <summary>Density-independent pixels, like points on iOS. The default on Android.</summary>
+    Dp,
+
+    /// <summary>The screen's physical pixels, for a device that reports no display density, an agent-device daemon older than 0.21.47, or a suite written in physical pixels.</summary>
+    Px,
+}
+
 /// <summary>Every permission agent-device can grant, deny, or reset on an app.</summary>
 public enum DevicePermission
 {
@@ -153,6 +165,14 @@ public sealed record MobileOptions
     public MobileApp App { get; init; } = new();
 
     public SnapshotMode Snapshot { get; init; } = SnapshotMode.Full;
+
+    /// <summary>
+    /// The unit of element boxes, the viewport, and points on Android. <see cref="MobileCoordinates.Dp"/> (the default when null) uses
+    /// density-independent pixels, like points on iOS. <see cref="MobileCoordinates.Px"/> keeps the screen's physical pixels, for a device that reports no
+    /// display density, an agent-device daemon older than 0.21.47, or a suite written in physical pixels. Android only: iOS always uses points,
+    /// and an iOS target that sets it fails with <c>INVALID_CONFIG</c>.
+    /// </summary>
+    public MobileCoordinates? Coordinates { get; init; }
 
     /// <summary>
     /// How long the UI must hold still after a tap, fill, screen scroll, or back before the agent observes

@@ -45,7 +45,13 @@ public enum BoxUnit
 /// <summary>The logical size of the screen, in points.</summary>
 public readonly record struct ViewportSize(double Width, double Height);
 
-/// <summary>The screenshot fields a viewport probe reads off the device client's response.</summary>
+/// <summary>
+/// The unit agent-device labels a capture's geometry with on Android: <c>dp</c> with the display density it divided by, or <c>px</c> when it read
+/// none. Upstream's <c>coordinates</c> of <c>CaptureSnapshotResult</c> and <c>CaptureScreenshotResult</c>.
+/// </summary>
+public sealed record CoordinateLabel(string Unit, double? PixelDensity = null);
+
+/// <summary>The screenshot fields a viewport probe and masking read off the device client's response.</summary>
 public sealed record RawScreenshotResult
 {
     public string? Path { get; init; }
@@ -59,6 +65,9 @@ public sealed record RawScreenshotResult
     public double? LogicalHeight { get; init; }
 
     public double? PixelDensity { get; init; }
+
+    /// <summary>The unit of the capture's geometry, when agent-device labels it (Android under dp).</summary>
+    public CoordinateLabel? Coordinates { get; init; }
 }
 
 /// <summary>Shared helpers for the device engine: error constructors, filenames, PNG headers, gestures, the screen location and size.</summary>

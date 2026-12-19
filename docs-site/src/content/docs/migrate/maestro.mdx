@@ -115,7 +115,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | --- | --- |
 | `tapOn: "Text"`, `tapOn: { id: x }` | `Screen.GetByText("Text").TapAsync()`, `Screen.GetByTestId("x").TapAsync()`, see [Rewrite selectors](#rewrite-selectors) |
 | `index: 2`, `containsDescendants`, `childOf` | `.Nth(2)`, `.Filter(has: other)`, `parent.GetByText("Text")` |
-| `tapOn: { point: "x,y" }` | `Screen.TapAtAsync(new Point(x, y))` in device points, `Screen.TapAtAsync(new ScreenPoint("50%", "50%"))` for `point: "50%,50%"`; inside a node, `.TapAsync(new TapOptions { Position = new Point(x, y) })` |
+| `tapOn: { point: "x,y" }` | `Screen.TapAtAsync(new Point(x, y))` in points on iOS and [density-independent pixels (dp)](/get-started/mobile/#coordinates) by default on Android, `Screen.TapAtAsync(new ScreenPoint("50%", "50%"))` for `point: "50%,50%"`; inside a node, `.TapAsync(new TapOptions { Position = new Point(x, y) })` |
 | `retryTapIfNoChange`, `waitToSettleTimeoutMs` | `MobileOptions.SettleMilliseconds` and `TransitionMilliseconds`, engine-wide; no per-call knob |
 | `doubleTapOn`, `longPressOn` | `.DoubleTapAsync()`, `.LongPressAsync(new LongPressOptions { Duration = ... })` |
 | `inputText`, `pressKey: Enter` after a `tapOn` | `.FillAsync("text")`, `.PressAsync("Enter")` on the field's locator |
@@ -124,7 +124,7 @@ Calls on `Device` run only on a device. Calls on `Screen`, `App`, `Agent`, and `
 | `inputRandomEmail`, `inputRandomText`, `faker` | `Values.Unique(...)` around a value in `Params`, so the cache still replays; any .NET faker library for the rest |
 | `copyTextFrom`, `pasteText` | `await locator.TextContentAsync()`, then `.FillAsync(text)` |
 | `swipe: { direction: UP }`, `scroll` | `Screen.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down })`, or `locator.SwipeAsync(...)` inside one node. Maestro uses finger direction, and e2e uses content direction; `Distance` defaults to 0.5 of the container and `Duration` to 400 ms |
-| `swipe: { start, end }`, `scrollUntilVisible` | `Screen.SwipeAsync(new SwipePathOptions { From = new Point(x1, y1), To = new Point(x2, y2) })` in device points or percentages (`new ScreenPoint("50%", "80%")`), `Screen.ScrollUntilVisibleAsync(locator, new ScrollUntilVisibleOptions { Direction = ... })` |
+| `swipe: { start, end }`, `scrollUntilVisible` | `Screen.SwipeAsync(new SwipePathOptions { From = new Point(x1, y1), To = new Point(x2, y2) })` in points on iOS, [density-independent pixels (dp)](/get-started/mobile/#coordinates) by default on Android, or percentages (`new ScreenPoint("50%", "80%")`), `Screen.ScrollUntilVisibleAsync(locator, new ScrollUntilVisibleOptions { Direction = ... })` |
 
 ### Assertions and flows
 

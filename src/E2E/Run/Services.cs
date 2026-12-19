@@ -4,32 +4,192 @@
 
 namespace E2E;
 
+/// <summary>A configured service, with the names of the services it needs (upstream's <c>ResolvedService</c>, <c>run/services.ts</c>).</summary>
+internal sealed record ResolvedService(string Name, Service Service, IReadOnlyList<string> Needs);
+
 /// <summary>
-/// The services to start for the given targets, in config order: every service that starts on its own, and each service with
-/// <see cref="Service.AutoStart"/> set to <c>false</c> that one of the targets lists in <c>needs</c> (upstream's
-/// <c>neededServices</c>, <c>run/services.ts</c>).
+/// Orders the configured services for a run and picks the ones a set of targets starts and sees (upstream's <c>resolveServices</c> and
+/// <c>startupOrder</c> in <c>config/resolve-run.ts</c>, and <c>seenServices</c> and <c>servicesToStart</c> in <c>run/services.ts</c>).
 /// </summary>
-internal static class NeededServices
+internal static class ResolvedServices
 {
-    /// <summary>Computes the services to start for <paramref name="targets"/>: a service with <c>autoStart: false</c> starts only when a target in <paramref name="targets"/> lists its name in <c>needs</c>.</summary>
-    public static IReadOnlyList<(string Name, Service Service)> Of(
-        IReadOnlyList<(string Name, Service Service)> entries,
-        IReadOnlyList<TargetConfig> targets
-    )
+    /// <summary>
+    /// The services in startup order: each after the services it needs, and otherwise in key order. A <c>needs</c> entry must be the object the
+    /// config has under the same key; services that need each other in a cycle are <c>INVALID_CONFIG</c>.
+    /// </summary>
+    public static IReadOnlyList<ResolvedService> Resolve(IReadOnlyList<(string Name, Service Service)> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        ArgumentNullException.ThrowIfNull(targets);
-        var needed = new HashSet<string>(targets.SelectMany(target => target.Needs), StringComparer.Ordinal);
-        var result = new List<(string Name, Service Service)>();
-        foreach (var entry in entries)
+        var names = new Dictionary<Service, string>(ReferenceEqualityComparer.Instance);
+        foreach (var (name, service) in entries)
         {
-            if (entry.Service.StartsOnItsOwn || needed.Contains(entry.Name))
+            if (names.TryGetValue(service, out var other))
             {
-                result.Add(entry);
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    "services."
+                        + other
+                        + " and services."
+                        + name
+                        + " are the same service object. Register it under one name, or call DefineService again for a second service"
+                );
+            }
+
+            names[service] = name;
+        }
+
+        return StartupOrder([
+            .. entries.Select(entry => new ResolvedService(
+                entry.Name,
+                entry.Service,
+                NeededNames("service \"" + entry.Name + "\"", entry.Service.Needs, names, entries)
+            )),
+        ]);
+    }
+
+    /// <summary>
+    /// The services a target that lists <paramref name="needs"/> sees, in startup order: every service that starts on its own, and each one
+    /// <paramref name="needs"/> lists (upstream's <c>seenServices</c>).
+    /// </summary>
+    public static IReadOnlyList<ResolvedService> Seen(
+        IReadOnlyList<ResolvedService> services,
+        IEnumerable<string> needs
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(needs);
+        var listed = new HashSet<string>(needs, StringComparer.Ordinal);
+        return [.. services.Where(entry => entry.Service.StartsOnItsOwn || listed.Contains(entry.Name))];
+    }
+
+    /// <summary>
+    /// The services to start for targets that list <paramref name="needs"/>, in startup order: the ones they see, and every service those need,
+    /// directly or not (upstream's <c>servicesToStart</c>).
+    /// </summary>
+    public static IReadOnlyList<ResolvedService> ToStart(
+        IReadOnlyList<ResolvedService> services,
+        IEnumerable<string> needs
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var starting = new HashSet<string>(Seen(services, needs).Select(entry => entry.Name), StringComparer.Ordinal);
+
+        // A service comes after the ones it needs, so walking back from the last reaches each needed service after the services that need it.
+        for (var index = services.Count - 1; index >= 0; index--)
+        {
+            if (starting.Contains(services[index].Name))
+            {
+                foreach (var need in services[index].Needs)
+                {
+                    starting.Add(need);
+                }
             }
         }
 
+        return [.. services.Where(entry => starting.Contains(entry.Name))];
+    }
+
+    // The names of the services in `needs`, the `needs` of `owner`. Each value must be the object `services` has under the same key: services are
+    // matched by identity, so a second DefineService call with the same options is a different service (upstream's `neededNames`).
+    private static List<string> NeededNames(
+        string owner,
+        IReadOnlyDictionary<string, Service> needs,
+        Dictionary<Service, string> names,
+        IReadOnlyList<(string Name, Service Service)> entries
+    )
+    {
+        var result = new List<string>();
+        foreach (var (key, service) in needs)
+        {
+            if (service is null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    owner + " needs." + key + " must be a service from DefineService, got null"
+                );
+            }
+
+            if (names.TryGetValue(service, out var name))
+            {
+                if (name == key)
+                {
+                    result.Add(name);
+                    continue;
+                }
+
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    owner
+                        + " needs services."
+                        + name
+                        + " under the key \""
+                        + key
+                        + "\". Use the name it has in services: needs: { "
+                        + name
+                        + " }"
+                );
+            }
+
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                entries.Any(entry => entry.Name == key)
+                    ? owner
+                        + " needs \""
+                        + key
+                        + "\", which isn't the object services."
+                        + key
+                        + " has. Services are matched by object identity, so a different service object doesn't match. Pass the object services has"
+                    : owner
+                        + " needs \""
+                        + key
+                        + "\", which isn't a service in services. Add it to services, like services: { "
+                        + key
+                        + " }"
+            );
+        }
+
         return result;
+    }
+
+    // Each service after the ones it needs, and otherwise in key order (upstream's `startupOrder`).
+    private static List<ResolvedService> StartupOrder(List<ResolvedService> services)
+    {
+        var ordered = new List<ResolvedService>();
+        var waiting = new List<ResolvedService>(services);
+        while (waiting.Count > 0)
+        {
+            var index = waiting.FindIndex(entry => entry.Needs.All(need => ordered.Any(done => done.Name == need)));
+            if (index == -1)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    "services need each other in a cycle: " + CycleOf(waiting) + ". Remove one of these needs"
+                );
+            }
+
+            ordered.Add(waiting[index]);
+            waiting.RemoveAt(index);
+        }
+
+        return ordered;
+    }
+
+    // A cycle among `waiting`, services that each need another of them, as names joined by arrows, like `seed -> backend -> seed`
+    // (upstream's `cycleOf`).
+    private static string CycleOf(List<ResolvedService> waiting)
+    {
+        var path = new List<string>();
+        var next = waiting[0].Name;
+        while (next is not null && !path.Contains(next))
+        {
+            path.Add(next);
+            var current = next;
+            next = waiting
+                .First(entry => entry.Name == current)
+                .Needs.FirstOrDefault(need => waiting.Any(entry => entry.Name == need));
+        }
+
+        return string.Join(" -> ", next is null ? path : [.. path.Skip(path.IndexOf(next)), next]);
     }
 }
 
@@ -172,11 +332,12 @@ internal sealed class RunServices : IAppProcesses
     /// config's secrets, so they pass <paramref name="registry"/>, which is held while the start and stop code run.
     /// </summary>
     public static async Task<RunServices> StartAsync(
-        IReadOnlyList<(string Name, Service Service)> services,
+        IReadOnlyList<ResolvedService> services,
         CancellationToken signal,
         CancellationToken force,
         ServiceHooks hooks,
-        Secrets? registry = null
+        Secrets? registry = null,
+        ServiceValues? needed = null
     )
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -187,7 +348,7 @@ internal sealed class RunServices : IAppProcesses
         using var held = Hold(registry);
         try
         {
-            foreach (var (name, service) in services)
+            foreach (var (name, service, needs) in services)
             {
                 if (signal.IsCancellationRequested)
                 {
@@ -203,7 +364,10 @@ internal sealed class RunServices : IAppProcesses
                 }
 
                 var startedAt = DateTime.UtcNow;
-                var value = await StartServiceAsync(name, service, signal, started).ConfigureAwait(false);
+
+                // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
+                var available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
+                var value = await StartServiceAsync(name, service, available, signal, started).ConfigureAwait(false);
                 if (value is null)
                 {
                     break;
@@ -222,6 +386,21 @@ internal sealed class RunServices : IAppProcesses
         }
     }
 
+    // The values of `services` named in `names` (upstream's `pickServices`): a service left out has no entry.
+    private static ServiceValues Pick(ServiceValues services, IReadOnlyList<string> names)
+    {
+        var picked = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (services.TryGetValue(name, out var value))
+            {
+                picked[name] = value;
+            }
+        }
+
+        return new ServiceValues(picked);
+    }
+
     // Upstream's `holdSecretRegistry` of an optional registry: a hold on nothing when there is none.
     private static IDisposable? Hold(Secrets? registry) => registry is null ? null : SecretRegistry.Hold(registry);
 
@@ -230,6 +409,7 @@ internal sealed class RunServices : IAppProcesses
     private static async Task<object?> StartServiceAsync(
         string name,
         Service service,
+        ServiceValues needed,
         CancellationToken signal,
         List<StartedService> started
     )
@@ -239,7 +419,9 @@ internal sealed class RunServices : IAppProcesses
         IAsyncEnumerator<object> enumerator;
         try
         {
-            enumerator = service.Start(new ServiceStartContext(controller.Token)).GetAsyncEnumerator(controller.Token);
+            enumerator = service
+                .Start(new ServiceStartContext(controller.Token, needed))
+                .GetAsyncEnumerator(controller.Token);
         }
         catch (Exception cause)
         {

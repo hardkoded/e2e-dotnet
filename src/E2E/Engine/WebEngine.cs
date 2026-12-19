@@ -4378,6 +4378,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 Url = response.Url,
                 Status = response.Status,
+                StatusText = response.StatusText,
                 Headers = response.Headers,
                 Request = RequestView(response.Request),
                 Body = AsText(read.Task),
@@ -7654,6 +7655,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Url = response.Url,
                     Status = response.Status,
+                    StatusText = response.StatusText,
                     Headers = response.Headers.ToDictionary(
                         pair => pair.Key.ToLowerInvariant(),
                         pair => pair.Value,
