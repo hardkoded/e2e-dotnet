@@ -794,33 +794,34 @@ internal static class AppLog
             .TakeWhile(static line => !line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
             .Count();
         var stack = frames < lines.Length ? error : "";
-        var header = string.Join('\n', lines.Take(frames));
         if (stack.Length > 0)
         {
-            header = header.TrimEnd();
-        }
-
-        var colon = header.IndexOf(": ", StringComparison.Ordinal);
-        // With no stack the text is Playwright's own `name: message`, whatever the name holds.
-        if (colon >= 0 && (stack.Length == 0 || (colon > 0 && IsErrorName(header.AsSpan(0, colon)))))
-        {
-            return new ErrorParts(header[..colon], header[(colon + 2)..], stack);
-        }
-
-        return new ErrorParts("", header, stack);
-    }
-
-    private static bool IsErrorName(ReadOnlySpan<char> name)
-    {
-        foreach (var character in name)
-        {
-            if (!char.IsLetterOrDigit(character) && character is not ('_' or '$' or '.'))
+            // The stack's first line, read the way Playwright read the error's text; a thrown value that is no Error is given back whole
+            // when Playwright's split dropped the character after its first colon instead of a space.
+            var line = lines[0];
+            var (name, message) = PlaywrightSplit(line);
+            if (
+                name.Length > 0
+                && line.StartsWith(name + ":", StringComparison.Ordinal)
+                && (line.Length <= name.Length + 1 || line[name.Length + 1] != ' ')
+                && (name.Length + 2 > line.Length ? "" : line[(name.Length + 2)..]) == message
+            )
             {
-                return false;
+                return new ErrorParts("", line, stack);
             }
+
+            return new ErrorParts(name, message, stack);
         }
 
-        return !char.IsDigit(name[0]);
+        var header = string.Join('\n', lines.Take(frames)).TrimEnd('\r', '\n');
+        var colon = header.IndexOf(": ", StringComparison.Ordinal);
+        // With no stack the text is Playwright's own `name: message`.
+        if (colon >= 0)
+        {
+            return new ErrorParts(header[..colon], header[(colon + 2)..], "");
+        }
+
+        return new ErrorParts("", header, "");
     }
 
     /// <summary>Where a console message was logged from, 1-based, when the browser says.</summary>
