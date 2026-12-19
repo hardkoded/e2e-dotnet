@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
@@ -63,6 +64,54 @@ public sealed class WebEngineLifecycleTests
         // Closing the first leaves the second working.
         await first.DisposeAsync();
         Assert.Equal("Home", await HeadingAsync(second));
+    }
+
+    [Fact]
+    public async Task Reports_a_pages_events_and_a_dialog_no_step_took_to_the_handle_it_happened_on_the_dialog_once_at_flush()
+    {
+        using var site = await FixtureApp.StartAsync();
+        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var firstLogs = new ConcurrentQueue<AppLogEntry>();
+        var firstErrors = new ConcurrentQueue<Exception>();
+        var secondLogs = new ConcurrentQueue<AppLogEntry>();
+        var secondErrors = new ConcurrentQueue<Exception>();
+        await using var first = await OpenAttemptWithSinksAsync(engine, site.Url, firstLogs, firstErrors);
+        await using var second = await OpenAttemptWithSinksAsync(engine, site.Url, secondLogs, secondErrors);
+        await ((IBrowserSession)first).EvaluateAsync(
+            "() => { console.warn('from the first'); setTimeout(() => alert('nobody handles this'), 0); return null; }",
+            null,
+            false,
+            CancellationToken.None
+        );
+
+        // The dialog has no handler: the attempt's flush reports it once, on the handle it happened on.
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (firstErrors.Count != 1 && DateTime.UtcNow < deadline)
+        {
+            await first.SettleAttemptAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+            if (firstErrors.Count != 1)
+            {
+                await Task.Delay(25);
+            }
+        }
+
+        var dialog = Assert.IsType<EngineException>(Assert.Single(firstErrors));
+        Assert.Equal("INVALID_STATE", dialog.Code);
+        Assert.Equal("unhandled alert dialog: nobody handles this", dialog.Message);
+        var console = Assert.Single(firstLogs, entry =>
+            entry.Source == AppLogSource.Console && entry.Level == AppLogLevel.Warning && entry.Text == "from the first"
+        );
+        Assert.Matches(@"^tab-\d+$", console.ScreenId ?? "");
+        Assert.True(console.FirstScreen);
+
+        // Reported once: neither the next flush nor the next step sees it again.
+        await first.SettleAttemptAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        Assert.Single(firstErrors);
+        await first.OpenAsync(site.Url, CancellationToken.None);
+        Assert.Equal("Home", await HeadingAsync(first));
+        await second.SettleAttemptAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
+        Assert.Empty(secondErrors);
+        Assert.DoesNotContain(secondLogs, entry => entry.Source == AppLogSource.Console);
     }
 
     [Fact]
@@ -916,6 +965,34 @@ public sealed class WebEngineLifecycleTests
     {
         var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(10) },
+            CancellationToken.None
+        );
+        await session.OpenAsync(url, CancellationToken.None);
+        return session;
+    }
+
+    /// <summary>Starts an attempt on <paramref name="engine"/> whose app log and error events the test reads, and opens the home page.</summary>
+    private static async Task<IEngineSession> OpenAttemptWithSinksAsync(
+        WebEngine engine,
+        string url,
+        ConcurrentQueue<AppLogEntry> logs,
+        ConcurrentQueue<Exception> errors
+    )
+    {
+        var session = await engine.StartAsync(
+            new EngineStartOptions
+            {
+                BaseUrl = url,
+                ActionTimeout = TimeSpan.FromSeconds(10),
+                AppLog = logs.Enqueue,
+                OnEvent = engineEvent =>
+                {
+                    if (engineEvent is EngineEvent.Failure failure)
+                    {
+                        errors.Enqueue(failure.Cause);
+                    }
+                },
+            },
             CancellationToken.None
         );
         await session.OpenAsync(url, CancellationToken.None);
