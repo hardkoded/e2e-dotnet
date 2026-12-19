@@ -306,6 +306,22 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         }
 
+        public async Task<string> PrepareReservedAsync(int maxWorkers, IEnumerable<string> reservedResources)
+        {
+            var result = await _engine.PrepareAsync(
+                Info(maxWorkers) with
+                {
+                    ReservedDevices = DevicePool.Reservations(reservedResources),
+                },
+                CancellationToken.None
+            );
+            _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
+            var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
+            Bound.Clear();
+            Bound.AddRange((bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? ""));
+            return Ids([.. Bound]);
+        }
+
         private MobilePrepareInfo Info(int maxWorkers, IReadOnlyDictionary<string, string?>? env = null) =>
             new()
             {
@@ -455,6 +471,18 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 Assert.True(boot?["udid"]?.GetValue<string>() == pool.Bound[0], label);
             }
         }
+
+        // A short-lived refusal skips a free device reserved by another target and keeps the slot's own device.
+        var reserved = new Pool(
+            (fake, _) =>
+            {
+                fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Device("A"), Device("B")));
+                fake.Respond(DeviceMethods.CommandPrepare, Refuse(Transient, ["A"]));
+            }
+        );
+        Assert.Equal(Ids("A"), await reserved.PrepareReservedAsync(1, ["B"]));
+        var kept = await reserved.StartWorkerAsync();
+        Assert.Equal("A", kept?["udid"]?.GetValue<string>());
     }
 
     [Fact]

@@ -29,6 +29,12 @@ public sealed record MobilePrepareInfo
     public required MobileApp App { get; init; }
 
     public required Action<string> Log { get; init; }
+
+    /// <summary>
+    /// Local device ids reserved for other workers across all targets, as <see cref="DevicePool.Reservations"/> normalizes them.
+    /// Upstream's <c>PoolPrepareInfo.reservedDevices</c>.
+    /// </summary>
+    public IReadOnlySet<string>? ReservedDevices { get; init; }
 }
 
 /// <summary>What prepare reports back: the workers the target can use, and the environment its workers read.</summary>
@@ -277,6 +283,14 @@ public sealed partial class DevicePool
         );
         return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
     }
+
+    /// <summary>Local device ids reserved across all targets, even while workers restart. Upstream's <c>reservations</c>.</summary>
+    internal IReadOnlySet<string> Reservations(IEnumerable<string>? ids = null) =>
+        (ids ?? []).Select(id => DeviceBindings.ReservationId(_options.Platform, id)).ToHashSet(StringComparer.Ordinal);
+
+    private bool IsReserved(SlotBinding binding, MobilePrepareInfo info) =>
+        DeviceBindings.DeviceKey(binding) is { Length: > 0 } key
+        && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true;
 
     /// <summary>Whether a <c>prepare</c> bound this target's devices, in this process or another. A worker without one is upstream's worker without <c>worker</c> data.</summary>
     internal bool IsPrepared(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
@@ -693,7 +707,9 @@ public sealed partial class DevicePool
                 var next = (
                     await local.CandidatesAsync(owner, taken, cancellationToken).ConfigureAwait(false)
                 ).FirstOrDefault(binding =>
-                    !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "") && !IsHeld(binding, held)
+                    !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "")
+                    && !IsHeld(binding, held)
+                    && !IsReserved(binding, info)
                 );
                 if (next is not null)
                 {
@@ -757,6 +773,18 @@ public sealed partial class DevicePool
                     cancellationToken
                 )
                 .ConfigureAwait(false);
+        }
+
+        if (
+            DeviceBindings.DeviceKey(bindings[slot]) is { } key
+            && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true
+        )
+        {
+            var refusal = new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"device {key} is reserved for a worker in this run"
+            );
+            throw new TakenDevice(key, "a worker in this run", refusal, false);
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot);
@@ -1194,9 +1222,12 @@ internal sealed class BootedDevices(
             .Select(slot => session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot))
             .ToHashSet();
         var held = booted.Where(device => device.ClaimedBy is not null && !own.Contains(device.ClaimedBy)).ToList();
-        var chosen = booted.Where(device => !held.Contains(device)).Take(info.Slots).ToList();
-        var heldBy = string.Join(", ", held.Select(device => $"{device.Name} by session \"{device.ClaimedBy}\""));
-        if (chosen.Count == 0 && held.Count > 0)
+        var free = booted.Where(device => !held.Contains(device)).ToList();
+        var heldBy = string.Join(
+            ", ",
+            held.Select(device => $"{DeviceBindings.FormatListedDevice(device)} by session \"{device.ClaimedBy}\"")
+        );
+        if (free.Count == 0 && held.Count > 0)
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
@@ -1205,7 +1236,7 @@ internal sealed class BootedDevices(
             );
         }
 
-        if (chosen.Count == 0)
+        if (free.Count == 0)
         {
             info.Log(
                 $"no booted {platform.WireName()} device; agent-device boots a shut-down one (iPhone over iPad over Apple TV on iOS, phone or tablet over TV on Android, then newest OS, then name)"
@@ -1213,9 +1244,34 @@ internal sealed class BootedDevices(
             return [new SlotBinding()];
         }
 
+        var eligible = free.Where(device =>
+                info.ReservedDevices?.Contains(DeviceBindings.ReservationId(platform, device.Id)) != true
+            )
+            .ToList();
+        if (E2EConfig.IsCi(name => info.Env.GetValueOrDefault(name)) && eligible.Count > info.Slots)
+        {
+            var devices = string.Join(", ", eligible.Select(DeviceBindings.FormatListedDevice));
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{eligible.Count} free booted {platform.WireName()} device(s) match, but this run only needs {info.Slots} worker slot(s) ({devices}); in CI, set `device` on the target or pass `--device` (`E2E_DEVICE`) to choose one (fewer runnable work units reduce slots below `workers`)"
+            );
+        }
+
+        // Keep `free` when every free booted device is reserved so `place` refuses rather than cold-booting another device.
+        if (eligible.Count == 0)
+        {
+            return [.. free.Take(info.Slots).Select(device => new SlotBinding { DeviceId = device.Id })];
+        }
+
+        var chosen = eligible.Take(info.Slots).ToList();
         var skipped = held.Count == 0 ? "" : $", skipping {held.Count} held by another agent-device session ({heldBy})";
+        var others = eligible.Skip(chosen.Count).ToList();
+        var extra =
+            others.Count == 0
+                ? ""
+                : $" (other free booted device(s): {string.Join(", ", others.Select(DeviceBindings.FormatListedDevice))}; set `device` or pass `--device` to choose one)";
         info.Log(
-            $"{booted.Count} booted {platform.WireName()} device(s){skipped}; driving {chosen.Count}: {string.Join(", ", chosen.Select(device => device.Name))}"
+            $"{booted.Count} booted {platform.WireName()} device(s){skipped}; driving {chosen.Count}: {string.Join(", ", chosen.Select(DeviceBindings.FormatListedDevice))}{extra}"
         );
         return [.. chosen.Select(device => new SlotBinding { DeviceId = device.Id })];
     }
