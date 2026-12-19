@@ -1251,7 +1251,8 @@ public static partial class SnapshotProjection
             return false;
         }
 
-        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height;
+        // After agent-device's dp conversion, an edge-to-edge bar can end a floating-point rounding error short of the screen height.
+        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height - 1e-6;
     }
 
     /// <summary>Quotes one selector term value the way agent-device's parser reads it back.</summary>
