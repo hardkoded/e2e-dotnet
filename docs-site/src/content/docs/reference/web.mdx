@@ -159,6 +159,20 @@ public class BrowserLease
 
 For an authenticated CDP connection, implement `CdpHeadersAsync(lease, request, ct)` and read credentials from `request.Env` in the worker. Headers never travel in lease JSON and do not become page request headers.
 
+`ReleaseAsync` also runs for a lease nothing ends up using:
+
+- A lease with an `Id` but no usable `CdpEndpoint` or `ReconnectEndpoint` is refused with `ENGINE_FAILURE` and released.
+- A lease that arrives after its request was cancelled is released with 30 seconds of its own, on a token separate from the cancelled request's. If that release fails, the `CANCELLED` error and a progress line name the lease.
+- When one worker slot's `AcquireAsync` fails or the run is cancelled, the leases the other slots hold are released at once. A slot still waiting on `AcquireAsync` has its `CancellationToken` cancelled and gets 30 seconds: a lease it returns in that time is released before the run fails, and the error counts the requests left unanswered.
+
+An error thrown from `AcquireAsync` is reported with one of these codes, whether the lease was for a worker slot, a replacement, or an attempt:
+
+| `AcquireAsync` throws | Code |
+| --- | --- |
+| Anything, once its request was cancelled | `CANCELLED` |
+| A `ConfigurationException`, such as `INVALID_CONFIG` for a missing API key | The error's own code |
+| Any other error, an `EngineException` included | `ENGINE_FAILURE` |
+
 `BrowserProviderScope.Worker`, the default, leases one browser per worker slot when the run starts, all slots at once, and each worker attaches to its own for every attempt it runs. A runner calls `WebEngine.PrepareAsync` once per target before any worker starts, `Init` in each worker, and `FinishAsync` after the last worker ended. Every lease granted is held, so a slot that fails to lease ends the run before any test and the leases that succeeded are released first, within 30 seconds; the error names each lease that could not be released. `FinishAsync` stops waiting for the releases once its cleanup budget ends, and the error names each lease still pending; it then skips the sweep, which is only a backstop. When a worker's browser drops, the worker leases a replacement itself at its next attempt and releases it when the worker is disposed (`DisposeAsync`); the dead lease stays with the runner, which releases it in `FinishAsync`. A worker that dies cannot release what it acquired. Implement `SweepAsync` to have `FinishAsync` release those too: it runs once per target after the leases the runner holds were released, finds every lease tagged with the run id and the target at the service, releases it, and returns the ids, which are logged. A sweep that fails is logged and fails nothing.
 
 `BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `UserAgent`, `Locale`, or `TimezoneId` (`INVALID_CONFIG`), and no `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.

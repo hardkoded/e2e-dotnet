@@ -13,7 +13,16 @@ namespace E2E;
 /// (10 seconds by default); and Ctrl+C is pressed a second time in <c>e2e run</c> or <c>e2e explore</c>. Upstream's <c>signal</c>, an
 /// <c>AbortSignal</c>.
 /// </param>
-public sealed record ServiceStartContext(CancellationToken Signal);
+/// <param name="Services">
+/// The values of the services in <see cref="Service.Needs"/>, keyed by name (upstream's <c>services</c>). A service the start function does not
+/// list has no entry.
+/// </param>
+public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues Services)
+{
+    /// <summary>A context for a service that needs no other service.</summary>
+    public ServiceStartContext(CancellationToken signal)
+        : this(signal, ServiceValues.Empty) { }
+}
 
 /// <summary>
 /// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
@@ -26,14 +35,25 @@ public sealed class Service
         Func<ServiceStartContext, IAsyncEnumerable<object>> start,
         TimeSpan? startupTimeout,
         TimeSpan? shutdownTimeout,
-        bool? autoStart = null
+        bool? autoStart = null,
+        IReadOnlyDictionary<string, Service>? needs = null
     )
     {
+        Needs = needs ?? s_noNeeds;
         Start = start;
         StartupTimeout = startupTimeout;
         ShutdownTimeout = shutdownTimeout;
         AutoStart = autoStart;
     }
+
+    private static readonly IReadOnlyDictionary<string, Service> s_noNeeds = new Dictionary<string, Service>();
+
+    /// <summary>
+    /// The services this service uses (upstream's <c>needs</c>), keyed by the names they have in the config's <c>services</c>. Each value is the
+    /// same object the config has under that name. They start before this service, even with <c>autoStart: false</c>, and stop after it;
+    /// <see cref="Start"/> gets their values in <see cref="ServiceStartContext.Services"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, Service> Needs { get; }
 
     /// <summary>Whether the service starts on its own (upstream's <c>autoStart</c>): <c>null</c> means it does (default <c>true</c>). When <c>false</c>, the service starts only for the targets that list its name in <c>needs</c>, and its value is only visible to those targets.</summary>
     public bool? AutoStart { get; }
@@ -131,17 +151,21 @@ public static class Define
     /// <param name="start">The async iterator.</param>
     /// <param name="startupTimeout">How long it gets to yield (default 60 seconds).</param>
     /// <param name="shutdownTimeout">How long the code after the yield gets to finish (default 10 seconds).</param>
-    /// <param name="autoStart">Whether the service starts on its own (default <c>true</c>); <c>false</c> means the service starts only for the targets that list its name in <c>needs</c>.</param>
+    /// <param name="autoStart">Whether the service starts on its own (default <c>true</c>); <c>false</c> means the service starts only for the targets that list its name in <c>needs</c>, or when a service that starts needs it.</param>
+    /// <param name="needs">
+    /// The services this service uses, keyed by the names they have in the config's <c>services</c>; each value must be the same object the config has under that name. They start first and stop last, and <c>start</c> receives their values.
+    /// </param>
     public static Service DefineService<TValue>(
         Func<ServiceStartContext, IAsyncEnumerable<TValue>> start,
         TimeSpan? startupTimeout = null,
         TimeSpan? shutdownTimeout = null,
-        bool? autoStart = null
+        bool? autoStart = null,
+        IReadOnlyDictionary<string, Service>? needs = null
     )
         where TValue : class
     {
         ArgumentNullException.ThrowIfNull(start);
-        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout, autoStart);
+        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout, autoStart, needs);
     }
 
     private static async IAsyncEnumerable<object> Widen<TValue>(IAsyncEnumerable<TValue> source)

@@ -230,8 +230,12 @@ internal static class RunApps
         CancellationToken force = default
     )
     {
-        // Upstream's neededServices: a service with autoStart: false starts only when a target lists it in needs.
-        var services = NeededServices.Of(config.ServiceEntries, config.Targets);
+        // Upstream's servicesToStart: a service with autoStart: false starts only when a target lists it in needs, or when a service that starts
+        // needs it, and each service after the ones it needs.
+        var services = ResolvedServices.ToStart(
+            ResolvedServices.Resolve(config.ServiceEntries),
+            config.Targets.SelectMany(target => target.Needs)
+        );
         if (services.Count == 0)
         {
             return (

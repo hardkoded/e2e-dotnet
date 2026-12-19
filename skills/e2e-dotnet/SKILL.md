@@ -121,7 +121,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   agent, `WebContext`, and `Expect.That(WebContext)` act on the active tab, and
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
-  windows").
+  windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
 - **WebMCP:** to list or call the tools a page registers through WebMCP, set
   `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
   (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
@@ -206,6 +206,15 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   targets that list its name in their `needs` (an object of service names in
   the config file), and only those targets see its value. The start selection
   uses all config targets, not the run's selected targets.
+- **Services that need services:** pass `needs` (a dictionary of the services,
+  keyed by their config names, each the same object the config has) to
+  `Define.DefineService`. They start first, even with `autoStart: false`, and
+  stop after the service; its `start` reads their values with
+  `context.Services.Get<T>(name)`. A service with `autoStart: false` also
+  starts when a service that starts needs it. A key that is not the service's
+  name, a value that is not the config's object, and a cycle are
+  `INVALID_CONFIG` before any service starts.
+- **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
   A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits

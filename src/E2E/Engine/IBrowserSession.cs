@@ -334,6 +334,9 @@ public sealed record BrowserResponse
 
     public required int Status { get; init; }
 
+    /// <summary>The status text the server sent, or an empty string if it sent none.</summary>
+    public string StatusText { get; init; } = "";
+
     /// <summary>The request this response answers. Set on a response <see cref="IBrowserSession.WaitForResponseAsync"/> reports.</summary>
     public WebRequest? Request { get; init; }
 

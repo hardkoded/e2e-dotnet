@@ -157,6 +157,7 @@ public class App
         ArtifactsDir = other.ArtifactsDir;
         Redact = other.Redact;
         Attach = other.Attach;
+        UnreachableHint = other.UnreachableHint;
     }
 
     /// <summary>
@@ -528,6 +529,9 @@ public class App
     /// <summary>Keeps a file the fixture wrote as an artifact of the running step (upstream's <c>attachArtifact</c>). Nothing outside a session keeps it.</summary>
     internal Action<string, string> Attach { get; set; } = static (_, _) => { };
 
+    /// <summary>The hint an <c>APP_UNREACHABLE</c> error words: the target's app unreachable hint, from its command (upstream's <c>unreachableHint</c>); null outside a target with a command.</summary>
+    internal string? UnreachableHint { get; set; }
+
     // Each call that steers the app is a recorded step of the attempt, which maps the engine error the call throws (upstream's fixture
     // runtime), or runs as it is without a timeline.
     private Task RunStepAsync(string api, string label, Func<Task> body) =>
@@ -555,7 +559,7 @@ public class App
     /// engine failure message suggests. Named by its own code, with the URL and the three ways to fix it. The engine's message is echoed only as a bare network
     /// error token, never as free-form text that could carry a query token. Upstream's <c>unreachableApp</c>.
     /// </summary>
-    private static EngineException? UnreachableApp(Exception cause, string url)
+    private static EngineException? UnreachableApp(Exception cause, string url, string? hint)
     {
         if (cause is not EngineException { Code: EngineErrorCodes.AppUnreachable } engine)
         {
@@ -564,11 +568,12 @@ public class App
 
         var reason = engine.Message.Trim();
         var detail = BareToken.IsMatch(reason) ? reason : "";
+        var effectiveHint = hint ?? TargetApps.UnreachableHint(null);
         return new EngineException(
             EngineErrorCodes.AppUnreachable,
             detail.Length == 0
-                ? $"nothing answered at {url}; start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it"
-                : $"nothing answered at {url} ({detail}); start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
+                ? $"nothing answered at {url}; {effectiveHint}"
+                : $"nothing answered at {url} ({detail}); {effectiveHint}",
             // Driver errors and nested causes can echo the original URL.
             new InvalidOperationException(detail.Length == 0 ? EngineErrorCodes.AppUnreachable : detail)
         )
@@ -612,7 +617,8 @@ public class App
                 .App.OpenAsync(url, context.WithSignal(cancellationToken), EngineOptionsOf(options))
                 .ConfigureAwait(false);
         }
-        catch (Exception cause) when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url))) is { } unreachable)
+        catch (Exception cause)
+            when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url)), UnreachableHint) is { } unreachable)
         {
             throw unreachable;
         }

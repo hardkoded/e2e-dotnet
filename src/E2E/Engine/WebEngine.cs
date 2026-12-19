@@ -925,7 +925,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             target = await connect.CdpEndpoint(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or EngineException))
+        catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
@@ -4386,6 +4386,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 Url = response.Url,
                 Status = response.Status,
+                StatusText = response.StatusText,
                 Headers = response.Headers,
                 Request = RequestView(response.Request),
                 Body = AsText(read.Task),
@@ -7650,6 +7651,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Url = response.Url,
                     Status = response.Status,
+                    StatusText = response.StatusText,
                     Headers = response.Headers.ToDictionary(
                         pair => pair.Key.ToLowerInvariant(),
                         pair => pair.Value,

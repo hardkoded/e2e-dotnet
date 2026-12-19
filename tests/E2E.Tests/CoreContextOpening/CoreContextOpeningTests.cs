@@ -129,6 +129,36 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RedactsTheScreenshotPathOfAnAgentErrorAnOpeningThrows()
+    {
+        const string secret = "opening-secret-5521";
+        var fake = new CoreFakeEngine
+        {
+            OnOpenAt = _ =>
+                throw new AgentException("ACTION_FAILED", "opening failed", false)
+                {
+                    Screenshot = $"/artifacts/{secret}.png",
+                },
+        };
+
+        var error = await Failure(
+            Launch.LaunchAsync(
+                fake,
+                Options() with
+                {
+                    Cwd = _dir,
+                    App = FakeApp,
+                    Secrets = new Dictionary<string, string?> { ["SECRET"] = secret },
+                }
+            )
+        );
+
+        var agent = Assert.IsType<AgentException>(error);
+        Assert.Equal("ACTION_FAILED", agent.Code);
+        Assert.Equal("/artifacts/<secret:SECRET>.png", agent.Screenshot);
+    }
+
+    [Fact]
     public async Task FailsLaunchAndCreateWithAnEngineOpenFailureSanitizedItsCauseLeftBehind()
     {
         const string secret = "proxy-password-90210";

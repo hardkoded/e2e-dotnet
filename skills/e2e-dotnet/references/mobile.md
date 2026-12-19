@@ -11,6 +11,7 @@ Run `e2e doctor` to check the setup: agent-device, Xcode or the Android SDK, eac
 - A test
 - Roles
 - Visibility
+- Coordinates
 - Device controls
 - Choosing a device
 - Run the app in another language
@@ -175,6 +176,18 @@ A device node is hidden when the platform reports it off screen, or when the sof
 - A container whose centre is under the keyboard stays visible while one of its children shows above it.
 - A node under another view, such as a footer the keyboard lifts, is not hidden. A tap on it fails with `ACTION_FAILED` when agent-device finds the cover, and the message names the cover. A tap under the keyboard fails the same way. Dismiss the cover, or scroll the target clear of it.
 
+## Coordinates
+
+On Android, element boxes (`BoundingBoxAsync`), `MobileContext.ViewportAsync()`, `Screenshot` clips, the points of `Screen.TapAtAsync` and `Screen.SwipeAsync`, `MobileContext.UnstableRaw`, and `MobileTools.UnstableDeviceSession` use density-independent pixels (dp), like points on iOS. `MobileOptions.Coordinates` (`MobileCoordinates.Dp`, the default, or `MobileCoordinates.Px`) sets the unit; it is Android only, and an iOS target that sets it is `INVALID_CONFIG`.
+
+- `Dp` needs an agent-device daemon of 0.21.47 or newer; an older one fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`. The port's pinned daemon (`AgentDeviceVersion.Pinned`) is older than that, so set `Coordinates = MobileCoordinates.Px` on Android until the pin moves.
+- `Px` keeps the same surfaces in physical pixels: Revyl Android, older daemons, or a suite written in physical pixels.
+- Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
+- `ViewportAsync()` is exact points on iOS and whole dp on Android. An Android box is whole physical pixels over the density, so it can differ from the layout's dp value by a fraction (100.19 for 100 dp at density 2.625): compare with a tolerance.
+- A secure field on an Android screenshot is masked at agent-device's density. A screenshot that does not match the screen its bounds describe (a window beside a side navigation bar, a density that changed since the capture) is withheld; the error names `Coordinates = MobileCoordinates.Px`, which masks at physical pixels.
+- A `DeviceLease.Client` may not set `coordinateUnit` or `coordinateDensity`.
+- Adopting `Dp` on a suite: divide hard-coded Android points and `Clip` rectangles by the density (2.625 at 420 dpi), regenerate Android `ToHaveScreenshot` baselines (`Scale = ScreenshotScale.Device` keeps native size), and re-record Android agent steps that tap or swipe at a point.
+
 ## Device controls
 
 `MobileContext.OpenAppAsync` launches or foregrounds an app. `new OpenAppOptions { Relaunch = true }` starts it fresh. This is an excerpt of `DeviceTests.cs`.
@@ -265,6 +278,20 @@ var provider = new BrowserStackDevices(new BrowserStackDevicesOptions
 
 The provider leases one BrowserStack App Automate real device for each worker slot, installs `App` (so leave `MobileApp.AppPath` out), and ends the session when the run ends, through the daemon before stopping it. A release fails the run when agent-device cannot confirm it ended the session: when BrowserStack session cleanup fails (with more than 20 seconds of `CleanupTimeout` remaining) or goes unconfirmed across daemon stop, or when the daemon exits during the run. On Windows, ending the session before daemon stop also needs more than 20 seconds of remaining `CleanupTimeout` (keep the default 30 seconds). Set `BROWSERSTACK_USERNAME` and `BROWSERSTACK_ACCESS_KEY` in the environment that starts the tests (`BROWSERSTACK_API_ENDPOINT` reaches another API). `Device` and `OsVersion` must match the App Automate catalog exactly. Set `AppiumVersion`, or BrowserStack runs Appium 1.x. Options: `Project`, `Build`, `SessionName`, `Orientation`, `GeoLocation`, `Timezone`, `Language`, `Locale`, `NetworkProfile` or `CustomNetwork`, and `NoResignApp` (iOS only). `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
 
+**A hosted Argent Cloud iOS simulator.** Add the `E2E.Argent.Mobile` package and set `MobileOptions.Provider`:
+
+```csharp
+using E2E.Argent.Mobile;
+
+var provider = new ArgentDevices(new ArgentDevicesOptions
+{
+    Device = "iPhone 17 Pro", // optional: else a booted iPhone, else the first iPhone on the newest iOS
+    ReversePorts = [8081],    // optional: local ports the simulator reaches
+});
+```
+
+The provider leases one Argent Cloud machine and iOS simulator for each worker slot through the `argent-cloud` client (installed from npm into the cache on first use, so the runner needs Node 22.12 or newer and network access to npm and github.com; Apple silicon macOS or Linux only, no Xcode), installs the build from `MobileApp.AppPath` itself, and logs out of the machine when the run ends (a watchdog does it if the test host dies). Set `ARGENT_CLOUD_API_KEY` in the environment that starts the tests (`ARGENT_CLOUD_BIN` or `ArgentDevicesOptions.ArgentCloud` runs another client). Options: `Device`, `AcquireTimeout` (seconds, default 600), `ReversePorts`, `ArgentCloud`. `E2E_MOBILE_PROVIDER` and `e2e explore`/`e2e mcp` do not know it: set the provider in code. Not verified against a live account.
+
 **A hosted TestMu AI device.** Add the `E2E.TestMu.Mobile` package and set `MobileOptions.Provider`:
 
 ```csharp
@@ -340,7 +367,7 @@ With `video` on (see `references/debugging.md`), a local simulator or emulator a
 
 ### Record a transition
 
-`Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `Screen.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points (physical pixels on Android). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
+`Screen.StartRecordingAsync(new RecordingOptions { Name = "sheet" })` and `Screen.StopRecordingAsync()` record one span of the device screen as an `.mp4` under `recordings/`, and return the videos (`RecordedVideoFile.Path`, or `RecordedVideoLink.Url` for a hosted device's recording). `Locator.BoundingBoxAsync` gives an element's frame in points on iOS and density-independent pixels (dp) by default on Android (see Coordinates). Start after `app.OpenAsync()`. A recording started after `MobileContext.CloseAppAsync()` ends the device session when it stops, so open the app again after it. Taps show when `MobileOptions.VideoTouches` is `true`, except in a device provider's own recording. The test's `video` must be off: a start while it records is `UNSUPPORTED_CAPABILITY`.
 
 ## A MAUI app with DevFlow
 

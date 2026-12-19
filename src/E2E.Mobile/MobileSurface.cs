@@ -62,6 +62,9 @@ internal sealed partial class MobileSurface
     private bool _appSession;
     private ViewportSize? _knownViewport;
 
+    /// <summary>Whether agent-device reported <see cref="_knownViewport"/>, rather than a capture reading it off its nodes.</summary>
+    private bool _knownViewportReported;
+
     private readonly (string Target, int Slot) _slot;
 
     private MobileSurface(
@@ -623,7 +626,7 @@ internal sealed partial class MobileSurface
         var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
             .ConfigureAwait(false);
         var projected = Project(raw);
-        return await ViewportForAsync(projected.Viewport, budget, cancellationToken).ConfigureAwait(false);
+        return ShownViewport(await ViewportForAsync(projected.Screen, budget, cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -650,7 +653,8 @@ internal sealed partial class MobileSurface
             .ConfigureAwait(false);
         var projected = Project(raw);
         _generation = projected.Index.ToDictionary(entry => entry.Id, entry => Bind(entry, projected));
-        var viewport = await ViewportForAsync(projected.Viewport, budget, cancellationToken).ConfigureAwait(false);
+        var viewport = await ViewportForAsync(projected.Screen, budget, cancellationToken).ConfigureAwait(false);
+        var shown = ShownViewport(viewport);
         Route = DeviceSupport.ScreenLocation(
             raw.AppBundleId ?? raw.AppName ?? _appIdentity,
             SnapshotProjection.ScreenTitle(projected)
@@ -665,8 +669,8 @@ internal sealed partial class MobileSurface
             Route = Route,
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
-            Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
-            Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
+            Roots = [SnapshotProjection.ScreenRoot(projected.Roots, shown)],
+            Viewport = new TraceViewport((int)Math.Round(shown.Width), (int)Math.Round(shown.Height)),
             Truncated = raw.Truncated || raw.Sparse,
             KeyboardVisible = MeasuredKeyboard(raw),
         };
@@ -877,6 +881,7 @@ internal sealed partial class MobileSurface
         _appIdentity = null;
         InstalledApp = null;
         _knownViewport = null;
+        _knownViewportReported = false;
         _latestScreen = null;
         _generation = [];
         ClearLocated();
@@ -1126,12 +1131,20 @@ internal sealed partial class MobileSurface
                 )
             );
 
-        async Task<RawSnapshot> Take() =>
-            RawSnapshot.Read(
+        async Task<RawSnapshot> Take()
+        {
+            var raw = RawSnapshot.Read(
                 await (
                     budget is null ? Command(cancellationToken) : budget.ReadAsync(Command, cancellationToken)
                 ).ConfigureAwait(false)
             );
+            if (InDp() && raw.Coordinates is { Unit: "px" })
+            {
+                throw DeviceErrors.DensityUnknown("snapshot");
+            }
+
+            return raw;
+        }
 
         try
         {
@@ -1153,11 +1166,54 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Projects a snapshot and learns its viewport when it is plainly the screen's: the first one the session reads, the one it
-    /// knows, or that one rotated. A tree of any other size may be an app drawn smaller than the screen (behind Notification
-    /// Center, iOS shrinks it to a third), so an observation's <see cref="ViewportForAsync"/> checks it against the device
-    /// before it replaces the known one.
+    /// The screen a capture is measured against, by one rule. On iOS a size is learned when it is plainly the screen's: the first one the
+    /// session reads, the one it knows, or that one rotated. A tree of any other size may be an app drawn smaller than the screen (behind
+    /// Notification Center, iOS shrinks it to a third), so an observation's <see cref="ViewportForAsync"/> checks it against the device
+    /// before it replaces the known one. On Android a viewport agent-device reports is the window's, whatever its size after a rotation,
+    /// so it always replaces the known one. A size read off the nodes is a dialog or a capture taken mid-rotation as often as the screen,
+    /// so it replaces only a size the session read off nodes too and that one rotated, or a reported one turned a quarter, and the known
+    /// one stands for it otherwise. <c>reported</c> is whether agent-device reported the screen, which masking a screenshot in dp needs:
+    /// nodes may not span the window, and the same extent read twice proves no more than once. Upstream's <c>learnScreen</c>.
     /// </summary>
+    private (ViewportSize? Screen, bool Reported) LearnScreen(ViewportSize? read, bool reported)
+    {
+        var before = _knownViewport;
+        if (Options.Platform == MobilePlatform.Ios)
+        {
+            if (read is { } seen && (before is not { } known || SameScreen(seen, known)))
+            {
+                _knownViewport = seen;
+            }
+
+            return (read, reported);
+        }
+
+        if (
+            read is { } size
+            && (
+                reported
+                || before is not { } prior
+                || (_knownViewportReported ? TurnedScreen(size, prior) : SameScreen(size, prior))
+            )
+        )
+        {
+            _knownViewport = size;
+            _knownViewportReported = reported;
+        }
+
+        return (_knownViewport, _knownViewportReported);
+    }
+
+    /// <summary>Whether <paramref name="a"/> is <paramref name="b"/> turned a quarter: each side within a unit of <paramref name="b"/>'s other side, and not of the same side. Upstream's <c>turnedScreen</c>.</summary>
+    private static bool TurnedScreen(ViewportSize a, ViewportSize b)
+    {
+        static bool Near(double x, double y) => Math.Abs(x - y) < 1;
+        return Near(a.Width, b.Height)
+            && Near(a.Height, b.Width)
+            && !(Near(a.Width, b.Width) && Near(a.Height, b.Height));
+    }
+
+    /// <summary>Projects a snapshot and learns its screen (see <see cref="LearnScreen"/>).</summary>
     private ProjectedSnapshot Project(RawSnapshot raw)
     {
         var projected = SnapshotProjection.ProjectSnapshot(
@@ -1173,14 +1229,13 @@ internal sealed partial class MobileSurface
                 raw.Viewport
             )
         );
+        var (screen, reported) = LearnScreen(projected.Viewport, raw.Viewport is not null);
         projected.KeyboardVisible = KeyboardShowing(raw);
         projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
+        projected.Screen = screen;
+        projected.ScreenReported = reported;
+        projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
-        if (projected.Viewport is { } read && (_knownViewport is not { } known || SameScreen(read, known)))
-        {
-            _knownViewport = read;
-        }
-
         return projected;
     }
 
@@ -1188,9 +1243,12 @@ internal sealed partial class MobileSurface
     /// The viewport of a snapshot: its own geometry when that is the screen, else the last one this session learned, else the
     /// device's logical screen size read off one screenshot. A tree whose size is neither the known one nor that one rotated
     /// replaces it only when the screenshot's size, in either orientation, agrees: a screenshot reports the portrait size even
-    /// in landscape, so it confirms a size but cannot pick the orientation. Only a simulator's screenshot reports a logical
-    /// size; on a real device the tree's size is taken as it comes. A device whose size cannot be learned at all fails the
-    /// observation: the harness measures every rect and point against the viewport, so an invented one would misplace every tap.
+    /// in landscape, so it confirms a size but cannot pick the orientation. That check runs on iOS only: an Android screenshot
+    /// under dp reports the whole display, system bars included, and a window that leaves out a bar never matches it. Only a
+    /// simulator's screenshot reports a logical size; on a real device the tree's size is taken as it comes. A device whose size
+    /// cannot be learned at all fails the observation: the harness measures every rect and point against the viewport, so an
+    /// invented one would misplace every tap. On Android <paramref name="captureViewport"/> is the capture's screen as
+    /// <see cref="LearnScreen"/> settled it, and is taken as it is.
     /// </summary>
     private async Task<ViewportSize> ViewportForAsync(
         ViewportSize? captureViewport,
@@ -1198,6 +1256,11 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        if (captureViewport is { } settled && Options.Platform == MobilePlatform.Android)
+        {
+            return settled;
+        }
+
         if (_knownViewport is { } known)
         {
             if (captureViewport is not { } read)
@@ -1227,6 +1290,21 @@ internal sealed partial class MobileSurface
         _knownViewport = probed;
         return probed;
     }
+
+    /// <summary>
+    /// Whether this session's geometry is in dp: on Android unless <see cref="MobileOptions.Coordinates"/> is <see cref="MobileCoordinates.Px"/>.
+    /// A capture agent-device labels <c>px</c> there read no display density, so its geometry is in physical pixels, and it fails. Upstream's <c>inDp</c>.
+    /// </summary>
+    private bool InDp() => Options.Platform == MobilePlatform.Android && Options.Coordinates != MobileCoordinates.Px;
+
+    /// <summary>
+    /// The viewport as it leaves the engine: whole units on Android, where agent-device reports dp with a fraction that the engine keeps
+    /// inside, and as read on iOS. Upstream's <c>shownViewport</c>.
+    /// </summary>
+    private ViewportSize ShownViewport(ViewportSize viewport) =>
+        Options.Platform == MobilePlatform.Android
+            ? new ViewportSize(Math.Floor(viewport.Width + 0.5), Math.Floor(viewport.Height + 0.5))
+            : viewport;
 
     /// <summary>The device's logical screen size as its screenshot reports it. Null when it reports none.</summary>
     private Task<ViewportSize?> ProbeViewportAsync(InputBudget budget, CancellationToken cancellationToken) =>
@@ -1262,7 +1340,8 @@ internal sealed partial class MobileSurface
         long? RefsGeneration = null,
         bool? KeyboardProbeVisible = null,
         IReadOnlyList<string>? Warnings = null,
-        string? KeyboardReason = null
+        string? KeyboardReason = null,
+        CoordinateLabel? Coordinates = null
     )
     {
         public static RawSnapshot Empty { get; } = new([], false, null, null, false);
@@ -1313,7 +1392,10 @@ internal sealed partial class MobileSurface
                     ? probed
                     : null,
                 data["warnings"] is JsonArray warnings ? [.. warnings.Select(Text).OfType<string>()] : null,
-                Text(data["keyboard"]?["reason"])
+                Text(data["keyboard"]?["reason"]),
+                Text(data["coordinates"]?["unit"]) is { } unit
+                    ? new CoordinateLabel(unit, Number(data["coordinates"]?["pixelDensity"]))
+                    : null
             );
         }
     }

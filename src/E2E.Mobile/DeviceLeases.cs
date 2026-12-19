@@ -16,7 +16,7 @@ namespace E2E.Mobile;
 internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform platform)
 {
     private const string RejectedLease =
-        "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session` or daemon keys)";
+        "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session`, daemon keys, `coordinateUnit`, or `coordinateDensity`, since the coordinates follow `MobileOptions.Coordinates`)";
 
     /// <summary>Leases granted so far, per target, host, and slot, filled as each acquire settles. A lease the engine then rejects is among them.</summary>
     private readonly Dictionary<(string Target, string? Host), Held> _held = [];

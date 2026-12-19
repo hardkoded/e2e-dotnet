@@ -152,6 +152,7 @@ public sealed partial class AppLogsAndAppErrorsTests
         Assert.Empty(await attempt.App.Logs.SnapshotAsync());
         Assert.Empty(await attempt.App.Errors.SnapshotAsync());
         Assert.Empty(await attempt.App.Logs.Watch().SnapshotAsync());
+        attempt.App.Logs.Subscribe(_ => { }).Dispose();
     }
 
     [Fact]

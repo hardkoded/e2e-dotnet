@@ -525,6 +525,8 @@ internal sealed record ResolvedConfig
     internal static void CheckTargetNeeds(E2EConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
+        // The services' own `needs` and their startup order (upstream's `resolveServices` in `config/resolve-run.ts`).
+        ResolvedServices.Resolve(config.ServiceEntries);
         var names = new HashSet<string>(config.ServiceEntries.Select(entry => entry.Name), StringComparer.Ordinal);
         foreach (var target in config.Targets)
         {

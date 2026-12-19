@@ -14,22 +14,45 @@ namespace E2E;
 internal sealed record LogViewParts(string Owner, string? Screen, StepRecorder? Steps, ITargetSession? Session);
 
 /// <summary>
-/// <c>app.Logs</c> and <c>app.Errors</c>, and a window screen's: the app's console entries and the errors it did not catch, as the engine
-/// reported them during one attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read: the first
-/// catches a secret of a session beside this one, which that session takes back when it closes, and the second a secret the attempt learns after
-/// an entry arrived. A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no more
-/// than the cap times the entries kept.
+/// <c>app.Logs</c> and <c>app.Errors</c>, and a window screen's: the app's console entries and the errors it did not catch, as the engine reported
+/// them during one attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read or delivered: the
+/// first catches a secret of a session beside this one, which that session takes back when it closes, and the second a secret the attempt learns
+/// after an entry arrived. A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no
+/// more than the cap times the entries kept.
 /// </summary>
-internal sealed class AppLogStore(Func<string, string> redact)
+internal sealed class AppLogStore
 {
     /// <summary>Entries each buffer keeps, its oldest dropped first (upstream's <c>LOG_STREAM_LIMIT</c>).</summary>
     internal const int LogStreamLimit = 500;
 
+    private readonly Func<string, string> _redact;
     private readonly Lock _gate = new();
     private readonly List<Kept<LogEntry>> _errorsAndWarnings = [];
     private readonly List<Kept<LogEntry>> _infoAndDebug = [];
     private readonly List<Kept<AppError>> _uncaught = [];
+    private readonly Kind<LogEntry> _logs;
+    private readonly Kind<AppError> _errors;
+
+    // What ends each subscription once the attempt's entries end (upstream's `ended`, an AbortController).
+    private readonly HashSet<Action> _ends = [];
+
+    // Calls to listeners not made yet, in the order the entries came, and whether they are being made now.
+    private readonly Queue<Action> _deliveries = new();
+
+    // The replays `Subscribe` started and has not finished, for `SettleAsync`.
+    private readonly List<Task> _replays = [];
+    private ManualResetEventSlim? _replayGate;
+    private volatile bool _ended;
+    private bool _delivering;
     private int _last;
+
+    /// <summary><paramref name="redact"/> replaces the secrets the attempt knows: when an entry arrives, and again each time it is read or delivered.</summary>
+    public AppLogStore(Func<string, string> redact)
+    {
+        _redact = redact;
+        _logs = new Kind<LogEntry>(() => _errorsAndWarnings.Concat(_infoAndDebug), RedactLogEntry);
+        _errors = new Kind<AppError>(() => _uncaught, error => AppLogRoute.RedactErrorParts(error, _redact));
+    }
 
     /// <summary>
     /// One entry as the store keeps it, with its place in the one sequence both kinds share and the screen it came from, as the engine said
@@ -37,11 +60,14 @@ internal sealed class AppLogStore(Func<string, string> redact)
     /// </summary>
     private sealed record Kept<T>(int Index, T Value, string? ScreenId, bool FirstScreen);
 
-    /// <summary>Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, and any other source, are the trace's alone.</summary>
+    /// <summary>
+    /// Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, any other source, and anything
+    /// after <see cref="Close"/> are the trace's alone.
+    /// </summary>
     public void Push(AppLogEntry entry, DateTimeOffset at)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (entry.TraceOnly || entry.Source is not (AppLogSource.Console or AppLogSource.Error))
+        if (_ended || entry.TraceOnly || entry.Source is not (AppLogSource.Console or AppLogSource.Error))
         {
             return;
         }
@@ -62,18 +88,25 @@ internal sealed class AppLogStore(Func<string, string> redact)
             };
             lock (_gate)
             {
+                if (_ended)
+                {
+                    return;
+                }
+
                 _last++;
                 Keep(
+                    _logs,
                     entry.Level is AppLogLevel.Error or AppLogLevel.Warning ? _errorsAndWarnings : _infoAndDebug,
                     new Kept<LogEntry>(_last, kept, entry.ScreenId, entry.FirstScreen)
                 );
             }
 
+            Deliver();
             return;
         }
 
         var parts = entry.Error ?? new ErrorParts("", entry.Text, "");
-        var safe = AppLogRoute.RedactErrorParts(parts, redact);
+        var safe = AppLogRoute.RedactErrorParts(parts, _redact);
         var error = new AppError(
             at,
             AppLogRoute.CutField(safe.Name),
@@ -82,54 +115,94 @@ internal sealed class AppLogStore(Func<string, string> redact)
         );
         lock (_gate)
         {
+            if (_ended)
+            {
+                return;
+            }
+
             _last++;
-            Keep(_uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen));
+            Keep(_errors, _uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen));
+        }
+
+        Deliver();
+    }
+
+    /// <summary>Ends the attempt's entries: nothing more is kept, and every subscription ends. What is kept stays readable (upstream's <c>close</c>).</summary>
+    public void Close()
+    {
+        Action[] ends;
+        lock (_gate)
+        {
+            _ended = true;
+            ends = [.. _ends];
+        }
+
+        foreach (var end in ends)
+        {
+            end();
         }
     }
 
     /// <summary>
     /// <c>logs</c> and <c>errors</c> of <c>app</c>, or of one window screen (upstream's <c>streams</c>): <see cref="LogViewParts.Steps"/> records
-    /// each <c>snapshot</c> as a step and <see cref="LogViewParts.Session"/> says whether the engine reports them.
+    /// each <c>snapshot</c> as a step, and <see cref="LogViewParts.Session"/> says whether the engine reports them.
     /// </summary>
     public (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams(LogViewParts parts)
     {
         ArgumentNullException.ThrowIfNull(parts);
-        bool Matches<T>(Kept<T> kept) =>
-            parts.Screen is null
-            || (parts.Screen == OperationContext.FirstScreen ? kept.FirstScreen : kept.ScreenId == parts.Screen);
         return (
-            Stream(
-                $"{parts.Owner}.logs",
-                () => parts.Session?.ReportsLogs == true,
-                "logs",
-                parts.Steps,
-                after => Read(_errorsAndWarnings.Concat(_infoAndDebug), after, Matches, RedactLogEntry)
-            ),
-            Stream(
-                $"{parts.Owner}.errors",
-                () => parts.Session?.ReportsErrors == true,
-                "errors",
-                parts.Steps,
-                after => Read(_uncaught, after, Matches, error => AppLogRoute.RedactErrorParts(error, redact))
-            )
+            Stream(parts, "logs", _logs, () => parts.Session?.ReportsLogs == true),
+            Stream(parts, "errors", _errors, () => parts.Session?.ReportsErrors == true)
         );
     }
 
-    private LogStream<T> Stream<T>(
-        string api,
-        Func<bool> reports,
-        string capability,
-        StepRecorder? steps,
-        Func<int, IReadOnlyList<T>> read
-    )
+    /// <summary>Waits for each <c>Subscribe</c> made so far to replay what its view held, which it does once it has returned. A test seam, as upstream's <c>settle</c>.</summary>
+    internal Task SettleAsync()
     {
+        Task[] replays;
+        lock (_gate)
+        {
+            replays = [.. _replays];
+        }
+
+        return Task.WhenAll(replays);
+    }
+
+    /// <summary>Holds each replay <c>Subscribe</c> starts from now on until <paramref name="gate"/> is set, so a test can report an entry before the replay, as upstream's microtask lets it. A test seam.</summary>
+    internal void HoldReplays(ManualResetEventSlim gate) => _replayGate = gate;
+
+    // Keeps `kept` in `buffer`, dropping its oldest past the limit, and hands it to each subscription of `kind`. The caller holds the gate.
+    private void Keep<T>(Kind<T> kind, List<Kept<T>> buffer, Kept<T> kept)
+    {
+        buffer.Add(kept);
+        if (buffer.Count > LogStreamLimit)
+        {
+            buffer.RemoveAt(0);
+        }
+
+        // A copy: a listener that subscribes again has had this entry from its replay already.
+        foreach (var call in kind.Listeners.ToArray())
+        {
+            _deliveries.Enqueue(() => call(kept));
+        }
+    }
+
+    private LogStream<T> Stream<T>(LogViewParts parts, string kindName, Kind<T> kind, Func<bool> reports)
+    {
+        var api = $"{parts.Owner}.{kindName}";
+
+        // Whether an entry belongs to the screen the view reads, or to every screen for the app's views (upstream's `matches`).
+        bool Matches(Kept<T> kept) =>
+            parts.Screen is null
+            || (parts.Screen == OperationContext.FirstScreen ? kept.FirstScreen : kept.ScreenId == parts.Screen);
+
         void Require()
         {
             if (!reports())
             {
                 throw new ConfigurationException(
                     EngineErrorCodes.UnsupportedCapability,
-                    $"{api} needs an engine that declares {capability}, and the engine of this target does not"
+                    $"{api} needs an engine that declares {kindName}, and the engine of this target does not"
                 );
             }
         }
@@ -142,10 +215,12 @@ internal sealed class AppLogStore(Func<string, string> redact)
                 Require();
                 // A test may set a provider key after the entry arrived, as before a step.
                 Secrecy.RegisterProviderKeys();
-                return Task.FromResult(read(after));
+                return Task.FromResult<IReadOnlyList<T>>([
+                    .. Held(kind, after, Matches).Select(each => kind.Redact(each.Value)),
+                ]);
             }
 
-            return steps is null ? Body() : steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);
+            return parts.Steps is null ? Body() : parts.Steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);
         }
 
         int Last()
@@ -156,40 +231,204 @@ internal sealed class AppLogStore(Func<string, string> redact)
             }
         }
 
-        return new LogStream<T>(Snapshot, Last, Require, 0);
-    }
-
-    // Every entry of `buffers` after `after` that `matches` names, in the order they arrived, each redacted with what the attempt knows by now.
-    private IReadOnlyList<T> Read<T>(
-        IEnumerable<Kept<T>> buffers,
-        int after,
-        Func<Kept<T>, bool> matches,
-        Func<T, T> redactEntry
-    )
-    {
-        Kept<T>[] kept;
-        lock (_gate)
+        IDisposable Subscribe(int after, Action<T> listener, CancellationToken signal)
         {
-            kept = [.. buffers.Where(each => each.Index > after && matches(each)).OrderBy(each => each.Index)];
+            Require();
+            ArgumentNullException.ThrowIfNull(listener);
+
+            // Whether the replay has begun: an entry that arrives before it is in the replay, so not delivered live first.
+            var replaying = false;
+            var active = true;
+            // The last entry this listener had: a replay call and a live call may both carry one.
+            var had = after;
+            // What the view held when `Subscribe` was called, and what came before the replay: a full buffer drops its oldest as an entry
+            // arrives, so a replay that read the buffer later could miss one.
+            List<Kept<T>> initial;
+            var early = new List<Kept<T>>();
+            CancellationTokenRegistration registration = default;
+            Action<Kept<T>> call = null!;
+
+            void Unsubscribe()
+            {
+                lock (_gate)
+                {
+                    active = false;
+                    kind.Listeners.Remove(call);
+                    _ends.Remove(Unsubscribe);
+                }
+
+                registration.Dispose();
+            }
+
+            call = kept =>
+            {
+                if (!replaying)
+                {
+                    early.Add(kept);
+                    return;
+                }
+
+                if (!Volatile.Read(ref active) || signal.IsCancellationRequested || kept.Index <= had || !Matches(kept))
+                {
+                    return;
+                }
+
+                had = kept.Index;
+                Notify(listener, kind.Redact, kept.Value);
+            };
+
+            lock (_gate)
+            {
+                initial = Held(kind, after, Matches);
+                if (!signal.IsCancellationRequested && !_ended)
+                {
+                    kind.Listeners.Add(call);
+                    _ends.Add(Unsubscribe);
+                }
+            }
+
+            if (!signal.IsCancellationRequested && signal.CanBeCanceled)
+            {
+                registration = signal.Register(Unsubscribe);
+            }
+
+            // Replayed once `Subscribe` has returned, so a listener may dispose what it returned from the start.
+            var held = _replayGate;
+            var started = new TaskCompletionSource();
+            lock (_gate)
+            {
+                _replays.Add(started.Task);
+            }
+
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    held?.Wait();
+                    lock (_gate)
+                    {
+                        _deliveries.Enqueue(() =>
+                        {
+                            replaying = true;
+                            var entries = initial.Concat(early).ToArray();
+                            initial.Clear();
+                            early.Clear();
+                            foreach (var kept in entries)
+                            {
+                                call(kept);
+                            }
+                        });
+                    }
+
+                    Deliver();
+                }
+                finally
+                {
+                    lock (_gate)
+                    {
+                        _replays.Remove(started.Task);
+                    }
+
+                    started.SetResult();
+                }
+            });
+
+            return new Subscription(Unsubscribe);
         }
 
-        return [.. kept.Select(each => redactEntry(each.Value))];
+        return new LogStream<T>(Snapshot, Last, Require, Subscribe, 0);
+    }
+
+    // Calls `listener` with `value` redacted. A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
+    [SlopwatchSuppress("SW003", "A failing listener is ignored, as upstream's is: it must not fail the attempt")]
+    private static void Notify<T>(Action<T> listener, Func<T, T> redact, T value)
+    {
+        try
+        {
+            // A test may set a provider key after the entry arrived, as before a step.
+            Secrecy.RegisterProviderKeys();
+            listener(redact(value));
+        }
+#pragma warning disable CA1031 // See above.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Ignored.
+        }
+    }
+
+    // Every entry of `kind` after `after` that `matches` names, in the order they arrived.
+    private List<Kept<T>> Held<T>(Kind<T> kind, int after, Func<Kept<T>, bool> matches)
+    {
+        lock (_gate)
+        {
+            return [.. kind.Buffers().Where(each => each.Index > after && matches(each)).OrderBy(each => each.Index)];
+        }
+    }
+
+    /// <summary>
+    /// Makes the calls waiting, one at a time. A listener may log, or subscribe, while it runs: what that leads to waits its turn, so every
+    /// listener gets the entries in the order the store holds them.
+    /// </summary>
+    private void Deliver()
+    {
+        lock (_gate)
+        {
+            if (_delivering)
+            {
+                return;
+            }
+
+            _delivering = true;
+        }
+
+        try
+        {
+            while (true)
+            {
+                Action next;
+                lock (_gate)
+                {
+                    if (!_deliveries.TryDequeue(out next!))
+                    {
+                        _delivering = false;
+                        return;
+                    }
+                }
+
+                next();
+            }
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _delivering = false;
+            }
+
+            throw;
+        }
     }
 
     private LogEntry RedactLogEntry(LogEntry entry) =>
         entry with
         {
-            Text = redact(entry.Text),
-            Location = entry.Location is null ? null : entry.Location with { Url = redact(entry.Location.Url) },
+            Text = _redact(entry.Text),
+            Location = entry.Location is null ? null : entry.Location with { Url = _redact(entry.Location.Url) },
         };
 
-    // Keeps `value` in `buffer`, dropping its oldest past the limit. The caller holds the gate.
-    private static void Keep<T>(List<Kept<T>> buffer, Kept<T> value)
+    // One kind the store keeps: its buffers, the subscriptions that take each new entry, and how an entry is redacted.
+    private sealed class Kind<T>(Func<IEnumerable<Kept<T>>> buffers, Func<T, T> redact)
     {
-        buffer.Add(value);
-        if (buffer.Count > LogStreamLimit)
-        {
-            buffer.RemoveAt(0);
-        }
+        public Func<IEnumerable<Kept<T>>> Buffers { get; } = buffers;
+
+        public Func<T, T> Redact { get; } = redact;
+
+        public List<Action<Kept<T>>> Listeners { get; } = [];
+    }
+
+    private sealed class Subscription(Action unsubscribe) : IDisposable
+    {
+        public void Dispose() => unsubscribe();
     }
 }
