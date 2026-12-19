@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Electron.Cdp;
 using E2E.Internal;
 using CdpSession = E2E.Electron.Cdp.Session;
@@ -36,6 +37,15 @@ public sealed class PageTarget : IInputTarget
 
     /// <summary>How long past its operation's end a gesture may still hold the page's input, to release what it pressed.</summary>
     private static readonly TimeSpan ReleaseDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>Chromium rejects top-level Page commands while a new RenderFrameHost has committed in the renderer but not yet in the browser process.</summary>
+    private static readonly Regex CommittingPage = new(
+        "Not attached to an active page",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    private static readonly TimeSpan CommitRetry = TimeSpan.FromMilliseconds(10);
 
     private readonly object _gate = new();
     private readonly Dictionary<PageEvent, List<Action>> _handlers = [];
@@ -483,19 +493,85 @@ public sealed class PageTarget : IInputTarget
     }
 
     /// <summary>
-    /// Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
-    /// count. Throws when the window closes or its renderer crashes instead. Upstream's <c>reload</c>.
+    /// Retries a CDP <c>Page.*</c> command across Chromium's brief RenderDocument commit gap (<c>-32000: Not attached to an active page</c>)
+    /// until it succeeds or <paramref name="deadline"/> expires. Calls <paramref name="onRefused"/> on a committing-page refusal so a caller
+    /// can withdraw an optimistic commit mark before waiting. Upstream's <c>retryWhileCommitting</c>.
     /// </summary>
-    public async Task ReloadAsync()
+    /// <param name="send">One attempt.</param>
+    /// <param name="deadline">When the retries stop.</param>
+    /// <param name="signal">Cuts the wait between attempts short.</param>
+    /// <param name="onRefused">Called on each refusal, before the wait.</param>
+    /// <param name="clock">.NET-only: the clock the deadline and the wait read. Default: the system's.</param>
+    public static async Task<T> RetryWhileCommittingAsync<T>(
+        Func<Task<T>> send,
+        Deadline deadline,
+        CancellationToken signal = default,
+        Action? onRefused = null,
+        TimeProvider? clock = null
+    )
     {
+        ArgumentNullException.ThrowIfNull(send);
+        ArgumentNullException.ThrowIfNull(deadline);
+        clock ??= TimeProvider.System;
+        Exception? lastCause = null;
+        for (var attempt = 0; ; attempt++)
+        {
+            if (attempt > 0 && deadline.Remaining(clock.GetUtcNow()) <= TimeSpan.Zero)
+            {
+                throw CommitTimeout(lastCause);
+            }
+
+            try
+            {
+                return await send().ConfigureAwait(false);
+            }
+            catch (ProtocolError cause) when (cause.Code == -32000 && CommittingPage.IsMatch(cause.Message))
+            {
+                lastCause = cause;
+                onRefused?.Invoke();
+                var remaining = deadline.Remaining(clock.GetUtcNow());
+                if (remaining <= TimeSpan.Zero)
+                {
+                    throw CommitTimeout(cause);
+                }
+
+                await Time.Sleep(remaining < CommitRetry ? remaining : CommitRetry, clock, signal)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static EngineException CommitTimeout(Exception? cause) =>
+        new(
+            EngineErrorCodes.OperationTimeout,
+            "timed out waiting for the page to finish committing",
+            retryable: false,
+            inner: cause
+        );
+
+    /// <summary>
+    /// Reloads the page's document and completes once the new one has loaded: a load the document before it was still finishing does not
+    /// count. A reload refused while the page is committing a new document is sent again until <paramref name="budget"/> runs out. Throws
+    /// when the window closes or its renderer crashes instead. Upstream's <c>reload</c>.
+    /// </summary>
+    /// <param name="budget">The call's budget: it sends the command, and its mark is withdrawn when a send is refused.</param>
+    /// <param name="signal">The call's cancellation.</param>
+    public async Task ReloadAsync(Budget budget, CancellationToken signal = default)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
         var before = Generation;
+        using var stopRetry = CancellationTokenSource.CreateLinkedTokenSource(signal);
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Gone() =>
+        void Gone()
+        {
+            stopRetry.Cancel();
             ended.TrySetException(
                 new InvalidOperationException(
                     "the window closed or its renderer crashed while it reloaded (Target closed)"
                 )
             );
+        }
+
         using var closed = On(PageEvent.Close, Gone);
         using var crashed = On(PageEvent.Crash, Gone);
         _ = ended.Task.ContinueWith(
@@ -504,11 +580,44 @@ public sealed class PageTarget : IInputTarget
             TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default
         );
-        await Session.SendAsync("Page.reload").ConfigureAwait(false);
-        // Each wait subscribes before it checks the state: an event on the DevTools reader thread between the check and the
-        // subscription would otherwise be missed, and the wait would last until the budget ends.
-        await WaitUntilAsync(PageEvent.Document, () => Generation != before, ended.Task).ConfigureAwait(false);
-        await WaitUntilAsync(PageEvent.Load, () => HasLoaded, ended.Task).ConfigureAwait(false);
+        try
+        {
+            Task<bool> SendReload()
+            {
+                // Read again before each attempt so an earlier navigation that finished during a commit-gap retry cannot satisfy this reload.
+                before = Generation;
+                return SendAndAnswerAsync();
+            }
+
+            async Task<bool> SendAndAnswerAsync()
+            {
+                await Session.SendAsync("Page.reload").ConfigureAwait(false);
+                return true;
+            }
+
+            var reload = RetryWhileCommittingAsync(
+                () => budget.SendAsync(SendReload),
+                budget.Waits,
+                stopRetry.Token,
+                () => budget.Withdraw(),
+                budget.Clock
+            );
+            _ = reload.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            await (await Task.WhenAny(reload, ended.Task).ConfigureAwait(false)).ConfigureAwait(false);
+            // Each wait subscribes before it checks the state: an event on the DevTools reader thread between the check and the
+            // subscription would otherwise be missed, and the wait would last until the budget ends.
+            await WaitUntilAsync(PageEvent.Document, () => Generation != before, ended.Task).ConfigureAwait(false);
+            await WaitUntilAsync(PageEvent.Load, () => HasLoaded, ended.Task).ConfigureAwait(false);
+        }
+        finally
+        {
+            await stopRetry.CancelAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task WaitUntilAsync(PageEvent pageEvent, Func<bool> done, Task ended)
