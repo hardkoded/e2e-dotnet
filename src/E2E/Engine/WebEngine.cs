@@ -5006,11 +5006,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var setup = _documentSetup;
-                    var clock = RequireContext().Clock;
+                    var context = RequireContext();
                     _clockState.Used = true;
                     try
                     {
-                        await budget.WithinAsync(WebClock.ApplyClockCallAsync(clock, call)).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(WebClock.ApplyClockCallAsync(context, call, cancellationToken))
+                            .ConfigureAwait(false);
                     }
                     finally
                     {
@@ -6391,7 +6393,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
                 else
                 {
-                    await WebClock.ApplyClockCallAsync(context.Clock, setup.Clock!.Value).ConfigureAwait(false);
+                    await WebClock
+                        .ApplyClockCallAsync(context, setup.Clock!.Value, CancellationToken.None)
+                        .ConfigureAwait(false);
                 }
             }
 

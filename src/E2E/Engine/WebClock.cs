@@ -203,26 +203,69 @@ internal static partial class WebClock
     /// <summary>The step label of <c>install</c>: its start time, if it names one (upstream's <c>clockInstallLabel</c>).</summary>
     public static string ClockInstallLabel(BrowserClockInstallOptions? options) => ClockTimeLabel(options?.Time);
 
-    /// <summary>Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>).</summary>
-    public static Task ApplyClockCallAsync(IClock clock, ClockCall call)
+    /// <summary>
+    /// Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>). Before <c>pauseAt</c>, clears a fixed time set on the
+    /// open frames: Playwright 1.65's in-page clock keeps <c>isFixedTime</c> across <c>pauseAt</c>, where upstream's clears it
+    /// (e2e-inc/e2e#3286).
+    /// </summary>
+    public static async Task ApplyClockCallAsync(IBrowserContext context, ClockCall call, CancellationToken token)
     {
+        if (call.Method == ClockMethod.PauseAt)
+        {
+            await ClearFixedTimeAsync(context, token).ConfigureAwait(false);
+        }
+
+        var clock = context.Clock;
         switch (call.Method)
         {
             case ClockMethod.Resume:
-                return clock.ResumeAsync();
+                await clock.ResumeAsync().ConfigureAwait(false);
+                break;
             case ClockMethod.Install:
-                return clock.InstallAsync(new PlaywrightClockInstallOptions { TimeDate = Instant(call.Ms) });
+                await clock
+                    .InstallAsync(new PlaywrightClockInstallOptions { TimeDate = Instant(call.Ms) })
+                    .ConfigureAwait(false);
+                break;
             case ClockMethod.FastForward:
-                return clock.FastForwardAsync(call.Ms);
+                await clock.FastForwardAsync(call.Ms).ConfigureAwait(false);
+                break;
             case ClockMethod.RunFor:
-                return clock.RunForAsync(call.Ms);
+                await clock.RunForAsync(call.Ms).ConfigureAwait(false);
+                break;
             case ClockMethod.PauseAt:
-                return clock.PauseAtAsync(Instant(call.Ms));
+                await clock.PauseAtAsync(Instant(call.Ms)).ConfigureAwait(false);
+                break;
             case ClockMethod.SetFixedTime:
-                return clock.SetFixedTimeAsync(Instant(call.Ms));
+                await clock.SetFixedTimeAsync(Instant(call.Ms)).ConfigureAwait(false);
+                break;
             default:
-                return clock.SetSystemTimeAsync(Instant(call.Ms));
+                await clock.SetSystemTimeAsync(Instant(call.Ms)).ConfigureAwait(false);
+                break;
         }
+    }
+
+    /// <summary>
+    /// Clears a fixed time on the page clock of every open frame without moving it, so a later <c>pauseAt</c> advances the clock
+    /// instead of staying at the fixed time. A frame that detaches or navigates while it is cleared has no clock to clear.
+    /// </summary>
+    public static async Task ClearFixedTimeAsync(IBrowserContext context, CancellationToken token)
+    {
+        var frames = context.Pages.SelectMany(page => page.Frames).ToArray();
+        await Task.WhenAll(
+                frames.Select(async frame =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await frame.EvaluateAsync(PageScript.ClearClockFixedTime).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                    {
+                        // A frame that detaches or navigates while it is cleared has no clock to clear.
+                    }
+                })
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>

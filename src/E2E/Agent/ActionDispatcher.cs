@@ -1090,27 +1090,22 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     // Upstream's placementOf: where a node sat when it was acted on, for the trace. The container it sits in is what tells this row's "Delete"
     // from the next row's when the flow replays; when the description still matches several controls, its position among them lets a replay
-    // that finds the same number pick the same one. The screen is the newest one that listed the node, and the node is the one that screen
-    // lists under its ref: a look taken since the node was resolved holds new node objects.
-    private Placement PlacementOf(SemanticNode node)
+    // that finds the same number pick the same one.
+    private Placement PlacementOf(SemanticNode node, PreparedObservation observation)
     {
-        if (_feed.LastSeen(node.Ref.Id) is not { } seen)
-        {
-            return default;
-        }
-
-        var whole = AgentActions.ContainerText(
-            seen.Node,
-            AgentActions.ParentsOf(seen.Observation.Tree),
-            _scope.Redactor
-        );
+        var whole = AgentActions.ContainerText(node, AgentActions.ParentsOf(observation.Tree), _scope.Redactor);
         var within = whole is null ? null : AgentActions.WithinKey(whole);
-        var position = Relocate.DescribePosition(seen.Node, within, seen.Observation, _scope.Redactor);
-        var twinned = Relocate.HasTwinsWithoutTestId(seen.Node, within, seen.Observation, _scope.Redactor);
+        var position = Relocate.DescribePosition(node, within, observation, _scope.Redactor);
+        var twinned = Relocate.HasTwinsWithoutTestId(node, within, observation, _scope.Redactor);
         // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
-        var earlier = (position is not null || twinned) && _feed.IsLook(seen.Observation, _actedFrom);
+        var earlier = (position is not null || twinned) && _feed.IsLook(observation, _actedFrom);
         return new Placement(whole, position, twinned, earlier);
     }
+
+    // The screen is the newest one that listed the node, and the node is the one that screen lists under its ref: a look taken since the
+    // node was resolved holds new node objects.
+    private Placement PlacementOf(SemanticNode node) =>
+        _feed.LastSeen(node.Ref.Id) is { } seen ? PlacementOf(seen.Node, seen.Observation) : default;
 
     // Upstream's commitTargeted: the action is the step's own once it ran, so it is recorded and arms the next look.
     private Task CommitAsync(string kind, SemanticNode node, string? value = null, string? key = null)
@@ -1593,8 +1588,46 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         Func<SemanticNode, int, Task> perform
     )
     {
+        var observation = _feed.LastSeen(node.Ref.Id)?.Observation ?? RequireLatest();
+        var sawSemanticTwins = false;
+        var sawGlobalAmbiguity = false;
+        // Any testId seen on a different node during this action cannot later authorize a cross-container strict match.
+        var otherNodeTestIds = new HashSet<string>(StringComparer.Ordinal);
         for (var relocations = 0; ; relocations++)
         {
+            var placement = PlacementOf(node, observation);
+            sawSemanticTwins =
+                sawSemanticTwins
+                || placement.TwinsWithoutTestId
+                || Relocate.HasTwinsWithoutTestId(node, null, observation, _scope.Redactor);
+            foreach (var candidate in observation.Nodes.Values)
+            {
+                if (candidate.Ref.Id == node.Ref.Id || candidate.TestId is null)
+                {
+                    continue;
+                }
+
+                var testId = TraceRecorder.DescribeTarget(candidate, _scope.Redactor).TestId;
+                if (testId is not null)
+                {
+                    otherNodeTestIds.Add(testId);
+                }
+            }
+
+            var described = TraceRecorder.DescribeTarget(node, _scope.Redactor);
+            if (
+                (Relocate.NamesAnything(described) || described.Selector is not null)
+                && described.TestId is null
+                && !(
+                    Relocate.RelocateDescriptor(described, observation, _scope.Redactor) is RelocationResult.Found
+                    && Relocate.MatchedTierRank(described, observation, _scope.Redactor) == 0
+                )
+            )
+            {
+                sawGlobalAmbiguity = true;
+            }
+
+            var targetTestId = described.TestId;
             try
             {
                 await perform(node, relocations).ConfigureAwait(false);
@@ -1602,9 +1635,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             }
             catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
             {
+                var retryPlacement = sawSemanticTwins ? placement with { TwinsWithoutTestId = true } : placement;
+                var allowGlobalStrict = targetTestId is null
+                    ? !sawGlobalAmbiguity
+                    : !otherNodeTestIds.Contains(targetTestId);
                 var relocated =
                     relocations < MaxStaleRelocations
-                        ? await _feed.Relocate(node, _scope.Redactor, token).ConfigureAwait(false)
+                        ? await _feed
+                            .Relocate(node, observation, _scope.Redactor, token, retryPlacement, allowGlobalStrict)
+                            .ConfigureAwait(false)
                         : null;
                 if (relocated is null)
                 {
@@ -1615,7 +1654,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     );
                 }
 
-                node = relocated;
+                node = relocated.Node;
+                observation = relocated.Observation;
             }
         }
     }
