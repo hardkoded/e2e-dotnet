@@ -1497,6 +1497,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal static IPageMembers? PageMembersOf(IEngineSession session) =>
         EngineSession.Unwrap(session) as IPageMembers;
 
+    /// <summary>Whether what a page logs is left out of the attempt (upstream's <c>AttemptSession.isLeftOut</c>), for tests.</summary>
+    internal static bool IsLeftOut(IEngineSession session, IPage page) =>
+        ((WebSession)EngineSession.Unwrap(session)).IsLeftOut(page);
+
     /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
     internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
 
@@ -2105,6 +2109,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private float ActionMs => (float)_actionTimeout.TotalMilliseconds;
 
         internal IPage LivePage => Page;
+
+        /// <summary>Whether what <paramref name="page"/> logs is left out: a tab a persistent browser had open beside its own or another client opened later, or its own tab until the attempt's first page moves it (upstream's <c>AttemptSession.isLeftOut</c>).</summary>
+        internal bool IsLeftOut(IPage page) => _pageLogs.IsLeftOut(page);
 
         internal IBrowserContext LiveContext => RequireContext();
 
@@ -5051,25 +5058,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        // Emulates the attempt's media on each tab as it appears, so a tab the app opens itself follows a test's change
-        // too, on a persistent context as well, where the engine sets no context options. Playwright emulates per page, so
-        // a test's change reaches it once it exists: its scripts may read the context's configured values until then. A tab the
-        // attempt opens awaits the same work in NewPageAsync; a tab the app opens is not awaited.
-        private void WatchPages(IBrowserContext context)
+        // A tab the app opens itself follows a test's change too, on a persistent context as well, where the engine sets no context options.
+        // Playwright emulates per page, so a test's change reaches it once it exists: its scripts may read the context's configured values
+        // until then. A tab the attempt opens awaits the same work in NewPageAsync; a tab the app opens is not awaited.
+        private void WatchPage(IPage page)
         {
-            context.Page += (_, page) =>
-            {
-                _pageLogs.Hold(page);
-                var applied = ApplyMediaAsync(page);
-                _emulated.AddOrUpdate(page, applied);
-                _ = applied.ContinueWith(
-                    static task => task.Exception,
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted,
-                    TaskScheduler.Default
-                );
-                Orphaned(page);
-            };
+            var applied = ApplyMediaAsync(page);
+            _emulated.AddOrUpdate(page, applied);
+            _ = applied.ContinueWith(
+                static task => task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            Orphaned(page);
         }
 
         public Task AddInitScriptAsync(string source, CancellationToken cancellationToken) =>
@@ -6497,30 +6499,84 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task<IPage> NextPageAsync(IBrowserContext context)
         {
+            var first = _firstPage;
+            _firstPage = false;
             if (
-                _firstPage
+                first
                 && _persistent is not null
-                && context.Pages.FirstOrDefault(page => !page.IsClosed) is { } initial
+                && context.Pages.FirstOrDefault(page => !page.IsClosed && _pageLogs.IsLeftOutUntilTaken(page))
+                    is { } initial
             )
             {
-                // A navigation that failed leaves the tab to the next attempt at opening the first page.
                 await initial
                     .GotoAsync("about:blank", new PageGotoOptions { Timeout = ActionMs })
                     .ConfigureAwait(false);
-                _firstPage = false;
+                _pageLogs.Take(initial);
                 return initial;
             }
 
-            _firstPage = false;
             return await CreatePageAsync(context).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Leaves out what a persistent browser's tabs log or throw before the
+        /// attempt, from before <c>configure</c> reports the context's console messages
+        /// and errors: its own tab's until the attempt's first page moves it off
+        /// that document (<see cref="NextPageAsync"/>), and every other tab's for good,
+        /// since none of them is ever one of the attempt's.
+        /// </summary>
+        private async Task LeaveOutEarlierTabsAsync(IBrowserContext context)
+        {
+            var pages = context.Pages.Where(page => !page.IsClosed).ToList();
+            if (pages.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var page in pages.Skip(1))
+            {
+                if (await OpenTargetIdentityAsync(page).ConfigureAwait(false) is { } identity)
+                {
+                    _pageLogs.Ignore(page, identity.TargetId);
+                }
+            }
+
+            if (await OpenTargetIdentityAsync(pages[0]).ConfigureAwait(false) is { } initial)
+            {
+                _pageLogs.LeaveOutUntilTaken(pages[0], initial.TargetId);
+            }
         }
 
         /// <summary>
         /// Installs what every context of the attempt carries: the closed-root hook, the
         /// init scripts configured then added, the configured headers, and the test's routes.
         /// </summary>
-        private async Task ConfigureAsync(IBrowserContext context)
+        private async Task ConfigureAsync(IBrowserContext context, bool leaveOutEarlier = false)
         {
+            // What a page logs before it joins the tabs waits for its screen. A page that opens while the attempt reads
+            // which tabs are already open and configures the context, as another client's tab may, waits until then to
+            // be sorted.
+            var gate = new object();
+            List<IPage>? opening = [];
+            context.Page += (_, page) =>
+            {
+                _pageLogs.Hold(page);
+                lock (gate)
+                {
+                    if (opening is not null)
+                    {
+                        opening.Add(page);
+                        return;
+                    }
+                }
+
+                WatchPage(page);
+            };
+            if (leaveOutEarlier)
+            {
+                await LeaveOutEarlierTabsAsync(context).ConfigureAwait(false);
+            }
+
             foreach (var script in DocumentScripts.ReaderInitScripts)
             {
                 await context.AddInitScriptAsync(script).ConfigureAwait(false);
@@ -6551,6 +6607,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     line => _navigation?.Invoke(line),
                     Navigates,
                     OpenPage,
+                    _pageLogs.IsLeftOut,
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
                 )
             );
@@ -6559,7 +6616,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }
 
-            WatchPages(context);
+            List<IPage> opened;
+            lock (gate)
+            {
+                opened = opening ?? [];
+                opening = null;
+            }
+
+            foreach (var page in opened)
+            {
+                if (!_pageLogs.IsLeftOut(page))
+                {
+                    WatchPage(page);
+                }
+            }
         }
 
         /// <summary>
@@ -6639,7 +6709,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 session._contextId = binding.ContextId;
                 // The attempt's sinks are installed before the context's dialog listener is enabled (upstream's surface constructor).
                 session.TraceTo(options);
-                await session.ConfigureAsync(binding.Context).ConfigureAwait(false);
+                await session.ConfigureAsync(binding.Context, leaveOutEarlier: true).ConfigureAwait(false);
                 return session;
             }
             catch
@@ -7044,6 +7114,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 await CloseQuietlyAsync(browser).ConfigureAwait(false);
                 throw;
+            }
+        }
+
+        /// <summary>
+        /// The target of <paramref name="page"/>, or null once it has closed: a tab that closes
+        /// while it is looked up logs nothing more, so it needs no identity, and the
+        /// attempt does not fail for it. A tab still open that cannot be read fails.
+        /// </summary>
+        private static async Task<TargetIdentity?> OpenTargetIdentityAsync(IPage page)
+        {
+            try
+            {
+                return await TargetIdentityAsync(page).ConfigureAwait(false);
+            }
+            catch (Exception) when (page.IsClosed)
+            {
+                return null;
             }
         }
 
