@@ -396,7 +396,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   a tab holding `Inbox <span role="status">3</span>` is `Inbox`. A node with no
   name reports `Name` null.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
-  `Pressed`, and `Level`.
+  `Pressed`, and `Level`. A `Checked` or `Pressed` query skips a mixed node
+  (an indeterminate checkbox or radio under a checked role, or
+  `aria-checked`/`aria-pressed` of `mixed`) for either value.
 - Narrow with `Filter(text)` (a case-insensitive substring, unlike a query),
   `Filter(locator)`, or `Filter(hasText:, hasNotText:, has:, hasNot:)`, which
   needs at least one (an empty `Filter()` is `INVALID_LOCATOR`). Pick with
@@ -429,12 +431,14 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
-  `FillAsync` work on it; an empty editor reads `""`. It is named by its
-  `aria-label`, `aria-placeholder`, or the `data-placeholder` its editor
-  paints. `GetByRole("textbox", name)` finds a host only with `role="textbox"`
-  on it, as upstream's does; reach a bare host with `GetByLabel` or
-  `GetByTestId`, since a name taken from `data-placeholder` goes once the
-  editor has content.
+  `FillAsync` work on it; an empty editor reads `""`. In observations, it is
+  named by its `aria-label`, `aria-placeholder`, or the `data-placeholder` its
+  editor paints. Strict `GetByRole()` queries ignore `aria-placeholder` and
+  `data-placeholder` (matching Playwright), so they read only `aria-label`,
+  `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
+  only with `role="textbox"` on it, as upstream's does; reach a bare host
+  with `GetByLabel` or `GetByTestId`, since a name taken from
+  `data-placeholder` goes once the editor has content.
 - `GetByDisplayValue` never matches a checkbox or radio.
 
 ### Actions
