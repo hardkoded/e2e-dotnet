@@ -41,6 +41,9 @@ public static partial class DeviceLinks
         return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
     }
 
+    /// <summary>The schemes a device refuses beside the ones every link refuses. Upstream's <c>DEVICE_REFUSED_SCHEMES</c>.</summary>
+    private static readonly HashSet<string> DeviceRefusedSchemes = ["intent:", "content:"];
+
     /// <summary>The C0 controls and the space, which a browser trims off both ends of a URL.</summary>
     private static readonly char[] EdgeCharacters = [.. Enumerable.Range(0, 0x21).Select(code => (char)code)];
 
@@ -192,6 +195,30 @@ public static partial class DeviceLinks
         }
 
         return url;
+    }
+
+    /// <summary>
+    /// The link <c>Screen.NavigateAsync</c> opens for <paramref name="input"/>: a link of any scheme but a refused one, as <see cref="LinkTarget"/>
+    /// parses it, or a path joined to <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c> without one). Upstream's <c>screenLink</c>.
+    /// </summary>
+    public static Uri ScreenLink(string input, string? linkBase)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var trimmed = input.Trim();
+        if (SchemePrefix().IsMatch(trimmed))
+        {
+            return LinkTarget(trimmed);
+        }
+
+        if (linkBase is null)
+        {
+            throw new ConfigurationException(
+                "APP_URL_REQUIRED",
+                "screen.navigate() needs app.linkBase to join a path to; the target declares none"
+            );
+        }
+
+        return LinkTarget(JoinLink(linkBase, trimmed));
     }
 
     /// <summary>
@@ -370,7 +397,7 @@ public static partial class DeviceLinks
 
     private static void DenyForbiddenScheme(string protocol)
     {
-        if (IsRefusedLinkScheme(protocol))
+        if (IsRefusedLinkScheme(protocol) || DeviceRefusedSchemes.Contains(protocol.ToLowerInvariant()))
         {
             throw new ConfigurationException("POLICY_DENIED", $"forbidden URL scheme: {protocol}");
         }

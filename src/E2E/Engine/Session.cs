@@ -1378,22 +1378,22 @@ public static class EngineSessionFactory
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
-            public Task OpenAsync(string url, OperationContext operation) =>
+            public Task OpenAsync(string url, OperationContext operation, object? options = null) =>
                 session.Call(
                     operation,
                     "navigation",
                     session.Live?.Navigate is { } navigate
-                        ? () => navigate(new EngineNavigateOptions(url), Of(operation))
+                        ? () => navigate(new EngineNavigateOptions(url, options), Of(operation))
                         : null
                 );
 
             // A device engine has no URL to open: its navigate opens a link.
-            public Task OpenLinkAsync(string url, OperationContext operation) =>
+            public Task OpenLinkAsync(string url, OperationContext operation, object? options = null) =>
                 session.Call(
                     operation,
                     "app links",
                     session.Live?.Navigate is { } navigate
-                        ? () => navigate(new EngineNavigateOptions(url), Of(operation))
+                        ? () => navigate(new EngineNavigateOptions(url, options), Of(operation))
                         : null
                 );
 

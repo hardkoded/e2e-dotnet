@@ -37,6 +37,7 @@ public static class EngineHandleBridge
         OperationContext Operation(EngineCall call) => EngineHandleBridge.Operation(call, runId, attemptId);
         var session = engine.Session;
         var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
+        var navigateWithOptions = session?.Navigate;
 
         // Upstream's launchesPinnedApp: a restart and no open. Its restart launches the app.
         var pinned = session is { Restart: not null, Open: null };
@@ -63,7 +64,15 @@ public static class EngineHandleBridge
             MeasureViewportIntersection = engine.ViewportIntersection is { } intersect
                 ? (node, call) => intersect(node, Operation(call))
                 : null,
-            Navigate = navigate is null ? null : (options, call) => navigate(options.Url, Operation(call)),
+            Navigate =
+                navigateWithOptions is not null ? (options, call) => navigateWithOptions(options, Operation(call))
+                : navigate is null ? null
+                : (options, call) =>
+                {
+                    // An engine without a navigate of its own takes no options beyond the timeout core strips.
+                    Internal.Options.RejectUnknownOptions("screen.navigate", options.Options);
+                    return navigate(options.Url, Operation(call));
+                },
             OpenApp = pinned && session?.Restart is { } openApp ? call => openApp(Operation(call)) : null,
             Back = session?.Back is { } back ? call => back(Operation(call)) : null,
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,

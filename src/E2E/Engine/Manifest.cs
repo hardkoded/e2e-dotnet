@@ -32,6 +32,14 @@ public sealed record EngineSessionSpec
     /// </summary>
     public Func<string, OperationContext, Task>? OpenLink { get; init; }
 
+    /// <summary>
+    /// Opens <see cref="EngineNavigateOptions.Url"/> as the test wrote it and takes the engine-specific
+    /// <see cref="EngineNavigateOptions.Options"/> of <c>Screen.NavigateAsync(url, options)</c>. When set it replaces <see cref="Open"/> and
+    /// <see cref="OpenLink"/> as the engine's navigate; without it, <c>Options</c> is refused with <c>INVALID_ARGUMENT</c>, since the
+    /// engine takes none. Upstream's <c>navigate</c> of the session handle.
+    /// </summary>
+    public Func<EngineNavigateOptions, OperationContext, Task>? Navigate { get; init; }
+
     public Func<OperationContext, Task>? Back { get; init; }
 
     public Func<ViewportSize, OperationContext, Task>? Resize { get; init; }

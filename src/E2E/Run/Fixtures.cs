@@ -167,7 +167,7 @@ public class App
     /// <summary>
     /// Opens the app: its base URL on the web, the pinned app on a device. A running app keeps its page. With
     /// <see cref="AppOpenOptions.Restart"/> it opens the app again, keeping cookies and storage. To open a path or URL, call
-    /// <see cref="Screen.NavigateAsync"/>. Upstream's <c>app.open</c>.
+    /// <see cref="Screen.NavigateAsync(string, CancellationToken)"/>. Upstream's <c>app.open</c>.
     /// Throws <c>APP_URL_REQUIRED</c> when the test declares no base URL, and <c>APP_UNREACHABLE</c>, naming the URL, when the network refused
     /// the navigation because nothing answers there (a refused connection, a name that does not resolve, an unreachable host, or a connection
     /// that timed out); any other failed navigation is <c>ENGINE_FAILURE</c>. On a device with no <c>app.bundleId</c>, throws
@@ -234,7 +234,12 @@ public class App
     /// calls before it looks at the screen. <see cref="NavigateAsync"/> opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
     /// without it) and a link on http(s) or the base's scheme; any other scheme is <c>POLICY_DENIED</c>. Upstream's <c>launchPinnedApp</c> in <c>run/fixtures.ts</c>.
     /// </summary>
-    private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken, string? screen = null)
+    private Task LaunchPinnedAppAsync(
+        string? url,
+        CancellationToken cancellationToken,
+        string? screen = null,
+        ActionOptions? options = null
+    )
     {
         return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
         {
@@ -249,12 +254,17 @@ public class App
                 context = context with { Screen = screen };
             }
 
+            if (options?.Timeout is { } timeout)
+            {
+                context = context with { Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout };
+            }
+
             if (url is not null)
             {
                 // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
                 // `POLICY_DENIED` for a refused scheme.
                 await _session
-                    .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)))
+                    .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)), EngineOptionsOf(options))
                     .ConfigureAwait(false);
                 return;
             }
@@ -265,21 +275,40 @@ public class App
 
     /// <summary>
     /// Opens <paramref name="url"/> as written on the screen <paramref name="screen"/> names (null for the active one), as the engine's navigate resolves it: the
-    /// <c>screen.navigate</c> step. Upstream's <c>navigate</c> of the app lifecycle (<c>run/app.ts</c>); <see cref="Screen.NavigateAsync"/> and
+    /// <c>screen.navigate</c> step. Upstream's <c>navigate</c> of the app lifecycle (<c>run/app.ts</c>); <see cref="Screen.NavigateAsync(string, CancellationToken)"/> and
     /// <c>context.NewScreenAsync(url)</c> call it.
     /// </summary>
-    internal Task NavigateAsync(string? screen, string url, CancellationToken cancellationToken)
+    internal Task NavigateAsync(
+        string? screen,
+        string url,
+        CancellationToken cancellationToken,
+        ActionOptions? options = null
+    )
     {
         ArgumentNullException.ThrowIfNull(url);
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, "screen.navigate option");
+        }
+
         if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
         {
-            return LaunchPinnedAppAsync(url, cancellationToken, screen);
+            return LaunchPinnedAppAsync(url, cancellationToken, screen, options);
         }
 
         return RunStepAsync("screen.navigate", Urls.NavigationLabel(url, LabelBase), () =>
-            RefuseWithoutNavigate() ?? OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true)
+            RefuseWithoutNavigate()
+            ?? OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true, options: options)
         );
     }
+
+    /// <summary>
+    /// The engine-specific part of <c>screen.navigate</c>'s <paramref name="options"/>: core strips <see cref="ActionOptions.Timeout"/>, so a
+    /// plain <see cref="ActionOptions"/> forwards nothing and a subclass (an engine's own options, such as the mobile engine's) forwards itself.
+    /// Upstream's destructuring of <c>timeout</c> out of the options in <c>navigate</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private static ActionOptions? EngineOptionsOf(ActionOptions? options) =>
+        options is not null ? Options.WithoutTimeout(options) : null;
 
     /// <summary>
     /// The refusal of <c>screen.navigate</c> on an engine that opens no URL or link (an Electron, desktop, or mobile target with no <c>app.linkBase</c>):
@@ -560,23 +589,25 @@ public class App
         string url,
         CancellationToken cancellationToken,
         string? screen = null,
-        bool failedOpen = false
+        bool failedOpen = false,
+        ActionOptions? options = null
     )
     {
         try
         {
+            var context = screen is null
+                ? Lifecycle(OperationContext.Test)
+                : Lifecycle(OperationContext.Test) with
+                {
+                    Screen = screen,
+                };
+            if (options?.Timeout is { } timeout)
+            {
+                context = context with { Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout };
+            }
+
             await _session
-                .App.OpenAsync(
-                    url,
-                    (
-                        screen is null
-                            ? Lifecycle(OperationContext.Test)
-                            : Lifecycle(OperationContext.Test) with
-                            {
-                                Screen = screen,
-                            }
-                    ).WithSignal(cancellationToken)
-                )
+                .App.OpenAsync(url, context.WithSignal(cancellationToken), EngineOptionsOf(options))
                 .ConfigureAwait(false);
         }
         catch (Exception cause) when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url))) is { } unreachable)

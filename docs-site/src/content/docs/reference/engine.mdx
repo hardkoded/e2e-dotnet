@@ -159,6 +159,7 @@ public enum OperationOrigin { Test, Agent }
 | `Resize` | `ResizeAsync` | The agent's `resize_viewport`. .NET-only name for the optional `session.resize`. |
 | `SwitchTab` | `SwitchTabAsync` | The agent's `switch_tab`. .NET-only name for the optional `session.switchTab`. Report the tabs with `Observation.Tabs`. |
 | `CloseTab` | `CloseTabAsync` | The agent's `close_tab`. .NET-only name for the optional `session.closeTab`. |
+| `Navigate` | `Screen.NavigateAsync(url, options)` | The engine's navigate, taking `EngineNavigateOptions(Url, Options)`. Core strips `Timeout` and forwards the engine-specific options object, such as the mobile engine's `MobileNavigateOptions { App }`, in `Options`; validate it there. Without `Navigate`, `Open` or `OpenLink` serves as the navigate and a call with options is `INVALID_ARGUMENT`. Upstream's `EngineNavigateOptions.options`. |
 | `OpenLink` | `OpenLinkAsync` | `Screen.NavigateAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
 
 #### Viewport intersection
