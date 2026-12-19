@@ -2337,6 +2337,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "The commit failure is the one to report, so a release failure after it is dropped")]
     private async ValueTask DisposeCoreAsync()
     {
         Exception? commitFailure = null;
