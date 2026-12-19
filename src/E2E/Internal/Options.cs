@@ -1,0 +1,46 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Reflection;
+
+namespace E2E.Internal;
+
+/// <summary>Upstream's <c>internal/options.ts</c>: the checks of an options object a call takes.</summary>
+internal static class Options
+{
+    /// <summary>
+    /// Refuses an options object that carries a member beyond the ones <paramref name="allowed"/> declares, as upstream's
+    /// <c>rejectUnknownOptions</c> refuses an unknown key. A typed options object has no unknown keys of its own, so a subclass of
+    /// <paramref name="allowed"/> is the "unknown key": an engine that takes options validates its own type, and one that takes none calls this.
+    /// Throws <c>INVALID_ARGUMENT</c> naming the first member the engine does not take. Null passes.
+    /// </summary>
+    /// <param name="api">The call the options belong to, as the message names it.</param>
+    /// <param name="options">The options object, or null.</param>
+    /// <param name="allowed">The options type the call takes; <see cref="ActionOptions"/> (the timeout core strips) by default.</param>
+    internal static void RejectUnknownOptions(string api, object? options, Type? allowed = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(api);
+        if (options is null)
+        {
+            return;
+        }
+
+        allowed ??= typeof(ActionOptions);
+        if (options.GetType() == allowed)
+        {
+            return;
+        }
+
+        var known = allowed
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name)
+            .ToHashSet();
+        var extra = options
+            .GetType()
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .FirstOrDefault(property => !known.Contains(property.Name));
+        var name = extra is null ? options.GetType().Name : char.ToLowerInvariant(extra.Name[0]) + extra.Name[1..];
+        throw new TestException("INVALID_ARGUMENT", $"{api}() has unknown option \"{name}\"");
+    }
+}

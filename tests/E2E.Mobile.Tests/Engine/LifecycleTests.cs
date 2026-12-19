@@ -304,6 +304,56 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
     }
 
+    // Partial: the port's navigate opens the link in the pinned app without first launching it fresh (upstream's two `apps.open` calls on the first link, and its `snapshot: false` argument).
+    [Fact]
+    public async Task Partial_Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
+    {
+        var h = Harness.Create();
+        var handle = await StartedWorker(h);
+        await StartAttempt(handle);
+        Task Navigate(string url, object? options = null) =>
+            handle.Session!.Navigate!(new EngineNavigateOptions(url, options), OperationContext.Test);
+
+        await Navigate("myapp://orders/42");
+        Assert.DoesNotContain("capture.snapshot", h.Fake.Methods());
+        JsonAssert.Args(
+            """{"platform":"ios","app":"Settings","url":"myapp://orders/42"}""",
+            h.Fake.LastArgs("apps.open")
+        );
+        await Navigate("https://example.com/verify");
+        Assert.Equal(2, Methods(h, "apps.open").Count);
+        foreach (
+            var refused in new[]
+            {
+                "file:///etc/passwd",
+                "intent://scan#Intent;end",
+                "content://contacts/people/1",
+                "javascript:alert(1)",
+            }
+        )
+        {
+            Assert.Equal(
+                "POLICY_DENIED",
+                (await Assert.ThrowsAsync<ConfigurationException>(() => Navigate(refused))).Code
+            );
+        }
+
+        Assert.Equal(
+            "APP_URL_REQUIRED",
+            (await Assert.ThrowsAsync<ConfigurationException>(() => Navigate("/orders/42"))).Code
+        );
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await Assert.ThrowsAsync<TestException>(() => Navigate("myapp://x", new BogusNavigateOptions()))).Code
+        );
+        await EndAttempt(handle);
+    }
+
+    private sealed class BogusNavigateOptions : ActionOptions
+    {
+        public bool Bogus { get; init; } = true;
+    }
+
     [Fact]
     public async Task Honours_an_explicit_session_and_device_and_does_not_open_anything_without_a_pinned_app()
     {

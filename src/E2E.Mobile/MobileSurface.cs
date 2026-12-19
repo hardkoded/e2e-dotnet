@@ -479,13 +479,29 @@ internal sealed partial class MobileSurface
     /// target's <c>app.linkBase</c> and checked by <see cref="DeviceLinks.NavigationLink"/>, opens in the pinned app as
     /// <see cref="OpenLinkAsync(Uri, string?, CancellationToken)"/> would. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
     /// </summary>
-    public async Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
+    public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
+        NavigateAsync(url, null, context with { Origin = OperationOrigin.Agent }, cancellationToken);
+
+    /// <summary>
+    /// <c>navigate</c> of the handle: an agent's link is locked to http(s) and <c>app.linkBase</c>'s scheme (<see cref="DeviceLinks.NavigationLink"/>), a
+    /// test's <c>Screen.NavigateAsync</c> takes a custom deep link too (<see cref="DeviceLinks.ScreenLink"/>), into <paramref name="app"/> (the <c>app</c>
+    /// of <see cref="MobileNavigateOptions"/>) or the pinned app. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
+    /// </summary>
+    public async Task NavigateAsync(
+        string url,
+        string? app,
+        OperationContext context,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(context);
-        var target = DeviceLinks.NavigationLink(url, _app.LinkBase);
+        var target =
+            context.Origin == OperationOrigin.Agent
+                ? DeviceLinks.NavigationLink(url, _app.LinkBase)
+                : DeviceLinks.ScreenLink(url, _app.LinkBase);
         await OpenLinkAsync(
                 target,
-                null,
+                app,
                 cancellationToken,
                 InputBudget("open link", context.Timeout ?? ActionTimeout, cancellationToken, context.TimeoutSignal)
             )

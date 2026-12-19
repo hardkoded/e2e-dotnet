@@ -132,11 +132,22 @@ public class Screen
     /// </summary>
     /// <param name="url">The path or URL to open.</param>
     /// <param name="cancellationToken">Cancels the navigation.</param>
-    public Task NavigateAsync(string url, CancellationToken cancellationToken = default)
+    public Task NavigateAsync(string url, CancellationToken cancellationToken = default) =>
+        NavigateAsync(url, null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="NavigateAsync(string, CancellationToken)"/> with <paramref name="options"/>: <see cref="ActionOptions.Timeout"/> bounds the
+    /// call, and any member of an engine's own options type (such as the mobile engine's <c>app</c>) goes to the engine, which refuses
+    /// one it does not take with <c>INVALID_ARGUMENT</c>. Upstream's <c>screen.navigate(url, options)</c>.
+    /// </summary>
+    /// <param name="url">The path or URL to open.</param>
+    /// <param name="options">The options of the call, or null.</param>
+    /// <param name="cancellationToken">Cancels the navigation.</param>
+    public Task NavigateAsync(string url, ActionOptions? options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(url);
         var lifecycle = LifecycleOf("screen.navigate");
-        return lifecycle.NavigateAsync(lifecycle.PinnedScreen, url, cancellationToken);
+        return lifecycle.NavigateAsync(lifecycle.PinnedScreen, url, cancellationToken, options);
     }
 
     /// <summary>The attempt's locator engine, which the screen and every locator of it share (upstream's <c>engine</c>).</summary>
