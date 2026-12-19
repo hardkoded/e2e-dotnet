@@ -385,7 +385,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         {
             context.Execution.OverrideResult(TestState.Failed, $"{appError.Code}: {appError.Message}");
         }
-        else if (completed is not null && context.Execution.Result?.State != TestState.Failed)
+        else if (completed is not null && context.Execution.Result?.State is null or TestState.Passed)
         {
             context.Execution.OverrideResult(
                 TestState.Failed,

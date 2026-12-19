@@ -258,6 +258,10 @@ public abstract class E2EFixture
     /// Checks the session's <c>failOnAppError</c> once it started, and favours the refusal by disposing the session first: an adapter's setup hook
     /// fails the test, and a test that never ran its teardown must not leak the session.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The refusal is the failure to report, so a failure while disposing the refused session is dropped"
+    )]
     internal async Task RequireAppErrorsForSessionAsync()
     {
         try
@@ -268,7 +272,13 @@ public abstract class E2EFixture
         {
             if (TakeSession() is { } refused)
             {
-                await refused.DisposeAsync().ConfigureAwait(false);
+                try
+                {
+                    await refused.DisposeAsync().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The refusal is the failure to report; a shutdown failure must not replace it.
+                catch (Exception) { }
+#pragma warning restore CA1031
             }
 
             throw;

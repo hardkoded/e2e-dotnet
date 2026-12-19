@@ -38,7 +38,7 @@ internal sealed class AppLogStore
 
     // How many errors nothing caught arrived, the ones the cap dropped among them.
     private int _uncaughtCount;
-    private readonly List<AppError> _firstUncaught = [];
+    private readonly List<Kept<AppError>> _firstUncaught = [];
     private readonly Kind<LogEntry> _logs;
     private readonly Kind<AppError> _errors;
 
@@ -191,13 +191,14 @@ internal sealed class AppLogStore
             }
 
             _last++;
+            var kept = new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen, cut);
             _uncaughtCount++;
             if (_firstUncaught.Count < FirstUncaught)
             {
-                _firstUncaught.Add(error);
+                _firstUncaught.Add(kept);
             }
 
-            Keep(_errors, _uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen, cut));
+            Keep(_errors, _uncaught, kept);
         }
 
         Deliver();
@@ -256,6 +257,8 @@ internal sealed class AppLogStore
             _errorsAndWarnings.Clear();
             _infoAndDebug.Clear();
             _uncaught.Clear();
+            _uncaughtCount = 0;
+            _firstUncaught.Clear();
             _last = 0;
             _ended = false;
         }
@@ -271,17 +274,7 @@ internal sealed class AppLogStore
         Secrecy.RegisterProviderKeys();
         lock (_gate)
         {
-            return (_uncaughtCount, [.. _firstUncaught.Select(error => AppLogRoute.RedactErrorParts(error, _redact))]);
-        }
-    }
-
-    /// <summary>Forgets the uncaught errors counted so far, for a serial group member that checks its own (upstream's per-member store).</summary>
-    internal void ResetUncaught()
-    {
-        lock (_gate)
-        {
-            _uncaughtCount = 0;
-            _firstUncaught.Clear();
+            return (_uncaughtCount, [.. _firstUncaught.Select(kept => _errors.Redact(kept.Value, kept.Cut))]);
         }
     }
 

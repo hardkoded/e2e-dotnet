@@ -1925,6 +1925,13 @@ internal static partial class Runner
                 // Read once every hook and teardown settled, so an error the app threw during an `afterEach` counts too. The failure that came first, a
                 // skip, or an interrupt stays the verdict. The clients the test launched and left open close first, so an error one reports while it
                 // closes counts as it would have had the test disposed of it.
+                // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
+                // It is read first, so the app error cannot take the verdict from the line that started it.
+                if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
+                {
+                    error ??= notAwaited;
+                }
+
                 if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
                 {
                     await session.CloseGuestsAsync().ConfigureAwait(false);
@@ -1934,12 +1941,6 @@ internal static partial class Runner
                         error = appErrors;
                         session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
                     }
-                }
-
-                // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
-                if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
-                {
-                    error ??= notAwaited;
                 }
 
                 // A setup test that passed saves the sessions it staged, after its hooks and its soft failures (upstream's `finishSetup`); a failed one saves nothing.
