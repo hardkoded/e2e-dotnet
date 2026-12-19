@@ -80,7 +80,7 @@ var response = await Request.GetAsync(
     "/api/orders",
     new APIRequestOptions
     {
-        Headers = new Dictionary<string, RequestHeaderValue?> { ["cookie"] = cookie },
+        Headers = new Dictionary<string, RequestHeaderValue> { ["cookie"] = cookie },
     }
 );
 Expect.That(response).ToBeOK();

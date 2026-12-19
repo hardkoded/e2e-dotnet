@@ -1,6 +1,6 @@
 ---
 title: "RequestHeaderValue"
-description: "One request header value (upstream's RequestHeaderValue, core/types.ts). Values become strings, as Fetch converts them; null as a value sends null and the de..."
+description: "One request header value (upstream's RequestHeaderValue, core/types.ts). Values become strings at runtime, as Fetch converts them, including null and the def..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,9 @@ public readonly record struct RequestHeaderValue : IEquatable<RequestHeaderValue
 ```
 
 
-One request header value (upstream's `RequestHeaderValue`, `core/types.ts`). Values become strings, as Fetch converts them;
-null as a value sends `null` and the default value (`default(RequestHeaderValue)`) sends `undefined`.
+One request header value (upstream's `RequestHeaderValue`, `core/types.ts`). Values become strings at runtime, as Fetch converts
+them, including null and the default value (`default(RequestHeaderValue)`), which send `null` and `undefined`.
+A header value is not nullable: null does not compile.
 
 **Implements:** [IEquatable&lt;RequestHeaderValue&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
@@ -60,7 +61,7 @@ public override string ToString()
 ```
 
 
-The text sent, or `undefined` for the default value.
+The text sent: `null` for a null string, or `undefined` for the default value.
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

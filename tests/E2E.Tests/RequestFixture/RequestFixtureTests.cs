@@ -80,7 +80,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Json = new Dictionary<string, object?> { ["sku"] = "A1" },
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["authorization"] = "Bearer t" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["authorization"] = "Bearer t" },
                     }
                 );
                 Expect.That(created.Status).ToBe(201);
@@ -121,7 +121,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Body = new StringContent("{\"raw\":1}"),
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["cookie"] = "session=abc",
                             ["connection"] = "Close",
@@ -137,7 +137,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/echo",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["accept-encoding"] = "gzip" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["accept-encoding"] = "gzip" },
                     }
                 );
                 var encodingJson = JsonNode.Parse(await encodingOnly.TextAsync())!;
@@ -147,7 +147,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/echo",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["range"] = "bytes=0-9" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["range"] = "bytes=0-9" },
                     }
                 );
                 Expect
@@ -310,7 +310,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             {
                 var request = session.Request;
                 async Task<string[]> ValuesOf(
-                    IEnumerable<KeyValuePair<string, RequestHeaderValue?>> headers,
+                    IEnumerable<KeyValuePair<string, RequestHeaderValue>> headers,
                     string name
                 )
                 {
@@ -332,7 +332,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect
                     .That(
                         await ValuesOf(
-                            new Dictionary<string, RequestHeaderValue?> { ["X-Tag"] = "a", ["x-tag"] = "b" },
+                            new Dictionary<string, RequestHeaderValue> { ["X-Tag"] = "a", ["x-tag"] = "b" },
                             "x-tag"
                         )
                     )
@@ -340,7 +340,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect
                     .That(
                         await ValuesOf(
-                            new Dictionary<string, RequestHeaderValue?>
+                            new Dictionary<string, RequestHeaderValue>
                             {
                                 ["accept"] = "text/a",
                                 ["Accept"] = "text/b",
@@ -353,12 +353,12 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect
                     .That(
                         await ValuesOf(
-                            new Dictionary<string, RequestHeaderValue?> { ["cookie"] = "a=1", ["Cookie"] = "b=2" },
+                            new Dictionary<string, RequestHeaderValue> { ["cookie"] = "a=1", ["Cookie"] = "b=2" },
                             "cookie"
                         )
                     )
                     .ToEqual(new[] { "a=1; b=2" });
-                var entries = new List<KeyValuePair<string, RequestHeaderValue?>>
+                var entries = new List<KeyValuePair<string, RequestHeaderValue>>
                 {
                     new("X-Tag", "a"),
                     new("x-tag", "b"),
@@ -369,19 +369,19 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect.That(await ValuesOf(entries, "x-tag")).ToEqual(new[] { "a, b" });
                 Expect.That(await ValuesOf(entries, "cookie")).ToEqual(new[] { "a=1; b=2" });
                 Expect.That(await ValuesOf(entries, "authorization")).ToEqual(new[] { "Bearer t" });
-                var built = new List<KeyValuePair<string, RequestHeaderValue?>>
+                var built = new List<KeyValuePair<string, RequestHeaderValue>>
                 {
                     new("accept", "text/a"),
                     new("Accept", "text/b"),
                 };
                 Expect.That(await ValuesOf(built, "accept")).ToEqual(new[] { "text/a, text/b" });
                 Expect
-                    .That(await ValuesOf(new List<KeyValuePair<string, RequestHeaderValue?>>(), "x-tag"))
+                    .That(await ValuesOf(new List<KeyValuePair<string, RequestHeaderValue>>(), "x-tag"))
                     .ToEqual(Array.Empty<string>());
                 Expect
                     .That(
                         await ValuesOf(
-                            new List<KeyValuePair<string, RequestHeaderValue?>> { new("connection", "Close") },
+                            new List<KeyValuePair<string, RequestHeaderValue>> { new("connection", "Close") },
                             "connection"
                         )
                     )
@@ -502,7 +502,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 var request = session.Request;
                 async Task<JsonObject> Sent(
                     HttpContent body,
-                    IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? headers = null
+                    IEnumerable<KeyValuePair<string, RequestHeaderValue>>? headers = null
                 )
                 {
                     var response = await request.PostAsync(
@@ -524,7 +524,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect.That(TextOf(form)).ToBe("a=1+2&b=%C5%BC");
                 var customForm = await Sent(
                     new FormUrlEncodedContent(new Dictionary<string, string> { ["a"] = "1" }),
-                    new Dictionary<string, RequestHeaderValue?> { ["Content-Type"] = "application/x-custom" }
+                    new Dictionary<string, RequestHeaderValue> { ["Content-Type"] = "application/x-custom" }
                 );
                 Expect.That(customForm["contentType"]!.GetValue<string>()).ToBe("application/x-custom");
 
@@ -566,7 +566,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                         (
                             await Sent(
                                 Blob(new byte[] { 1 }, null),
-                                new Dictionary<string, RequestHeaderValue?>
+                                new Dictionary<string, RequestHeaderValue>
                                 {
                                     ["content-type"] = "application/octet-stream",
                                 }
@@ -683,7 +683,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-options",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["content-length"] = "1" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["content-length"] = "1" },
                     }
                 )
             ),
@@ -692,7 +692,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-options",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["Host"] = "tenant-a.example.test" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["Host"] = "tenant-a.example.test" },
                     }
                 )
             ),
@@ -701,7 +701,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-options",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["Sec-Fetch-Mode"] = "navigate" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["Sec-Fetch-Mode"] = "navigate" },
                     }
                 )
             ),
@@ -710,7 +710,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Body = new StringContent("a"),
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["Transfer-Encoding"] = "chunked" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["Transfer-Encoding"] = "chunked" },
                     }
                 )),
             new InMemoryTest("a connection header fetch would replace", session =>
@@ -718,7 +718,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-options",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["connection"] = "upgrade" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["connection"] = "upgrade" },
                     }
                 )
             ),
@@ -727,14 +727,14 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Body = new StringContent("a"),
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["Expect"] = "100-continue" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["Expect"] = "100-continue" },
                     }
                 )),
             new InMemoryTest("accept-encoding with range", session => session.Request.GetAsync(
                     "/api/refused-options",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["Range"] = "bytes=0-9",
                             ["Accept-Encoding"] = "gzip, identity;q=0",
@@ -764,7 +764,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/ok",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["authorization"] = $"Bearer {placeholder}\nx: y",
                         },
@@ -791,7 +791,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/ok",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?> { ["x-trace"] = "a\u0001b" },
+                        Headers = new Dictionary<string, RequestHeaderValue> { ["x-trace"] = "a\u0001b" },
                     }
                 )
             ),
@@ -1034,7 +1034,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             new InMemoryTest("a hole in the header entries", session =>
                 session.Request.GetAsync(
                     "/api/refused-shapes",
-                    new APIRequestOptions { Headers = new List<KeyValuePair<string, RequestHeaderValue?>> { default } }
+                    new APIRequestOptions { Headers = new List<KeyValuePair<string, RequestHeaderValue>> { default } }
                 )
             ),
             new InMemoryTest("a header fetch sets itself, as an entry", session =>
@@ -1042,7 +1042,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new List<KeyValuePair<string, RequestHeaderValue?>>
+                        Headers = new List<KeyValuePair<string, RequestHeaderValue>>
                         {
                             new("Host", "tenant-a.example.test"),
                         },
@@ -1054,7 +1054,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Body = new StringContent("a"),
-                        Headers = new List<KeyValuePair<string, RequestHeaderValue?>>
+                        Headers = new List<KeyValuePair<string, RequestHeaderValue>>
                         {
                             new("transfer-encoding", "chunked"),
                         },
@@ -1064,7 +1064,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["X-Trace"] = "a",
                             ["x-trace"] = $"{placeholder}\nx: y",
@@ -1075,7 +1075,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["Connection"] = "close",
                             ["connection"] = "keep-alive",
@@ -1086,7 +1086,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new List<KeyValuePair<string, RequestHeaderValue?>>
+                        Headers = new List<KeyValuePair<string, RequestHeaderValue>>
                         {
                             new("Connection", "close"),
                             new("connection", "keep-alive"),
@@ -1097,7 +1097,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new List<KeyValuePair<string, RequestHeaderValue?>>
+                        Headers = new List<KeyValuePair<string, RequestHeaderValue>>
                         {
                             new("Range", "bytes=0-9"),
                             new("Accept-Encoding", "gzip"),
@@ -1109,7 +1109,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     "/api/refused-shapes",
                     new APIRequestOptions
                     {
-                        Headers = new List<KeyValuePair<string, RequestHeaderValue?>>
+                        Headers = new List<KeyValuePair<string, RequestHeaderValue>>
                         {
                             new("authorization", $"Bearer {placeholder}\nx: y"),
                         },
@@ -1121,7 +1121,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     new APIRequestOptions
                     {
                         Body = new MultipartFormDataContent(),
-                        Headers = new Dictionary<string, RequestHeaderValue?>
+                        Headers = new Dictionary<string, RequestHeaderValue>
                         {
                             ["Content-Type"] = "multipart/form-data",
                         },
@@ -1269,9 +1269,9 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         Expect.That(outcome.Document!.ToJsonString()).Not.ToContain("request-sink-secret");
     }
 
-    private static IEnumerable<KeyValuePair<string, RequestHeaderValue?>> ThrowingHeaders(string placeholder)
+    private static IEnumerable<KeyValuePair<string, RequestHeaderValue>> ThrowingHeaders(string placeholder)
     {
-        yield return new KeyValuePair<string, RequestHeaderValue?>("x-n", 1);
+        yield return new KeyValuePair<string, RequestHeaderValue>("x-n", 1);
         throw new InvalidOperationException(placeholder);
     }
 
@@ -1615,7 +1615,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         var outcome = await RunAsync(ApiConfig(), new InMemoryTest("header inputs", async session =>
             {
                 var request = session.Request;
-                async Task<string[]> Sent(IEnumerable<KeyValuePair<string, RequestHeaderValue?>> headers)
+                async Task<string[]> Sent(IEnumerable<KeyValuePair<string, RequestHeaderValue>> headers)
                 {
                     var response = await request.FetchAsync(
                         "/api/raw",
@@ -1638,22 +1638,26 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 }
 
                 Expect
-                    .That(await Sent(new Dictionary<string, RequestHeaderValue?> { ["x-n"] = "m" }))
+                    .That(await Sent(new Dictionary<string, RequestHeaderValue> { ["x-n"] = "m" }))
                     .ToEqual(new[] { "m" });
                 Expect
-                    .That(await Sent(new Dictionary<string, RequestHeaderValue?> { ["x-n"] = 1 }))
+                    .That(await Sent(new Dictionary<string, RequestHeaderValue> { ["x-n"] = 1 }))
                     .ToEqual(new[] { "1" });
                 Expect
                     .That(
                         await Sent(
-                            new List<KeyValuePair<string, RequestHeaderValue?>> { new("x-n", new RequestHeaderValue()) }
+                            new List<KeyValuePair<string, RequestHeaderValue>> { new("x-n", new RequestHeaderValue()) }
                         )
                     )
                     .ToEqual(new[] { "undefined" });
                 Expect
                     .That(
                         await Sent(
-                            new List<KeyValuePair<string, RequestHeaderValue?>> { new("x-n", false), new("X-N", null) }
+                            new List<KeyValuePair<string, RequestHeaderValue>>
+                            {
+                                new("x-n", false),
+                                new("X-N", new RequestHeaderValue(null!)),
+                            }
                         )
                     )
                     .ToEqual(new[] { "false, null" });

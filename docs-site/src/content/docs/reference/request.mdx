@@ -62,7 +62,7 @@ A `GET` or `HEAD` request takes no body.
 
 | Option | Type | Default |
 | --- | --- | --- |
-| `Headers` | `IEnumerable<KeyValuePair<string, RequestHeaderValue?>>` | - |
+| `Headers` | `IEnumerable<KeyValuePair<string, RequestHeaderValue>>` | - |
 | `Params` | `IEnumerable<KeyValuePair<string, RequestParamValue>>` | - |
 | `Query` | `string` | - |
 | `Json` | `object?` | - |
@@ -71,7 +71,7 @@ A `GET` or `HEAD` request takes no body.
 | `Redirect` | `RequestRedirect` | `Follow` |
 | `Method` | `string` | `"GET"` (on `APIRequestFetchOptions` only) |
 
-- `Headers` takes a dictionary or an ordered list of pairs, such as an array of headers with a repeated name. Values become strings through `RequestHeaderValue`: strings, integers, booleans, `null` (sends `null`), and `default(RequestHeaderValue)` (sends `undefined`). Omit a key to leave it out. A `Secret` cannot be a header value: the typed API refuses it at compile time. Header names are case-insensitive. `request` joins repeated values in order, just like `fetch`. For example, `{ "X-Tag": "a", "x-tag": "b" }` sends `X-Tag: a, b`. Cookies use `; ` instead of `, `.
+- `Headers` takes a dictionary or an ordered list of pairs, such as an array of headers with a repeated name. Values become strings through `RequestHeaderValue`: strings, integers, booleans, and `default(RequestHeaderValue)` (sends `undefined`). `null` is not a header value and does not compile; at runtime a null string or the default still becomes the text `null` or `undefined`. Omit a key to leave it out. A `Secret` cannot be a header value: the typed API refuses it at compile time. Header names are case-insensitive. `request` joins repeated values in order, just like `fetch`. For example, `{ "X-Tag": "a", "x-tag": "b" }` sends `X-Tag: a, b`. Cookies use `; ` instead of `, `.
 - `Params` adds query parameters after the query the URL already has. That query is not encoded again. It takes names mapped to string, finite number, or boolean values (`RequestParamValue`), and an ordered list of pairs when a name repeats. `Query` takes a query string such as `"page=2&q=shoes"`, whose one leading `?` is dropped. Tabs and line breaks alone add no separator. `Params` encodes its values and adds `Query` as text: `%20` and `+` stay as they are. A space, a `#`, or a non-ASCII character is still percent-encoded. Give one of `Params` and `Query`, not both.
 - `Json` is sent as JSON, with `content-type: application/json` unless `Headers` sets a content type. It takes JSON-safe values only: plain objects, arrays, strings, finite numbers, booleans, and `null`. A `Date` and a `secrets.get()` handle are refused (`POLICY_DENIED`). In C#, a `null` value of `Json` means no JSON body; send the text `null` as a `StringContent` when the API needs it.
 - `Body` is sent as is. Pass `Json` or `Body`, not both. Its content type sets the request's, unless `Headers` sets one:
@@ -167,7 +167,7 @@ public enum RequestRedirect { Follow, Manual, Error }
 
 public record APIRequestOptions
 {
-    public IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? Headers { get; init; }
+    public IEnumerable<KeyValuePair<string, RequestHeaderValue>>? Headers { get; init; }
     public IEnumerable<KeyValuePair<string, RequestParamValue>>? Params { get; init; }
     public string? Query { get; init; }
     public object? Json { get; init; }
