@@ -166,6 +166,11 @@ internal sealed partial class MobileSurface
 
         foreach (var recording in mine)
         {
+            if (recording is LeaseRecording lease)
+            {
+                lease.Discarded = true;
+            }
+
             TryDelete(recording.Dir, recursive: true);
         }
 
@@ -199,6 +204,9 @@ internal sealed partial class MobileSurface
 
         /// <summary>The stop in flight, shared: a retry while a stop that ran out of budget is still running waits for it instead of stopping twice.</summary>
         public Task<VideoSegment?>? Stopping { get; set; }
+
+        /// <summary>Set once its handle closed and removed the directory: a later stop writes it again, so removes it once settled (upstream's <c>discarded</c>).</summary>
+        public volatile bool Discarded;
     }
 
     /// <summary>What a worker records its device through when its provider records: the provider, and the lease the slot rides.</summary>
@@ -505,18 +513,28 @@ internal sealed partial class MobileSurface
                 return null;
             }
 
-            return await ProviderRecordings
-                .StopProviderRecordingAsync(
-                    new ConfirmedRecording(recording, () => ClearRecording(worker, video)),
-                    new ProviderRecordingTarget
-                    {
-                        Dir = video.Dir,
-                        Provider = $"device provider \"{video.Recorder.Provider.Name}\"",
-                        LeaseId = video.Recorder.Lease.Id,
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            try
+            {
+                return await ProviderRecordings
+                    .StopProviderRecordingAsync(
+                        new ConfirmedRecording(recording, () => ClearRecording(worker, video)),
+                        new ProviderRecordingTarget
+                        {
+                            Dir = video.Dir,
+                            Provider = $"device provider \"{video.Recorder.Provider.Name}\"",
+                            LeaseId = video.Recorder.Lease.Id,
+                        },
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                if (video.Discarded)
+                {
+                    TryDelete(video.Dir, recursive: true);
+                }
+            }
         }
     }
 
