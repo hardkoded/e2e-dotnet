@@ -31,13 +31,13 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 ## Constructors
 
 <a id="E2E_Engine_AppLogEntry__ctor_"></a>
-<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_E2E_LogLocation_E2E_Engine_ErrorParts_System_Boolean_"></a>
+<a id="E2E_Engine_AppLogEntry__ctor_E2E_AppLogSource_E2E_AppLogLevel_System_String_E2E_Engine_AppLogRequest_E2E_LogLocation_E2E_Engine_ErrorParts_System_String_System_Boolean_System_Boolean_"></a>
 
-### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?, LogLocation?, ErrorParts?, bool)
+### AppLogEntry(AppLogSource, AppLogLevel, string, AppLogRequest?, LogLocation?, ErrorParts?, string?, bool, bool)
 
 
 ```csharp
-public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null, LogLocation? Location = null, ErrorParts? Error = null, bool TraceOnly = false)
+public AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null, LogLocation? Location = null, ErrorParts? Error = null, string? ScreenId = null, bool FirstScreen = false, bool TraceOnly = false)
 ```
 
 
@@ -54,6 +54,8 @@ One line of what the app did on its own, as an engine reports it to [AppLog](/ap
 | `Request` | [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | The request a [Network](/api/E2E/AppLogSource/#E2E_AppLogSource_Network) line is about, when the engine knows it; `launch`'s `OnEvent` hears it as a [SessionEvent.Network](/api/E2E/SessionEvent.Network/). |
 | `Location` | [LogLocation](/api/E2E/LogLocation/) | Where in the app's code a [Console](/api/E2E/AppLogSource/#E2E_AppLogSource_Console) entry came from. |
 | `Error` | [ErrorParts](/api/E2E.Engine/ErrorParts/) | The parts of an [Error](/api/E2E/AppLogSource/#E2E_AppLogSource_Error) entry, which [Errors](/api/E2E/App/#E2E_App_Errors) returns. |
+| `ScreenId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The id of the screen it came from, for a window screen's `Logs` and `Errors`; without it, the app's views hold it alone. |
+| `FirstScreen` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | It came from the screen [FirstScreen](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_FirstScreen) names, for the test's own `screen`; set beside `ScreenId`. Provisional: it may change in a later release. |
 | `TraceOnly` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | For the trace page alone: [Logs](/api/E2E/App/#E2E_App_Logs) and [Errors](/api/E2E/App/#E2E_App_Errors) never hold it. |
 
 ## Properties
@@ -72,6 +74,21 @@ public ErrorParts? Error { get; init; }
 The parts of an [Error](/api/E2E/AppLogSource/#E2E_AppLogSource_Error) entry, which [Errors](/api/E2E/App/#E2E_App_Errors) returns.
 
 **Value:** [ErrorParts](/api/E2E.Engine/ErrorParts/)
+
+<a id="E2E_Engine_AppLogEntry_FirstScreen_"></a>
+<a id="E2E_Engine_AppLogEntry_FirstScreen"></a>
+
+### FirstScreen
+
+
+```csharp
+public bool FirstScreen { get; init; }
+```
+
+
+It came from the screen [FirstScreen](/api/E2E.Engine/OperationContext/#E2E_Engine_OperationContext_FirstScreen) names, for the test's own `screen`; set beside `ScreenId`. Provisional: it may change in a later release.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_AppLogEntry_Level_"></a>
 <a id="E2E_Engine_AppLogEntry_Level"></a>
@@ -117,6 +134,21 @@ public AppLogRequest? Request { get; init; }
 The request a [Network](/api/E2E/AppLogSource/#E2E_AppLogSource_Network) line is about, when the engine knows it; `launch`'s `OnEvent` hears it as a [SessionEvent.Network](/api/E2E/SessionEvent.Network/).
 
 **Value:** [AppLogRequest](/api/E2E.Engine/AppLogRequest/)
+
+<a id="E2E_Engine_AppLogEntry_ScreenId_"></a>
+<a id="E2E_Engine_AppLogEntry_ScreenId"></a>
+
+### ScreenId
+
+
+```csharp
+public string? ScreenId { get; init; }
+```
+
+
+The id of the screen it came from, for a window screen's `Logs` and `Errors`; without it, the app's views hold it alone.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Engine_AppLogEntry_Source_"></a>
 <a id="E2E_Engine_AppLogEntry_Source"></a>

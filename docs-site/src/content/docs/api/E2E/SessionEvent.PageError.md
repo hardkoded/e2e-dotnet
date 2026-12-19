@@ -1,6 +1,6 @@
 ---
 title: "SessionEvent.PageError"
-description: "An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, traceOnly? }."
+description: "An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record SessionEvent.PageError : SessionEvent, IEquatable<SessionEv
 ```
 
 
-An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error?, traceOnly? }`.
+An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [SessionEvent](/api/E2E/SessionEvent/)
 
@@ -30,17 +30,17 @@ An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error
 ## Constructors
 
 <a id="E2E_SessionEvent_PageError__ctor_"></a>
-<a id="E2E_SessionEvent_PageError__ctor_System_String_E2E_Engine_ErrorParts_System_Boolean_"></a>
+<a id="E2E_SessionEvent_PageError__ctor_System_String_E2E_Engine_ErrorParts_System_String_System_Boolean_System_Boolean_"></a>
 
-### PageError(string, ErrorParts?, bool)
+### PageError(string, ErrorParts?, string?, bool, bool)
 
 
 ```csharp
-public PageError(string Text, ErrorParts? Error = null, bool TraceOnly = false)
+public PageError(string Text, ErrorParts? Error = null, string? ScreenId = null, bool FirstScreen = false, bool TraceOnly = false)
 ```
 
 
-An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error?, traceOnly? }`.
+An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }`.
 
 **Parameters**
 
@@ -48,6 +48,8 @@ An error nothing in the app caught. Upstream's `{ type: 'pageError', text, error
 | --- | --- | --- |
 | `Text` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The error, with the host's secrets redacted. |
 | `Error` | [ErrorParts](/api/E2E.Engine/ErrorParts/) | The error's parts, with the host's secrets redacted. |
+| `ScreenId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | See [ScreenId](/api/E2E/SessionEvent.Console/#E2E_SessionEvent_Console_ScreenId). |
+| `FirstScreen` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | See [FirstScreen](/api/E2E/SessionEvent.Console/#E2E_SessionEvent_Console_FirstScreen). |
 | `TraceOnly` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether it is for the trace page alone, which [Errors](/api/E2E/App/#E2E_App_Errors) never holds. |
 
 ## Properties
@@ -66,6 +68,36 @@ public ErrorParts? Error { get; init; }
 The error's parts, with the host's secrets redacted.
 
 **Value:** [ErrorParts](/api/E2E.Engine/ErrorParts/)
+
+<a id="E2E_SessionEvent_PageError_FirstScreen_"></a>
+<a id="E2E_SessionEvent_PageError_FirstScreen"></a>
+
+### FirstScreen
+
+
+```csharp
+public bool FirstScreen { get; init; }
+```
+
+
+See [FirstScreen](/api/E2E/SessionEvent.Console/#E2E_SessionEvent_Console_FirstScreen).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_SessionEvent_PageError_ScreenId_"></a>
+<a id="E2E_SessionEvent_PageError_ScreenId"></a>
+
+### ScreenId
+
+
+```csharp
+public string? ScreenId { get; init; }
+```
+
+
+See [ScreenId](/api/E2E/SessionEvent.Console/#E2E_SessionEvent_Console_ScreenId).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_SessionEvent_PageError_Text_"></a>
 <a id="E2E_SessionEvent_PageError_Text"></a>

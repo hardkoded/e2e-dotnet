@@ -99,7 +99,9 @@ public class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
-        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(steps, session);
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+            new LogViewParts("app", null, steps, session)
+        );
     }
 
     /// <summary>
@@ -132,8 +134,8 @@ public class App
     public T Members<T>()
         where T : class => (EngineMembers ?? E2E.EngineMembers.None("the app")).Get<T>("app.Members");
 
-    /// <summary>Copies an app, which <see cref="WebApp"/> extends (upstream's <c>WebApp extends App</c>).</summary>
-    private protected App(App other)
+    /// <summary>Copies an app onto one screen (<see cref="OnScreen"/>).</summary>
+    private App(App other)
     {
         _session = other._session;
         _baseUrl = other._baseUrl;

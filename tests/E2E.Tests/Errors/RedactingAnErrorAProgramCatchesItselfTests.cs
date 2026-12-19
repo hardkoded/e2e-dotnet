@@ -6,8 +6,9 @@ namespace E2E.Tests.Errors;
 
 /// <summary>
 /// Upstream's <c>describe('redacting an error a program catches itself')</c> (<c>tests/unit/errors.test.ts</c>). Not ported: 'drops details of a
-/// shape it cannot read, which it cannot redact either' (the type forbids a shape it does not know, and an error with no details has none to
-/// drop). Partial: the port's serialized error keeps no stack, so the third <c>it</c> checks the message and the details.
+/// shape it cannot read, which it cannot redact either' (the type forbids a shape it does not know). Partial: the port's serialized error keeps no
+/// stack, so the third <c>it</c> checks the message and the details, and the stackless <c>it</c> checks that a copy carries no stack at all, since a
+/// .NET exception has none until it is thrown.
 /// </summary>
 public sealed class RedactingAnErrorAProgramCatchesItselfTests
 {
@@ -34,7 +35,41 @@ public sealed class RedactingAnErrorAProgramCatchesItselfTests
                 Name = "<secret:pw>",
                 Matches = 0,
             },
-            ErrorSerializer.RedactErrorDetails(error.Details, Redact)
+            OpeningRedaction.RedactedCopy(error, Redact).Details
+        );
+    }
+
+    [Theory]
+    [InlineData("an agent error")]
+    [InlineData("a configuration error")]
+    [InlineData("an infrastructure error")]
+    [InlineData("a test error")]
+    [InlineData("an engine error")]
+    public void Never_hands_back_a_stack_the_redactor_has_not_seen_when_the_error_has_none(string kind)
+    {
+        Exception stackless = kind switch
+        {
+            "an agent error" => new AgentException("ACTION_FAILED", "the step failed", false),
+            "a configuration error" => new ConfigurationException("INVALID_CONFIG", "no such target"),
+            "an infrastructure error" => new EngineException("ENGINE_FAILURE", "the driver went away", false),
+            "a test error" => new TestException("ERROR", "nothing matched"),
+            _ => new EngineException("ENGINE_FAILURE", "the driver went away", false),
+        };
+
+        // Any stack captured during the copy has a frame in this file.
+        var copy = OpeningRedaction.RedactedCopy(stackless, text =>
+            text.Replace(
+                typeof(RedactingAnErrorAProgramCatchesItselfTests).Assembly.Location,
+                "<secret:workspace>",
+                StringComparison.Ordinal
+            )
+        );
+
+        Assert.Null(copy.StackTrace);
+        Assert.DoesNotContain(
+            typeof(RedactingAnErrorAProgramCatchesItselfTests).Assembly.Location,
+            copy.ToString(),
+            StringComparison.Ordinal
         );
     }
 

@@ -65,7 +65,7 @@ Errors = 524288
 
 
 The engine reports each error the app did not catch as an [EngineEvent.PageError](/api/E2E.Engine/EngineEvent.PageError/) event with its `Error` parts, for
-[Errors](/api/E2E/App/#E2E_App_Errors). Without it `app.Errors` fails with `UNSUPPORTED_CAPABILITY`. Upstream's `errors` on the handle.
+[Errors](/api/E2E/App/#E2E_App_Errors) and [Errors](/api/E2E/WindowScreen/#E2E_WindowScreen_Errors). Without it those fail with `UNSUPPORTED_CAPABILITY`. Upstream's `errors` on the handle.
 
 **Value:** [EngineCapabilities](./)
 
@@ -117,8 +117,9 @@ Logs = 262144
 ```
 
 
-The engine reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, for [Logs](/api/E2E/App/#E2E_App_Logs). Without it
-`app.Logs` fails with `UNSUPPORTED_CAPABILITY`. Upstream's `logs` on the handle.
+The engine reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, each with its `ScreenId` (and
+`FirstScreen`) where the engine has screens, for [Logs](/api/E2E/App/#E2E_App_Logs) and [Logs](/api/E2E/WindowScreen/#E2E_WindowScreen_Logs). Without it those fail with
+`UNSUPPORTED_CAPABILITY`. Upstream's `logs` on the handle.
 
 **Value:** [EngineCapabilities](./)
 

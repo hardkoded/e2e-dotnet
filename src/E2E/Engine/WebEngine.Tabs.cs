@@ -777,6 +777,7 @@ public sealed partial class WebEngine
             {
                 var page = await context.NewPageAsync().ConfigureAwait(false);
                 _ownPages.AddOrUpdate(page, new object());
+                _pageLogs.Hold(page);
                 return page;
             }
 
@@ -809,7 +810,7 @@ public sealed partial class WebEngine
             var tab = new AttemptTab(page, opener, target, _ids);
             page.SetDefaultTimeout(ActionMs);
             _tabs.Add(tab, origin);
-
+            _pageLogs.Assign(page, new PageScreen(_tabs.IdOf(tab), _tabs.IsFirst(tab)));
             WatchTab(tab);
             return tab;
         }
@@ -884,17 +885,43 @@ public sealed partial class WebEngine
                         return;
                     }
 
-                    if (target.OpenerId is null || !Unclaimed())
+                    if (_recovery is { IsCompleted: false } recovery)
                     {
+                        // A reconnect tells which pages another client opened while the connection was down, and this page's
+                        // opener may be one: it is told once the reconnect is done.
+                        await recovery.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        if (!Unclaimed() || _disposed)
+                        {
+                            return;
+                        }
+                    }
+
+                    if (target.OpenerId is null || _pageLogs.IsForeignTarget(target.OpenerId))
+                    {
+                        // A tab another client of a persistent browser opened, or one such a tab opened, which a reconnect finds again by its target.
+                        if (_persistent is not null)
+                        {
+                            _pageLogs.Ignore(page, target.TargetId);
+                        }
+                        else
+                        {
+                            _pageLogs.Release(page);
+                        }
+
                         return;
                     }
 
                     _claimed.AddOrUpdate(page, new object());
                     Join(page, null, target);
                 }
-                catch (Exception)
+#pragma warning disable CA1031 // A page that went away while it was read joins nothing: the orphan joins no tab.
+                catch (Exception cause)
+#pragma warning restore CA1031
                 {
-                    // A page that went away while it was read joins nothing.
+                    // A page that went away while it was read joins nothing; only its type is traced, since the message may quote the page.
+                    System.Diagnostics.Trace.TraceWarning(
+                        "e2e: an orphaned page could not be read: " + cause.GetType().Name
+                    );
                 }
             });
         }
@@ -921,6 +948,8 @@ public sealed partial class WebEngine
 
             if (_context is null || _disposed || popup.IsClosed || known)
             {
+                // A page that joins no tab hands on what it held, with no screen, rather than holding it until it closes.
+                _pageLogs.Release(popup);
                 return;
             }
 
@@ -948,9 +977,18 @@ public sealed partial class WebEngine
                 // A reconnect finds each tab by its target, a tab in the background too, so a tab joins with it.
                 _ = TargetIdentityAsync(popup)
                     .ContinueWith(
-                        read => Join(popup, opener, read.Result),
+                        read =>
+                        {
+                            if (read.IsFaulted || read.IsCanceled)
+                            {
+                                _pageLogs.Release(popup);
+                                return;
+                            }
+
+                            Join(popup, opener, read.Result);
+                        },
                         CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnRanToCompletion,
+                        TaskContinuationOptions.None,
                         TaskScheduler.Default
                     );
                 return;
@@ -1145,23 +1183,54 @@ public sealed partial class WebEngine
         /// </summary>
         private async Task RemapTabsAsync(IBrowserContext context)
         {
-            var byTarget = new Dictionary<string, IPage>(StringComparer.Ordinal);
+            var byTarget = new Dictionary<string, (IPage Page, string? OpenerId)>(StringComparer.Ordinal);
             foreach (var page in context.Pages)
             {
-                byTarget[(await TargetIdentityAsync(page).ConfigureAwait(false)).TargetId] = page;
+                var identity = await TargetIdentityAsync(page).ConfigureAwait(false);
+                byTarget[identity.TargetId] = (page, identity.OpenerId);
             }
 
+            var tabTargets = new HashSet<string>(StringComparer.Ordinal);
             // `Drop` removes from the live list, so walk a copy.
             foreach (var tab in _tabs.Open)
             {
-                if (tab.Target is null || !byTarget.TryGetValue(tab.Target.TargetId, out var page))
+                if (tab.Target is null || !byTarget.TryGetValue(tab.Target.TargetId, out var found))
                 {
                     _tabs.Drop(tab);
                     continue;
                 }
 
-                tab.Page = page;
+                tabTargets.Add(tab.Target.TargetId);
+                _pageLogs.Remap(tab.Page, found.Page);
+                tab.Page = found.Page;
                 WatchTab(tab);
+            }
+
+            // A page that is no tab, and that no tab of the attempt opened, is a tab another client of a persistent browser opened while the
+            // connection was down, or one such a tab opened. Chromium may list a popup before its opener, so each page's openers are followed up
+            // to one already known.
+            bool IsUnowned(string targetId)
+            {
+                if (_pageLogs.IsForeignTarget(targetId))
+                {
+                    return true;
+                }
+
+                if (
+                    tabTargets.Contains(targetId)
+                    || _pageLogs.IsEarlierTarget(targetId)
+                    || !byTarget.TryGetValue(targetId, out var located)
+                )
+                {
+                    return false;
+                }
+
+                return located.OpenerId is null || IsUnowned(located.OpenerId);
+            }
+
+            foreach (var (targetId, found) in byTarget)
+            {
+                _pageLogs.Reconnected(found.Page, targetId, _persistent is not null && IsUnowned(targetId));
             }
         }
 

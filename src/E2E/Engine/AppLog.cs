@@ -11,7 +11,323 @@ namespace E2E.Engine;
 /// <param name="Navigated">Takes one line saying where the page went.</param>
 /// <param name="OwnNavigation">Whether the engine is navigating the tab the page is open in, shown or not: the step that asked for it already tells it.</param>
 /// <param name="TestPage">The tab the attempt shows; every other page is a tab in the background.</param>
-internal sealed record NavigationLog(Action<string> Navigated, Func<IPage, bool> OwnNavigation, Func<IPage?> TestPage);
+/// <param name="WithScreen">Hands <c>deliver</c> the screen of the tab <paramref name="Navigated"/>'s page is or was, which its console message or error of <c>kind</c> names, once known; never for a page that is no part of the attempt.</param>
+internal sealed record NavigationLog(
+    Action<string> Navigated,
+    Func<IPage, bool> OwnNavigation,
+    Func<IPage?> TestPage,
+    Action<IPage, PageLogKind, long, Action<PageScreen?>> WithScreen
+);
+
+/// <summary>The screen a page's console messages and errors belong to: its tab's id, and whether <see cref="OperationContext.FirstScreen"/> names that tab (upstream's <c>PageScreen</c>).</summary>
+/// <param name="Id">The tab's id as a screen of the engine contract.</param>
+/// <param name="First">Whether <see cref="OperationContext.FirstScreen"/> names that tab.</param>
+internal sealed record PageScreen(string Id, bool First);
+
+/// <summary>What a page logs, in the groups <c>app.Logs</c> and <c>app.Errors</c> keep apart (upstream's <c>PageLogKind</c>): an error nothing caught, a console error or warning, and any other console line.</summary>
+internal enum PageLogKind
+{
+    /// <summary>An error nothing caught.</summary>
+    PageError,
+
+    /// <summary>A console error or warning.</summary>
+    ErrorOrWarning,
+
+    /// <summary>Any other console line.</summary>
+    InfoOrDebug,
+}
+
+/// <summary>
+/// Which screen each page's console messages and errors name (upstream's <c>PageLogTracker</c>, <c>web/src/app-log.ts</c>). What a page logs
+/// before it joins the tabs waits until it joins, is known not to, or closes. A tab a persistent browser had open beside its own is no part of the
+/// attempt, and what it logs is dropped; so is what the browser's own tab logs until the attempt takes it for its first page.
+/// </summary>
+internal sealed class PageLogTracker(Func<IPage, bool> unclaimed)
+{
+    /// <summary>Entries of each kind that a page that may yet join the tabs holds, the oldest of each dropped first, so chatter never pushes an error out (upstream's <c>HELD_LOG_LIMIT</c>).</summary>
+    internal const int HeldLogLimit = 500;
+
+    /// <summary>
+    /// Characters the entries of each kind that such a page holds may add up to, the oldest dropped first but the newest always kept (upstream's
+    /// <c>HELD_LOG_CHARS</c>). Core cuts each field only once it has the entry, after redaction, so a held entry is as long as the page logged it.
+    /// </summary>
+    internal const long HeldLogChars = 1_048_576;
+
+    /// <summary>One entry a held page logged: its kind, its length, and who hands it on with the page's screen.</summary>
+    private sealed record Held(PageLogKind Kind, long Chars, Action<PageScreen?> Deliver);
+
+    private readonly Lock _gate = new();
+
+    /// <summary>The screen of each page that was one of the attempt's tabs, kept after the tab closes.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, PageScreen> _screens = new();
+
+    /// <summary>What each held page logged, until it joins, is known not to, or closes.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, List<Held>> _held = new();
+
+    /// <summary>Tabs a persistent browser had open beside its own, and its pages that closed before the attempt could tell.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, object> _foreign = new();
+
+    /// <summary>The targets of those tabs, which a reconnect finds them by.</summary>
+    private readonly HashSet<string> _foreignTargets = new(StringComparer.Ordinal);
+
+    /// <summary>A persistent browser's own tab while it still shows its document from before the attempt.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, object> _earlier = new();
+
+    /// <summary>That tab's target, which a reconnect finds it by, until the attempt takes it.</summary>
+    private string? _earlierTarget;
+
+    /// <summary>Whether a page is a persistent browser's page that the attempt has not opened or taken as one the app opened (upstream's <c>unclaimed</c>).</summary>
+    private readonly Func<IPage, bool> _unclaimed = unclaimed;
+
+    /// <summary>
+    /// Hands <paramref name="deliver"/> the screen of the tab <paramref name="page"/> is or was: at once for a tab, and for a held page once it joins,
+    /// is known not to, or closes. Null for a page that never joined; never called for a foreign tab. <paramref name="chars"/> is the length of the
+    /// entry's text, which a held page counts.
+    /// </summary>
+    public void WithScreen(IPage page, PageLogKind kind, long chars, Action<PageScreen?> deliver)
+    {
+        PageScreen? known = null;
+        var deliverNow = false;
+        lock (_gate)
+        {
+            if (_earlier.TryGetValue(page, out _))
+            {
+                return;
+            }
+
+            if (_held.TryGetValue(page, out var held))
+            {
+                held.Add(new Held(kind, chars, deliver));
+                var same = held.FindAll(each => each.Kind == kind);
+                var count = same.Count;
+                long total = 0;
+                foreach (var each in same)
+                {
+                    total += each.Chars;
+                }
+
+                foreach (var oldest in same)
+                {
+                    if (count == 1 || (count <= HeldLogLimit && total <= HeldLogChars))
+                    {
+                        break;
+                    }
+
+                    held.Remove(oldest);
+                    count--;
+                    total -= oldest.Chars;
+                }
+
+                return;
+            }
+
+            if (!_foreign.TryGetValue(page, out _))
+            {
+                deliverNow = true;
+                known = _screens.TryGetValue(page, out var screen) ? screen : null;
+            }
+        }
+
+        if (deliverNow)
+        {
+            deliver(known);
+        }
+    }
+
+    /// <summary>Holds what <paramref name="page"/> logs until it joins the tabs, is known not to, or closes.</summary>
+    public void Hold(IPage page)
+    {
+        lock (_gate)
+        {
+            if (
+                _held.TryGetValue(page, out _)
+                || _screens.TryGetValue(page, out _)
+                || _foreign.TryGetValue(page, out _)
+            )
+            {
+                return;
+            }
+
+            _held.AddOrUpdate(page, []);
+        }
+
+        EventHandler<IPage>? closed = null;
+        closed = (_, _) =>
+        {
+            page.Close -= closed;
+            // A persistent browser's page may be a tab another client opened, and closing before the attempt takes it leaves no way to tell: what
+            // it held is dropped, and what it still hands on after closing, as Chromium's thrown values do, so no foreign tab's entry reaches app.logs.
+            if (_unclaimed(page))
+            {
+                lock (_gate)
+                {
+                    _foreign.AddOrUpdate(page, new object());
+                    _held.Remove(page);
+                }
+
+                return;
+            }
+
+            Release(page);
+        };
+        page.Close += closed;
+    }
+
+    /// <summary><paramref name="page"/> joined the tabs as <paramref name="screen"/>: what it held, and what it logs from now on, names it.</summary>
+    public void Assign(IPage page, PageScreen screen)
+    {
+        lock (_gate)
+        {
+            _screens.AddOrUpdate(page, screen);
+        }
+
+        Release(page);
+    }
+
+    /// <summary>Hands on what <paramref name="page"/> logged while it was held, with its screen when it joined the tabs.</summary>
+    public void Release(IPage page)
+    {
+        List<Held>? held;
+        PageScreen? screen = null;
+        lock (_gate)
+        {
+            if (!_held.TryGetValue(page, out held))
+            {
+                return;
+            }
+
+            _held.Remove(page);
+            screen = _screens.TryGetValue(page, out var known) ? known : null;
+        }
+
+        foreach (var each in held)
+        {
+            each.Deliver(screen);
+        }
+    }
+
+    /// <summary>Marks <paramref name="page"/>, of the target <paramref name="targetId"/>, as a tab a persistent browser had open beside its own.</summary>
+    public void Ignore(IPage page, string targetId)
+    {
+        lock (_gate)
+        {
+            _foreign.AddOrUpdate(page, new object());
+            _held.Remove(page);
+            _foreignTargets.Add(targetId);
+        }
+    }
+
+    /// <summary>Drops what <paramref name="page"/>, the browser's own tab of the target <paramref name="targetId"/>, logs until the attempt takes it (<see cref="Take"/>).</summary>
+    public void LeaveOutUntilTaken(IPage page, string targetId)
+    {
+        lock (_gate)
+        {
+            _earlier.AddOrUpdate(page, new object());
+            _earlierTarget = targetId;
+        }
+    }
+
+    /// <summary>Whether the target <paramref name="targetId"/> is a foreign tab's.</summary>
+    public bool IsForeignTarget(string targetId)
+    {
+        lock (_gate)
+        {
+            return _foreignTargets.Contains(targetId);
+        }
+    }
+
+    /// <summary>Whether what <paramref name="page"/> logs is dropped: a foreign tab, or the browser's own tab the attempt has not taken yet.</summary>
+    public bool IsLeftOut(IPage page)
+    {
+        lock (_gate)
+        {
+            return _foreign.TryGetValue(page, out _) || _earlier.TryGetValue(page, out _);
+        }
+    }
+
+    /// <summary>Whether the target <paramref name="targetId"/> is the browser's own tab's, which the attempt has not taken yet.</summary>
+    public bool IsEarlierTarget(string targetId)
+    {
+        lock (_gate)
+        {
+            return targetId == _earlierTarget;
+        }
+    }
+
+    /// <summary>Whether <paramref name="page"/> is the browser's own tab the attempt has not taken yet.</summary>
+    public bool IsLeftOutUntilTaken(IPage page)
+    {
+        lock (_gate)
+        {
+            return _earlier.TryGetValue(page, out _);
+        }
+    }
+
+    /// <summary>The attempt took <paramref name="page"/>, off its earlier document, for its first page: what it logs from now on waits until it joins the tabs.</summary>
+    public void Take(IPage page)
+    {
+        lock (_gate)
+        {
+            _earlier.Remove(page);
+            _earlierTarget = null;
+        }
+
+        Hold(page);
+    }
+
+    /// <summary>After a reconnect, <paramref name="to"/> is the page of the tab that was on <paramref name="from"/>.</summary>
+    public void Remap(IPage from, IPage to)
+    {
+        lock (_gate)
+        {
+            if (_screens.TryGetValue(from, out var screen))
+            {
+                _screens.AddOrUpdate(to, screen);
+            }
+        }
+    }
+
+    /// <summary>
+    /// After a reconnect has remapped the tabs: hands on what <paramref name="page"/> held, or drops it for a foreign tab and for the browser's own
+    /// tab not taken yet, which the browser replays its earlier document's entries to. An <paramref name="unowned"/> page is a tab another client
+    /// opened while the connection was down: it is foreign from now on.
+    /// </summary>
+    public void Reconnected(IPage page, string targetId, bool unowned)
+    {
+        var release = false;
+        lock (_gate)
+        {
+            if (_foreignTargets.Contains(targetId))
+            {
+                _foreign.AddOrUpdate(page, new object());
+            }
+            else if (targetId == _earlierTarget)
+            {
+                _earlier.AddOrUpdate(page, new object());
+            }
+            else if (unowned)
+            {
+                _foreign.AddOrUpdate(page, new object());
+                _foreignTargets.Add(targetId);
+            }
+            else
+            {
+                release = true;
+            }
+        }
+
+        if (release)
+        {
+            Release(page);
+            return;
+        }
+
+        lock (_gate)
+        {
+            _held.Remove(page);
+        }
+    }
+}
 
 /// <summary>
 /// What the page did on its own during an attempt, for the harness's app log (upstream's <c>installAppLog</c>, <c>web/src/app-log.ts</c>):
@@ -105,6 +421,32 @@ internal static class AppLog
             }
         }
 
+        // Reports an entry from `page` with its screen's ScreenId and FirstScreen; none for a service worker's, or a page that never joined the tabs.
+        void ReportFrom(IPage? page, AppLogEntry entry)
+        {
+            if (page is null)
+            {
+                Report(entry);
+                return;
+            }
+
+            var kind =
+                entry.Source == AppLogSource.Error ? PageLogKind.PageError
+                : entry.Level is AppLogLevel.Error or AppLogLevel.Warning ? PageLogKind.ErrorOrWarning
+                : PageLogKind.InfoOrDebug;
+            long chars =
+                entry.Source == AppLogSource.Error
+                    ? (
+                        entry.Error is { } parts
+                            ? (long)parts.Name.Length + parts.Message.Length + parts.Stack.Length
+                            : entry.Text.Length
+                    )
+                    : entry.Text.Length + (entry.Location?.Url.Length ?? 0);
+            navigation.WithScreen(page, kind, chars, known =>
+                Report(known is null ? entry : entry with { ScreenId = known.Id, FirstScreen = known.First })
+            );
+        }
+
         context.Console += (_, message) =>
         {
             // The browser logs its echo of a failed load with no arguments, where an app's own console.error("Failed to load resource: ...") has one.
@@ -116,7 +458,8 @@ internal static class AppLog
                 return;
             }
 
-            Report(
+            ReportFrom(
+                message.Page,
                 new AppLogEntry(
                     AppLogSource.Console,
                     ConsoleLevel(message.Type),
@@ -129,8 +472,9 @@ internal static class AppLog
         var thrown = new System.Collections.Concurrent.ConcurrentDictionary<IPage, List<HeldThrow>>();
         var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ICDPSession>();
 
-        void ReportError(ErrorParts parts) =>
-            Report(
+        void ReportError(IPage? page, ErrorParts parts) =>
+            ReportFrom(
+                page,
                 new AppLogEntry(
                     AppLogSource.Error,
                     AppLogLevel.Error,
@@ -161,7 +505,10 @@ internal static class AppLog
                 }
             }
 
-            ReportError(text is null ? new ErrorParts(held.Name, held.Message, "") : new ErrorParts("", text, ""));
+            ReportError(
+                page,
+                text is null ? new ErrorParts(held.Name, held.Message, "") : new ErrorParts("", text, "")
+            );
         }
 
         // Reads each value a Chromium page throws or rejects with that is no Error, to give it back whole: Playwright splits the text of such a value
@@ -263,7 +610,7 @@ internal static class AppLog
                     }
                 }
 
-                ReportError(parts);
+                ReportError(page, parts);
                 return;
             }
 

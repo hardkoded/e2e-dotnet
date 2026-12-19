@@ -806,25 +806,38 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
-            var app = new App(
-                target,
-                baseUrl,
-                () => budget.Token,
-                scope.Steps,
-                (capabilities & EngineCapabilities.PinnedApp) != 0,
-                scope.TargetName,
-                options.BundleId is not null || options.AppPath is not null
-            )
-            {
-                ArtifactsDir = attemptDir,
-                LinkBase = options.LinkBase,
-                EngineName = scope.EngineName,
-                Redact = text => scope.Redactor.Redact(text),
-                Attach = scope.AttachArtifact,
-                Recordings = recordings,
-                SinkOf = () => scope.Artifacts?.Sink,
-                UnreachableHint = unreachableHint,
-            };
+            var pinnedApp = (capabilities & EngineCapabilities.PinnedApp) != 0;
+            var hasAppIdentity = options.BundleId is not null || options.AppPath is not null;
+            // A web target is one WebApp (upstream's `WebApp extends App`, which adds only `baseUrl`), the app of both the `app` fixture and
+            // `context.app`; any other target gets a plain App.
+            var app =
+                options.EnginePlatform == "web" && baseUrl is not null
+                    ? new WebApp(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    )
+                    : new App(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    );
+            app.ArtifactsDir = attemptDir;
+            app.LinkBase = options.LinkBase;
+            app.EngineName = scope.EngineName;
+            app.Redact = text => scope.Redactor.Redact(text);
+            app.Attach = scope.AttachArtifact;
+            app.Recordings = recordings;
+            app.SinkOf = () => scope.Artifacts?.Sink;
+            app.UnreachableHint = unreachableHint;
             var agent = new Agent(scope);
             // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
             LocatorEngineOptions OptionsFor(string? screenId) =>
@@ -867,6 +880,7 @@ public sealed class E2ESession : IAsyncDisposable
                     Swipe = (direction, momentum, continuation, token) =>
                         TargetLocatorCalls.SwipeAsync(target, direction, momentum, token, screenId, continuation),
                     Windows = target.Windows,
+                    Session = target,
                     ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,

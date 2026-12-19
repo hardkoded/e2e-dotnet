@@ -28,7 +28,8 @@ public record DeviceConnection
     /// <c>clientId</c>; every one the lease has must be here, as the daemon reads none from elsewhere), the
     /// <c>stateDir</c> of a daemon other than the default one, provider options. JSON data only, since it travels
     /// to the worker through the environment. <c>session</c>, <c>daemonBaseUrl</c>, <c>daemonAuthToken</c>, and
-    /// <c>daemonTransport</c> are not part of it.
+    /// <c>daemonTransport</c>, <c>coordinateUnit</c>, and <c>coordinateDensity</c> (the coordinates follow
+    /// <see cref="MobileOptions.Coordinates"/>) are not part of it.
     /// </summary>
     public JsonObject? Client { get; init; }
 }
@@ -62,9 +63,12 @@ public static class DeviceBindings
     /// </summary>
     public const int MaxEnvironmentBytes = 16 * 1024;
 
-    /// <summary>Reserved for the engine and the daemon field, where a provider's value would be silently overruled.</summary>
+    /// <summary>
+    /// Reserved for the engine and the daemon field, where a provider's value would be silently overruled, and for the coordinate unit and
+    /// density, which follow <see cref="MobileOptions.Coordinates"/>.
+    /// </summary>
     private static readonly HashSet<string> ReservedClientKeys = new(
-        ["session", "daemonBaseUrl", "daemonAuthToken", "daemonTransport"],
+        ["session", "daemonBaseUrl", "daemonAuthToken", "daemonTransport", "coordinateUnit", "coordinateDensity"],
         StringComparer.Ordinal
     );
 

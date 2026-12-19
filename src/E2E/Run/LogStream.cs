@@ -6,12 +6,19 @@ using E2E.Engine;
 
 namespace E2E;
 
+/// <summary>What the views of one owner read: <c>app</c>'s, or one window screen's (upstream's <c>LogViewParts</c>).</summary>
+/// <param name="Owner">Names the views in errors and steps: <c>app.logs</c>, <c>screen.errors</c>.</param>
+/// <param name="Screen">The screen whose entries the views hold: an engine id, or <see cref="OperationContext.FirstScreen"/>; null for every screen.</param>
+/// <param name="Steps">Records <c>snapshot</c> as a step; null outside a session.</param>
+/// <param name="Session">Says whether the engine reports logs and errors; null outside a session, which reports neither.</param>
+internal sealed record LogViewParts(string Owner, string? Screen, StepRecorder? Steps, ITargetSession? Session);
+
 /// <summary>
-/// <c>app.Logs</c> and <c>app.Errors</c>: the app's console entries and the errors it did not catch, as the engine reported them during one
-/// attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read or delivered: the first catches a secret of a
-/// session beside this one, which that session takes back when it closes, and the second a secret the attempt learns after an entry arrived.
-/// A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no more than the cap
-/// times the entries kept.
+/// <c>app.Logs</c> and <c>app.Errors</c>, and a window screen's: the app's console entries and the errors it did not catch, as the engine reported
+/// them during one attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read or delivered: the
+/// first catches a secret of a session beside this one, which that session takes back when it closes, and the second a secret the attempt learns
+/// after an entry arrived. A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no
+/// more than the cap times the entries kept.
 /// </summary>
 internal sealed class AppLogStore
 {
@@ -23,9 +30,9 @@ internal sealed class AppLogStore
 
     private readonly Func<string, string> _redact;
     private readonly Lock _gate = new();
-    private readonly List<(int Index, LogEntry Value)> _errorsAndWarnings = [];
-    private readonly List<(int Index, LogEntry Value)> _infoAndDebug = [];
-    private readonly List<(int Index, AppError Value)> _uncaught = [];
+    private readonly List<Kept<LogEntry>> _errorsAndWarnings = [];
+    private readonly List<Kept<LogEntry>> _infoAndDebug = [];
+    private readonly List<Kept<AppError>> _uncaught = [];
 
     // How many errors nothing caught arrived, the ones the cap dropped among them.
     private int _uncaughtCount;
@@ -53,6 +60,12 @@ internal sealed class AppLogStore
         _logs = new Kind<LogEntry>(() => _errorsAndWarnings.Concat(_infoAndDebug), RedactLogEntry);
         _errors = new Kind<AppError>(() => _uncaught, error => AppLogRoute.RedactErrorParts(error, _redact));
     }
+
+    /// <summary>
+    /// One entry as the store keeps it, with its place in the one sequence both kinds share and the screen it came from, as the engine said
+    /// (upstream's <c>Kept</c>).
+    /// </summary>
+    private sealed record Kept<T>(int Index, T Value, string? ScreenId, bool FirstScreen);
 
     /// <summary>
     /// Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, any other source, and anything
@@ -91,7 +104,7 @@ internal sealed class AppLogStore
                 Keep(
                     _logs,
                     entry.Level is AppLogLevel.Error or AppLogLevel.Warning ? _errorsAndWarnings : _infoAndDebug,
-                    (_last, kept)
+                    new Kept<LogEntry>(_last, kept, entry.ScreenId, entry.FirstScreen)
                 );
             }
 
@@ -121,7 +134,7 @@ internal sealed class AppLogStore
                 _firstUncaught.Add(error);
             }
 
-            Keep(_errors, _uncaught, (_last, error));
+            Keep(_errors, _uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen));
         }
 
         Deliver();
@@ -168,15 +181,15 @@ internal sealed class AppLogStore
     }
 
     /// <summary>
-    /// <c>app.Logs</c> and <c>app.Errors</c> (upstream's <c>streams</c>). <paramref name="steps"/> records each snapshot as a step;
-    /// <paramref name="session"/> says whether the engine reports them.
+    /// <c>logs</c> and <c>errors</c> of <c>app</c>, or of one window screen (upstream's <c>streams</c>): <see cref="LogViewParts.Steps"/> records
+    /// each <c>snapshot</c> as a step, and <see cref="LogViewParts.Session"/> says whether the engine reports them.
     /// </summary>
-    public (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams(StepRecorder? steps, ITargetSession session)
+    public (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams(LogViewParts parts)
     {
-        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(parts);
         return (
-            Stream("app.logs", () => session.ReportsLogs, "logs", steps, _logs),
-            Stream("app.errors", () => session.ReportsErrors, "errors", steps, _errors)
+            Stream(parts, "logs", _logs, () => parts.Session?.ReportsLogs == true),
+            Stream(parts, "errors", _errors, () => parts.Session?.ReportsErrors == true)
         );
     }
 
@@ -195,10 +208,10 @@ internal sealed class AppLogStore
     /// <summary>Holds each replay <c>Subscribe</c> starts from now on until <paramref name="gate"/> is set, so a test can report an entry before the replay, as upstream's microtask lets it. A test seam.</summary>
     internal void HoldReplays(ManualResetEventSlim gate) => _replayGate = gate;
 
-    // Keeps `value` in `buffer`, dropping its oldest past the limit, and hands it to each subscription of `kind`. The caller holds the gate.
-    private void Keep<T>(Kind<T> kind, List<(int Index, T Value)> buffer, (int Index, T Value) value)
+    // Keeps `kept` in `buffer`, dropping its oldest past the limit, and hands it to each subscription of `kind`. The caller holds the gate.
+    private void Keep<T>(Kind<T> kind, List<Kept<T>> buffer, Kept<T> kept)
     {
-        buffer.Add(value);
+        buffer.Add(kept);
         if (buffer.Count > LogStreamLimit)
         {
             buffer.RemoveAt(0);
@@ -207,19 +220,26 @@ internal sealed class AppLogStore
         // A copy: a listener that subscribes again has had this entry from its replay already.
         foreach (var call in kind.Listeners.ToArray())
         {
-            _deliveries.Enqueue(() => call(value));
+            _deliveries.Enqueue(() => call(kept));
         }
     }
 
-    private LogStream<T> Stream<T>(string api, Func<bool> reports, string capability, StepRecorder? steps, Kind<T> kind)
+    private LogStream<T> Stream<T>(LogViewParts parts, string kindName, Kind<T> kind, Func<bool> reports)
     {
+        var api = $"{parts.Owner}.{kindName}";
+
+        // Whether an entry belongs to the screen the view reads, or to every screen for the app's views (upstream's `matches`).
+        bool Matches(Kept<T> kept) =>
+            parts.Screen is null
+            || (parts.Screen == OperationContext.FirstScreen ? kept.FirstScreen : kept.ScreenId == parts.Screen);
+
         void Require()
         {
             if (!reports())
             {
                 throw new ConfigurationException(
                     EngineErrorCodes.UnsupportedCapability,
-                    $"{api} needs an engine that declares {capability}, and the engine of this target does not"
+                    $"{api} needs an engine that declares {kindName}, and the engine of this target does not"
                 );
             }
         }
@@ -233,11 +253,11 @@ internal sealed class AppLogStore
                 // A test may set a provider key after the entry arrived, as before a step.
                 Secrecy.RegisterProviderKeys();
                 return Task.FromResult<IReadOnlyList<T>>([
-                    .. Held(kind, after).Select(each => kind.Redact(each.Value)),
+                    .. Held(kind, after, Matches).Select(each => kind.Redact(each.Value)),
                 ]);
             }
 
-            return steps is null ? Body() : steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);
+            return parts.Steps is null ? Body() : parts.Steps.RunAsync(StepKind.Resource, api + ".snapshot", "", Body);
         }
 
         int Last()
@@ -260,10 +280,10 @@ internal sealed class AppLogStore
             var had = after;
             // What the view held when `Subscribe` was called, and what came before the replay: a full buffer drops its oldest as an entry
             // arrives, so a replay that read the buffer later could miss one.
-            List<(int Index, T Value)> initial;
-            var early = new List<(int Index, T Value)>();
+            List<Kept<T>> initial;
+            var early = new List<Kept<T>>();
             CancellationTokenRegistration registration = default;
-            Action<(int Index, T Value)> call = null!;
+            Action<Kept<T>> call = null!;
 
             void Unsubscribe()
             {
@@ -285,7 +305,7 @@ internal sealed class AppLogStore
                     return;
                 }
 
-                if (!Volatile.Read(ref active) || signal.IsCancellationRequested || kept.Index <= had)
+                if (!Volatile.Read(ref active) || signal.IsCancellationRequested || kept.Index <= had || !Matches(kept))
                 {
                     return;
                 }
@@ -296,7 +316,7 @@ internal sealed class AppLogStore
 
             lock (_gate)
             {
-                initial = Held(kind, after);
+                initial = Held(kind, after, Matches);
                 if (!signal.IsCancellationRequested && !_ended)
                 {
                     kind.Listeners.Add(call);
@@ -374,12 +394,12 @@ internal sealed class AppLogStore
         }
     }
 
-    // Every entry of `kind` after `after`, in the order they arrived.
-    private List<(int Index, T Value)> Held<T>(Kind<T> kind, int after)
+    // Every entry of `kind` after `after` that `matches` names, in the order they arrived.
+    private List<Kept<T>> Held<T>(Kind<T> kind, int after, Func<Kept<T>, bool> matches)
     {
         lock (_gate)
         {
-            return [.. kind.Buffers().Where(each => each.Index > after).OrderBy(each => each.Index)];
+            return [.. kind.Buffers().Where(each => each.Index > after && matches(each)).OrderBy(each => each.Index)];
         }
     }
 
@@ -435,13 +455,13 @@ internal sealed class AppLogStore
         };
 
     // One kind the store keeps: its buffers, the subscriptions that take each new entry, and how an entry is redacted.
-    private sealed class Kind<T>(Func<IEnumerable<(int Index, T Value)>> buffers, Func<T, T> redact)
+    private sealed class Kind<T>(Func<IEnumerable<Kept<T>>> buffers, Func<T, T> redact)
     {
-        public Func<IEnumerable<(int Index, T Value)>> Buffers { get; } = buffers;
+        public Func<IEnumerable<Kept<T>>> Buffers { get; } = buffers;
 
         public Func<T, T> Redact { get; } = redact;
 
-        public List<Action<(int Index, T Value)>> Listeners { get; } = [];
+        public List<Action<Kept<T>>> Listeners { get; } = [];
     }
 
     private sealed class Subscription(Action unsubscribe) : IDisposable

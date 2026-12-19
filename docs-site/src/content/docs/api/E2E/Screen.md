@@ -434,6 +434,30 @@ Creates a lazy visible-text query. It answers with the innermost match, such as 
 **Returns:** [Locator](/api/E2E/Locator/)
 
 <a id="E2E_Screen_NavigateAsync_"></a>
+<a id="E2E_Screen_NavigateAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### NavigateAsync(string, ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task NavigateAsync(string url, ActionOptions? options, CancellationToken cancellationToken = default)
+```
+
+
+`NavigateAsync` with `options`: [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) bounds the
+call, and any member of an engine's own options type (such as the mobile engine's `app`) goes to the engine, which refuses
+one it does not take with `INVALID_ARGUMENT`. Upstream's `screen.navigate(url, options)`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The path or URL to open. |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call, or null. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the navigation. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Screen_NavigateAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### NavigateAsync(string, CancellationToken)

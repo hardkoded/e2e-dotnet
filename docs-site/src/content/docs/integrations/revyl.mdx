@@ -49,6 +49,7 @@ var ios = new MobileOptions
 var android = new MobileOptions
 {
     Platform = MobilePlatform.Android,
+    Coordinates = MobileCoordinates.Px,
     Provider = new RevylDevices(
         new RevylDevicesOptions { App = "https://builds.example.com/app.apk", Device = "Pixel 7" }
     ),
@@ -64,6 +65,7 @@ Without `App`, each device starts with no app, and the provider uploads the targ
 var local = new MobileOptions
 {
     Platform = MobilePlatform.Android,
+    Coordinates = MobileCoordinates.Px,
     Provider = new RevylDevices(new RevylDevicesOptions { Device = "Pixel 7" }),
     App = new MobileApp { AppPath = "./build/app-debug.apk", BundleId = "com.example.app" },
 };
@@ -91,6 +93,7 @@ An invalid option fails at construction with `INVALID_CONFIG`.
 - Revyl devices do not record video: an attempt that records one fails with `UNSUPPORTED_CAPABILITY`. Use `Screen.ScreenshotAsync()` for evidence instead.
 - Revyl enters text at a point. Use `Fill`. `PressSequentially` and typing into the focused field fail with `UNSUPPORTED_CAPABILITY`.
 - `PressAsync("Backspace")` and `MobileContext.Keyboard.PressAsync("Backspace")` fail with `UNSUPPORTED_CAPABILITY` on both platforms, since the delete key is typed into the focused field. On Android, the error comes before anything is sent. On iOS, `Locator.PressAsync("Backspace")` first taps an unfocused field, which only focuses it. Use `ClearAsync()` or `FillAsync()`.
+- Revyl Android reports no display density, so screen reads and point actions fail with `UNSUPPORTED_CAPABILITY` under the default dp mode. Set [`Coordinates = MobileCoordinates.Px`](/get-started/mobile/#coordinates) on the `MobileOptions` of Revyl Android targets.
 - `SetAppearance` and `SetPermission` work on both platforms, but Revyl's iOS simulators refuse the `camera` and `notifications` permissions. `SetOrientation` turns an Android device to all four sides, and an iOS device to `portrait` and `landscape-left` only. `SetLocation` works on iOS, and `ClearKeychain` works on iOS only.
 - These `Device` methods fail with `UNSUPPORTED_CAPABILITY`: `SetNetwork`, `SetAirplaneMode`, `SetLocation` on Android, `ClearLocation`, `SetBiometrics`, `EnrollBiometrics`, `Clipboard`, and `SetClipboard`. `ForegroundApp` fails on Android, and `Back` fails on iOS.
 - Not checked against a live Revyl account: the daemon, plugin, and lease follow upstream, but no `REVYL_API_KEY` was available.
