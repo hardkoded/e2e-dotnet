@@ -114,8 +114,11 @@ public sealed class DeviceProviderTests
     private const string RejectedLease =
         "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session`, daemon keys, `coordinateUnit`, or `coordinateDensity`, since the coordinates follow `MobileOptions.Coordinates`)";
 
-    private static Harness Over(IDeviceProvider provider, Func<MobileApp, MobileApp>? app = null, bool pinned = true) =>
-        Harness.Create(options => options with { Provider = provider }, pinned, app);
+    private static Harness Over(
+        IDeviceProvider provider,
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
+        bool pinned = true
+    ) => Harness.Create(options => options with { Provider = provider }, pinned, app);
 
     [Fact]
     public void Rejects_a_provider_without_a_name()

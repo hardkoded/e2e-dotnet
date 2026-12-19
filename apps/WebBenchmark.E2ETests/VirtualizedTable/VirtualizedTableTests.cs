@@ -9,10 +9,10 @@ namespace WebBenchmark.E2ETests.VirtualizedTable;
 
 /// <summary>
 /// Ported from upstream's <c>apps/web-benchmark/tests/virtualized-table.e2e.ts</c>: its one test is outside any <c>describe</c>.
-/// The Golden Row is row index 4321 at 36 px a row, 155 556 px down a 480 px viewport. A slow fling on the table moves three quarters of its
-/// height, 360 px, so about 432 strides reach it, and no row passes unseen because a stride is shorter than the viewport; measured at about
-/// 160 ms a stride, 70 s in all. Twice that, so a slower CI box fails the scroll and not the attempt; the attempt gets the default budget on top
-/// for opening and claiming.
+/// The Golden Row is row index 4321 at 36 px a row, 155 556 px down a 480 px viewport. A scroll step on the table moves 0.65 of its height
+/// (312 px), so about 499 steps reach it, and no row passes unseen because a step is shorter than the viewport; measured at about
+/// 23 s on a developer machine, under 50 ms a step. The 140 s timeout is about six times that, so a slower CI box fails the scroll and not the
+/// attempt. The attempt gets the default budget on top for opening and claiming.
 /// </summary>
 public sealed class VirtualizedTableTests : BenchmarkTest
 {

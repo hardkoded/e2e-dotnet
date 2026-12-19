@@ -31,11 +31,10 @@ internal sealed record EngineSessionsOptions
     public Engine<object>? Definition { get; init; }
 
     /// <summary>
-    /// This worker's entry of <see cref="EnginePrepareResult{TWorkerData}.Workers"/>, handed to <see cref="EngineStartOptions{TWorkerData}.Worker"/>:
-    /// upstream hands worker <c>n</c> entry <c>n</c> at <c>start</c>. Null when prepare returned none. .NET-only: the port has no worker pool for
-    /// the run, so the standalone host passes the one entry its prepare returned.
+    /// This worker's entry of <see cref="EnginePrepareResult{TWorkerData}.Workers"/> for a <see cref="Definition"/>, handed to its start as
+    /// <see cref="EngineStartOptions{TWorkerData}.Worker"/>. Null when <c>Prepare</c> returned none.
     /// </summary>
-    public object? Worker { get; init; }
+    public object? WorkerData { get; init; }
 
     /// <summary>The target's name. Upstream's <c>target.name</c>.</summary>
     public required string TargetName { get; init; }
@@ -197,8 +196,11 @@ internal sealed record LaunchedSession(
     PendingErrors Pending
 )
 {
-    /// <summary>The app-log route of the session that launched it, reused by the members of an in-memory serial group (.NET-only).</summary>
-    internal AppLogRoute? AppLogRoute { get; set; }
+    /// <summary>
+    /// Where the engine's app log lines go while the session is in use: the session that launched it routes them to its own recorder, and a serial
+    /// group's member routes them to its own while it runs (upstream's <c>session.appLog.route</c> of <c>runAttempt</c>).
+    /// </summary>
+    internal AppLogRoute? AppLog { get; set; }
 }
 
 /// <summary>
@@ -313,7 +315,7 @@ internal sealed class EngineSessions
                                     {
                                         App = _options.App,
                                         ProjectRoot = _options.ProjectRoot,
-                                        Worker = _options.Worker,
+                                        Worker = _options.WorkerData,
                                         Headed = _options.Headed,
                                         Signal = signal,
                                         OnNotice = line => _options.OnNotice?.Invoke(line),

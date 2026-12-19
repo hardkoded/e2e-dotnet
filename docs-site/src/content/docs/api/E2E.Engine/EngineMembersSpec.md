@@ -73,6 +73,6 @@ public Delegate? Screen { get; init; }
 ```
 
 
-Declares what the engine adds to each `screen`; runs once per screen. Requires [Screens](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_Screens).
+Declares what the engine adds to each `screen`; runs once per screen, including a single-screen engine's.
 
 **Value:** [Delegate](https://learn.microsoft.com/dotnet/api/system.delegate)

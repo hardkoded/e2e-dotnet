@@ -500,7 +500,11 @@ internal sealed class TinySite : IDisposable
         context.Response.Close();
     }
 
-    public static Task<TinySite> StartAsync(Func<HttpListenerContext, Task> handler, string host = "127.0.0.1")
+    public static Task<TinySite> StartAsync(
+        Func<HttpListenerContext, Task> handler,
+        string host = "127.0.0.1",
+        IReadOnlyList<string>? extraHosts = null
+    )
     {
         // .NET-only: HttpListener cannot bind port 0, so take a free port and try again when another test takes it first.
         for (var attempt = 0; ; attempt++)
@@ -512,6 +516,13 @@ internal sealed class TinySite : IDisposable
             var url = "http://" + host + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
             var listener = new HttpListener();
             listener.Prefixes.Add(url);
+            foreach (var extra in extraHosts ?? [])
+            {
+                listener.Prefixes.Add(
+                    "http://" + extra + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/"
+                );
+            }
+
             try
             {
                 listener.Start();

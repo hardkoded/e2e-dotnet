@@ -32,7 +32,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
                 new AttemptGuestOptions
                 {
                     Keep = keep,
-                    VideoPrefix = "",
+                    FilePrefix = "",
                     CleanupTimeout = cleanup ?? TimeSpan.FromSeconds(1),
                 }
             )
@@ -88,7 +88,7 @@ public sealed class WhatAnAttemptOffersTheContextsATestMakesTests : IDisposable
 
         public string Root => GuestRoot;
 
-        public AppLogStore AppLogs { get; } = new(text => text);
+        public AppLogStore AppLogs { get; } = new(text => text, text => text);
 
         public bool Busy() => busy && Volatile.Read(ref Closed) == 0;
 

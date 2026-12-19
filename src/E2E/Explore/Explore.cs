@@ -80,6 +80,13 @@ public sealed class ExploreOptions
     public EngineHandle? EngineHandle { get; init; }
 
     /// <summary>
+    /// The v2 engine to drive, as it is (upstream's <c>engine</c> of a target, an <see cref="Engine{TWorkerData}"/>); an <see cref="Engine{TWorkerData}"/>
+    /// the selected target declares (<see cref="E2EConfig.WithTarget{TWorkerData}(string, Engine{TWorkerData})"/>) is driven without setting it. Set one of this,
+    /// <see cref="Engine"/> and <see cref="EngineHandle"/>. .NET-only name: <see cref="Engine"/> is the in-tree engine, and a property cannot be generic.
+    /// </summary>
+    public IEngineDefinition? EngineDefinition { get; init; }
+
+    /// <summary>
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
@@ -278,43 +285,58 @@ public static class Explore
         // The explorer replaces the agent for the exploration alone. The exploration pins no retries and runs with the cache off.
         entries[agentName] = explorer;
         var defaultAgent = entries["default"];
-        if (options.Engine is not null && options.EngineHandle is not null)
+        if (
+            new object?[] { options.Engine, options.EngineHandle, options.EngineDefinition }.Count(set =>
+                set is not null
+            ) > 1
+        )
         {
-            throw new ArgumentException("Set only one of Engine and EngineHandle.", nameof(options));
+            throw new ArgumentException("Set only one of Engine, EngineHandle and EngineDefinition.", nameof(options));
         }
 
-        // A target that holds an engine handle is driven as it is, as upstream drives every engine.
-        var handle = options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null);
-        if (handle is not null)
+        // A target that holds an engine is driven as it is, as upstream drives every engine.
+        var declaredDefinition = options.EngineDefinition
+            ?? (options.Engine is null && options.EngineHandle is null ? target.Engine : null);
+        var definition = declaredDefinition is null ? null : EngineDefinitions.Of(declaredDefinition);
+        var handle = definition is null
+            ? options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null)
+            : null;
+        if (definition is not null)
+        {
+            TargetApps.CheckTargetApp(target, definition);
+        }
+        else if (handle is not null)
         {
             TargetApps.CheckTargetApp(target, handle);
         }
 
-        var engine = handle is not null
-            ? null
-            : options.Engine
-                ?? TargetEngines.Create(
-                    target,
-                    options.Headed ? false : null,
-                    options.CreateMobileEngine,
-                    options.CreateWindowsEngine,
-                    options.CreateMacosEngine
-                );
+        var engine =
+            handle is not null || definition is not null
+                ? null
+                : options.Engine
+                    ?? TargetEngines.Create(
+                        target,
+                        options.Headed ? false : null,
+                        options.CreateMobileEngine,
+                        options.CreateWindowsEngine,
+                        options.CreateMacosEngine
+                    );
         var trace = options.Trace is { } traceFlag
             ? new ResolvedRecording(traceFlag, RecordingSource.Run)
             : target.Trace;
         var video = options.Video is { } videoFlag
             ? new ResolvedRecording(videoFlag, RecordingSource.Run)
             : target.Video;
+        // A v2 engine declares its video on the handle it opens, which is not known yet: no notice claims it cannot record.
         var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
-            ?? handle!.Artifacts?.StartVideo is not null;
+            ?? (definition is not null || handle!.Artifacts?.StartVideo is not null);
         foreach (
             var message in RecordingNotices(
                 trace.Mode,
                 video,
                 hasVideo,
                 target.Name,
-                engine?.Platform ?? handle!.Platform
+                definition?.Platform ?? engine?.Platform ?? handle!.Platform
             )
         )
         {
@@ -325,9 +347,8 @@ public static class Explore
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
 
         // The target's app command starts before the session opens, and the URL is on the port it was started on.
-        var (appTarget, appProcesses) = await RunApps
-            .AcquireAsync(config, target, notice, cancellationToken)
-            .ConfigureAwait(false);
+        var acquisition = await RunApps.AcquireAsync(config, target, notice, cancellationToken).ConfigureAwait(false);
+        var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
         var appFailures = new List<Exception>();
@@ -339,7 +360,8 @@ public static class Explore
             {
                 Engine = engine,
                 EngineHandle = handle,
-                Services = TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target),
+                Definition = definition,
+                Services = acquisition.Services,
 
                 // The report carries the config's digest as upstream's report does: the agents built in code stand in for the file's, as a fixture's do.
                 Config = HostTestFilters.Resolve(config, [], options.Agents, target),

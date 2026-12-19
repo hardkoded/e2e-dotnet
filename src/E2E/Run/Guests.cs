@@ -15,8 +15,11 @@ internal sealed record AttemptGuestOptions
     /// <summary>The attempt's own video rule, null when it records none: a session's video is kept, or dropped, by the same rule.</summary>
     public Keep? Keep { get; init; }
 
-    /// <summary>Goes before a video's file name. A serial group's members share one artifact directory and name their sessions alike, so each passes its own.</summary>
-    public string VideoPrefix { get; init; } = "";
+    /// <summary>The attempt's own trace rule, null when it keeps no trace: a context's app log file is written only when the attempt keeps its trace.</summary>
+    public Keep? Trace { get; init; }
+
+    /// <summary>Goes before a video's file name and an app log file's. A serial group's members share one artifact directory and name their sessions alike, so each passes its own.</summary>
+    public string FilePrefix { get; init; } = "";
 
     /// <summary>How long closing one context may take, every phase of its own cleanup included.</summary>
     public TimeSpan CleanupTimeout { get; init; }
@@ -74,6 +77,9 @@ internal sealed class AttemptGuestSessions
     // Each close this attempt asked for, by what it closes: asked again, it is the same wait, not a second budget.
     private readonly Dictionary<object, Task> _closing = new(ReferenceEqualityComparer.Instance);
     private readonly List<HeldVideo> _videos = [];
+
+    // The sessions the test opened with the name each writes its app log file under, in the order they opened.
+    private readonly List<(IGuestSession Session, GuestName Name)> _logged = [];
 
     // Screenshot, recording, and download paths reserved under the attempt's artifacts so concurrent or repeated captures never collide.
     private readonly HashSet<string> _reserved = [];
@@ -367,6 +373,40 @@ internal sealed class AttemptGuestSessions
 
         var kept = _options.Keep is { } keep && RecordingModes.Keeps(keep, status);
         var sink = videos.Count == 0 ? null : _sinkOf();
+        // Written before the attempt releases the contexts' secrets, which `Lines` redacts with again.
+        List<(IGuestSession Session, GuestName Name)> logged;
+        lock (_gate)
+        {
+            logged = [.. _logged];
+        }
+
+        if (_options.Trace is { } trace && RecordingModes.Keeps(trace, status) && _sinkOf() is { } logSink)
+        {
+            foreach (var (session, name) in logged)
+            {
+                try
+                {
+                    await ArtifactPaths
+                        .WriteAppLogFileAsync(
+                            logSink,
+                            _options.FilePrefix + name.Key,
+                            session.AppLogs.Lines(),
+                            new ArtifactRegistration { Actor = name.Actor }
+                        )
+                        .ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // A file that cannot be written is the attempt's cleanup failure.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    lock (_gate)
+                    {
+                        _failures.Add((Interlocked.Increment(ref _ticket), cause));
+                    }
+                }
+            }
+        }
+
         foreach (var video in videos)
         {
             if (video.Url is not null)
@@ -663,7 +703,7 @@ internal sealed class AttemptGuestSessions
 
             // `~` is in no session's name, so a part's file is no other session's: one named `guest-part2` keeps `guest-part2.webm`.
             name =
-                _options.VideoPrefix
+                _options.FilePrefix
                 + key
                 + (earlier == 0 ? "" : $"~part{(earlier + 1).ToString(CultureInfo.InvariantCulture)}")
                 + Path.GetExtension(source.Path);
@@ -946,7 +986,7 @@ internal sealed class AttemptGuestSessions
             extension.Length > 0 && safeBase.EndsWith(extension, StringComparison.Ordinal)
                 ? safeBase[..^extension.Length]
                 : safeBase;
-        var prefix = _options.VideoPrefix + key + "-" + stem;
+        var prefix = _options.FilePrefix + key + "-" + stem;
         var file = held.Dir + "/" + prefix + extension;
         for (var n = 2; _reserved.Contains(file) || File.Exists(Path.Combine(root, file)); n++)
         {
@@ -1043,6 +1083,7 @@ internal sealed class AttemptGuestSessions
                 {
                     owner._sessions.Add(session);
                     owner._members[session] = owner._member;
+                    owner._logged.Add((session, name));
                     owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                 }
 

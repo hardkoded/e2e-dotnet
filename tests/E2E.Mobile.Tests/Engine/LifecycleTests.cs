@@ -450,7 +450,7 @@ public sealed class LifecycleTests
             "devices.boot",
             "command.prepare",
         ];
-        (Func<MobileApp, MobileApp> App, bool Pinned)[] cases =
+        (Func<MobileAppDeclaration, MobileAppDeclaration> App, bool Pinned)[] cases =
         [
             (app => app, true),
             (app => app, false),
@@ -621,7 +621,10 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","udid":"2BBF3F07-AF66-4F95-82AB-BF442506FC89"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"ios","udid":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}""", boots[1].Args);
         Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
-        Assert.Matches(@"2 booted ios device\(s\); driving 2", lines[0]);
+        Assert.Equal(
+            "2 booted ios device(s); driving 2: iPhone 16e (2BBF3F07-AF66-4F95-82AB-BF442506FC89), iPhone 17 (8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3)",
+            lines[0]
+        );
 
         // The workers read the pool from the environment prepare's result adds, never from a second inventory.
         var variable = Harness.PoolVariableIn(result.Env, "IOS");
@@ -670,6 +673,150 @@ public sealed class LifecycleTests
 
         // One slot bound to no device in particular: agent-device picks.
         Assert.Equal("""[{}]""", coldResult.Env[Harness.PoolVariableIn(coldResult.Env, "IOS")]);
+    }
+
+    private static IReadOnlyDictionary<string, string?> Ci(string value) =>
+        new Dictionary<string, string?> { ["CI"] = value };
+
+    private static List<string?> Driven(MobilePrepareResult result) =>
+        [
+            .. (DeviceBindings.Decode(result.Env[Harness.PoolVariableIn(result.Env, "IOS")]) ?? []).Select(binding =>
+                binding.DeviceId
+            ),
+        ];
+
+    [Fact]
+    public async Task Locally_logs_selected_device_ids_and_lists_other_free_booted_devices_when_more_are_booted_than_slots()
+    {
+        foreach (var ci in new[] { "", "0", "false", "False" })
+        {
+            var h = Harness.Create();
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var lines = new List<string>();
+            var result = await h.Engine.PrepareAsync(
+                h.PrepareInfo(1, log: lines.Add, env: Ci(ci)),
+                CancellationToken.None
+            );
+            Assert.True(Driven(result).SequenceEqual(["U-17E"]), $"CI={ci}");
+            Assert.True(
+                lines[0]
+                    == "2 booted ios device(s); driving 1: iPhone 17e (U-17E) (other free booted device(s): iPhone 17 Pro (U-17P); set `device` or pass `--device` to choose one)",
+                $"CI={ci}"
+            );
+        }
+
+        var both = Harness.Create();
+        both.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17", "iPhone 17", true))
+        );
+        var bothLines = new List<string>();
+        var bothResult = await both.Engine.PrepareAsync(
+            both.PrepareInfo(2, log: bothLines.Add),
+            CancellationToken.None
+        );
+        Assert.Equal(["U-16E", "U-17"], Driven(bothResult));
+        Assert.Equal("2 booted ios device(s); driving 2: iPhone 16e (U-16E), iPhone 17 (U-17)", bothLines[0]);
+    }
+
+    [Fact]
+    public async Task In_CI_fails_with_INVALID_CONFIG_when_more_free_booted_devices_match_than_slots_unless_device_or_E2E_DEVICE_chooses_one()
+    {
+        var ambiguous = Harness.Create();
+        ambiguous.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            ambiguous.Engine.PrepareAsync(ambiguous.PrepareInfo(1, env: Ci("true")), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", refused.Code);
+        Assert.Equal(
+            "2 free booted ios device(s) match, but this run only needs 1 worker slot(s) (iPhone 17e (U-17E), iPhone 17 Pro (U-17P)); in CI, set `device` on the target or pass `--device` (`E2E_DEVICE`) to choose one (fewer runnable work units reduce slots below `workers`)",
+            refused.Message
+        );
+        Assert.DoesNotContain("devices.boot", ambiguous.Fake.Methods());
+
+        // Only one free device matches when another session holds the second: no arbitrary choice.
+        var oneFree = Harness.Create();
+        oneFree.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            Claimed("U-17E", "t3-holder", "/elsewhere"),
+            new JsonObject
+            {
+                ["platform"] = "ios",
+                ["id"] = "U-17P",
+                ["name"] = "iPhone 17 Pro",
+                ["booted"] = true,
+            }
+        ));
+        Assert.Equal(
+            ["U-17P"],
+            Driven(await oneFree.Engine.PrepareAsync(oneFree.PrepareInfo(1, env: Ci("true")), CancellationToken.None))
+        );
+
+        // All free devices are used when slots match their count: no arbitrary choice.
+        var allSlots = Harness.Create();
+        allSlots.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        Assert.Equal(
+            ["U-17E", "U-17P"],
+            Driven(await allSlots.Engine.PrepareAsync(allSlots.PrepareInfo(2, env: Ci("true")), CancellationToken.None))
+        );
+
+        // Reserved devices are excluded from the CI ambiguity count and selection notice, so one eligible device still provisions cleanly.
+        var oneReserved = Harness.Create();
+        oneReserved.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var oneReservedLines = new List<string>();
+        Assert.Equal(
+            ["U-17P"],
+            Driven(
+                await oneReserved.Engine.PrepareAsync(
+                    oneReserved.PrepareInfo(
+                        1,
+                        log: oneReservedLines.Add,
+                        env: Ci("true"),
+                        reservedResources: ["U-17E"]
+                    ),
+                    CancellationToken.None
+                )
+            )
+        );
+        Assert.Equal("2 booted ios device(s); driving 1: iPhone 17 Pro (U-17P)", oneReservedLines[0]);
+
+        // If every free booted device is reserved, keep the refusal instead of cold-booting a shut-down device, without logging a misleading "driving" notice.
+        var allReserved = Harness.Create();
+        allReserved.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var allReservedLines = new List<string>();
+        var refusal = await Assert.ThrowsAsync<EngineException>(() =>
+            allReserved.Engine.PrepareAsync(
+                allReserved.PrepareInfo(
+                    1,
+                    log: allReservedLines.Add,
+                    env: Ci("true"),
+                    reservedResources: ["U-17E", "U-17P"]
+                ),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", Assert.IsType<ConfigurationException>(refusal.InnerException).Code);
+        Assert.DoesNotContain(allReservedLines, line => line.Contains("driving"));
+        Assert.DoesNotContain("devices.boot", allReserved.Fake.Methods());
+
+        // E2E_DEVICE (`--device`) pins the target to one device in CI.
+        var pinned = Harness.Create();
+        pinned.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var pinnedEnv = new Dictionary<string, string?> { ["CI"] = "true", ["E2E_DEVICE"] = "iPhone 17 Pro" };
+        Assert.Equal(
+            ["U-17P"],
+            Driven(await pinned.Engine.PrepareAsync(pinned.PrepareInfo(1, env: pinnedEnv), CancellationToken.None))
+        );
     }
 
     private static JsonObject Claimed(string id, string session, string workspace) =>
@@ -789,7 +936,7 @@ public sealed class LifecycleTests
         );
 
         // The inventory names the device. The boot selects it by the id agent-device lists it under, an adb serial.
-        Assert.Matches(@"1 booted android device\(s\); driving 1: test", lines[0]);
+        Assert.Equal("1 booted android device(s); driving 1: test (emulator-5554)", lines[0]);
         JsonAssert.Args("""{"platform":"android","serial":"emulator-5554"}""", h.Fake.LastArgs("devices.boot"));
         var variable = Harness.PoolVariableIn(result.Env, "ANDROID");
         Assert.Equal("""[{"deviceId":"emulator-5554"}]""", result.Env[variable]);
@@ -1054,22 +1201,32 @@ public sealed class LifecycleTests
         )
         {
             var error = Assert.Throws<ConfigurationException>(() =>
-                MobileEngineAdapter.Validate(new MobileApp { BundleId = link }, null, false, MobilePlatform.Ios)
+                MobileEngineAdapter.Validate(
+                    new MobileAppDeclaration { BundleId = link },
+                    null,
+                    false,
+                    MobilePlatform.Ios
+                )
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
-            Assert.Contains("context.openLink", error.Message, StringComparison.Ordinal);
+            Assert.Contains("screen.navigate", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "https://example.com/verify?token=s3cret" },
+                new MobileAppDeclaration { BundleId = "https://example.com/verify?token=s3cret" },
                 null,
                 false,
                 MobilePlatform.Ios
             )
         );
         Assert.DoesNotContain("s3cret", secret.Message, StringComparison.Ordinal);
-        MobileEngineAdapter.Validate(new MobileApp { BundleId = "Notes: Pro" }, null, false, MobilePlatform.Ios);
+        MobileEngineAdapter.Validate(
+            new MobileAppDeclaration { BundleId = "Notes: Pro" },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
     }
 
     [Fact]
@@ -1150,7 +1307,7 @@ public sealed class LifecycleTests
         Assert.Null(session.PinnedApp);
         var refused = await Assert.ThrowsAsync<EngineException>(() => session.RestartAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("app.install()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", h.Fake.Methods());
     }
 
@@ -1272,7 +1429,7 @@ public sealed class LifecycleTests
             unnamedSession.RestartAsync(CancellationToken.None)
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("app.install()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", unnamed.Fake.Methods());
 
         // An `app` passed in is what the build opens by, reported or not.

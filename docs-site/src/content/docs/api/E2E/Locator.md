@@ -1405,8 +1405,8 @@ public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken
 ```
 
 
-Scrolls the node about three quarters of its extent along [Direction](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Direction), further or less far with
-[Momentum](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Momentum). The viewport swipe is the screen's.
+Scrolls the node [Distance](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Distance) of its extent along [Direction](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Direction), over
+[Duration](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Duration) on a touch device. The viewport swipe is the screen's.
 
 **Parameters**
 

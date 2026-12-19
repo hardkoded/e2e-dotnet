@@ -40,24 +40,15 @@ internal interface IDeviceActions
     Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken) =>
         PressAsync(session, key, cancellationToken);
 
-    Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(MobileSurface session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
 
-    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    /// <summary><see cref="SwipeAsync(MobileSurface, LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
     Task SwipeAsync(
         MobileSurface session,
-        ScrollDirection direction,
+        LocatorAction.Swipe swipe,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => SwipeAsync(session, direction, cancellationToken);
-
-    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint (<see cref="LocatorAction.Swipe.Continuation"/>). The default drops it.</summary>
-    Task SwipeAsync(
-        MobileSurface session,
-        ScrollDirection direction,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(session, direction, context, cancellationToken);
+    ) => SwipeAsync(session, swipe, cancellationToken);
 
     Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
 
@@ -155,6 +146,29 @@ public sealed partial class MobileEngineAdapter
     /// <inheritdoc/>
     public Func<ContextInit, Context>? ContextFactory => MobileContext.Create;
 
+    /// <inheritdoc/>
+    public Func<IEngineSession, object?, OperationContext, Task>? OpenApp =>
+        (session, options, operation) =>
+            (
+                (session as DeviceSession)?.Surface
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine opens the app from the device session it started"
+                )
+            ).OpenRequestedAppAsync(options, operation, operation.Signal);
+
+    /// <inheritdoc/>
+    public Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend =>
+        (session, step, screen) =>
+        {
+            var surface = (session as DeviceSession)?.Surface
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine builds its extension from the device session it started"
+                );
+            return MobileExtension.Create(step, screen, surface, surface.Held);
+        };
+
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 
@@ -167,7 +181,8 @@ public sealed partial class MobileEngineAdapter
                         "WORKER_PROTOCOL",
                         "a mobile engine builds its fixtures from the mobile context it started"
                     ),
-                context.Screen
+                context.Screen,
+                context.App.Members<MobileApp>()
             )
             : throw new EngineException(
                 "WORKER_PROTOCOL",
@@ -249,12 +264,13 @@ public sealed partial class MobileEngineAdapter
         | EngineCapabilities.Video
         | EngineCapabilities.PinnedApp
         | EngineCapabilities.OpenLink
-        | EngineCapabilities.ViewportIntersection;
+        | EngineCapabilities.ViewportIntersection
+        | EngineCapabilities.CloseApp;
 
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
-    /// one with <c>context.openLink</c>.
+    /// one with <c>screen.navigate</c>.
     /// </summary>
     EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         Validate(app, options, Options.Platform);
@@ -269,7 +285,7 @@ public sealed partial class MobileEngineAdapter
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
         return Validate(
-            new MobileApp
+            new MobileAppDeclaration
             {
                 BundleId = app.BundleId,
                 AppPath = app.AppPath,
@@ -295,7 +311,12 @@ public sealed partial class MobileEngineAdapter
     /// The device-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
     /// <c>/</c> separators on every OS, is the identity a saved session binds to. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
     /// </summary>
-    internal static EngineValidateResult? Validate(MobileApp app, string? url, bool fileApp, MobilePlatform platform)
+    internal static EngineValidateResult? Validate(
+        MobileAppDeclaration app,
+        string? url,
+        bool fileApp,
+        MobilePlatform platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
@@ -336,7 +357,7 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with context.openLink"
+                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with screen.navigate"
             );
         }
 

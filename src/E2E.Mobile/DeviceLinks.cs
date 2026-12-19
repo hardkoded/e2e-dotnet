@@ -238,7 +238,7 @@ public static partial class DeviceLinks
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "openLink needs an absolute URL such as myapp://orders/42 or https://example.com/verify"
+                "screen.navigate needs a path or an absolute URL such as myapp://orders/42 or https://example.com/verify"
             );
         }
 
@@ -264,7 +264,7 @@ public static partial class DeviceLinks
         DenyForbiddenScheme(link.Groups[1].Value.ToLowerInvariant() + ":");
         throw new TestException(
             "INVALID_ARGUMENT",
-            "openApp opens an app by bundle id, package, or display name; open a deep link or web link with context.openLink"
+            "an app opens by bundle id, package, or display name; open a deep link or web link with screen.navigate"
         );
     }
 

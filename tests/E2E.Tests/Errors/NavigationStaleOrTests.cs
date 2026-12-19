@@ -20,7 +20,7 @@ public sealed class NavigationStaleOrTests
     {
         foreach (var text in NavigationRaces)
         {
-            var error = WebErrors.NavigationStaleOr(new Exception(text), "observe");
+            var error = Assert.IsType<EngineException>(WebErrors.NavigationStaleOr(new Exception(text), "observe"));
             Assert.Equal("NODE_STALE", error.Code);
             Assert.True(error.Retryable);
             Assert.Contains("observe:", error.Message, StringComparison.Ordinal);
@@ -30,7 +30,9 @@ public sealed class NavigationStaleOrTests
     [Fact]
     public void Keeps_a_timeout_a_timeout_a_capture_that_ran_out_of_budget_is_not_a_race()
     {
-        var error = WebErrors.NavigationStaleOr(new TimeoutException("observation capture timed out"), "observe");
+        var error = Assert.IsType<EngineException>(
+            WebErrors.NavigationStaleOr(new TimeoutException("observation capture timed out"), "observe")
+        );
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
         Assert.False(error.Retryable);
     }
@@ -41,7 +43,7 @@ public sealed class NavigationStaleOrTests
     public void Keeps_a_timeout_a_timeout_when_its_call_log_says(string line)
     {
         var timeout = new TimeoutException($"Timeout 5000ms exceeded.\nCall log:\n  - {line}");
-        var error = WebErrors.NavigationStaleOr(timeout, "observe");
+        var error = Assert.IsType<EngineException>(WebErrors.NavigationStaleOr(timeout, "observe"));
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
         Assert.False(error.Retryable);
     }
@@ -49,7 +51,9 @@ public sealed class NavigationStaleOrTests
     [Fact]
     public void Leaves_every_other_failure_a_non_retryable_ENGINE_FAILURE()
     {
-        var error = WebErrors.NavigationStaleOr(new Exception("protocol error"), "observe");
+        var error = Assert.IsType<EngineException>(
+            WebErrors.NavigationStaleOr(new Exception("protocol error"), "observe")
+        );
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.False(error.Retryable);
     }

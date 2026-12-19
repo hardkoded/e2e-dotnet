@@ -186,10 +186,10 @@ public sealed record EngineSessionHandle
     public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
 
     /// <summary>
-    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. Upstream's <c>openApp</c>, with no
-    /// engine-specific options: the in-tree engines launch one app.
+    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. The options object is the
+    /// engine-specific options of <c>App.OpenAsync(options)</c>, as upstream's <c>openApp(options, call)</c> takes.
     /// </summary>
-    public Func<EngineCall, Task>? OpenApp { get; init; }
+    public Func<object?, EngineCall, Task>? OpenApp { get; init; }
 
     /// <summary>Navigates back once in the surface's history.</summary>
     public Func<EngineCall, Task>? Back { get; init; }
@@ -199,6 +199,9 @@ public sealed record EngineSessionHandle
 
     /// <summary>Recreates the app's execution, keeping persisted storage.</summary>
     public Func<EngineCall, Task>? Restart { get; init; }
+
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's <c>closeApp</c>).</summary>
+    public Func<EngineCall, Task>? CloseApp { get; init; }
 
     /// <summary>Clears persisted storage and recreates the app's execution, as <see cref="Restart"/> does.</summary>
     public Func<EngineCall, Task>? Reset { get; init; }
@@ -315,9 +318,24 @@ public sealed record EngineSessionHandle
             flags |= EngineCapabilities.OpenLink;
         }
 
+        if (Screens?.Focus is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab;
+        }
+
+        if (Screens?.Close is not null)
+        {
+            flags |= EngineCapabilities.CloseTab;
+        }
+
         if (MeasureViewportIntersection is not null)
         {
             flags |= EngineCapabilities.ViewportIntersection;
+        }
+
+        if (CloseApp is not null)
+        {
+            flags |= EngineCapabilities.CloseApp;
         }
 
         return flags;
@@ -428,7 +446,7 @@ public sealed record EngineStartOptions<TWorkerData>
 /// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns.
 /// </summary>
 /// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
-public sealed record Engine<TWorkerData> : IEngineDefinition
+public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
 {
     /// <summary>Engine name, for diagnostics.</summary>
     public required string Name { get; init; }
@@ -473,4 +491,78 @@ public sealed record Engine<TWorkerData> : IEngineDefinition
     /// nothing beside <c>Dispose</c>: an engine for tests that drive no UI (<see cref="EngineManifest.StartEmpty"/>).
     /// </summary>
     public Func<EngineStartOptions<TWorkerData>, Task<EngineWorker>>? Start { get; init; }
+
+    /// <summary>
+    /// .NET-only: the engine with its worker data erased, so core starts and opens an engine of any <typeparamref name="TWorkerData"/> through one
+    /// <c>Engine&lt;object&gt;</c> (the harness holds targets by their definition, as upstream's TypeScript erases <c>WorkerData</c> at the run).
+    /// The worker entry <c>Prepare</c> handed out is passed back to <c>Start</c> as it was; an entry of another type is not handed on.
+    /// </summary>
+    Engine<object> IErasedEngine.Erase() => AsDefinition();
+
+    internal Engine<object> AsDefinition() =>
+        new()
+        {
+            Name = Name,
+            Version = Version,
+            Platform = Platform,
+            Secrets = Secrets,
+            Validate = Validate,
+            Doctor = Doctor,
+            Sibling = Sibling is { } sibling ? () => sibling().AsDefinition() : null,
+            Prepare = Prepare is { } prepare
+                ? async options =>
+                {
+                    var prepared = await prepare(options).ConfigureAwait(false);
+                    return new EnginePrepareResult<object>
+                    {
+                        Workers = prepared.Workers?.Select(worker => (object)worker!).ToList(),
+                        Dispose = prepared.Dispose,
+                    };
+                }
+                : null,
+            Start = Start is { } start
+                ? options =>
+                    start(
+                        new EngineStartOptions<TWorkerData>
+                        {
+                            App = options.App,
+                            ProjectRoot = options.ProjectRoot,
+                            Worker = options.Worker is TWorkerData worker ? worker : default,
+                            Headed = options.Headed,
+                            Signal = options.Signal,
+                            OnNotice = options.OnNotice,
+                        }
+                    )
+                : null,
+        };
+}
+
+/// <summary>.NET-only, internal: an <see cref="Engine{TWorkerData}"/> as the <c>Engine&lt;object&gt;</c> core starts, whatever its worker data.</summary>
+internal interface IErasedEngine
+{
+    /// <summary>See <see cref="Engine{TWorkerData}.AsDefinition"/>.</summary>
+    Engine<object> Erase();
+}
+
+/// <summary>
+/// .NET-only: the one <c>Engine&lt;object&gt;</c> of a v2 engine, so every place that holds the engine by its <see cref="IEngineDefinition"/> (a target,
+/// a launch, a session) hands core the same instance, which core prepares and finishes by identity (<see cref="PreparedEngines"/>).
+/// </summary>
+internal static class EngineDefinitions
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Engine<object>> Erased = new();
+
+    /// <summary>The engine's one erased form.</summary>
+    public static Engine<object> Of(IEngineDefinition engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        if (engine is Engine<object> erased)
+        {
+            return erased;
+        }
+
+        return engine is IErasedEngine source
+            ? Erased.GetValue(engine, _ => source.Erase())
+            : throw new ArgumentException("The engine definition is not an Engine<TWorkerData>.", nameof(engine));
+    }
 }

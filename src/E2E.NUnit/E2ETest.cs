@@ -349,7 +349,8 @@ public abstract partial class E2ETest : E2EFixture
             }
             catch (OperationCanceledException)
             {
-                // The run was cancelled: the test's own result stands.
+                // The run was cancelled: the test's own result stands, so what the setup left is kept as it is.
+                late ??= null;
             }
 #pragma warning disable CA1031 // Reported below, after the session is released.
             catch (Exception ex)
@@ -360,7 +361,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         if (
-            (EngineInUse is not null || EngineHandleInUse is not null)
+            (EngineInUse is not null || EngineHandleInUse is not null || EngineDefinitionInUse is not null)
             && SessionHandover.TryOffer(
                 current.Test.FullName,
                 session,
@@ -373,7 +374,8 @@ public abstract partial class E2ETest : E2EFixture
                     "beforeEach" => RunPhase.BeforeEach,
                     "beforeAll" => RunPhase.BeforeAll,
                     _ => RunPhase.Body,
-                }
+                },
+                EngineDefinitionInUse
             )
         )
         {

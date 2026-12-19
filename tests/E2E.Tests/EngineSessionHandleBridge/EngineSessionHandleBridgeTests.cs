@@ -231,7 +231,7 @@ public sealed class EngineSessionHandleBridgeTests
         Assert.NotNull(device.OpenApp);
         Assert.NotNull(device.Navigate);
 
-        await kiosk.OpenApp!(Call);
+        await kiosk.OpenApp!(null, Call);
 
         Assert.Equal(1, launched);
     }

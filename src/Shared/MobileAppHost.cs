@@ -83,7 +83,7 @@ internal static class MobileAppHost
             Device = provider is null ? device : null,
             Provider = provider,
             TargetName = config.Target.Name,
-            App = new MobileApp
+            App = new MobileAppDeclaration
             {
                 BundleId = appId,
                 AppPath = appPath,
@@ -136,8 +136,8 @@ internal static class MobileAppHost
     {
         if (AttachesToRunningApp)
         {
-            // The DevFlow agent runs inside the app you launched: there is no build to install, and no relaunch yet.
-            await device.OpenAppAsync(appId, cancellationToken: cancellationToken).ConfigureAwait(false);
+            // The DevFlow agent runs inside the app you launched: there is no build to install, and an open attaches to it without a relaunch.
+            await device.App.OpenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -148,7 +148,7 @@ internal static class MobileAppHost
             {
                 if (appPath is not null)
                 {
-                    await device.InstallAppAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+                    await device.App.Members<MobileApp>().InstallAsync().ConfigureAwait(false);
                 }
 
                 s_installed = true;
@@ -159,9 +159,7 @@ internal static class MobileAppHost
             Gate.Release();
         }
 
-        // The core App.OpenAsync takes a URL. A device target launches the app through the device fixture.
-        await device
-            .OpenAppAsync(appId, new OpenAppOptions { Relaunch = true }, cancellationToken)
-            .ConfigureAwait(false);
+        // A device target has no URL: app.open() launches the pinned app fresh, and Restart keeps the fresh launch every test starts with.
+        await device.App.OpenAsync(new AppOpenOptions { Restart = true }, cancellationToken).ConfigureAwait(false);
     }
 }

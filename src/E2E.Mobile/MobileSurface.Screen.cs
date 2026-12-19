@@ -75,6 +75,19 @@ internal sealed partial class MobileSurface
     /// <summary>The newest projected screen, whose capture generation the refs of an action must come from.</summary>
     private ProjectedSnapshot? _latestScreen;
 
+    /// <summary>
+    /// Latest capture taken before any further input, reused by screen swipes to read the scroll container and keyboard bounds without
+    /// re-capturing. Upstream's <c>unchangedCapture</c>.
+    /// </summary>
+    private (RawSnapshot Raw, ProjectedSnapshot Projected, DateTimeOffset At)? _unchangedCapture;
+
+    /// <summary>
+    /// How long a screen swipe reuses the latest capture to locate its scroll container. Older captures are discarded because the app can
+    /// update on its own, such as loading a list or showing a banner. Kept separate from <c>transition</c> because tests can set
+    /// <c>transition: 0</c> while <c>scrollUntilVisible</c> still swipes right after each read. Upstream's <c>CAPTURE_REUSE_MS</c>.
+    /// </summary>
+    private static readonly TimeSpan CaptureReuse = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The screen as last projected before the last action, with its keyboard state, to tell controls that were already there from ones that came with it.</summary>
     private ProjectedSnapshot? _screenBeforeAction;
 
@@ -123,6 +136,8 @@ internal sealed partial class MobileSurface
     )
     {
         var before = _latestScreen;
+        // The screen can change even when the command fails.
+        _unchangedCapture = null;
         var result = await CommandAsync(label, run, cancellationToken).ConfigureAwait(false);
         MarkAction(before);
         return result;
@@ -136,6 +151,7 @@ internal sealed partial class MobileSurface
     {
         _screenBeforeAction = before;
         _lastActionAt = _runtime.Clock.GetUtcNow();
+        _unchangedCapture = null;
     }
 
     /// <summary>
@@ -661,6 +677,9 @@ internal sealed partial class MobileSurface
             return;
         }
 
+        // The screen can change during the wait, so a capture from before it isn't reused.
+        _unchangedCapture = null;
+
         var available = input?.Remaining ?? remaining;
         if (available > TimeSpan.Zero)
         {
@@ -789,7 +808,8 @@ internal sealed partial class MobileSurface
         // A capture that leaves nodes out never reads as unchanged, so it never ends the scroll.
         string? Signature((RawSnapshot Raw, ProjectedSnapshot Projected) capture) =>
             IsTruncated(capture.Raw) ? null : ScrollTo.RegionSignature(capture.Projected.Index, region);
-        var (from, to) = DeviceSupport.SwipeWithin(region, ScrollTo.EdgeDirection(edge), null);
+        var drag = DeviceSupport.DragWithin(region, ScrollTo.EdgeDirection(edge), 0.5);
+        var (from, to) = (new Point(drag.X, drag.Y), new Point(drag.X + drag.Dx, drag.Y + drag.Dy));
         await ScrollTo
             .DragToEdgeAsync(
                 new EdgeDevice(
@@ -838,6 +858,153 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
+    /// Returns the cached capture if it is within <see cref="CaptureReuse"/>, otherwise takes a fresh full snapshot. Interactive-only snapshots
+    /// can omit scroll containers, so this always captures the full tree in that mode. Upstream's <c>fullCapture</c>.
+    /// </summary>
+    internal async Task<(RawSnapshot Raw, ProjectedSnapshot Projected)> FullCaptureAsync(
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
+    {
+        var latest = Options.Snapshot == SnapshotMode.Interactive ? null : _unchangedCapture;
+        if (latest is { } cached && _runtime.Clock.GetUtcNow() - cached.At <= CaptureReuse)
+        {
+            return (cached.Raw, cached.Projected);
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        return (raw, Project(raw));
+    }
+
+    /// <summary>
+    /// <see cref="LocatorAction.ScrollIntoView"/> on a device: drags a node clipped at the top or bottom edge of its nearest scroll container
+    /// toward the middle of the part of the container on screen and above the soft keyboard. A node already inside its container stays put,
+    /// and one with no scroll container on screen or under an unknown-origin capture is left alone. Returns whether it sent any drag, so the
+    /// caller records an action only when it moved. Upstream's <c>scrollIntoView</c> case of <c>perform</c>.
+    /// </summary>
+    internal async Task<bool> ScrollIntoViewAsync(
+        IDeviceClient client,
+        NodeBinding target,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A device only lists on-screen nodes, so the target is already at least partly visible. Drag it toward the middle when clipped at a
+        // container edge, and leave it alone if it has no scroll container on screen or sits under a keyboard with unknown bounds.
+        if (target.OriginUnknown)
+        {
+            return false;
+        }
+
+        var (raw, projected) = await FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+        var found = Refind(target, projected.Index)
+            ?? throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"node {target.Id} is gone from the screen; re-resolve",
+                retryable: true
+            );
+        var container = SnapshotProjection.ScrollBoxOf(found.Parent);
+        var rect = found.Node.Rect;
+        if (container is not { } box || rect is not { } node || projected.OriginUnknown)
+        {
+            return false;
+        }
+
+        // Keep drags on screen and above the soft keyboard, matching scrollRegion. Any edge clipped by the screen or keyboard has hidden
+        // content past it.
+        var viewport = _knownViewport ?? projected.Viewport;
+        var region = AboveKeyboard(viewport is { } known ? ScrollTo.ClipTo(box.Rect, known) : box.Rect, raw, viewport);
+        if (region is not { Width: >= 1, Height: >= 1 } visibleRegion)
+        {
+            return false;
+        }
+
+        var visible = visibleRegion.WithHidden(
+            box.HiddenAbove || visibleRegion.Y > box.Y + 1,
+            box.HiddenBelow || visibleRegion.Y + visibleRegion.Height < box.Y + box.Height - 1
+        );
+        var unit = Options.Platform == MobilePlatform.Ios ? BoxUnit.Points : BoxUnit.Dp;
+        var drags = DeviceSupport.CentringDrags(new Rect(node.X, node.Y, node.Width, node.Height), visible, unit);
+        if (drags.Count == 0)
+        {
+            return false;
+        }
+
+        // Settle even in deterministic tests because a follow-up positioned tap reads the node's box once and taps a bare coordinate,
+        // skipping the moving-list check that node actions perform.
+        await PanAsync(client, drags, ScrollStep.Duration, SettleArgs(), input, cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Dispatches <paramref name="drags"/> sequentially for <paramref name="duration"/> each, applying <paramref name="settle"/> only on the
+    /// last drag. Throws <c>OPERATION_TIMEOUT</c> up front when the remaining budget can't fit all drags, or
+    /// <c>ACTION_MAY_HAVE_COMMITTED</c> if a later drag runs out of time. Both carry an <c>OPERATION_TIMEOUT</c> cause so
+    /// <c>scrollUntilVisible</c> treats them as a timeout. Stops before the next drag if <paramref name="signal"/> aborts. Upstream's
+    /// <c>pan</c>.
+    /// </summary>
+    internal async Task PanAsync(
+        IDeviceClient client,
+        IReadOnlyList<Drag> drags,
+        TimeSpan duration,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken signal
+    )
+    {
+        var needed = duration * drags.Count;
+        var remaining = input.Remaining;
+        if (needed >= remaining)
+        {
+            var shortSpan = new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"the swipe's drags take {(long)needed.TotalMilliseconds} ms, but only {Math.Max(0, Math.Floor(remaining.TotalMilliseconds))} ms of its timeout remain",
+                retryable: false
+            );
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"{shortSpan.Message}. Nothing was sent.",
+                retryable: false,
+                shortSpan
+            );
+        }
+
+        for (var index = 0; index < drags.Count; index++)
+        {
+            if (signal.IsCancellationRequested)
+            {
+                throw new EngineException(EngineErrorCodes.Cancelled, "swipe cancelled", retryable: false);
+            }
+
+            var drag = drags[index];
+            var last = index == drags.Count - 1;
+            var args = DeviceArgs.Of(
+                ("x", JsonValue.Create(drag.X)),
+                ("y", JsonValue.Create(drag.Y)),
+                ("dx", JsonValue.Create(drag.Dx)),
+                ("dy", JsonValue.Create(drag.Dy)),
+                ("durationMs", JsonValue.Create(duration.TotalMilliseconds))
+            );
+            if (last)
+            {
+                foreach (var (key, value) in settle)
+                {
+                    args[key] = value?.DeepClone();
+                }
+            }
+
+            await input
+                .SwipeAsync(
+                    token => client.CallAsync(DeviceMethods.InteractionsPan, args, token),
+                    CancellationToken.None,
+                    duration
+                )
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
     /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
     /// </summary>
@@ -863,17 +1030,33 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Where <c>scrollTo</c> drags: the node's box, or the screen for the root, clipped to the screen and cut off above the soft keyboard.
-    /// Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a keyboard that is up with bounds the
-    /// capture does not give. Upstream's <c>scrollRegion</c>.
+    /// Returns the drag region for <c>scrollTo</c> and <c>swipe</c>: the node's bounds, or the screen for the root, clipped to the screen and
+    /// cut off above the soft keyboard. When <paramref name="swipeDirection"/> is set on the root, prefers the scroll container under the
+    /// screen's centre that scrolls that way. Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a
+    /// keyboard that is up with bounds the capture does not give. Upstream's <c>scrollRegion</c>.
     /// </summary>
-    private Rect ScrollRegion(NodeBinding? entry, RawSnapshot raw, ProjectedSnapshot projected)
+    internal Rect ScrollRegion(
+        NodeBinding? entry,
+        RawSnapshot raw,
+        ProjectedSnapshot projected,
+        ScrollDirection? swipeDirection = null
+    )
     {
         var viewport = projected.Screen ?? _knownViewport;
         Rect? rect;
         if (entry is null)
         {
-            rect = viewport is { } screen ? new Rect(0, 0, screen.Width, screen.Height) : null;
+            var screen = viewport is { } known ? new Rect(0, 0, known.Width, known.Height) : (Rect?)null;
+            // Ignore containers when the capture couldn't place the window on screen, because their bounds are in a different coordinate space.
+            var container =
+                screen is { } whole && swipeDirection is { } direction && !projected.OriginUnknown
+                    ? SnapshotProjection.ScrollBoxAt(
+                        projected.Index,
+                        new Point(whole.Width / 2, whole.Height / 2),
+                        direction
+                    )
+                    : null;
+            rect = container?.Rect ?? screen;
         }
         else
         {
@@ -904,18 +1087,32 @@ internal sealed partial class MobileSurface
             throw DeviceSupport.NotActionable($"{target} has no bounds on screen to scroll within");
         }
 
-        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
-        if (keyboard is null && KeyboardShowing(raw))
+        var region = AboveKeyboard(area, raw, viewport);
+        if (region is null)
         {
             throw DeviceSupport.NotActionable(
                 "the soft keyboard is up and its bounds are unknown, so a drag could land on it; dismiss it first"
             );
         }
 
-        var region = ScrollTo.Above(area, keyboard);
-        return region.Height < 1
+        return region.Value.Height < 1
             ? throw DeviceSupport.NotActionable($"the soft keyboard covers {target}; dismiss it first")
-            : region;
+            : region.Value;
+    }
+
+    /// <summary>
+    /// Clips <paramref name="rect"/> to the area above the soft keyboard so drags never start on a key. Returns null when the keyboard is up
+    /// without known bounds. Upstream's <c>aboveKeyboard</c>.
+    /// </summary>
+    private static Rect? AboveKeyboard(Rect rect, RawSnapshot raw, ViewportSize? viewport)
+    {
+        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
+        if (keyboard is null && KeyboardShowing(raw))
+        {
+            return null;
+        }
+
+        return ScrollTo.Above(rect, keyboard);
     }
 
     // --- the keyboard ---
@@ -959,7 +1156,7 @@ internal sealed partial class MobileSurface
     /// answer fails, with the reason, instead of guessing. Changes nothing on the device. Upstream's <c>keyboardShown</c>.
     /// </summary>
     public Task<bool> KeyboardShownAsync(CancellationToken cancellationToken) =>
-        KeyboardShownAsync(cancellationToken, InputBudget("context.isKeyboardShown", cancellationToken));
+        KeyboardShownAsync(cancellationToken, InputBudget("screen.keyboard.isShown", cancellationToken));
 
     internal async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken, InputBudget input)
     {
@@ -996,6 +1193,8 @@ internal sealed partial class MobileSurface
 
             var startedAt = _runtime.Clock.GetTimestamp();
             var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
+            // Drop the cached capture since this raw snapshot supersedes it without being projected.
+            _unchangedCapture = null;
             captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));
             if (reading.Value.Answer.Unknown is not { Settling: true })
@@ -1014,11 +1213,11 @@ internal sealed partial class MobileSurface
     /// Maestro's <c>hideKeyboard</c> does, in <see cref="DismissKeyboardByGestureAsync"/>.
     /// </summary>
     public Task DismissKeyboardAsync(CancellationToken cancellationToken) =>
-        DismissKeyboardAsync(cancellationToken, InputBudget("context.dismissKeyboard", cancellationToken));
+        DismissKeyboardAsync(cancellationToken, InputBudget("keyboard dismiss", cancellationToken));
 
     /// <summary>
     /// <see cref="DismissKeyboardAsync(CancellationToken)"/> under an input's budget: the
-    /// <c>context.dismissKeyboard</c> fixture gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
+    /// <c>keyboard dismiss</c> budget gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
     /// </summary>
     internal async Task DismissKeyboardAsync(CancellationToken cancellationToken, InputBudget input)
     {

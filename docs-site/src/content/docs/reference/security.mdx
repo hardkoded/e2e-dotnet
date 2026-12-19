@@ -9,6 +9,8 @@ This page ports the parts of upstream's `docs/reference/security.mdx` (e2e-inc/e
 
 Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, a tool's description with the `description`, `title` and `$comment` texts of its input schema, and the same three texts in an `ExtractAsync` schema (a `[Description]` on the type or a member). A schema nested deeper than 512 levels is not sent: the step fails with `POLICY_DENIED` before the request, naming the tool, or the response schema for an `ExtractAsync` schema.
 
+The files `logs/*.jsonl` that [an attempt that keeps its trace writes](/reference/config/#app-log-files) hold what `App.Logs` and `App.Errors` kept, redacted when the attempt ends, and are labeled `redaction: "complete"`.
+
 Redaction matches strings, so these pass through:
 
 - a tool's definition outside its descriptions: its name, its input schema's field names, allowed and default values, limits, patterns and keys JSON Schema does not define. The model repeats them to call the tool, so masking them would change the tool,
@@ -69,7 +71,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 
 ## Navigation
 
-Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist.
+Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist. The [`request`](/reference/request) fixture is likewise `POLICY_DENIED` for any scheme but `http:` and `https:`, `about:blank` included, and refuses credentials in a URL.
 
 A target whose `app.url` is a `file:` URL has two more rules, because the agent names navigation URLs and a page can tell it to. Without them it could open any file you can read and carry it to an http(s) address.
 

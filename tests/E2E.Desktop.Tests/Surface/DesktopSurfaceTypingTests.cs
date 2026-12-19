@@ -277,7 +277,11 @@ public sealed class DesktopSurfaceTypingTests : SurfaceTestBase
             true
         );
         await Rejects(
-            surface.PerformAsync("root", new LocatorAction.Swipe(ScrollDirection.Down), Operation()),
+            surface.PerformAsync(
+                "root",
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                Operation()
+            ),
             "NODE_STALE",
             "what in it scrolls",
             true

@@ -9,6 +9,7 @@
 - Fixtures
 - Locators
 - Expect
+- API tests
 - Sign-in
 - Start near the screen under test
 - Popups and windows
@@ -308,7 +309,7 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, and
+- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
@@ -396,7 +397,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   a tab holding `Inbox <span role="status">3</span>` is `Inbox`. A node with no
   name reports `Name` null.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
-  `Pressed`, and `Level`.
+  `Pressed`, and `Level`. A `Checked` or `Pressed` query skips a mixed node
+  (an indeterminate checkbox or radio under a checked role, or
+  `aria-checked`/`aria-pressed` of `mixed`) for either value.
 - Narrow with `Filter(text)` (a case-insensitive substring, unlike a query),
   `Filter(locator)`, or `Filter(hasText:, hasNotText:, has:, hasNot:)`, which
   needs at least one (an empty `Filter()` is `INVALID_LOCATOR`). Pick with
@@ -429,12 +432,14 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
-  `FillAsync` work on it; an empty editor reads `""`. It is named by its
-  `aria-label`, `aria-placeholder`, or the `data-placeholder` its editor
-  paints. `GetByRole("textbox", name)` finds a host only with `role="textbox"`
-  on it, as upstream's does; reach a bare host with `GetByLabel` or
-  `GetByTestId`, since a name taken from `data-placeholder` goes once the
-  editor has content.
+  `FillAsync` work on it; an empty editor reads `""`. In observations, it is
+  named by its `aria-label`, `aria-placeholder`, or the `data-placeholder` its
+  editor paints. Strict `GetByRole()` queries ignore `aria-placeholder` and
+  `data-placeholder` (matching Playwright), so they read only `aria-label`,
+  `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
+  only with `role="textbox"` on it, as upstream's does; reach a bare host
+  with `GetByLabel` or `GetByTestId`, since a name taken from
+  `data-placeholder` goes once the editor has content.
 - `GetByDisplayValue` never matches a checkbox or radio.
 
 ### Actions
@@ -501,6 +506,14 @@ options. You can reuse an `Expect.StringMatching(...)` across fields and
 `Expect.Poll` reads: each comparison starts at the beginning.
 
 More: docs/reference/test-behavior.mdx, "Expect details".
+
+## API tests
+
+`Request` on an `E2ETest` (or `Context.Request`) is the HTTP fixture: a path resolves against the target's `app.url`, an absolute `http`/`https` URL goes where it names, and each call is a `resource` step bounded by `actionTimeout` and the test or hook budget. `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, `HeadAsync`, and `FetchAsync` return a `WebResponse` with `Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync()`, `TextAsync()`, and `JsonAsync<T>()`. Check a 2xx with `Expect.That(response).ToBeOK()`. It sends no browser cookies and keeps none between calls: pass a token or cookie in `Headers`.
+
+`APIRequestOptions` has `Json` (JSON-safe objects, with `content-type: application/json`), `Body` (an `HttpContent`: `StringContent`, `FormUrlEncodedContent`, `MultipartFormDataContent`, or `ByteArrayContent`; a stream is refused), `Headers` (a dictionary or ordered list of pairs; values are `RequestHeaderValue` — strings, integers, booleans, or default for `undefined`; a null header value does not compile; repeats join with `, ` or `; ` for cookie), `Params` (entries of `RequestParamValue`) or `Query` (a raw query string), `Timeout` (`TimeSpan`; zero means no own timeout), `Redirect` (`RequestRedirect.Follow`, `Manual`, or `Error`), and, on `FetchAsync`, `Method`. The optional `CancellationToken` is upstream's `signal`; cancelling it drops the connection and fails the call with `ACTION_FAILED`.
+
+`Request` is a test fixture: test bodies and `beforeEach`/`afterEach` get it, `beforeAll`/`afterAll` and worker fixtures do not. Full reference: docs/reference/request.mdx and docs/api-testing.mdx.
 
 ## Sign-in
 
@@ -631,7 +644,7 @@ engine with screens (the web engine), each `WindowScreen` has its own
 `Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
 `SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
 the entries arriving after the call. Entries are redacted and cut past 65,536
-characters, and each attempt, retry, and `context.CreateAsync()` context starts
+characters, and each attempt, retry, serial group member, and `context.CreateAsync()` context starts
 with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
 other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
 docs/reference/context.mdx.

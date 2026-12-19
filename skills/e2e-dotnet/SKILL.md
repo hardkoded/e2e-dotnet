@@ -130,6 +130,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   engine and the temp artifacts end with the last context to close.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next.
+- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `WebResponse` (`Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync`, `TextAsync`, `JsonAsync<T>`); check it with `Expect.That(response).ToBeOK()`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
@@ -204,8 +205,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Service options:** a service can be created with `autoStart: false`
   (`Define.DefineService(Start, null, null, false)`); it starts only for the
   targets that list its name in their `needs` (an object of service names in
-  the config file), and only those targets see its value. The start selection
-  uses all config targets, not the run's selected targets.
+  the config file), and only those targets see its value. A run starts only
+  the services its targets with tests to run see or need; an `e2e mcp` session
+  shares each service it needs with the other sessions and lists only the
+  services it sees in its opening text.
 - **Services that need services:** pass `needs` (a dictionary of the services,
   keyed by their config names, each the same object the config has) to
   `Define.DefineService`. They start first, even with `autoStart: false`, and

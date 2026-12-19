@@ -9,8 +9,8 @@ using E2E.Engine;
 namespace E2E.Tests.SdkTypes;
 
 /// <summary>
-/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (e2e-inc/e2e#960) and the
-/// <c>onBeforeAction</c> commit adds (e2e-inc/e2e#1387). Upstream checks
+/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (e2e-inc/e2e#960), the
+/// <c>onBeforeAction</c> commit adds (e2e-inc/e2e#1387), and the request-header-value commit adds (e2e-inc/e2e#3308). Upstream checks
 /// them with the type checker; here they are reflection checks of the public API. Not ported: the lines upstream's checks keep for the
 /// AI SDK's <c>ToolSet</c>, which the port has no counterpart of (<see cref="ToolLoopTool"/> stands in for it).
 /// </summary>
@@ -193,5 +193,50 @@ public sealed class SdkTypesTests
             .ToList();
         Assert.NotEmpty(kinds);
         Assert.Empty(kinds.Except(EngineActionKinds.KnownLocator));
+    }
+
+    // The lines the request-header-value commit adds (e2e-inc/e2e#3308), in upstream's "request" test: header values take a
+    // string, number, boolean, or bigint in objects and entries ("{ 'x-n': 1, flag: false, count: 2n }", "[['x-n', 1], ['flag', false]]"),
+    // optional headers and HeadersInit are accepted, and the three "@ts-expect-error" lines reject null and undefined in
+    // objects and tuple entries. Upstream checks them with the type checker; here they are reflection checks of the public
+    // API. Not portable: `undefined` is `default(RequestHeaderValue)` in C#, which a struct cannot refuse at compile time,
+    // and `HeadersInit` has no C# counterpart (the port takes entries only).
+    [Fact]
+    public void Partial_request_header_values_reject_null_and_undefined()
+    {
+        var headersType = typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Headers))!.PropertyType;
+        Assert.Equal(typeof(IEnumerable<KeyValuePair<string, RequestHeaderValue>>), headersType);
+        var pair = headersType.GetGenericArguments()[0];
+        Assert.Equal(typeof(KeyValuePair<string, RequestHeaderValue>), pair);
+        var value = pair.GetGenericArguments()[1];
+        Assert.Equal(typeof(RequestHeaderValue), value);
+        Assert.True(value.IsValueType);
+        Assert.Null(Nullable.GetUnderlyingType(value));
+
+        var conversions = typeof(RequestHeaderValue)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(method => method.Name == "op_Implicit")
+            .Select(method => method.GetParameters()[0].ParameterType)
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[] { typeof(bool), typeof(int), typeof(long), typeof(string) }
+                .OrderBy(type => type.Name, StringComparer.Ordinal)
+                .ToArray(),
+            conversions
+        );
+
+        var accepted = new Dictionary<string, RequestHeaderValue>
+        {
+            ["x-n"] = 1,
+            ["flag"] = false,
+            ["count"] = 2L,
+            ["authorization"] = "Bearer t",
+        };
+        var optional = new Dictionary<string, RequestHeaderValue>();
+        var entries = new List<KeyValuePair<string, RequestHeaderValue>> { new("x-n", 1), new("flag", false) };
+        Assert.Same(accepted, new APIRequestOptions { Headers = accepted }.Headers);
+        Assert.Same(optional, new APIRequestOptions { Headers = optional }.Headers);
+        Assert.Same(entries, new APIRequestFetchOptions { Headers = entries }.Headers);
     }
 }

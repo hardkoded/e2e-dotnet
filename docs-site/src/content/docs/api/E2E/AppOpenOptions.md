@@ -15,7 +15,7 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed record AppOpenOptions : IEquatable<AppOpenOptions>
+public record AppOpenOptions : IEquatable<AppOpenOptions>
 ```
 
 

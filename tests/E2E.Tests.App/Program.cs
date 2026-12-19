@@ -95,6 +95,9 @@ switch (args[0])
             args[2],
             hold: true
         );
+    case "serve-events-exit":
+        // serve-events that appends "app exit" and exits 1 when /exit is requested, as upstream's exiting.cjs.
+        return await ServeEventsExit(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), args[2]);
     case "mcp-services":
         // The e2e mcp server of the stdin-close tests of services.test.ts, over the code config that declares their services (see McpServicesHost).
         return await McpServicesHost.RunAsync(
@@ -267,6 +270,45 @@ static async Task<int> ServeEvents(int port, string events, bool hold = false)
         Environment.Exit(0);
     });
     return await Serve(port, false);
+}
+
+static async Task<int> ServeEventsExit(int port, string events)
+{
+    File.AppendAllText(events, "app start\n");
+    var listener = new TcpListener(IPAddress.Loopback, port);
+    listener.Start();
+    while (true)
+    {
+        var client = await listener.AcceptTcpClientAsync();
+        _ = Task.Run(async () =>
+        {
+            using (client)
+            {
+                var stream = client.GetStream();
+                var buffer = new byte[4096];
+                var seen = new StringBuilder();
+                while (!seen.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                {
+                    var read = await stream.ReadAsync(buffer);
+                    if (read == 0)
+                    {
+                        return;
+                    }
+
+                    seen.Append(Encoding.ASCII.GetString(buffer, 0, read));
+                }
+
+                await stream.WriteAsync(
+                    Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                );
+                if (seen.ToString().Contains("GET /exit", StringComparison.Ordinal))
+                {
+                    File.AppendAllText(events, "app exit\n");
+                    Environment.Exit(1);
+                }
+            }
+        });
+    }
 }
 
 static async Task<int> ServeHold(int port)

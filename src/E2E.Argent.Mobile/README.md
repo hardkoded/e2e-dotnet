@@ -16,7 +16,7 @@ var options = new MobileOptions
 {
     Platform = MobilePlatform.Ios,
     Provider = new ArgentDevices(),
-    App = new MobileApp { BundleId = "dev.e2e.examples.swiftui", AppPath = "build/HelloApp.app" },
+    App = new MobileAppDeclaration { BundleId = "dev.e2e.examples.swiftui", AppPath = "build/HelloApp.app" },
 };
 ```
 

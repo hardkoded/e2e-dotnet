@@ -124,6 +124,22 @@ What this engine adds to the `context` ([Context](/api/E2E.Engine/EngineMembersS
 
 **Value:** [Func&lt;IEngineSession, EngineFixtureContext, object&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_IEngine_Extend_"></a>
+<a id="E2E_Engine_IEngine_Extend"></a>
+
+### Extend
+
+
+```csharp
+Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend { get; }
+```
+
+
+What this engine adds over an attempt ([Extend](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_Extend)), given the started session as well because the in-tree adapter knows it only
+once the attempt starts. .NET-only and transitional, removed with [IEngine](./) (#2341). The default adds none.
+
+**Value:** [Func&lt;IEngineSession, EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
+
 <a id="E2E_Engine_IEngine_FixtureName_"></a>
 <a id="E2E_Engine_IEngine_FixtureName"></a>
 
@@ -172,6 +188,22 @@ The engine's name, which the report records in `run.targets[].engine` and the tr
 Defaults to [Platform](#E2E_Engine_IEngine_Platform), so an engine that does not name itself keeps compiling and keeps its cache key.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_IEngine_OpenApp_"></a>
+<a id="E2E_Engine_IEngine_OpenApp"></a>
+
+### OpenApp
+
+
+```csharp
+Func<IEngineSession, object?, OperationContext, Task>? OpenApp { get; }
+```
+
+
+Launches or foregrounds the pinned app for `App.OpenAsync(options)` ([OpenApp](/api/E2E.Engine/EngineSessionSpec/#E2E_Engine_EngineSessionSpec_OpenApp)), given the started session as
+the in-tree adapter knows it only then. .NET-only and transitional, removed with [IEngine](./) (#2341). The default adds none.
+
+**Value:** [Func&lt;IEngineSession, object, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
 <a id="E2E_Engine_IEngine_OpensScreens_"></a>
 <a id="E2E_Engine_IEngine_OpensScreens"></a>

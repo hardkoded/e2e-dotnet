@@ -47,7 +47,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
                 {
                     Platform = MobilePlatform.Android,
                     TargetName = "android",
-                    App = new MobileApp { BundleId = AndroidAppPackage },
+                    App = new MobileAppDeclaration { BundleId = AndroidAppPackage },
                 };
                 if (still)
                 {
@@ -56,7 +56,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
 
                 return configure?.Invoke(options) ?? options;
             },
-            app: _ => new MobileApp { BundleId = AndroidAppPackage }
+            app: _ => new MobileAppDeclaration { BundleId = AndroidAppPackage }
         );
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
@@ -1029,13 +1029,14 @@ public sealed class AndroidCoordinatesTests : IDisposable
         var session = await OpenAsync(h);
         InDp(h, [Pad()]);
         var snapshot = await session.ObserveAsync(CancellationToken.None);
+        h.Fake.Respond(DeviceMethods.InteractionsPan, _ => DensityUnknown());
         h.Fake.Respond(DeviceMethods.InteractionsSwipe, _ => DensityUnknown());
 
         RefusedWithPixelsOption(
             await Assert.ThrowsAsync<EngineException>(() =>
                 session.PerformAsync(
                     Named(snapshot.Roots[0], "Pad"),
-                    new LocatorAction.Swipe(ScrollDirection.Left),
+                    new LocatorAction.Swipe(ScrollDirection.Left, 0.5, TimeSpan.FromMilliseconds(400)),
                     OperationContext.Test,
                     CancellationToken.None
                 )

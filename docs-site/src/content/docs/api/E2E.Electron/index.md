@@ -23,7 +23,7 @@ The Electron engine: an Electron app's windows and captures, driven with trusted
 | [CallWindow.Found](/api/E2E.Electron/CallWindow.Found/) | The open window the call goes to. |
 | [CallWindow.None](/api/E2E.Electron/CallWindow.None/) | The app has no open window. |
 | [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/) | What context.launch() was given, checked. Upstream's return shape of checkLaunchOptions. |
-| [ConsoleTexts](/api/E2E.Electron/ConsoleTexts/) | The text of a console call, from the arguments the DevTools protocol reports it with. Port of upstream's console-text.ts. .NET-only holder name: C# has no free functions. An argument is a protocol Runtime.RemoteObject as JSON. |
+| [ConsoleTexts](/api/E2E.Electron/ConsoleTexts/) | The text of a console call, and where it was made, and an exception nothing caught as a pageError entry, from what the DevTools protocol reports them with. Port of upstream's console-text.ts. .NET-only holder name: C# has no free functions. An argument is a protocol Runtime.RemoteObject as JSON. |
 | [Dialog](/api/E2E.Electron/Dialog/) | An alert or confirm as a test's handler sees it. Upstream's Dialog. |
 | [DialogHandler](/api/E2E.Electron/DialogHandler/) | What answers a dialog: Accept, Dismiss, or a function that must call AcceptAsync() or DismissAsync() before it returns. Upstream's DialogHandler. |
 | [ElectronContext](/api/E2E.Electron/ElectronContext/) | The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: context.LaunchAsync(), context.EvaluateAsync(), context.Expect. The window calls are left out, since ScreensAsync and WaitForScreenAsync replace them, and so is Locator: screen.Locator() queries one window. Each call is a context.&lt;method&gt; step. Upstream's ElectronContext (electron/fixtures.ts). |
@@ -75,5 +75,5 @@ The Electron engine: an Electron app's windows and captures, driven with trusted
 
 | Type | Summary |
 | --- | --- |
-| [MainConsole](/api/E2E.Electron/MainConsole/) | One line the main process wrote to its console. Upstream's MainConsole. |
+| [MainConsole](/api/E2E.Electron/MainConsole/) | One line the main process wrote to its console, and where in its code. Upstream's MainConsole. |
 | [WindowTitle](/api/E2E.Electron/WindowTitle/) | Reads the OS window's title of a window's page; null for a view with no window of its own. Upstream's WindowTitle. |

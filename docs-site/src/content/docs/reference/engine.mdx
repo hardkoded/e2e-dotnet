@@ -91,12 +91,13 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `TypeTextAsync(text, replace, ct)` | `Keyboard` | `keyboard.type` |
 | `CanDismissKeyboard`, `DismissKeyboardAsync(ct)` | `Keyboard` | `keyboard.dismiss` |
 | `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
-| `SwipeAsync(direction, ct)`, `(direction, momentum, ct)`, `(direction, momentum, context, ct)` | `Scroll` | `perform(root, swipe)` |
+| `SwipeAsync(swipe, ct)`, `SwipeAsync(swipe, context, ct)` | `Scroll` | `perform(root, swipe)` |
 | `BackAsync(ct)`, `BackAsync(context, ct)` | `History` | `session.back` |
 | `ResizeAsync(size, context, ct)` | `Resize` | `session.resize` |
 | `SwitchTabAsync(index, context, ct)` | `SwitchTab` | `session.switchTab` |
 | `CloseTabAsync(index, context, ct)` | `CloseTab` | `session.closeTab` |
 | `RestartAsync(ct)`, `ClearStateAsync(ct)` | | `session.restart`, `session.reset` |
+| `CloseAppAsync(ct)`, `CloseAppAsync(context, ct)` | `CloseApp` (or `CloseTab` on the in-tree adapter) | `session.close`, upstream's `closeApp` |
 | `ScreenshotAsync(ct)`, `ScreenshotAsync(timeout, ct)` | `Screenshot` | `observe` pixels for `toHaveScreenshot` |
 | `ScreenshotBlobAsync(options, context, ct)`, `ScreenshotArtifactAsync(label, ct)`, `(label, timeout, ct)` | | `artifacts.screenshot` |
 | `StartVideoAsync(ct)`, `StopVideoAsync(ct)` | `Video` | `artifacts.startVideo`, `stopVideo` |
@@ -161,6 +162,7 @@ public enum OperationOrigin { Test, Agent }
 | `CloseTab` | `CloseTabAsync` | The agent's `close_tab`. .NET-only name for the optional `session.closeTab`. |
 | `Navigate` | `Screen.NavigateAsync(url, options)` | The engine's navigate, taking `EngineNavigateOptions(Url, Options)`. Core strips `Timeout` and forwards the engine-specific options object, such as the mobile engine's `MobileNavigateOptions { App }`, in `Options`; validate it there. Without `Navigate`, `Open` or `OpenLink` serves as the navigate and a call with options is `INVALID_ARGUMENT`. Upstream's `EngineNavigateOptions.options`. |
 | `OpenLink` | `OpenLinkAsync` | `Screen.NavigateAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
+| `CloseApp` | `CloseAppAsync` | `App.CloseAsync()`: closes the app and keeps the context. .NET-only name for the optional `engine.closeApp`. |
 
 #### Viewport intersection
 
@@ -241,6 +243,7 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 | `App.OpenAsync()` | `OpenAsync`; on a target with no app URL, `RestartAsync` when `PinnedApp` |
 | `Screen.BackAsync()` | `BackAsync` |
 | `App.RestartAsync()` | `RestartAsync` |
+| `App.CloseAsync()` | `CloseAppAsync` |
 | `Context.Storage.ClearAsync()` | `ClearStateAsync` |
 
 A call for an undeclared kind, or one with `Modifiers` and no `TapModifiers`, fails with `UNSUPPORTED_CAPABILITY` before it reaches the engine.
@@ -431,17 +434,21 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `setInputFiles` | `SetInputFiles(Paths)`, absolute; empty clears the input | yes | - |
 | `setInputFilePayloads` | `SetInputFilePayloads(Files)`: `FilePayload`s with `Name`, `MimeType`, and `Buffer`. An empty `Files` clears the input. The runner uses it to clear when the engine declares this kind without `setInputFiles`. | yes | - |
 | `dragTo` | `DragTo(Target)`: a `NodeRef` (the ref of the observation or locate that named the node, which a session refuses when a later locate superseded it); `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
-| `swipe` | `Swipe(Direction, Momentum?, Continuation)` | yes | yes |
+| `swipe` | `Swipe(Direction, Distance, Duration, Continuation)`; `PointerAction.Swipe(Direction, Distance, Duration)` | yes | yes |
 | `scrollTo` | `ScrollTo(Edge)`: `ScrollEdge.Top`, `Bottom`, `Left`, or `Right`. On a node, the node or its nearest ancestor that scrolls along that axis; on the screen, its main scrolling content, else what is under the viewport's center. Resolves once nothing scrolls further toward `Edge`, at once when nothing does, within the operation's budget. Not in SPI v1, so list it explicitly. `IEngineSession.ScrollToAsync(edge, context, ct)` is the screen form: upstream performs it on the observation root, which this interface has no node for, as for `SwipeAsync`. | yes | - |
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |
 
-The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe travels. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor.
+The grammar is closed. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor. `Swipe.Distance` is above 0 and at most 1; `Swipe.Duration` is a whole number of milliseconds from 16 through 10000.
 
 #### Locator actions
 
-On a viewport swipe, `Continuation` is `true` when the same `Screen.ScrollUntilVisibleAsync` call has already swiped and checked the target
-again. Engines can use it to shorten the wait between swipes. `IEngineSession.SwipeAsync(direction, momentum, context, continuation, ct)` is the
-screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes and agent replay leave it `false`.
+A `swipe` scrolls `Distance`, greater than 0 and up to 1, of the target box along `Direction`. On a locator the target is the node itself; on the observation root, scroll the viewport or the scroll container under its center. Touch engines run each drag for `Duration`, and wheel engines ignore it. The harness always sets both fields. `Screen.SwipeAsync(SwipeOptions)` and the agent's `scroll` default to `0.5` and `400` ms, while `ScrollUntilVisibleAsync` and `scroll_to` default to `ScrollStep.Distance` (`0.65`) and `ScrollStep.Duration` (`800` ms).
+
+When a `swipe` or `scrollIntoView` runs out of time before sending any input, throw `OPERATION_TIMEOUT`. If input may have gone out, throw `ACTION_MAY_HAVE_COMMITTED` with an `OPERATION_TIMEOUT` `InnerException`. If you refuse early because the remaining time can't fit the gesture, attach an `OPERATION_TIMEOUT` `InnerException` in both cases: throw `OPERATION_TIMEOUT` when no input went out, or `ACTION_MAY_HAVE_COMMITTED` when some input already did. On a swipe, `ScrollUntilVisibleAsync` treats all of these as its timeout expiring.
+
+When `ScrollUntilVisibleAsync` or the agent's `scroll_to({ text })` calls `scrollIntoView`, it caps `OperationContext.Timeout` at 10 seconds. If that call throws one of those timeout errors or `NOT_ACTIONABLE`, the search reads the target again and succeeds if it still reads as visible. `scroll_to({ target })` uses the normal action timeout. Both call `scrollIntoView` after finding the target, even if it matched on the first read. Leave a node alone when it is already fully in view: the web engine scrolls only when part of the node lies outside the viewport, and the mobile engine drags a node toward its container's middle only when an edge cuts it off.
+
+Only repeat viewport swipes inside `Screen.ScrollUntilVisibleAsync` set `Continuation`, so engines can shorten the wait between swipes. `SwipeAsync` is the screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes, and agent replay leave it `false`.
 
 ```csharp
 public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
@@ -493,12 +500,13 @@ Steering hooks behind the universal `App` fixture and the agent's `navigate`, `b
 | Hook | Behind |
 | --- | --- |
 | `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync`. The URL is resolved against the base URL and the origin policy. |
-| `OpenLinkAsync(url, context, ct)` | `Screen.NavigateAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `MobileContext.OpenLinkAsync` does. |
+| `OpenLinkAsync(url, context, ct)` | `Screen.NavigateAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `Screen.NavigateAsync` does. |
 | `BackAsync(ct)` | `Screen.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
 | `ResizeAsync(size, context, ct)` | the agent's `resize_viewport`; `size` is a `TraceViewport` in CSS pixels and holds for this page and every page the attempt opens after it. |
 | `SwitchTabAsync(index, context, ct)` | the agent's `switch_tab`; `index` is zero-based in the order the tabs opened, as `Observation.Tabs` counts them. An index with no open tab is `ACTION_FAILED`. |
 | `CloseTabAsync(index, context, ct)` | the agent's `close_tab`; `index` counts as for `SwitchTabAsync`. Closing the tab shown shows another, such as the tab that opened it. An index with no open tab, or the last open tab, is `ACTION_FAILED`. |
 | `RestartAsync(ct)` | `App.RestartAsync()`: recreates the execution context, keeping persisted state. |
+| `CloseAppAsync(ct)`, `CloseAppAsync(context, ct)` | `App.CloseAsync()`: closes every tab or the app and keeps the context, its storage, routes, and scripts; the next navigation or open starts it fresh. Optional: the default fails with `UNSUPPORTED_CAPABILITY`. |
 | `ClearStateAsync(ct)` | `Context.Storage.ClearAsync()`: clears persisted client state and leaves the app closed, with no page open. An engine with no reset (no `ClearStateAsync`, and no `Session.Reset` on an `EngineSpec`) makes `Context.Storage.ClearAsync()` fail with `UNSUPPORTED_CAPABILITY`. The adapter registers an `IEngine`'s `ClearStateAsync` as the reset only when the engine declares `History` or `PinnedApp`; declare one of them. |
 
 `RestartAsync` opens nothing on an addressable surface: it ends at a fresh surface with no location shown, and the harness reopens the app through `OpenAsync` when the target has a base URL. A surface therefore never needs to know the app's URL. A surface with no URL (a device with a pinned app) relaunches the app inside `RestartAsync` itself, since nothing else will, and declares `PinnedApp`. `ClearStateAsync` leaves the app closed on every surface: the test opens it again with `App.OpenAsync()`.

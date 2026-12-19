@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
@@ -14,6 +15,186 @@ namespace E2E.Mobile.Tests.EngineDevice;
 /// <summary>Upstream's <c>describe('context apps and settings')</c> in packages/mobile/tests/unit/engine-device-apps.test.ts.</summary>
 public sealed class ContextAppsAndSettingsTests
 {
+    /// <summary>
+    /// Upstream's <c>puts the locator, keyboard, navigate, and back on screen and the builds on app, not on context</c>.
+    /// Partial: upstream passes an unread fake screen to <c>screen.locator</c> and expects <c>INVALID_LOCATOR</c>; the port's <see cref="Screen"/>
+    /// has internal constructors, so no screen outside e2e can exist and the selector is checked on a real screen.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Puts_the_locator_keyboard_navigate_and_back_on_screen_and_the_builds_on_app_not_on_context()
+    {
+        var harness = Harness.Create();
+        var handle = await Started(harness);
+        try
+        {
+            var session = Assert.Single(harness.Engine.ActiveSessions);
+            var screen = new Screen(
+                session.ObserveAsync,
+                session.PerformAsync,
+                () => CancellationToken.None,
+                () => { },
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(5),
+                locate: async (expression, timeout, token) =>
+                    (await session.LocateAsync(expression, timeout, token)).ToArray()
+            );
+            var step = new TestSteps();
+            var extension = handle.Extend!(step, screen);
+            var info = new EngineScreen(OperationContext.FirstScreen, "", false, true);
+
+            // The port reads the context's own type rather than a members object, since its flat members are MobileContext's public members.
+            var members = handle.Members!;
+            var fixture = new EngineFixtureContext(screen);
+            var init = new ContextInit(
+                "default",
+                "ios",
+                null!,
+                screen,
+                () => null!,
+                new EngineMembers("the context", members.Context, () => fixture)
+            );
+            var context = Assert.IsType<MobileContext>(members.ContextFactory!(init));
+            Assert.NotNull(
+                typeof(MobileContext).GetMethod("SetLocaleAsync", BindingFlags.Public | BindingFlags.Instance)
+            );
+            var contextMembers = context
+                .GetType()
+                .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .Select(method => method.Name)
+                .Concat(
+                    context
+                        .GetType()
+                        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .Select(property => property.Name)
+                )
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.All(
+                new[]
+                {
+                    "ViewportAsync",
+                    "Locator",
+                    "Keyboard",
+                    "DismissKeyboardAsync",
+                    "IsKeyboardShownAsync",
+                    "BackAsync",
+                    "OpenLinkAsync",
+                    "OpenAppAsync",
+                    "CloseAppAsync",
+                    "InstallAppAsync",
+                    "UninstallAppAsync",
+                    "IsAppInstalledAsync",
+                },
+                moved => Assert.DoesNotContain(moved, contextMembers)
+            );
+
+            var app = Assert.IsType<MobileApp>(extension.App);
+            Assert.Equal(
+                ["InstallAsync", "IsInstalledAsync", "UninstallAsync"],
+                typeof(MobileApp)
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Select(method => method.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray()
+            );
+
+            var screenMembers = Assert.IsType<MobileScreenMembers>(extension.Screen!(screen, info, step));
+            Assert.Equal(
+                ["Locator", "ViewportAsync"],
+                typeof(MobileScreenMembers)
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Select(method => method.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray()
+            );
+            Assert.IsType<Locator>(screenMembers.Locator("id=ABOUT"));
+
+            // The keyboard keeps core's keys and adds isShown beside them.
+            var core = new global::E2E.Keyboard(screen);
+            var keyboard = Assert.IsType<MobileKeyboard>(extension.Keyboard!(core, info, step));
+            Assert.Contains("IsShownAsync", keyboard.GetType().GetMethods().Select(method => method.Name));
+            Assert.Equal(typeof(MobileKeyboard), typeof(MobileKeyboard).GetMethod("IsShownAsync")!.DeclaringType);
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("TypeAsync", [typeof(string), typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("PressAsync", [typeof(string), typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("DismissAsync", [typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.NotNull(app);
+        }
+        finally
+        {
+            await Ended(handle);
+        }
+    }
+
+    private static async Task<EngineHandle> Started(Harness harness)
+    {
+        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        await handle.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?>(),
+                ProjectRoot = harness.Root,
+                Log = _ => { },
+            }
+        );
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "a1",
+                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        return handle;
+    }
+
+    private static async Task Ended(EngineHandle handle)
+    {
+        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        await handle.Dispose!(
+            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
+        );
+    }
+
+    private sealed class TestSteps : EngineStepFactory
+    {
+        private static EngineCall Call => new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => () => run(Call);
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => first => run(Call, first);
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => (first, second) => run(Call, first, second);
+    }
+
     private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
@@ -206,7 +387,7 @@ public sealed class ContextAppsAndSettingsTests
             var refused = await Assert.ThrowsAsync<TestException>(() => device.InstallAppAsync(missing));
             Assert.Equal("INVALID_ARGUMENT", refused.Code);
             Assert.Equal(
-                $"context.installApp({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
+                $"app.install({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
                 refused.Message
             );
             var again = await Assert.ThrowsAsync<TestException>(() =>
@@ -1015,7 +1196,7 @@ public sealed class ContextAppsAndSettingsTests
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
         Assert.Contains(
-            "context.openApp({ launchArguments }).AppleLocale is an iOS launch argument",
+            "app.open({ launchArguments }).AppleLocale is an iOS launch argument",
             refused.Message,
             StringComparison.Ordinal
         );
@@ -1045,7 +1226,7 @@ public sealed class ContextAppsAndSettingsTests
             )
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
-        Assert.Contains("context.openApp({ permissions }) has unknown key \"42\"", refused.Message);
+        Assert.Contains("app.open({ permissions }) has unknown key \"42\"", refused.Message);
         Assert.Equal(before, h.Fake.Calls.Count);
     }
 
@@ -1536,9 +1717,9 @@ public sealed class ContextAppsAndSettingsTests
             restart.Message,
             StringComparison.Ordinal
         );
-        Assert.Contains("MobileContext.InstallAppAsync(path)", restart.Message, StringComparison.Ordinal);
+        Assert.Contains("app.install(path)", restart.Message, StringComparison.Ordinal);
         Assert.Contains(
-            "set the target's app.appPath and call MobileContext.InstallAppAsync()",
+            "set the target's app.appPath and call app.install()",
             restart.Message,
             StringComparison.Ordinal
         );

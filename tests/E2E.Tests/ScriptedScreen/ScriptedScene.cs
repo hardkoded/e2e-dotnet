@@ -160,7 +160,12 @@ internal sealed class ScriptedScene : IDisposable
             throw new EngineException(EngineErrorCodes.InvalidState, "no app is open; call app.open() first");
         }
 
-        return new Observation { Route = "/", Roots = [.. _nodes.Where(Present).Select(ToSemantic)] };
+        return new Observation
+        {
+            Route = "/",
+            Roots = [.. _nodes.Where(Present).Select(ToSemantic)],
+            Viewport = new TraceViewport(390, 844),
+        };
     }
 
     public void Perform(string id, LocatorAction action)

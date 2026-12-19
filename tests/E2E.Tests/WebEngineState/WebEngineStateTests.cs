@@ -133,7 +133,7 @@ public sealed class WebEngineStateTests
 
     [Theory]
     [InlineData("other-format", 1)]
-    [InlineData("playwright-storage-state", 2)]
+    [InlineData("playwright-storage-state", 3)]
     public async Task Refuses_a_state_of_another_format_or_version(string format, int version)
     {
         await using var session = await StartAsync("http://127.0.0.1:1/");
@@ -177,5 +177,29 @@ public sealed class WebEngineStateTests
             Assert.Equal("SESSION_INVALID", error.Code);
             Assert.Equal("the stored storage is not a storage-state object", error.Message);
         }
+    }
+
+    [Fact]
+    public async Task Reads_a_version_1_and_a_version_2_envelope_and_writes_version_2()
+    {
+        using var site = await TinySite.StartAsync("<!DOCTYPE html><html><body><h1>x</h1></body></html>");
+        await using var session = await StartAsync(site.Url);
+        const string empty = """{"cookies":[],"origins":[]}""";
+        foreach (var version in new[] { 1, 2 })
+        {
+            await session.RestoreStateAsync(
+                new EngineStorageData(
+                    Encoding.UTF8.GetBytes(
+                        $$"""{"format":"playwright-storage-state","version":{{version}},"state":{{empty}}}"""
+                    )
+                ),
+                CancellationToken.None
+            );
+        }
+
+        var captured = JsonNode
+            .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
+            .AsObject();
+        Assert.Equal(2, (int?)captured["version"]);
     }
 }

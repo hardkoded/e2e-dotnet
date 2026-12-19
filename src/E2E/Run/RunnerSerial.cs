@@ -188,6 +188,7 @@ internal static partial class Runner
             {
                 InGroup = true,
                 SharedSession = context.Shared,
+                MemberId = context.MemberId,
                 // The member's sessions keep or drop their videos by the rule of the group's own video (upstream's `video` of `recordings`, which the shared session carries).
                 PlannedVideo = _launched.TryGetValue(context.Shared.Session, out var group)
                     ? group.Fixture.PlannedVideo

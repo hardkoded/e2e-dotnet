@@ -77,7 +77,11 @@ public sealed class DesktopSessionTests : SurfaceTestBase
         var (_, session, fake) = await Started(new Scenario { ["snapshot"] = [scrollable] });
         await using var _ = session;
         await session.OpenAsync("", CancellationToken.None);
-        await session.SwipeAsync(ScrollDirection.Down, null, OperationContext.Test, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            OperationContext.Test,
+            CancellationToken.None
+        );
         Assert.Equal("scroll", Last<ActRequest>(fake, "act")!.Action);
         await session.PressAsync("Enter", OperationContext.Test, CancellationToken.None);
         Assert.Equal("return", Last<PressRequest>(fake, "press")!.Combo);

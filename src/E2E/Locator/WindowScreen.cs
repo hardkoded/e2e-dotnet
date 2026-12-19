@@ -27,7 +27,7 @@ public class WindowScreen : Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures,
-        Func<ScrollDirection, Momentum?, bool, CancellationToken, Task>? swipe
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe
     )
         : base(engine, verified, softFailures, swipe)
     {
@@ -55,32 +55,12 @@ public class WindowScreen : Screen
     private readonly Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)> _logs;
 
     private (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams() =>
-        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
             new LogViewParts("screen", _id, Engine.Steps, Engine.Session)
         );
 
     /// <inheritdoc/>
     internal override App LifecycleOf(string api) => base.LifecycleOf(api).OnScreen(_id);
-
-    /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
-    internal EngineMembers? EngineMembers
-    {
-        get;
-        set
-        {
-            field = value;
-            KeyboardHook = value?.KeyboardHook;
-        }
-    }
-
-    /// <summary>
-    /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/>), as <typeparamref name="T"/>, the type it declares: the web and Electron
-    /// engines' <c>url</c>, <c>locator</c>, and <c>evaluate</c> on this window. Every call names this screen, whichever one is active. Built on first read
-    /// and kept. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>addMembers</c> copies them onto the screen; a C# object takes
-    /// no members at run time.
-    /// </summary>
-    public T Members<T>()
-        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
 
     private ISessionWindows Windows =>
         Engine.Windows

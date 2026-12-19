@@ -204,7 +204,7 @@ public sealed class ContextDeviceMembersViewportTests
             (await Assert.ThrowsAsync<TestException>(() => first)).InnerException
         );
         Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
-        Assert.Contains("context.viewport", timedOut.Message);
+        Assert.Contains("screen.viewport", timedOut.Message);
         h.Clock.Spend(TimeSpan.FromMilliseconds(20));
 
         timeout = TimeSpan.FromMilliseconds(200);

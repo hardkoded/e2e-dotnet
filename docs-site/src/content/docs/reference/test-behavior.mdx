@@ -46,19 +46,19 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 ## Scrolling and swipes
 
 - To reach a node below the fold, `Screen.ScrollUntilVisibleAsync(locator,
-  new ScrollUntilVisibleOptions { Direction, Momentum, Timeout })` scrolls the viewport
-  (`ScrollDirection.Down`, `Momentum.Slow` by default) until the locator resolves
+  new ScrollUntilVisibleOptions { Direction, Distance, Duration, Timeout })` scrolls the
+  container under the screen's center, or the screen (`ScrollDirection.Down`,
+  `Distance = 0.65`, `Duration = 800 ms` by default), until the locator resolves
   visibly. On a device, a node whose centre the soft keyboard covers is hidden, so the
   scroll goes on past it and `ToBeVisibleAsync` fails on it. The keyboard's own keys and dock, the focused field, and a container with a child still showing stay visible. A tap
   agent-device refuses because the keyboard or an overlay covers the target fails
   `ACTION_FAILED` with a message that names the cover. On a locator
   (`list.ScrollUntilVisibleAsync(row)`) each step swipes that node,
-  so a feed or table that is its own scroll container pages. `Timeout` is its own
+  so a feed or table that is its own scroll container pages. `Distance` is the fraction of the
+  container scrolled each step, above 0 and at most 1; keep it small enough that a
+  virtualized list does not carry the target past the screen unseen. `Duration` sets how long each touch drag takes on a device, whole milliseconds from 16 through 10000. `Timeout` is its own
   default of 30 s, not `actionTimeout`, and bounds the whole scroll, each swipe
-  included. `Momentum` is the stride of each step: a longer one must not carry the
-  target past the surface unseen, as a virtualized list does. It fails with
-  `LOCATOR_NOT_FOUND` when the deadline expires first (a swipe it cut short
-  included) and `INVALID_LOCATOR` for a target made by another screen .
+  included. After finding the target it calls `scrollIntoView` when the engine supports it, even on the first read; if that keeps moving it stops after at most 10 seconds and still succeeds when the target reads as visible. It fails with `LOCATOR_NOT_FOUND` when the deadline expires first (a swipe it cut short included) and `INVALID_LOCATOR` for a target made by another screen. `INVALID_ARGUMENT` means a direction, distance, or duration out of range.
 - To reach the end of a page or a list, `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls it to an
   edge (`Top`, `Bottom`, `Left`, `Right`) as far as it goes, and `Locator.ScrollToAsync(edge)` scrolls that node or
   its nearest ancestor that scrolls along the axis. `ActionOptions.Timeout` bounds the whole scroll. On the web
@@ -70,9 +70,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   30000ms (...)`) when the timeout comes first, `INVALID_ARGUMENT` for an unknown edge or a frame's screen
   (call it on a locator inside the frame), and `UNSUPPORTED_CAPABILITY` on the Windows engine, which does not
   declare the `scrollTo` action. To reach a row a feed loads, use `ScrollUntilVisibleAsync`.
-- On the web, a swipe is a wheel gesture, as a person scrolls: the viewport swipe wheels by a share of the
-  viewport, and a node swipe moves the pointer over the node and wheels by a share of its box. A node that
-  nothing scrollable holds scrolls nothing. `Expect.Soft(screen)` keeps a screenshot failure like `Expect.Soft(locator)`.
+- On the web, a swipe is a wheel gesture, as a person scrolls: a screen swipe moves the pointer to the screen's center and wheels by `Distance` of the scroll container under it, or of the viewport when none is there; a node swipe moves the pointer over the node and wheels by `Distance` of its box. `Duration` is ignored. A node that nothing scrollable holds scrolls nothing, and a pane already at its end chains the wheel to the page unless `overscroll-behavior: contain`. `Expect.Soft(screen)` keeps a screenshot failure like `Expect.Soft(locator)`.
 
 ## Engine failures and timeouts
 
@@ -419,7 +417,7 @@ public async Task Renames_a_project()
 On a device there are no cookies and `App.OpenAsync()` takes no path, unless the
 target declares `app.linkBase` (`"linkBase": "myapp://"` makes
 `Screen.NavigateAsync("/projects/42")` open `myapp://projects/42`; the agent's `navigate` tool takes the same links):
-`MobileContext.OpenLinkAsync("myapp://projects/42")` opens a route, or a sign-in
+`Screen.NavigateAsync("myapp://projects/42")` opens a route, or a sign-in
 link, in the app.
 
 Grow a test that spans several screens one screen at a time when you have

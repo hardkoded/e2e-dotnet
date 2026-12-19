@@ -9,8 +9,10 @@ using E2E.Engine;
 namespace E2E.Tests.AppOpenClose;
 
 /// <summary>
-/// Upstream's <c>describe('app.open() and app.close() on web')</c> of <c>app-open-close.test.ts</c> (tester-army/e2e#2903). The port has no
-/// <c>app.close()</c> yet, so the tests that close the app are not ported (see the pull request).
+/// Upstream's <c>describe('app.open() and app.close() on web')</c> of <c>app-open-close.test.ts</c>. The video test runs one session instead of
+/// upstream's <c>runProject</c> (the port has no project runner). Not ported: "serializes overlapping opens and first-screen navigations", which needs
+/// the web engine's lifecycle queue and an <c>app.open()</c> that keeps a running page, and "arms automatic video without opening the app, including
+/// after storage.clear()", which needs video armed on the context instead of on a page (see the pull request).
 /// </summary>
 public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
 {
@@ -74,6 +76,62 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             new WebEngine(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = new LaunchApp { Url = _url } }
         );
+
+    [Fact]
+    public async Task Partial_Closes_every_tab_keeping_cookies_and_opens_it_again_on_the_same_screen()
+    {
+        var context = await LaunchWebAsync();
+        try
+        {
+            var web = Assert.IsType<WebContext>(context);
+            Assert.Equal("APP_NOT_OPEN", (await Assert.ThrowsAsync<TestException>(() => web.Screen.TitleAsync())).Code);
+            Assert.Equal(
+                "APP_NOT_OPEN",
+                (await Assert.ThrowsAsync<TestException>(() => web.Screen.Members<WebScreenMembers>().UrlAsync())).Code
+            );
+            await web.App.OpenAsync();
+            Assert.Equal($"{_url}/", await web.Screen.Members<WebScreenMembers>().UrlAsync());
+            await web.SetCookiesAsync([
+                new BrowserCookie
+                {
+                    Name = "kept",
+                    Value = "1",
+                    Domain = "127.0.0.1",
+                    Path = "/",
+                },
+            ]);
+            await web.NewScreenAsync("/other");
+            Assert.Equal(2, (await web.ScreensAsync()).Count);
+
+            // Partial: upstream's it also checks that app.open() on a running app keeps the page and brings the first tab forward; the port's
+            // app.open() navigates to the app URL, so that part waits for the follow-up issue named in the pull request.
+            var screen = web.Screen;
+            await web.App.CloseAsync();
+            Assert.Empty(await web.ScreensAsync());
+            Assert.True(await screen.IsClosedAsync());
+            Assert.Equal("APP_NOT_OPEN", (await Assert.ThrowsAsync<TestException>(() => screen.TitleAsync())).Code);
+            Assert.Equal(
+                "APP_NOT_OPEN",
+                (await Assert.ThrowsAsync<TestException>(() => web.Screen.Members<WebScreenMembers>().UrlAsync())).Code
+            );
+            Assert.Equal(["kept"], (await web.CookiesAsync()).Select(cookie => cookie.Name));
+
+            await web.App.OpenAsync();
+            Assert.Single(await web.ScreensAsync());
+            Assert.Same(screen, web.Screen);
+            Assert.False(await screen.IsClosedAsync());
+            Assert.Equal("Page /", await web.Screen.TitleAsync());
+
+            // A restart opens the app again, keeping the cookies.
+            await web.App.OpenAsync(new AppOpenOptions { Restart = true });
+            Assert.Equal("Page /", await web.Screen.TitleAsync());
+            Assert.Equal(["kept"], (await web.CookiesAsync()).Select(cookie => cookie.Name));
+        }
+        finally
+        {
+            await context.CloseAsync();
+        }
+    }
 
     [Fact]
     public async Task Requires_an_open_app_before_adding_a_tab_and_revives_the_first_tab_beside_a_popup()
@@ -144,6 +202,26 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             {
                 await other.CloseAsync();
             }
+            await context.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Partial_Opens_a_fresh_tab_on_screen_navigate_after_app_close()
+    {
+        var context = await LaunchWebAsync();
+        try
+        {
+            var web = Assert.IsType<WebContext>(context);
+            await web.Screen.NavigateAsync("/a");
+            await web.App.CloseAsync();
+            await web.Screen.NavigateAsync("/b");
+            Assert.Equal($"{_url}/b", await web.Screen.Members<WebScreenMembers>().UrlAsync());
+            // Partial: the port has no screen.waitForURL, so the context's waitForURL stands in (see the pull request).
+            await web.WaitForURLAsync("/b");
+        }
+        finally
+        {
             await context.CloseAsync();
         }
     }

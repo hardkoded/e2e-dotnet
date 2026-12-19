@@ -433,6 +433,30 @@ Creates a lazy visible-text query. It answers with the innermost match, such as 
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
+<a id="E2E_Screen_Members_"></a>
+<a id="E2E_Screen_Members__1"></a>
+
+### `Members<T>()`
+
+
+```csharp
+public T Members<T>() where T : class
+```
+
+
+What the engine adds to this screen ([Screen](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Screen) or [Screen](/api/E2E.Engine/EngineExtension/#E2E_Engine_EngineExtension_Screen)) as `T`,
+the type it declares: the mobile engine's `viewport` and `locator`, the web and Electron engines' `url`, `locator`, and `evaluate`.
+Built on first read and kept. Throws `UNSUPPORTED_CAPABILITY` when the engine adds none. Upstream's `addMembers` copies them onto the
+screen; a C# object takes no members at run time.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `T` |  |
+
+**Returns:** `T`
+
 <a id="E2E_Screen_NavigateAsync_"></a>
 <a id="E2E_Screen_NavigateAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
@@ -620,9 +644,10 @@ public Task ScrollUntilVisibleAsync(Locator target, ScrollUntilVisibleOptions? o
 ```
 
 
-Scrolls the viewport until `target` is visible: polls the target and swipes between polls, down and slowly
-unless [ScrollUntilVisibleOptions](/api/E2E/ScrollUntilVisibleOptions/) say otherwise. Every swipe is bounded by the scroll's own deadline, not the
-action timeout. Upstream's `screen.scrollUntilVisible`.
+Scrolls until `target` is visible: polls the target and swipes between polls, scrolling the container under the
+screen's center when this is a screen, else the node the scope resolves to. Once found, the engine brings the node into view when it
+supports `scrollIntoView`. Every swipe is bounded by the scroll's own deadline, not the action timeout. Upstream's
+`screen.scrollUntilVisible`.
 
 **Parameters**
 
@@ -702,7 +727,8 @@ public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken
 ```
 
 
-Scrolls the viewport in a direction, [Momentum](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Momentum) deciding how far. Upstream's `screen.swipe({ direction })`.
+Scrolls the viewport in a direction, [Distance](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Distance) and [Duration](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Duration) deciding how far and
+how fast. Upstream's `screen.swipe({ direction })`.
 
 **Parameters**
 

@@ -96,6 +96,12 @@ public enum EngineCapabilities
     /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
     /// </summary>
     Errors = 524288,
+
+    /// <summary>
+    /// <see cref="IEngineSession.CloseAppAsync(OperationContext, CancellationToken)"/>, which <c>app.close()</c> needs: the engine closes
+    /// the app and keeps the context. Upstream's optional <c>engine.closeApp</c>.
+    /// </summary>
+    CloseApp = 1048576,
 }
 
 /// <summary>
@@ -227,7 +233,7 @@ public interface IEngineFixtureHost
 }
 
 /// <summary>
-/// An engine that contributes fixtures to the contexts opened on it, which <see cref="Launch.LaunchAsync{TFixtures}"/> reads back as <c>context.Members&lt;TFixtures&gt;()</c>; the launched context itself is a plain <c>Context</c>.
+/// An engine that contributes fixtures to the contexts opened on it, which <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/> reads back as <c>context.Members&lt;TFixtures&gt;()</c>; the launched context itself is a plain <c>Context</c>.
 /// Upstream's <c>EngineHandle&lt;Fixtures&gt;</c> (<c>defineEngine&lt;Fixtures&gt;</c>).
 /// </summary>
 /// <typeparam name="TFixtures">What a session on this engine holds beside <c>Screen</c> and <c>App</c>, such as <c>Device</c> on a mobile engine.</typeparam>
@@ -491,6 +497,18 @@ public interface IEngine
     Func<ContextInit, Context>? ContextFactory => null;
 
     /// <summary>
+    /// What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>), given the started session as well because the in-tree adapter knows it only
+    /// once the attempt starts. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend => null;
+
+    /// <summary>
+    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
+    /// the in-tree adapter knows it only then. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, object?, OperationContext, Task>? OpenApp => null;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
@@ -749,45 +767,21 @@ public interface IEngineSession : IAsyncDisposable
     ) => LocateAsync(expression, timeout, cancellationToken);
 
     /// <summary>
-    /// Scrolls the viewport about three quarters of a screen. Engines that declare
-    /// <see cref="EngineCapabilities.Scroll"/> implement it.
+    /// Scrolls the viewport, or the scroll container under it: upstream's <c>session.swipe(action, operation)</c>, whose action is the
+    /// distance and duration of the gesture. Engines that declare <see cref="EngineCapabilities.Scroll"/> implement it.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) => Unsupported("scroll");
+    Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) => Unsupported("scroll");
 
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, CancellationToken)"/> with the stride of the gesture: upstream's <c>swipe(direction,
-    /// momentum)</c>. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
-    /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
+    /// <see cref="SwipeAsync(LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
     /// through <c>perform(root, swipe, operation)</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
-    Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint
-    /// (<see cref="LocatorAction.Swipe.Continuation"/>): a further swipe of the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh check
-    /// of the target. An engine can use it to shorten the wait between swipes. The default drops the hint, as an engine that does not pace its swipes does.
-    /// </summary>
-    Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, context, cancellationToken);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        SwipeAsync(swipe, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream performs it on the observation root (<c>perform(rootRef, scrollTo, operation)</c>),
-    /// which this interface has no node for, as for <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>. An engine
+    /// which this interface has no node for, as for <see cref="SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)"/>. An engine
     /// that lists <c>scrollTo</c> in <see cref="ActionKinds"/> overrides it. The default refuses it, as an engine that does not declare the action does.
     /// </summary>
     Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
@@ -842,6 +836,15 @@ public interface IEngineSession : IAsyncDisposable
     /// <see cref="RestartAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.restart</c>. The default drops the context (.NET-only).
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
+
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts: the next navigation opens a fresh first tab. Upstream's <c>closeApp</c>.</summary>
+    Task CloseAppAsync(CancellationToken cancellationToken) => Unsupported("app.close");
+
+    /// <summary>
+    /// <see cref="CloseAppAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.close</c>. The default drops the context (.NET-only).
+    /// </summary>
+    Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        CloseAppAsync(cancellationToken);
 
     /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
     Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");

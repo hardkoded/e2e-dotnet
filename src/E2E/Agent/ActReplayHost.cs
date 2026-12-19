@@ -298,8 +298,7 @@ public sealed partial class Agent
                 {
                     await scope
                         .Target.SwipeAsync(
-                            direction,
-                            null,
+                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
@@ -309,7 +308,7 @@ public sealed partial class Agent
                     await scope
                         .Target.PerformAsync(
                             Resolve(list).Ref,
-                            new LocatorAction.Swipe(direction),
+                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
@@ -360,7 +359,7 @@ public sealed partial class Agent
                     budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "switchTab" });
+            feed.ArmAfter(new RecordedAction { Kind = "switchTab", Tab = tab - 1 }, replaying: true);
         }
 
         public async Task CloseTabAsync(int tab, CancellationToken cancellationToken = default)

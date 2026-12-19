@@ -47,15 +47,11 @@ public interface ITargetSession
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);
 
-    /// <summary>Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet.</summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
-
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext)"/> with upstream's <c>continuation</c> hint: a further swipe of the same
-    /// <c>Screen.ScrollUntilVisibleAsync</c> search, which an engine may pace more tightly (<see cref="LocatorAction.Swipe.Continuation"/>).
+    /// Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet. Upstream's
+    /// <c>swipe(action: SwipeAction, operation)</c>.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation) =>
-        SwipeAsync(direction, momentum, operation);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation);
 
     /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no
@@ -128,6 +124,9 @@ public interface ISessionKeyboard
 /// <summary>Upstream's <c>SessionApp</c>: the app's session hooks, each failing with <c>UNSUPPORTED_CAPABILITY</c> when the engine lacks it.</summary>
 public interface ISessionApp
 {
+    /// <summary>Opens the pinned app for <c>App.OpenAsync(options)</c>: <paramref name="options"/> is the test's options object, or null.</summary>
+    Task OpenAppAsync(OperationContext operation, object? options = null);
+
     /// <summary>Opens the app at one resolved URL. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
     Task OpenAsync(string url, OperationContext operation, object? options = null);
 
@@ -148,6 +147,9 @@ public interface ISessionApp
 
     /// <summary>Recreates the app context without clearing persisted state; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task RestartAsync(OperationContext operation);
+
+    /// <summary>Closes every tab and keeps the context and its storage; shows nothing until <see cref="OpenAsync"/>. Upstream's <c>app.close</c>.</summary>
+    Task CloseAppAsync(OperationContext operation);
 
     /// <summary>Clears persisted client state and recreates the context; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task ResetAsync(OperationContext operation);

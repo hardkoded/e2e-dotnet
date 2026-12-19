@@ -129,6 +129,25 @@ beyond the app's own: an API host or a redirect target behind the same gate. Exa
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor_"></a>
+<a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor"></a>
+
+### DeviceScaleFactor
+
+
+```csharp
+public double? DeviceScaleFactor { get; init; }
+```
+
+
+How many device pixels draw one CSS pixel, such as `2` for a Retina display; default `1`. `screen.screenshot()`
+is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
+state reset and a session restore. Must be a number above 0 and needs a [Viewport](#E2E_Engine_WebEngineOptions_Viewport) size: `Viewport = null` leaves
+the window at its own scale. A persistent context
+(`Connect.ReconnectEndpoint`, or a provider with `Scope = Attempt`) refuses it.
+
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
+
 <a id="E2E_Engine_WebEngineOptions_Headers_"></a>
 <a id="E2E_Engine_WebEngineOptions_Headers"></a>
 

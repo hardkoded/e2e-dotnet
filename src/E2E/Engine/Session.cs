@@ -906,15 +906,7 @@ public static class EngineSessionFactory
             await Call(operation, "actions", () => perform(reference, action, Of(operation))).ConfigureAwait(false);
         }
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation) =>
-            SwipeAsync(direction, momentum, operation, continuation: false);
-
-        public async Task SwipeAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
-            OperationContext operation,
-            bool continuation
-        )
+        public async Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation)
         {
             if (!Actions.Contains("swipe"))
             {
@@ -922,7 +914,6 @@ public static class EngineSessionFactory
             }
 
             var m = Memory(operation);
-            var swipe = new LocatorAction.Swipe(direction, momentum, continuation);
             if (m.Root is { } known)
             {
                 await PerformAsync(known, swipe, operation).ConfigureAwait(false);
@@ -1378,6 +1369,15 @@ public static class EngineSessionFactory
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
+            public Task OpenAppAsync(OperationContext operation, object? options = null) =>
+                session.Call(
+                    operation,
+                    "opening the app",
+                    session.Live?.OpenApp is { } openApp ? () => openApp(options, Of(operation))
+                        : session.Live?.Restart is { } restart ? () => restart(Of(operation))
+                        : null
+                );
+
             public Task OpenAsync(string url, OperationContext operation, object? options = null) =>
                 session.Call(
                     operation,
@@ -1472,6 +1472,13 @@ public static class EngineSessionFactory
                     operation,
                     "app restart",
                     session.Live?.Restart is { } restart ? () => restart(Of(operation)) : null
+                );
+
+            public Task CloseAppAsync(OperationContext operation) =>
+                session.Call(
+                    operation,
+                    "closing the app",
+                    session.Live?.CloseApp is { } close ? () => close(Of(operation)) : null
                 );
 
             public Task ResetAsync(OperationContext operation) =>

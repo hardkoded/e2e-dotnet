@@ -114,6 +114,12 @@ internal sealed class SessionHostOptions
 
     /// <summary>Logs a line for the operator and the client: <c>info</c>, <c>warning</c>, or <c>error</c>.</summary>
     public Action<string, string> Log { get; init; } = static (_, _) => { };
+
+    /// <summary>
+    /// Test seam (.NET-only): runs when a session's teardown ends, after its engine and app stopped; a throw fails the close,
+    /// as upstream's <c>onSessionEnd</c> hook does. The port sends no telemetry, so it has no usage hook.
+    /// </summary>
+    public Action? OnSessionEnd { get; init; }
 }
 
 /// <summary>
@@ -434,12 +440,16 @@ internal sealed class SessionHost : IDisposable
     }
 
     private static string DescribeEngine(LiveSession live) =>
-        live.Engine is { } engine
-            ? engine.Platform + " " + engine.Version
-            : live.Handle!.Platform + " " + live.Handle.Version;
+        live.Engine is { } engine ? engine.Platform + " " + engine.Version
+        : live.Definition is { } definition ? definition.Platform + " " + definition.Version
+        : live.Handle!.Platform + " " + live.Handle.Version;
 
-    private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle) =>
-        engine?.Capabilities ?? handle!.CapabilitiesOfMembers();
+    // A v2 engine declares what it can do on the handle its session opened, so the open session is read for it.
+    private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle, E2ESession? session) =>
+        engine?.Capabilities
+        ?? handle?.CapabilitiesOfMembers()
+        ?? session?.TargetHandle.CapabilitiesOfMembers()
+        ?? EngineCapabilities.None;
 
     private static ConfigurationException NoNavigate(TargetConfig target) =>
         new(
@@ -524,14 +534,24 @@ internal sealed class SessionHost : IDisposable
         IAppProcesses? apps = null;
         IAppProcesses? testHold = null;
         IAppProcesses? releaseTestHold = null;
+        ServiceValues? openedServices = null;
         SessionTests.TestAssembly? loadedTests = null;
         try
         {
             abort.Token.ThrowIfCancellationRequested();
             IEngine? engine = null;
             // A target that holds an engine handle is driven as it is, as upstream drives every engine: no IEngine stands in for it.
-            var handle = source.Engine is null ? target.EngineHandle : null;
-            if (handle is not null)
+            // An engine of contract v2 the target declares is driven as it is too, with no handle in between.
+            var definition =
+                source.Engine is null && target.Engine is { } declaredEngine
+                    ? EngineDefinitions.Of(declaredEngine)
+                    : null;
+            var handle = source.Engine is null && definition is null ? target.EngineHandle : null;
+            if (definition is not null)
+            {
+                TargetApps.CheckTargetApp(target, definition);
+            }
+            else if (handle is not null)
             {
                 TargetApps.CheckTargetApp(target, handle);
             }
@@ -554,12 +574,16 @@ internal sealed class SessionHost : IDisposable
 
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
-                (var hostTarget, testHold) = await RunApps
+                var testAcquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                var hostTarget = testAcquisition.Target;
+                testHold = testAcquisition.Processes;
                 apps = testHold;
                 var started = Stopwatch.StartNew();
-                ran = await runner.RunAsync(tests, testName, abort.Token, config, hostTarget).ConfigureAwait(false)
+                ran = await runner
+                    .RunAsync(tests, testName, abort.Token, config, hostTarget, testAcquisition.Services)
+                    .ConfigureAwait(false)
                     ?? throw new ConfigurationException(
                         "NO_TESTS",
                         "no test named \""
@@ -571,19 +595,26 @@ internal sealed class SessionHost : IDisposable
                 elapsed = started.Elapsed;
                 if (
                     ran.Session is { } ranSession
-                    && (ran.Engine is not null || ran.Handle is not null || handle is not null)
+                    && (
+                        ran.Engine is not null
+                        || ran.Handle is not null
+                        || ran.Definition is not null
+                        || handle is not null
+                        || definition is not null
+                    )
                 )
                 {
                     engine = ran.Engine;
                     // The session the test handed over runs the handle its fixture built, in place of the target's own when it has one.
                     handle = ran.Handle ?? handle;
+                    definition = ran.Definition ?? definition;
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
                     attempt = new StandaloneAttempt(ranSession, async () =>
                         await CloseRanAsync(ranSession, liveRun, unload).ConfigureAwait(false)
                     );
-                    if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                    if (CapabilitiesOf(engine, handle, ranSession).HasFlag(EngineCapabilities.PinnedApp))
                     {
                         _sessions.ClaimEngine(id, target.Name);
                     }
@@ -605,6 +636,7 @@ internal sealed class SessionHost : IDisposable
                 // A handle factory stands in for CreateEngine: it is asked where the engine would be built, never for a hosted provider's engine.
                 if (
                     handle is null
+                    && definition is null
                     && (
                         source.Engine is not { } namedEngine
                         || (
@@ -640,7 +672,7 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 engine =
-                    handle is not null ? null
+                    handle is not null || definition is not null ? null
                     : source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
@@ -650,15 +682,19 @@ internal sealed class SessionHost : IDisposable
                     : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
                         ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);
-                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                // A v2 engine's capabilities are known once its session is open, where the claim is made below.
+                if (definition is null && CapabilitiesOf(engine, handle, null).HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
                 }
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
-                (target, apps) = await RunApps
+                var acquisition = await RunApps
                     .AcquireAsync(config, target, null, abort.Token, AppExited)
                     .ConfigureAwait(false);
+                (target, apps) = acquisition;
+                var sessionServices = acquisition.Services;
+                openedServices = sessionServices;
                 if (releaseTestHold is not null)
                 {
                     await releaseTestHold.StopAsync(_ => { }).ConfigureAwait(false);
@@ -671,11 +707,8 @@ internal sealed class SessionHost : IDisposable
                         {
                             Engine = engine,
                             EngineHandle = handle,
-                            Services = TargetServiceValues.Of(
-                                RunApps.ServicesOf(config),
-                                config.ServiceEntries,
-                                target
-                            ),
+                            Definition = definition,
+                            Services = sessionServices,
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
@@ -713,6 +746,14 @@ internal sealed class SessionHost : IDisposable
             }
 
             var session = attempt.Session;
+            if (
+                definition is not null
+                && ran is null
+                && CapabilitiesOf(null, null, session).HasFlag(EngineCapabilities.PinnedApp)
+            )
+            {
+                _sessions.ClaimEngine(id, target.Name);
+            }
 
             // Every configured secret is a step secret: type_secret can fill it, and every output shows its name.
             session.Remember(secrets);
@@ -722,7 +763,7 @@ internal sealed class SessionHost : IDisposable
             var openedApp = false;
             if (ran is null && string.IsNullOrEmpty(target.App.Url) && options.Path is not null)
             {
-                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                if (CapabilitiesOf(engine, handle, session).HasFlag(EngineCapabilities.PinnedApp))
                 {
                     throw NoNavigate(target);
                 }
@@ -739,7 +780,18 @@ internal sealed class SessionHost : IDisposable
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
-            var live = new LiveSession(id, target.Name, origin, headed, engine, handle, attempt, abort, apps!)
+            var live = new LiveSession(
+                id,
+                target.Name,
+                origin,
+                headed,
+                engine,
+                handle,
+                definition,
+                attempt,
+                abort,
+                apps!
+            )
             {
                 TestFailure = ran?.Failure,
                 Opened = opened,
@@ -787,7 +839,7 @@ internal sealed class SessionHost : IDisposable
                             config.AgentNames[0],
                             config.Agent.Tools,
                             factories,
-                            TargetServiceValues.Of(RunApps.ServicesOf(config), config.ServiceEntries, target)
+                            session.Context.Services
                         )
                         .Tools
                     : config.Agent.Tools,
@@ -815,6 +867,7 @@ internal sealed class SessionHost : IDisposable
                 target,
                 app,
                 config,
+                session.Context.Services,
                 ran is not null,
                 await FirstScreenAsync(
                         live,
@@ -949,60 +1002,67 @@ internal sealed class SessionHost : IDisposable
 
     private async Task<string> TeardownAsync(LiveSession live, string reason)
     {
-        // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
-        await live.Abort.CancelAsync().ConfigureAwait(false);
-        live.StopTimers();
-        var lines = new List<string>
+        try
         {
-            "Session "
-                + live.Id
-                + " closed ("
-                + reason
-                + "); "
-                + live.Calls.ToString(CultureInfo.InvariantCulture)
-                + " tool calls ran.",
-        };
-
-        // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
-        if (live.Recorder is { } recorder)
-        {
-            try
+            // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
+            await live.Abort.CancelAsync().ConfigureAwait(false);
+            live.StopTimers();
+            var lines = new List<string>
             {
-                using var settle = new CancellationTokenSource(live.CleanupTimeout);
-                if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                "Session "
+                    + live.Id
+                    + " closed ("
+                    + reason
+                    + "); "
+                    + live.Calls.ToString(CultureInfo.InvariantCulture)
+                    + " tool calls ran.",
+            };
+
+            // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
+            if (live.Recorder is { } recorder)
+            {
+                try
                 {
-                    lines.Add(SessionRecorder.Describe(recording));
+                    using var settle = new CancellationTokenSource(live.CleanupTimeout);
+                    if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                    {
+                        lines.Add(SessionRecorder.Describe(recording));
+                    }
+                }
+#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
                 }
             }
-#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+
+            try
+            {
+                live.Session.Complete(live.TestFailure);
+                await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
             catch (Exception cause)
 #pragma warning restore CA1031
             {
-                lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
+                lines.Add("Cleanup: " + Tools.CodedMessage(cause));
             }
-        }
 
-        try
+            // The app command stops with the last session that holds it, after the engine is done with it.
+            await live
+                .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
+                .ConfigureAwait(false);
+            live.Abort.Dispose();
+            live.Recorder?.Dispose();
+
+            // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
+            return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
+        }
+        finally
         {
-            live.Session.Complete(live.TestFailure);
-            await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            _options.OnSessionEnd?.Invoke();
         }
-#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
-        catch (Exception cause)
-#pragma warning restore CA1031
-        {
-            lines.Add("Cleanup: " + Tools.CodedMessage(cause));
-        }
-
-        // The app command stops with the last session that holds it, after the engine is done with it.
-        await live
-            .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
-            .ConfigureAwait(false);
-        live.Abort.Dispose();
-        live.Recorder?.Dispose();
-
-        // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
-        return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
     }
 
     private static async Task DisposeQuietlyAsync(StandaloneAttempt attempt, Action<string> failed)
@@ -1258,6 +1318,7 @@ internal sealed class SessionHost : IDisposable
         TargetConfig target,
         ResolvedApp app,
         E2EConfig config,
+        ServiceValues services,
         bool testRan,
         string screen
     )
@@ -1281,7 +1342,7 @@ internal sealed class SessionHost : IDisposable
             AppLines.For(
                 app,
                 live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
-                [.. config.Services.Keys],
+                [.. services.Keys],
                 live.Opened
             )
         );
@@ -1518,6 +1579,7 @@ internal sealed class SessionHost : IDisposable
         bool headed,
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         StandaloneAttempt attempt,
         CancellationTokenSource abort,
         IAppProcesses apps
@@ -1537,7 +1599,10 @@ internal sealed class SessionHost : IDisposable
         /// <summary>The engine handle the session drives; null for an in-tree engine.</summary>
         public EngineHandle? Handle { get; } = handle;
 
-        public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle);
+        /// <summary>The v2 engine the session drives; null for an in-tree engine or an <see cref="EngineHandle"/>.</summary>
+        public Engine<object>? Definition { get; } = definition;
+
+        public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle, Attempt.Session);
 
         public StandaloneAttempt Attempt { get; } = attempt;
 

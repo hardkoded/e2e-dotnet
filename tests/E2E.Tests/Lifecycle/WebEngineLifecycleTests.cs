@@ -79,7 +79,7 @@ public sealed class WebEngineLifecycleTests
         var state = await session.CaptureStateAsync(CancellationToken.None);
         var captured = JsonNode.Parse(Encoding.UTF8.GetString(state.Data))!.AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
-        Assert.Equal(1, (int?)captured["version"]);
+        Assert.Equal(2, (int?)captured["version"]);
 
         await session.ClearStateAsync(CancellationToken.None);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
@@ -150,7 +150,7 @@ public sealed class WebEngineLifecycleTests
             .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
             .AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
-        Assert.Equal(1, (int?)captured["version"]);
+        Assert.Equal(2, (int?)captured["version"]);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
         Assert.Equal("kept", await HeadingAsync(session));
     }
@@ -235,6 +235,60 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
+    public async Task Renders_at_deviceScaleFactor_screen_screenshot_is_at_device_pixels_the_observation_at_CSS_pixels()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "form",
+            new WebEngineOptions
+            {
+                Headless = true,
+                Viewport = new WebViewport(400, 300),
+                DeviceScaleFactor = 2,
+            }
+        );
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        Assert.Equal(2, await page.EvaluateAsync<double>("() => devicePixelRatio"));
+
+        var screenshot = await session.ScreenshotAsync(CancellationToken.None);
+        Assert.Equal((800, 600), Pixels.ReadPngSize(screenshot.Png));
+
+        var snapshot = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None
+        );
+        Assert.Equal(new TraceViewport(400, 300), snapshot.Viewport);
+        Assert.NotNull(snapshot.Pixels);
+        Assert.Equal((400, 300), Pixels.ReadPngSize(snapshot.Pixels.Png));
+    }
+
+    [Fact]
+    public async Task Keeps_deviceScaleFactor_on_the_contexts_that_replace_the_first_a_state_reset_and_a_session_restore()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "form",
+            new WebEngineOptions
+            {
+                Headless = true,
+                Viewport = new WebViewport(400, 300),
+                DeviceScaleFactor = 2,
+            }
+        );
+        Task<double> Ratio() => WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
+        var state = await session.CaptureStateAsync(CancellationToken.None);
+
+        await session.ClearStateAsync(CancellationToken.None);
+        await session.OpenAsync(site.Url + "form", CancellationToken.None);
+        Assert.Equal(2, await Ratio());
+
+        await session.RestoreStateAsync(state, CancellationToken.None);
+        await session.OpenAsync(site.Url + "form", CancellationToken.None);
+        Assert.Equal(2, await Ratio());
+    }
+
+    [Fact]
     public async Task Follows_the_window_under_viewport_null_and_swipes_by_it()
     {
         using var site = await FixtureApp.StartAsync();
@@ -248,12 +302,200 @@ public sealed class WebEngineLifecycleTests
         Assert.True(measured[0] > 0);
 
         await page.SetContentAsync("<div style=\"height: 5000px\">tall</div>");
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         await page.WaitForFunctionAsync("() => window.scrollY > 0");
-        // The swipe moves three quarters of the window height (upstream moves half).
-        Assert.Equal(
-            (int)Math.Round(measured[1] * 0.75, MidpointRounding.AwayFromZero),
-            await page.EvaluateAsync<int>("() => window.scrollY")
+        Assert.Equal(measured[1] / 2, await page.EvaluateAsync<int>("() => window.scrollY"));
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.8, TimeSpan.FromMilliseconds(150)),
+            CancellationToken.None
+        );
+        await page.WaitForFunctionAsync("() => window.scrollY == 0");
+    }
+
+    private static async Task WaitForAsync(Func<Task<bool>> ready)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            if (await ready())
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        Assert.True(await ready(), "the condition did not hold in time");
+    }
+
+    [Fact]
+    public async Task Swipes_the_scroll_container_under_the_viewport_centre_by_a_share_of_that_container_in_the_document_and_inside_a_shadow_root()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+            new EngineStartOptions(),
+            CancellationToken.None
+        );
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        var swipe = new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400));
+        async Task<(int, int)> OffsetsAsync() =>
+            (
+                await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollTop ?? -1"),
+                await page.EvaluateAsync<int>("() => window.scrollY")
+            );
+        async Task<(int, int)> ShadowOffsetsAsync() =>
+            (
+                await page.EvaluateAsync<int>(
+                    "() => document.querySelector('#host')?.shadowRoot?.querySelector('#pane')?.scrollTop ?? -1"
+                ),
+                await page.EvaluateAsync<int>("() => window.scrollY")
+            );
+        async Task<(int, int)> BodyOffsetsAsync() =>
+            (
+                await page.EvaluateAsync<int>("() => document.body.scrollTop"),
+                await page.EvaluateAsync<int>("() => window.scrollY")
+            );
+
+        await page.SetContentAsync(
+            """
+            <body style="margin: 0; height: 3000px">
+              <div id="pane" style="position: fixed; top: 200px; left: 0; right: 0; height: 300px; overflow: auto">
+                <div style="height: 3000px"></div>
+              </div>
+            </body>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () => await OffsetsAsync() == (150, 0));
+
+        // The same pane is found and measured inside an open shadow root.
+        await page.SetContentAsync("""<body style="margin: 0; height: 3000px"><div id="host"></div></body>""");
+        await page.EvaluateAsync(
+            """
+            () => {
+              const root = document.querySelector('#host')?.attachShadow({ mode: 'open' });
+              if (root !== undefined) root.innerHTML = '<div id="pane" style="position: fixed; top: 200px; left: 0; right: 0; height: 300px; overflow: auto"><div style="height: 3000px"></div></div>';
+            }
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () => await ShadowOffsetsAsync() == (150, 0));
+
+        // `body` scrolls independently when the root element sets `overflow`.
+        await page.SetContentAsync(
+            """
+            <!DOCTYPE html>
+            <html style="overflow: hidden">
+              <body style="margin: 250px 0 0; height: 300px; overflow: auto"><div style="height: 3000px"></div></body>
+            </html>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () => await BodyOffsetsAsync() == (150, 0));
+
+        // It does too when the root element clips only the other axis.
+        await page.SetContentAsync(
+            """
+            <!DOCTYPE html>
+            <html style="overflow-x: clip">
+              <body style="margin: 250px 0 0; height: 300px; overflow: auto"><div style="height: 3000px"></div></body>
+            </html>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () => await BodyOffsetsAsync() == (150, 0));
+
+        // A distance shorter than a pixel of the container still scrolls one pixel.
+        await page.SetContentAsync(
+            """
+            <body style="margin: 0; height: 3000px">
+              <div id="pane" style="position: fixed; top: 200px; left: 0; right: 0; height: 300px; overflow: auto">
+                <div style="height: 3000px"></div>
+              </div>
+            </body>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.001, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await WaitForAsync(async () => await OffsetsAsync() == (1, 0));
+    }
+
+    [Fact]
+    public async Task Swipes_the_viewport_by_its_own_size_when_the_pane_under_the_centre_is_at_its_end_unless_the_pane_stops_the_scroll_from_chaining_in_either_text_direction()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+            new EngineStartOptions(),
+            CancellationToken.None
+        );
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        var swipe = new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400));
+        async Task AtEndAsync(string overscroll)
+        {
+            await page.SetContentAsync(
+                $"""
+                <body style="margin: 0; height: 5000px">
+                  <div id="pane" style="position: fixed; top: 310px; left: 0; right: 0; height: 100px; overflow: auto; overscroll-behavior: {overscroll}">
+                    <div style="height: 1000px"></div>
+                  </div>
+                </body>
+                """
+            );
+            // Replacing the content keeps the window's scroll offset.
+            await page.EvaluateAsync(
+                """
+                () => {
+                  window.scrollTo(0, 0);
+                  const pane = document.querySelector('#pane');
+                  if (pane !== null) pane.scrollTop = pane.scrollHeight;
+                }
+                """
+            );
+            await session.ObserveAsync(CancellationToken.None);
+        }
+
+        // The browser chains the wheel to the window, which scrolls half the viewport rather than half the pane.
+        await AtEndAsync("auto");
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () => await page.EvaluateAsync<int>("() => window.scrollY") == 360);
+
+        await AtEndAsync("contain");
+        await session.SwipeAsync(swipe, CancellationToken.None);
+        await WaitForAsync(async () =>
+            (
+                await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollTop ?? -1"),
+                await page.EvaluateAsync<int>("() => window.scrollY")
+            ) == (900, 0)
+        );
+
+        // A right-to-left pane starts at its right edge, with its content to the left.
+        await page.SetContentAsync(
+            """
+            <body style="margin: 0">
+              <div id="pane" dir="rtl" style="position: fixed; top: 0; left: 340px; width: 600px; height: 720px; overflow: auto">
+                <div style="width: 3000px; height: 10px"></div>
+              </div>
+            </body>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Left, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await WaitForAsync(async () =>
+            await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollLeft") == -300
         );
     }
 

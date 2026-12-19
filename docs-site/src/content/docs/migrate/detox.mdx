@@ -33,14 +33,14 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 
 | Detox (`.detoxrc.js`) | e2e |
 | --- | --- |
-| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `MobileContext.InstallAppAsync()` |
+| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `App.Members<MobileApp>().InstallAsync()` |
 | `apps.<name>.bundleId` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `devices.<name>.device.type` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, a UDID or a name |
 | `configurations` | `targets`; the port runs one target, so pick the platform with `E2E_MOBILE_PLATFORM` |
 | Jest config, `maxWorkers` | the framework's parallelism; the engine drives every booted device that no other session holds |
 | `detox build` | Your normal build |
-| `device.launchApp({ permissions })` | `app.permissions` on the target, set before every fresh launch, or `MobileContext.OpenAppAsync(app, new OpenAppOptions { Relaunch = true, Permissions = ... })` for one; `PermissionState.Grant`, `Deny`, `Reset` for `YES`, `NO`, `unset` |
-| `device.launchApp({ launchArgs })` | `app.launchArguments` on the target, or `OpenAppOptions.LaunchArguments` for one launch; a list of strings the platform launch command takes, or `LaunchArgumentValues` for an object of argument name to value |
+| `device.launchApp({ permissions })` | `app.permissions` on the target, set before every fresh launch, or `App.OpenAsync(new MobileAppOpenOptions { App = app, Restart = true, Permissions = ... })` for one; `PermissionState.Grant`, `Deny`, `Reset` for `YES`, `NO`, `unset` |
+| `device.launchApp({ launchArgs })` | `app.launchArguments` on the target, or `MobileAppOpenOptions.LaunchArguments` for one launch; a list of strings the platform launch command takes, or `LaunchArgumentValues` for an object of argument name to value |
 
 ```json title="e2e.config.json"
 {
@@ -105,7 +105,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `by.id('x')` | `Screen.GetByTestId("x")` |
 | `by.text('t')` | `Screen.GetByText("t")`; both match the exact text |
 | `by.label('l')` | `Screen.GetByLabel("l")` |
-| `by.type('RCTImageView')` | `MobileContext.Locator("role=image")`, agent-device's selector syntax |
+| `by.type('RCTImageView')` | `Screen.Members<MobileScreenMembers>().Locator("role=image")`, agent-device's selector syntax |
 | `by.id('x').withAncestor(by.id('row'))` | `Screen.GetByTestId("row").GetByTestId("x")` |
 | `.atIndex(n)` | `.Nth(n)` |
 | `.tap()`, `.multiTap(2)`, `.longPress()` | `.TapAsync()`, `.DoubleTapAsync()`, `.LongPressAsync()` |
@@ -114,7 +114,7 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `.typeText(t)`, `.replaceText(t)` | `.FillAsync(t)` replaces the content |
 | `.clearText()` | `.ClearAsync()` |
 | `.tapReturnKey()`, `.tapBackspaceKey()` | `.PressAsync("Enter")`, `.PressAsync("Backspace")`. On an Android device from BrowserStack, TestMu AI, or Revyl, and on Revyl iOS, Backspace is [`UNSUPPORTED_CAPABILITY`](/get-started/mobile/#type-into-the-focused-field): `FillAsync` the shorter text there |
-| `.swipe('up', 'fast')` | `.SwipeAsync(new SwipeOptions { Direction = ..., Momentum = ... })`: Detox names the finger's direction, e2e the content's |
+| `.swipe('up', 'fast', 0.5)` | `.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down, Distance = 0.5, Duration = TimeSpan.FromMilliseconds(150) })`. Detox takes finger direction and a fraction of the screen; e2e takes content direction and a fraction of the element. Keep card or pager swipes at `Distance = 0.65` or less, because larger values split into two drags |
 | `.scroll(200, 'down')` | `Screen.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down })`, or `Locator.SwipeAsync` on the scroll view. It does not keep the 200-point distance: for a test that scrolls to reach a control, use `list.ScrollUntilVisibleAsync(target)`; check a distance-sensitive test on your device before dropping the Detox call |
 | `waitFor(el).toBeVisible().whileElement(list).scroll(...)` | `list.ScrollUntilVisibleAsync(el)`, with `new ScrollUntilVisibleOptions { Direction = ScrollDirection.Up }` when Detox scrolls up |
 | `list.scrollTo('bottom')`, `scrollTo('top')` | `list.ScrollToAsync(ScrollEdge.Bottom)`, `list.ScrollToAsync(ScrollEdge.Top)` |
@@ -127,11 +127,11 @@ Calls the port lacks are under [What e2e doesn't have yet](#what-e2e-doesnt-have
 | `expect(el).toHaveLabel(l)` | `.ToHaveAccessibleNameAsync(l)` |
 | `device.launchApp({ newInstance: true })` | `App.RestartAsync()` |
 | `device.launchApp({ delete: true })` | `Context.Storage.ClearAsync()`, then `App.OpenAsync()` |
-| `device.launchApp({ newInstance: false })` | `MobileContext.OpenAppAsync(id)` without `Relaunch` |
-| `device.launchApp({ url })`, `device.openURL({ url })` | `MobileContext.OpenLinkAsync(url)` |
-| `device.uninstallApp()` | `MobileContext.UninstallAppAsync(id)`; without an id, the pinned app |
-| `device.terminateApp()` | `MobileContext.CloseAppAsync()` |
-| `device.sendToHome()`, `device.pressBack()` | `MobileContext.HomeAsync()`, `MobileContext.BackAsync()` |
+| `device.launchApp({ newInstance: false })` | `App.OpenAsync(new MobileAppOpenOptions { App = id })` without `Restart` |
+| `device.launchApp({ url })`, `device.openURL({ url })` | `Screen.NavigateAsync(url)` |
+| `device.uninstallApp()` | `App.Members<MobileApp>().UninstallAsync(id)`; without an id, the pinned app |
+| `device.terminateApp()` | `App.CloseAsync()` |
+| `device.sendToHome()`, `device.pressBack()` | `MobileContext.HomeAsync()`, `Screen.BackAsync()` |
 | `device.setLocation(lat, lon)` | `MobileContext.SetLocationAsync(new Coordinates(latitude, longitude))` |
 | `device.setOrientation('landscape')` | `MobileContext.SetOrientationAsync(DeviceOrientation.LandscapeLeft)` |
 | `device.shake()` | `MobileContext.ShakeAsync()`, on a local simulator or emulator |
@@ -151,7 +151,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | Detox | Use today |
 | --- | --- |
 | `beforeAll` that launches the app | `App.OpenAsync()` in `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
-| `by.id('x').and(by.text('y'))` | `.Filter(...)`, or `MobileContext.Locator("id=x label=\"y\"")` |
+| `by.id('x').and(by.text('y'))` | `.Filter(...)`, or `Screen.Members<MobileScreenMembers>().Locator("id=x label=\"y\"")` |
 | `system.element(by.system.label('Allow'))` | `MobileContext.AlertAsync(AlertAction.Accept)` or `Dismiss`, or `app.permissions` so no prompt shows |
 | `.longPressAndDrag()`, `.swipe()` offset | `.DragToAsync(target)`, `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` |
 | `.setDatePickerDate()`, `.setColumnToValue()`, `.adjustSliderToPosition()` | An `Agent.ActAsync` goal, or a drag with `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` on a slider, the points taken from `.BoundingBoxAsync()` |
@@ -183,17 +183,17 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `device.reloadReactNative()` | `App.RestartAsync()`. A reload needs the Detox framework in the app |
 | `device.disableSynchronization()`, `enableSynchronization()` | Delete the calls. There is no synchronization to switch off |
 | `device.setURLBlacklist()` | Delete the call. Network activity never blocks an action |
-| `behavior.init.reinstallApp` | `MobileContext.InstallAppAsync(options: new InstallAppOptions { Reinstall = true })` in `[SetUp]`, then `App.OpenAsync()` in the test |
+| `behavior.init.reinstallApp` | `App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true })` in `[SetUp]`, then `App.OpenAsync()` in the test |
 | `--reuse` | Omit `app.appPath` (and unset `E2E_MOBILE_APP_PATH`) and keep `app.bundleId` set for the preinstalled app. With `app.appPath` set, `MobileAppTest` installs the build once per run, replacing the installed binary |
 | `apps.<name>.build`, `detox build` | Your normal build, before `dotnet test` |
 | `.scroll()` by an exact offset | `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` |
-| `by.type('RCTImageView')` | `MobileContext.Locator("role=image")`, or a `testID` |
+| `by.type('RCTImageView')` | `Screen.Members<MobileScreenMembers>().Locator("role=image")`, or a `testID` |
 | Jest reporters, Allure | The framework's reporters, or the TRX or JUnit logger of `dotnet test` |
 
 ## What differs on purpose
 
 - e2e doesn't wait for the app to be idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
-- `MobileAppTest` installs the build once per run. Call `MobileContext.InstallAppAsync()` for anything else.
+- `MobileAppTest` installs the build once per run. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action or single-node assertion on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
 - A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
 

@@ -479,7 +479,7 @@ public sealed class ValueExpectation<T>
         var status = response.Status;
         var url = response.Url;
         Check(
-            status >= 200 && status <= 299,
+            HttpStatus.IsOkStatus(status),
             () => $"expected a 2xx status, got {status.ToString(CultureInfo.InvariantCulture)}{ResponseSource(url)}",
             () =>
                 $"expected a status outside 2xx, got {status.ToString(CultureInfo.InvariantCulture)}{ResponseSource(url)}"

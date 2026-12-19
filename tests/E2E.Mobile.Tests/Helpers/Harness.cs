@@ -23,7 +23,7 @@ internal sealed class Harness
         List<string> sessions,
         List<DeviceConnection?> connections,
         List<TimeSpan> delays,
-        MobileApp app,
+        MobileAppDeclaration app,
         FakeClock clock,
         DelayHook hook,
         string root
@@ -66,13 +66,13 @@ internal sealed class Harness
     public FakeClock Clock { get; }
 
     /// <summary>The target's app, as the runner hands it to prepare.</summary>
-    public MobileApp App { get; }
+    public MobileAppDeclaration App { get; }
 
     /// <summary>An engine over the scripted client. Unpinned leaves the target's bundle id out.</summary>
     public static Harness Create(
         Func<MobileOptions, MobileOptions>? configure = null,
         bool pinned = true,
-        Func<MobileApp, MobileApp>? app = null,
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         string? projectRoot = null,
         Func<string, FakeDeviceClient?>? clientFor = null
     )
@@ -97,7 +97,7 @@ internal sealed class Harness
         var delays = new List<TimeSpan>();
         var clock = new FakeClock();
         var hook = new DelayHook();
-        var appInfo = (app ?? (current => current))(new MobileApp { BundleId = pinned ? "Settings" : null });
+        var appInfo = (app ?? (current => current))(new MobileAppDeclaration { BundleId = pinned ? "Settings" : null });
         var options = new MobileOptions
         {
             Platform = MobilePlatform.Ios,
@@ -179,7 +179,8 @@ internal sealed class Harness
         string targetName = "ios",
         Action<string>? log = null,
         IReadOnlyDictionary<string, string?>? env = null,
-        string? hostId = null
+        string? hostId = null,
+        IEnumerable<string>? reservedResources = null
     ) =>
         new()
         {
@@ -188,6 +189,7 @@ internal sealed class Harness
             HostId = hostId,
             ProjectRoot = Root,
             Slots = slots,
+            ReservedDevices = reservedResources is null ? null : Engine.Pool.Reservations(reservedResources),
             Env = env ?? new Dictionary<string, string?>(),
             App = App,
             Log = log ?? (_ => { }),

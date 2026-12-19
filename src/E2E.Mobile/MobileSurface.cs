@@ -41,7 +41,7 @@ internal sealed partial class MobileSurface
     private readonly string _name;
     private readonly string _where;
     private readonly SlotBinding? _binding;
-    private readonly MobileApp _app;
+    private readonly MobileAppDeclaration _app;
     private readonly string _projectRoot;
     private readonly string? _artifactsDir;
     private readonly Action<Observation>? _screenSink;
@@ -161,7 +161,7 @@ internal sealed partial class MobileSurface
     internal EngineFixtureContext FixtureContext =>
         _fixtureContext
         ?? throw DeviceSupport.InvalidState(
-            "context.locator needs the attempt's test session: start the engine through a test, not on its own"
+            "screen.locator needs the attempt's test session: start the engine through a test, not on its own"
         );
 
     /// <summary>The attempt's fixture context, or null for a session no test harness started, whose fixture calls then run unrecorded.</summary>
@@ -374,7 +374,17 @@ internal sealed partial class MobileSurface
         TimeSpan timeout,
         CancellationToken signal,
         CancellationToken timeoutSignal = default
-    ) => new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing, timeoutSignal);
+    ) =>
+        new(
+            label,
+            timeout,
+            pending => Track(pending),
+            _runtime.Clock,
+            signal,
+            _timing,
+            timeoutSignal,
+            () => _unchangedCapture = null
+        );
 
     /// <summary>
     /// Runs <paramref name="work"/> and reports how long it took under <c>mobile.{phase}</c>, whether it succeeds, fails or is cancelled. A
@@ -459,7 +469,7 @@ internal sealed partial class MobileSurface
         _worker.Bound = new BoundDevice(_name, Text(booted?["id"]) ?? "", Text(booted?["device"]) ?? "");
 
         // Nothing is installed here: a device provider that installed the build from appPath says so on the binding,
-        // and otherwise the suite installs it where it wants to, with context.installApp().
+        // and otherwise the suite installs it where it wants to, with app.install().
     }
 
     public Task OpenAsync(string url, CancellationToken cancellationToken)
@@ -469,7 +479,7 @@ internal sealed partial class MobileSurface
         {
             return Task.FromException(
                 DeviceSupport.Unsupported(
-                    "a device app has no URL to open; app.open() launches the pinned app, and a deep link opens with context.openLink"
+                    "a device app has no URL to open; app.open() launches the pinned app, and a deep link opens with screen.navigate"
                 )
             );
         }
@@ -535,6 +545,71 @@ internal sealed partial class MobileSurface
             InputBudget("app.open", operation.Timeout ?? Time.Unbounded, cancellationToken, operation.TimeoutSignal)
         );
     }
+
+    /// <summary>
+    /// <c>app.open(options)</c>: starts the requested app fresh unless this handle launched it and has not closed it since, else brings it forward; restart
+    /// relaunches it either way, keeping its data. Upstream's <c>openRequestedApp</c>.
+    /// </summary>
+    internal async Task OpenRequestedAppAsync(
+        object? options,
+        OperationContext operation,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var requested = MobileAppOpenOptionsOf(options);
+        if (requested.App is not null && string.IsNullOrWhiteSpace(requested.App))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "app.open({ app }) takes a bundle id, package, or display name"
+            );
+        }
+
+        var app = requested.App
+            ?? PinnedApp
+            ?? throw DeviceSupport.Unsupported($"app.open() needs the target's `app.bundleId`, or {UninstalledBuild}");
+        var relaunch = requested.Restart;
+        var running = _appSession && (app == PinnedApp || app == _appIdentity);
+        var hasLaunchOptions =
+            requested.LaunchArguments is not null
+            || requested.LaunchArgumentValues is not null
+            || requested.Permissions is not null
+            || requested.AllPermissions;
+        if (running && !relaunch && hasLaunchOptions)
+        {
+            var hint =
+                app == PinnedApp && Options.Provider is not { AttachesToRunningApp: true }
+                    ? " or call app.close() first"
+                    : "";
+            throw new TestException("INVALID_ARGUMENT", $"the app is already running; pass {{ restart: true }}{hint}");
+        }
+
+        await OpenAppAsync(
+                app,
+                new OpenAppOptions
+                {
+                    Relaunch = relaunch,
+                    LaunchArguments = requested.LaunchArguments,
+                    LaunchArgumentValues = requested.LaunchArgumentValues,
+                    Permissions = requested.Permissions,
+                    AllPermissions = requested.AllPermissions,
+                },
+                cancellationToken,
+                InputBudget("app.open", operation.Timeout ?? Time.Unbounded, cancellationToken, operation.TimeoutSignal)
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The options of <c>app.open()</c>: an engine options object, a plain <see cref="AppOpenOptions"/>, or none.</summary>
+    private static MobileAppOpenOptions MobileAppOpenOptionsOf(object? options) =>
+        options switch
+        {
+            null => new MobileAppOpenOptions(),
+            MobileAppOpenOptions mobile => mobile,
+            AppOpenOptions core => new MobileAppOpenOptions { Restart = core.Restart },
+            _ => throw new TestException("INVALID_ARGUMENT", "app.open() takes an options object"),
+        };
 
     /// <summary>Launches the pinned app fresh: the device's "recreate the context".</summary>
     public async Task RestartAsync(CancellationToken cancellationToken, InputBudget? budget = null)
@@ -613,7 +688,7 @@ internal sealed partial class MobileSurface
         ObserveAsync(null, timeout, cancellationToken);
 
     /// <summary>
-    /// Reads the screen size in the coordinate space of screen taps under one <c>context.viewport</c> budget shared by the snapshot and the
+    /// Reads the screen size in the coordinate space of screen taps under one <c>screen.viewport</c> budget shared by the snapshot and the
     /// viewport probe (upstream's <c>AgentDeviceSurface.viewport</c>). It binds no generation, so refs of an earlier observation stay valid.
     /// </summary>
     public Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken) =>
@@ -622,7 +697,7 @@ internal sealed partial class MobileSurface
     /// <summary><see cref="ViewportAsync(CancellationToken)"/> under the operation budget <paramref name="timeout"/> (upstream's <c>viewport(operation, budget)</c>).</summary>
     public async Task<ViewportSize> ViewportAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var budget = InputBudget("context.viewport", timeout, cancellationToken);
+        var budget = InputBudget("screen.viewport", timeout, cancellationToken);
         var raw = await SnapshotOrEmptyAsync(Options.Snapshot == SnapshotMode.Interactive, budget, cancellationToken)
             .ConfigureAwait(false);
         var projected = Project(raw);
@@ -693,28 +768,12 @@ internal sealed partial class MobileSurface
     internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
         _runtime.Actions.PressAsync(this, key, "context.keyboard.press", cancellationToken);
 
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, null, DefaultContext, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken = default) =>
+        SwipeAsync(swipe, DefaultContext, cancellationToken);
 
-    /// <summary>A device has one stride for a viewport swipe, so <paramref name="momentum"/> is dropped.</summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, context, continuation: false, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint:
-    /// a further swipe of one <c>Screen.ScrollUntilVisibleAsync</c> search waits at most the default transition (500 ms) since the last action.
-    /// </summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => _runtime.Actions.SwipeAsync(this, direction, context, continuation, cancellationToken);
+    /// <summary>The viewport swipe: upstream's <c>session.swipe(action, operation)</c>, through <c>perform(root, swipe)</c>.</summary>
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        _runtime.Actions.SwipeAsync(this, swipe, context, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>perform(rootRef, scrollTo, operation)</c> on the observation root,
@@ -883,6 +942,7 @@ internal sealed partial class MobileSurface
         _knownViewport = null;
         _knownViewportReported = false;
         _latestScreen = null;
+        _unchangedCapture = null;
         _generation = [];
         ClearLocated();
     }
@@ -1236,6 +1296,8 @@ internal sealed partial class MobileSurface
         projected.ScreenReported = reported;
         projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
+        _unchangedCapture = (raw, projected, _runtime.Clock.GetUtcNow());
+
         return projected;
     }
 
@@ -1316,7 +1378,7 @@ internal sealed partial class MobileSurface
         );
 
     private const string UninstalledBuild =
-        "the build the target's `app.appPath` names installed first with `context.installApp()`";
+        "the build the target's `app.appPath` names installed first with `app.install()`";
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

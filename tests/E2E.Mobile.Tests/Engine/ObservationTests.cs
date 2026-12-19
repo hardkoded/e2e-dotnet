@@ -522,7 +522,7 @@ public sealed class ObservationTests
     // Every input entry runs under its budget; one that went out and timed out is possibly committed, so the runner never repeats it.
     [Theory]
     [InlineData("tap", DeviceMethods.InteractionsPress)]
-    [InlineData("screen swipe", DeviceMethods.InteractionsScroll)]
+    [InlineData("screen swipe", DeviceMethods.InteractionsPan)]
     [InlineData("tap at point", DeviceMethods.InteractionsPress)]
     [InlineData("type", DeviceMethods.InteractionsType)]
     [InlineData("press", DeviceMethods.CommandKeyboard)]
@@ -539,7 +539,7 @@ public sealed class ObservationTests
         // A budget runs out when the test spends it, like upstream's fake timers. A real 200 ms wait also cuts off the setup's own
         // observation when a loaded runner stretches it.
         h.Clock.ManualTimers = true;
-        var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(200));
+        var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(2_000));
         // The launch's transition is over before the input: a budget shorter than the transition is refused, so the input is only sent once it is not in flight.
         h.Clock.Advance(TimeSpan.FromMilliseconds(600));
         var root = await Screens.RootOf(session);
@@ -560,7 +560,7 @@ public sealed class ObservationTests
             ),
             "screen swipe" => session.PerformAsync(
                 root,
-                new LocatorAction.Swipe(ScrollDirection.Down),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 OperationContext.Test,
                 CancellationToken.None
             ),
@@ -635,6 +635,7 @@ public sealed class ObservationTests
             session.PerformAsync(field, new LocatorAction.Press("a"), OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", cut.Code);
+        Assert.Equal(EngineErrorCodes.OperationTimeout, Assert.IsType<EngineException>(cut.InnerException).Code);
         Assert.DoesNotContain(DeviceMethods.InteractionsType, h.Fake.Methods());
     }
 

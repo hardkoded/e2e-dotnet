@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// <summary>
 /// What <c>context</c> and every <c>screen</c> share: <c>goto</c>, <c>url</c>, and <c>evaluate</c>, on the tab a call names
 /// (<see cref="OperationContext.Screen"/>), else the tab shown. Upstream's <c>PageMembers</c> (<c>web/src/page-members.ts</c>). The harness reads
-/// <c>Engine.Members</c> as <see cref="Context.Members{T}"/> and <see cref="WindowScreen.Members{T}"/>; the web engine declares its typed members, <see cref="PageMembers"/> and <see cref="WebScreenMembers"/>.
+/// <c>Engine.Members</c> as <see cref="Context.Members{T}"/> and <see cref="Screen.Members{T}"/>; the web engine declares its typed members, <see cref="PageMembers"/> and <see cref="WebScreenMembers"/>.
 /// </summary>
 internal interface IPageMembers
 {

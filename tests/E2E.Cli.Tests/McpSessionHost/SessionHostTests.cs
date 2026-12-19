@@ -15,9 +15,9 @@ namespace E2E.Cli.Tests.McpSessionHost;
 /// <summary>
 /// The session host in-process on a fake engine: the headed flag reaches the engine, an idle session closes
 /// itself, a session ends at its time limit, sessions open side by side up to the limit and hold their slot and
-/// config until their attempt is gone, a shutdown cancels sessions still opening and waits for them, and an
-/// <c>open_session</c> that fails after the attempt opened tears the attempt down and leaves the host ready for the
-/// next one.
+/// config until their attempt is gone, a shutdown cancels sessions still opening and waits for them, closes every session
+/// when one close fails, and an <c>open_session</c> that fails after the attempt opened tears the attempt down and leaves
+/// the host ready for the next one.
 /// </summary>
 public sealed class SessionHostTests : IAsyncLifetime
 {
@@ -118,6 +118,45 @@ public sealed class SessionHostTests : IAsyncLifetime
         await UntilAsync(() => !short_.IsOpen);
         await UntilAsync(() => _logs.Any(line => line.Contains("reached its time limit", StringComparison.Ordinal)));
         await UntilAsync(() => fake.Disposes == 1);
+    }
+
+    [Fact]
+    public async Task Closes_every_session_at_shutdown_when_one_close_fails_and_waits_for_the_others()
+    {
+        // The second session takes a while to close, so it is still closing when the first one fails.
+        var engines = new List<FakeEngine>();
+        var made = 0;
+        var ends = 0;
+        var failing = Host(
+            new FakeEngine(),
+            maxSessions: 2,
+            create: () =>
+                new FakeEngine { OnDispose = Interlocked.Increment(ref made) == 2 ? () => Task.Delay(300) : null },
+            made: engines,
+            onSessionEnd: () =>
+            {
+                if (Interlocked.Increment(ref ends) == 1)
+                {
+                    throw new InvalidOperationException("session end hook failed");
+                }
+            }
+        );
+        var first = SessionId(await failing.OpenAsync(new Mcp.OpenSessionOptions()));
+        var second = SessionId(await failing.OpenAsync(new Mcp.OpenSessionOptions()));
+        var summary = await failing.CloseAllAsync("server shutdown");
+        Assert.Contains(
+            $"Session {first} did not close cleanly (server shutdown): session end hook failed",
+            summary,
+            StringComparison.Ordinal
+        );
+        Assert.Contains($"Session {second} closed (server shutdown)", summary, StringComparison.Ordinal);
+        Assert.Equal(2, ends);
+        Assert.Equal(2, engines.Count);
+        Assert.All(engines, engine =>
+        {
+            Assert.Equal(1, engine.AttemptsStarted);
+            Assert.Equal(1, engine.Disposes);
+        });
     }
 
     [Fact]
@@ -1290,7 +1329,8 @@ public sealed class SessionHostTests : IAsyncLifetime
         Action<Mcp.EngineSession>? onEngineSession = null,
         bool engineConfig = false,
         Action<TargetConfig>? onTarget = null,
-        Func<E2EConfig, FakeEngine, E2EConfig>? configure = null
+        Func<E2EConfig, FakeEngine, E2EConfig>? configure = null,
+        Action? onSessionEnd = null
     )
     {
         var host = new SessionHost(
@@ -1342,6 +1382,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                         _logs.Add(level + ": " + message);
                     }
                 },
+                OnSessionEnd = onSessionEnd,
             }
         );
         _hosts.Add(host);

@@ -138,7 +138,7 @@ Public types in the `E2E.Engine` namespace.
 | [LocatorAction.Select](/api/E2E.Engine/LocatorAction.Select/) | Selects one option: the one whose value or label is Text, or the one Option names by its label, its value, or its index. Exactly one of the two is set. |
 | [LocatorAction.SetInputFilePayloads](/api/E2E.Engine/LocatorAction.SetInputFilePayloads/) | Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty Files clears the input. Upstream's setInputFilePayloads; only an engine that declares that kind receives it. |
 | [LocatorAction.SetInputFiles](/api/E2E.Engine/LocatorAction.SetInputFiles/) | Sets the files of a file input, or of a control that opens a file chooser when clicked, such as a button over a hidden input. Paths are absolute: the locator resolves them from the project root. |
-| [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) | Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is SwipeAsync. Continuation marks a further viewport swipe in the same Screen.ScrollUntilVisibleAsync search, after a fresh check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it false (upstream's continuation?: true). |
+| [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) | Scrolls a box Distance along Direction: the node's own box, or the scroll container under the viewport's center for the root. Distance is a fraction above 0 and up to 1; touch engines may split a long distance into multiple drags. Duration is the length of each touch drag, which wheel engines ignore. Continuation marks a further viewport swipe in the same Screen.ScrollUntilVisibleAsync search, after a fresh check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it false (upstream's continuation?: true). |
 | [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/) | A tap. Modifiers are held for the click, and only an engine that declares TapModifiers receives them. |
 | [LocatorAction.Uncheck](/api/E2E.Engine/LocatorAction.Uncheck/) |  |
 | [NodeRef](/api/E2E.Engine/NodeRef/) | Upstream's NodeRef (engine/contract.ts): a node's stable id and the revision of the observation or resolution that minted it. |
@@ -158,7 +158,7 @@ Public types in the `E2E.Engine` namespace.
 | [PointerAction.Hover](/api/E2E.Engine/PointerAction.Hover/) |  |
 | [PointerAction.LongPress](/api/E2E.Engine/PointerAction.LongPress/) | A hold. Without a duration the engine holds its own default. |
 | [PointerAction.SecondaryTap](/api/E2E.Engine/PointerAction.SecondaryTap/) |  |
-| [PointerAction.Swipe](/api/E2E.Engine/PointerAction.Swipe/) | A scroll gesture started at the point, as far as Momentum says. |
+| [PointerAction.Swipe](/api/E2E.Engine/PointerAction.Swipe/) | A scroll gesture started at the point: Distance of the nearest scroll container under the point along Direction, run for Duration on a touch engine and ignored by a wheel engine. |
 | [PointerAction.SwipeTo](/api/E2E.Engine/PointerAction.SwipeTo/) | A drag to another point. With a duration the finger takes that long to get there. |
 | [PointerAction.Tap](/api/E2E.Engine/PointerAction.Tap/) |  |
 | [ProviderRecordContext](/api/E2E.Engine/ProviderRecordContext/) | Handed to a provider's RecordAsync, once per attempt that records video. |
@@ -173,6 +173,7 @@ Public types in the `E2E.Engine` namespace.
 | [RouteContinueOverrides](/api/E2E.Engine/RouteContinueOverrides/) | What ContinueAsync(RouteContinueOverrides) changes about the request before it goes to the network. |
 | [RouteFulfillResponse](/api/E2E.Engine/RouteFulfillResponse/) | How FulfillAsync(RouteFulfillResponse) answers a request. Give at most one of Json, Body, or Path; none is an empty body. |
 | [ScreenRoute](/api/E2E.Engine/ScreenRoute/) | Upstream's ScreenRoute (engine/session.ts): where the screens of an attempt go for its trace. Without a sink they are dropped, and nothing waits for them. |
+| [ScrollStep](/api/E2E.Engine/ScrollStep/) | Default step for screen.scrollUntilVisible and the agent's scroll_to: each step scrolls Distance of the container, which fits in one device drag, and Duration limits coasting after the finger lifts. Upstream's SCROLL_STEP. |
 | [SemanticNode](/api/E2E.Engine/SemanticNode/) | Upstream's SemanticNode (engine/contract.ts): one node of an engine's tree, in an observation and in what Locate answers. |
 | [SemanticNodeStates](/api/E2E.Engine/SemanticNodeStates/) | Upstream's SemanticNode.states: the boolean states the platform reports. A null flag is absent: the platform does not say. Readonly is present only on a node that has a read-only state. Empty is whether the node holds nothing, reported on the nodes Locate returns, never in an observation, and never on a secure field. |
 | [SessionObservation](/api/E2E.Engine/SessionObservation/) | Upstream's Observation (engine/surface.ts) as the session returns it: a semantic capture with a Tree, or a pixel-only capture with Pixels and no tree. |
@@ -238,6 +239,7 @@ Public types in the `E2E.Engine` namespace.
 
 | Type | Summary |
 | --- | --- |
+| [AppLogField](/api/E2E.Engine/AppLogField/) | A text field of an app log entry that can be cut at its limit (upstream's AppLogField). |
 | [BrowserName](/api/E2E.Engine/BrowserName/) | A browser the engine launches (upstream BrowserName). |
 | [BrowserProtocol](/api/E2E.Engine/BrowserProtocol/) | The protocol a leased browser's endpoint speaks. .NET-only: upstream's lease always carries a CDP endpoint. |
 | [BrowserProviderScope](/api/E2E.Engine/BrowserProviderScope/) | How long a lease lives. Worker (the default) is one browser per worker slot, acquired in prepare and released in finish. Attempt is a fresh browser per attempt, acquired when the attempt starts and released when it ends, reconnected through the lease's ReconnectEndpoint after a transport drop. |
@@ -246,7 +248,6 @@ Public types in the `E2E.Engine` namespace.
 | [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/) | Capabilities the harness reads off an engine. An engine never calls a model. |
 | [EngineDoctorStatus](/api/E2E.Engine/EngineDoctorStatus/) | How one finding of an engine's doctor went. Upstream's EngineDoctorCheck.status, a union of four strings. .NET-only name: a C# union has to be a type. |
 | [KeyModifier](/api/E2E.Engine/KeyModifier/) | A key held for a click, as a Shift-click extends a selection. Upstream's KeyModifier (engine/contract.ts). ControlOrMeta is Control, or Meta on macOS. |
-| [Momentum](/api/E2E.Engine/Momentum/) | Fling strength of a swipe: how far the gesture travels. Upstream's Momentum (none, slow, fast). |
 | [OperationOrigin](/api/E2E.Engine/OperationOrigin/) | Who acts: a test's own deterministic step, or the agent acting on a screen it observed. A deterministic step verifies its outcome with expect, so an engine may act as soon as the target holds still. An agent reads the screen right after acting, so an engine may wait for the transition to end first. .NET-only: upstream's origin is the string union 'test' \| 'agent'. |
 | [PixelsWithheld](/api/E2E.Engine/PixelsWithheld/) | Upstream's PixelsWithheld (engine/surface.ts): why pixels a caller asked for are not part of an observation. |
 | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) | Which way a scroll moves the content into view. Down reveals what is below. |

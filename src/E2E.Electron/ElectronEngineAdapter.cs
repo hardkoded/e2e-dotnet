@@ -68,8 +68,8 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
 
     /// <summary>
     /// The capabilities of a Chromium window driven over the DevTools protocol: observation, actions, location, a keyboard, the window swipe,
-    /// history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, and windows
-    /// as tabs.
+    /// history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, windows
+    /// as tabs, and the logs and errors of the windows and the main process.
     /// </summary>
     public EngineCapabilities Capabilities =>
         EngineCapabilities.Observation
@@ -86,7 +86,10 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         | EngineCapabilities.Upload
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.SwitchTab
-        | EngineCapabilities.CloseTab;
+        | EngineCapabilities.CloseTab
+        // Each window's console calls and uncaught errors, and the main process's console.
+        | EngineCapabilities.Logs
+        | EngineCapabilities.Errors;
 
     /// <summary>Each window is a screen: <c>screens.list</c>, <c>activate</c>, and <c>close</c> (no <c>open</c>: only the app opens a window). Upstream's <c>screens</c>.</summary>
     bool IEngine.AddressesScreens => true;
