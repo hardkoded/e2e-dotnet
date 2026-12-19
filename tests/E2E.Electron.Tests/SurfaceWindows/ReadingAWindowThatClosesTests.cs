@@ -31,7 +31,7 @@ public sealed class ReadingAWindowThatClosesTests
             }
         );
 
-        var failed = await Assert.ThrowsAsync<TestException>(() => reading!);
+        var failed = await Assert.ThrowsAsync<TestException>(() => reading);
         Assert.Equal("ACTION_FAILED", failed.Code);
         Assert.Equal("the screen has closed; context.screens() lists the open ones", failed.Message);
         Assert.Equal([second.Serial], read);

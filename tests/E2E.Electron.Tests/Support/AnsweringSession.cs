@@ -31,8 +31,24 @@ internal static class AnsweringSession
         {
             var sent = JsonNode.Parse(message)!.AsObject();
             var id = sent["id"]!.GetValue<long>();
-            var result = answer(sent["method"]!.GetValue<string>()) ?? new JsonObject();
-            _ = Task.Run(() => deliver(new JsonObject { ["id"] = id, ["result"] = result.DeepClone() }.ToJsonString()));
+            JsonObject response;
+            try
+            {
+                var result = answer(sent["method"]!.GetValue<string>()) ?? new JsonObject();
+                response = new JsonObject { ["id"] = id, ["result"] = result.DeepClone() };
+            }
+#pragma warning disable CA1031 // A throwing answer is a command the other end refuses.
+            catch (Exception refused)
+#pragma warning restore CA1031
+            {
+                response = new JsonObject
+                {
+                    ["id"] = id,
+                    ["error"] = new JsonObject { ["code"] = -32000, ["message"] = refused.Message },
+                };
+            }
+
+            _ = Task.Run(() => deliver(response.ToJsonString()));
         }
 
         public void OnMessage(Action<string> handler) => setHandler(handler);
