@@ -132,6 +132,7 @@ public class Screen
     /// </summary>
     /// <param name="url">The path or URL to open.</param>
     /// <param name="cancellationToken">Cancels the navigation.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public Task NavigateAsync(string url, CancellationToken cancellationToken = default) =>
         NavigateAsync(url, null, cancellationToken);
 

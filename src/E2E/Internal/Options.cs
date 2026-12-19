@@ -10,6 +10,23 @@ namespace E2E.Internal;
 internal static class Options
 {
     /// <summary>
+    /// Whether <paramref name="options"/> sets a member beyond <see cref="ActionOptions"/> (whose <c>Timeout</c> core spends), the engine-specific
+    /// part core forwards.
+    /// </summary>
+    internal static bool HasEngineMembers(ActionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var known = typeof(ActionOptions)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(p => p.Name)
+            .ToHashSet();
+        return options
+            .GetType()
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Any(property => !known.Contains(property.Name) && property.GetValue(options) is not null);
+    }
+
+    /// <summary>
     /// Refuses an options object that carries a member beyond the ones <paramref name="allowed"/> declares, as upstream's
     /// <c>rejectUnknownOptions</c> refuses an unknown key. A typed options object has no unknown keys of its own, so a subclass of
     /// <paramref name="allowed"/> is the "unknown key": an engine that takes options validates its own type, and one that takes none calls this.
