@@ -40,7 +40,7 @@ Services start in the order you add them and stop in reverse order. A name set t
 
 ## Start a service for some targets
 
-Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target lists it in `needs`, and only the targets that list it see its value. The start selection uses all config targets, not the run's selected targets.
+Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value. A run starts only the services its targets that have tests to run see or need; an app command for another target still starts with the services it sees among those.
 
 ```csharp
 var payments = Define.DefineService(Start, null, null, false);
@@ -101,7 +101,7 @@ config = config.WithCommandEnv(
 );
 ```
 
-The run calls the function once, even when you give the same function to several targets, after the services start and before the app command starts, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
+The run calls the function once for each distinct set of services its targets see, after the services start and before the app command starts, even when several targets share the same function, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
 
 - An `E2EException` the function throws keeps its code. Any other error is `INVALID_CONFIG`.
 - A function that does not return within the command's `startupTimeout` fails with `APP_UNREACHABLE`, and the services stop.
@@ -146,4 +146,4 @@ The [error reference](/reference/errors) lists the failure codes:
 
 ## Services in `e2e mcp` and `E2EHost.OpenAsync`
 
-`e2e mcp` starts a config file's services with the first session on it, shares them with the next ones, and stops them after the last one closes. Each host `E2EHost.OpenAsync` opens starts its own service instance, and `Close` stops the app, then the services. A session reads the values through its test context.
+`e2e mcp` starts each service that a session's target sees or needs with the first session that needs it, shares that service with the sessions that need it, and stops it after the last one closes. A service with `autoStart: false` starts when the first session opens for a target that lists it in `needs`, and stops when the last session using it closes. A session's opening text names only the services it sees. An app command holds the services its `env` function read until the command stops, so closing a session never stops a service a command running for another session still uses. If you edit the config while sessions are open, the running services don't change: a new session joins a running service as it is, and your changes to it apply after the last session using it closes and a new one opens. Each host `E2EHost.OpenAsync` opens starts its own service instance, and `Close` stops the app, then the services. A session reads the values through its test context.

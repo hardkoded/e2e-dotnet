@@ -276,7 +276,7 @@ public sealed class ContextInit
         Func<Agent> agent,
         EngineMembers? members,
         LocatorEngine? engine = null,
-        Func<WindowScreen, EngineScreen, EngineMembers?>? screenMembers = null
+        Func<Screen, EngineScreen, EngineMembers?>? screenMembers = null
     )
     {
         Engine = engine;
@@ -308,7 +308,7 @@ public sealed class ContextInit
     /// <summary>The engine of a context with screens, for a <see cref="WindowContext"/>; null for a context with one screen.</summary>
     internal LocatorEngine? Engine { get; }
 
-    internal Func<WindowScreen, EngineScreen, EngineMembers?>? ScreenMembers { get; }
+    internal Func<Screen, EngineScreen, EngineMembers?>? ScreenMembers { get; }
 }
 
 /// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
@@ -397,7 +397,7 @@ public class WindowContext : Context
         LocatorEngine engine,
         Func<Agent> agent,
         EngineMembers? members = null,
-        Func<WindowScreen, EngineScreen, EngineMembers?>? screenMembers = null
+        Func<Screen, EngineScreen, EngineMembers?>? screenMembers = null
     )
         : base(name, target, app, screen, agent, members)
     {

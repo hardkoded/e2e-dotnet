@@ -510,6 +510,9 @@ internal sealed record StepRecorderOptions
     /// <summary>Replaces secret values in a step's label, and in its error's message, before the record keeps them.</summary>
     public Func<string, string>? Redact { get; init; }
 
+    /// <summary><see cref="Redact"/> for text cut at a length limit (<see cref="Redactor.RedactCut"/>), such as an app log field; <see cref="Redact"/> without it. Upstream's <c>redactCut</c>.</summary>
+    public Func<string, string>? RedactCut { get; init; }
+
     /// <summary>Cuts every running step when it fires: the step fails with <c>CANCELLED</c> and its body is abandoned.</summary>
     public CancellationToken Cancellation { get; init; }
 
@@ -548,6 +551,12 @@ internal sealed record StepRecorderOptions
     /// Set to wait at held steps and pauses. Without it, a pause returns right away. Upstream's <c>hold</c>.
     /// </summary>
     public RecorderHold? Hold { get; init; }
+
+    /// <summary>
+    /// Whether the test has already failed (<see cref="AttemptScope.TestFailed"/>): verification stops there, so a check passing in teardown proves
+    /// nothing a failed test recorded. .NET-only bridge for a framework that fails the test outside the session's own steps.
+    /// </summary>
+    public Func<bool>? TestFailed { get; init; }
 }
 
 /// <summary>A step's events, safe to append to while another thread reads: a read sees the events as of that moment.</summary>

@@ -78,13 +78,17 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
         string name,
         CancellationToken cancellationToken,
         E2EConfig? host = null,
-        TargetConfig? hostTarget = null
+        TargetConfig? hostTarget = null,
+        ServiceValues? services = null
     )
     {
         ArgumentNullException.ThrowIfNull(tests);
         // Tests take turns per process (upstream's takeTurn): a call waits for the tests queued before it, and a cancel while it waits runs none of it.
         return await SessionHandover
-            .TakeTurnAsync(() => RunTurnAsync(tests, name, host, hostTarget, cancellationToken), cancellationToken)
+            .TakeTurnAsync(
+                () => RunTurnAsync(tests, name, host, hostTarget, services, cancellationToken),
+                cancellationToken
+            )
             .ConfigureAwait(false);
     }
 
@@ -93,10 +97,11 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
         string name,
         E2EConfig? host,
         TargetConfig? hostTarget,
+        ServiceValues? services,
         CancellationToken cancellationToken
     )
     {
-        using var request = SessionHandover.Begin(name, host, hostTarget);
+        using var request = SessionHandover.Begin(name, host, hostTarget, services);
 
         // A promise nobody observed fails the test that is taking its turn (upstream's strayInTurn).
         System.Collections.Concurrent.ConcurrentQueue<Exception> strays = [];

@@ -39,8 +39,8 @@ public static class EngineHandleBridge
         var navigate = session?.Open is not null ? session.Open : session?.OpenLink;
         var navigateWithOptions = session?.Navigate;
 
-        // Upstream's launchesPinnedApp: a restart and no open. Its restart launches the app.
-        var pinned = session is { Restart: not null, Open: null };
+        // Upstream's launchesPinnedApp: no open, and an app it can launch (an openApp hook, or a restart it kept from before).
+        var pinned = session is { Open: null } && (session.OpenApp is not null || session.Restart is not null);
         var handle = new EngineSessionHandle
         {
             Observe = engine.Observe is { } observe ? (options, call) => observe(Operation(call), options) : null,
@@ -73,11 +73,15 @@ public static class EngineHandleBridge
                     Internal.Options.RejectUnknownOptions("screen.navigate", options.Options);
                     return navigate(options.Url, Operation(call));
                 },
-            OpenApp = pinned && session?.Restart is { } openApp ? call => openApp(Operation(call)) : null,
+            OpenApp =
+                pinned && session?.OpenApp is { } openApp ? (options, call) => openApp(options, Operation(call))
+                : pinned && session?.Restart is { } legacyOpenApp ? (_, call) => legacyOpenApp(Operation(call))
+                : null,
             Back = session?.Back is { } back ? call => back(Operation(call)) : null,
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
             Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,
             Reset = session?.Reset is { } reset ? call => reset(Operation(call)) : null,
+            CloseApp = session?.Close is { } close ? call => close(Operation(call)) : null,
             Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call, attemptId)) : null,
             Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard, Operation) : null,
             Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,

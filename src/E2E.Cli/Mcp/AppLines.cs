@@ -44,7 +44,9 @@ internal static class AppLines
 
         if (services.Count > 0)
         {
-            lines.Add($"Services: {string.Join(", ", services)}. Every session open on this config file shares them.");
+            lines.Add(
+                $"Services: {string.Join(", ", services)}. Every session open on this config file that uses one of them shares it."
+            );
         }
 
         if (app.Command is { } command && app.ReadyUrl is { } readyUrl)

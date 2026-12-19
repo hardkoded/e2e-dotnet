@@ -507,7 +507,15 @@ internal sealed partial class ElectronSurface
 
                 var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
-                    ? await Capture.WithPixelsAsync(_devtools, raw, snapshot, options.FullPage).ConfigureAwait(false)
+                    ? await Capture
+                        .WithPixelsAsync(
+                            _devtools,
+                            raw,
+                            snapshot,
+                            options.FullPage,
+                            options.Scale ?? ScreenshotScale.Css
+                        )
+                        .ConfigureAwait(false)
                     : snapshot;
             })
             .ConfigureAwait(false);

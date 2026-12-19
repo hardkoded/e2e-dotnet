@@ -21,7 +21,7 @@ var options = new MobileOptions
         OsVersion = "14",
         App = "https://example.com/app.apk", // an lt:// id, an https URL, or a local path
     }),
-    App = new MobileApp { BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { BundleId = "com.example.app" },
 };
 ```
 

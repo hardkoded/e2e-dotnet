@@ -45,7 +45,7 @@ public sealed class DeviceClientSourceTests
             {
                 Platform = MobilePlatform.Ios,
                 TargetName = "ios",
-                App = new MobileApp { BundleId = "com.example.app" },
+                App = new MobileAppDeclaration { BundleId = "com.example.app" },
                 Provider = provider,
             }
         );

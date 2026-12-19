@@ -127,7 +127,7 @@ Edit the app, wait for `C# and Razor changes applied` (it prints this for a XAML
 
 On a hosted run, every test shares one device, which the run leases once when the first test starts. The local run is unchanged: each test makes its own engine.
 
-A device target has no URL, so a test does not call `App.OpenAsync()`. The base class launches the app with `Device.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true })`. A test reaches the `Device` fixture through the engine's active session.
+A device target has no URL, so `App.OpenAsync()` launches the pinned app. The base class installs the build with `App.Members<MobileApp>().InstallAsync()` and launches the app with `App.OpenAsync(new AppOpenOptions { Restart = true })`; a test reaches the device fixture through `MobileContext` or `App`.
 
 The agent also gets `open_app`, `swipe`, and `alert` from `MobileTools.Create`, which the base class passes as `AgentTools`. A step that uses one of them is not replayed whole from the cache.
 

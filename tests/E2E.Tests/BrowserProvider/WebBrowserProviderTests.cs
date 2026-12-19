@@ -126,6 +126,11 @@ public sealed class WebBrowserProviderTests
             Refused(new WebEngineOptions { Browser = cloud, UserAgent = "synthetic playwright" }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; deviceScaleFactor requires",
+            Refused(new WebEngineOptions { Browser = cloud, DeviceScaleFactor = 2 }),
+            StringComparison.Ordinal
+        );
         _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
         ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
             new EngineAppDeclaration

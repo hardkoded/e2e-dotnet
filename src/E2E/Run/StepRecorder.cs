@@ -38,6 +38,7 @@ internal sealed class StepRecorder : IStepReport
     private readonly Action<StepProgress, StepRecord>? _mirror;
     private readonly string? _projectRoot;
     private readonly Func<string, string>? _redact;
+    private readonly Func<string, string>? _redactCut;
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
     private readonly bool _cancelsOnTestTimeout;
@@ -47,6 +48,7 @@ internal sealed class StepRecorder : IStepReport
     private readonly AiTraceScope? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
+    private readonly Func<bool>? _testFailed;
     private readonly Lock _gate = new();
     private readonly List<StepRecord> _steps = [];
     private readonly AsyncLocal<StepRecord?> _scope = new();
@@ -146,7 +148,8 @@ internal sealed class StepRecorder : IStepReport
         _mirror = options.Mirror;
         _projectRoot = options.ProjectRoot;
         _redact = options.Redact;
-        AppLogs = new AppLogStore(RedactText);
+        _redactCut = options.RedactCut ?? options.Redact;
+        AppLogs = new AppLogStore(RedactText, text => _redactCut?.Invoke(text) ?? text);
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
@@ -154,6 +157,7 @@ internal sealed class StepRecorder : IStepReport
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
+        _testFailed = options.TestFailed;
         _hold = options.Hold;
         _report = options.Report;
     }
@@ -259,6 +263,18 @@ internal sealed class StepRecorder : IStepReport
     public void FreezeLastVerified() =>
         Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue);
 
+    // A check that passes after the test has already failed proves nothing: freeze the boundary where the failure met it.
+    private void MarkVerified(int index)
+    {
+        if (_testFailed?.Invoke() == true)
+        {
+            FreezeLastVerified();
+            return;
+        }
+
+        InterlockedMax(ref _lastVerified, index);
+    }
+
     /// <summary>Replaces secret values in text the way every record is redacted; the text as it is without a redactor.</summary>
     public string RedactText(string text) => _redact?.Invoke(text) ?? text;
 
@@ -315,7 +331,7 @@ internal sealed class StepRecorder : IStepReport
             record.Index,
             () =>
             {
-                InterlockedMax(ref _lastVerified, record.Index);
+                MarkVerified(record.Index);
             },
             artifactId =>
             {
@@ -1100,7 +1116,7 @@ internal sealed class StepRecorder : IStepReport
 
             if (options.Verifies)
             {
-                InterlockedMax(ref _lastVerified, record.Index);
+                MarkVerified(record.Index);
             }
 
             return result;

@@ -7,9 +7,11 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// The context of a mobile target: the app on one device, with its one screen and the deterministic device management of that device flat on it:
-/// <c>context.SetLocaleAsync(...)</c>, <c>context.InstallAppAsync()</c>. <see cref="Metadata"/> names the device. Each call but <see cref="Locator"/> is a
-/// <c>context.&lt;method&gt;</c> step. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>).
+/// The context of a mobile target: the app on one device, with the deterministic device management of that device flat on it:
+/// <c>context.SetLocaleAsync(...)</c>, <c>context.HomeAsync()</c>. <see cref="Metadata"/> names the device. Each call is a
+/// <c>context.&lt;method&gt;</c> step. The app's builds are <c>app.Members&lt;MobileApp&gt;()</c>, the screen's viewport and selector are
+/// <c>screen.Members&lt;MobileScreenMembers&gt;()</c>, the keyboard is <c>screen.Keyboard</c>, and app lifecycle is <c>App.OpenAsync()</c> and
+/// <c>App.CloseAsync()</c>. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>).
 /// </summary>
 public sealed class MobileContext : Context
 {
@@ -33,12 +35,6 @@ public sealed class MobileContext : Context
 
     /// <inheritdoc cref="Device.UnstableRaw"/>
     public RawDeviceSession UnstableRaw => Device.UnstableRaw;
-
-    /// <inheritdoc cref="Device.Locator"/>
-    public Locator Locator(string selector) => Device.Locator(selector);
-
-    /// <inheritdoc cref="Device.Keyboard"/>
-    public DeviceKeyboard Keyboard => Device.Keyboard;
 
     /// <inheritdoc cref="Device.SetNetworkAsync"/>
     public Task SetNetworkAsync(NetworkState state, CancellationToken cancellationToken = default) =>
@@ -79,10 +75,6 @@ public sealed class MobileContext : Context
     public Task SetOrientationAsync(DeviceOrientation orientation, CancellationToken cancellationToken = default) =>
         Device.SetOrientationAsync(orientation, cancellationToken);
 
-    /// <inheritdoc cref="Device.ViewportAsync"/>
-    public Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken = default) =>
-        Device.ViewportAsync(cancellationToken);
-
     /// <inheritdoc cref="Device.FoldAsync"/>
     public Task FoldAsync(FoldPose pose, CancellationToken cancellationToken = default) =>
         Device.FoldAsync(pose, cancellationToken);
@@ -100,35 +92,6 @@ public sealed class MobileContext : Context
         bool enrolled,
         CancellationToken cancellationToken = default
     ) => Device.EnrollBiometricsAsync(sensor, enrolled, cancellationToken);
-
-    /// <inheritdoc cref="Device.InstallAppAsync"/>
-    public Task<InstalledApp> InstallAppAsync(
-        string? appPath = null,
-        InstallAppOptions? options = null,
-        CancellationToken cancellationToken = default
-    ) => Device.InstallAppAsync(appPath, options, cancellationToken);
-
-    /// <inheritdoc cref="Device.UninstallAppAsync"/>
-    public Task<bool> UninstallAppAsync(string? app = null, CancellationToken cancellationToken = default) =>
-        Device.UninstallAppAsync(app, cancellationToken);
-
-    /// <inheritdoc cref="Device.IsAppInstalledAsync"/>
-    public Task<bool> IsAppInstalledAsync(string? app = null, CancellationToken cancellationToken = default) =>
-        Device.IsAppInstalledAsync(app, cancellationToken);
-
-    /// <inheritdoc cref="Device.OpenAppAsync"/>
-    public Task OpenAppAsync(
-        string app,
-        OpenAppOptions? options = null,
-        CancellationToken cancellationToken = default
-    ) => Device.OpenAppAsync(app, options, cancellationToken);
-
-    /// <inheritdoc cref="Device.OpenLinkAsync"/>
-    public Task OpenLinkAsync(string url, string? app = null, CancellationToken cancellationToken = default) =>
-        Device.OpenLinkAsync(url, app, cancellationToken);
-
-    /// <inheritdoc cref="Device.CloseAppAsync"/>
-    public Task CloseAppAsync(CancellationToken cancellationToken = default) => Device.CloseAppAsync(cancellationToken);
 
     /// <inheritdoc cref="Device.ClearKeychainAsync"/>
     public Task ClearKeychainAsync(CancellationToken cancellationToken = default) =>
@@ -152,9 +115,6 @@ public sealed class MobileContext : Context
     /// <inheritdoc cref="Device.ShakeAsync"/>
     public Task ShakeAsync(CancellationToken cancellationToken = default) => Device.ShakeAsync(cancellationToken);
 
-    /// <inheritdoc cref="Device.BackAsync"/>
-    public Task BackAsync(CancellationToken cancellationToken = default) => Device.BackAsync(cancellationToken);
-
     /// <inheritdoc cref="Device.LockAsync"/>
     public Task LockAsync(CancellationToken cancellationToken = default) => Device.LockAsync(cancellationToken);
 
@@ -168,14 +128,6 @@ public sealed class MobileContext : Context
     /// <inheritdoc cref="Device.AlertAsync"/>
     public Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default) =>
         Device.AlertAsync(action, cancellationToken);
-
-    /// <inheritdoc cref="Device.DismissKeyboardAsync"/>
-    public Task DismissKeyboardAsync(CancellationToken cancellationToken = default) =>
-        Device.DismissKeyboardAsync(cancellationToken);
-
-    /// <inheritdoc cref="Device.IsKeyboardShownAsync"/>
-    public Task<bool> IsKeyboardShownAsync(CancellationToken cancellationToken = default) =>
-        Device.IsKeyboardShownAsync(cancellationToken);
 
     /// <inheritdoc cref="Device.ClipboardAsync"/>
     public Task<string> ClipboardAsync(CancellationToken cancellationToken = default) =>

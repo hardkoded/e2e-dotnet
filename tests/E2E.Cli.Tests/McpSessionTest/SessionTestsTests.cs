@@ -111,7 +111,8 @@ public sealed class SessionTestsTests
             string name,
             CancellationToken cancellationToken,
             E2EConfig? host = null,
-            TargetConfig? hostTarget = null
+            TargetConfig? hostTarget = null,
+            ServiceValues? services = null
         ) => throw new NotSupportedException();
     }
 }

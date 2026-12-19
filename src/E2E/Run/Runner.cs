@@ -27,6 +27,9 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The test's own <c>video</c> option (<c>TestOptions.video</c>), in place of the config's.</summary>
     public RecordingMode? Video { get; init; }
 
+    /// <summary>The test's own <c>trace</c> option (<c>TestOptions.trace</c>), in place of the config's.</summary>
+    public RecordingMode? Trace { get; init; }
+
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
 
@@ -536,6 +539,7 @@ internal static partial class Runner
                 Video = declaredTarget.Video,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
+        TargetConfig[] activeTargets = config.Targets.Count > 0 ? [config.Targets[0]] : [];
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
@@ -554,7 +558,7 @@ internal static partial class Runner
                 try
                 {
                     var services = await RunApps
-                        .StartServicesAsync(config, null, signal, null, options.ForceSignal)
+                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
                         .ConfigureAwait(false);
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
@@ -566,7 +570,10 @@ internal static partial class Runner
                         mergedAgents[pair.Key] = pair.Value;
                     }
 
-                    ResolvedAgent.CheckAgentTools(mergedAgents, services);
+                    foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                    {
+                        ResolvedAgent.CheckAgentTools(mergedAgents, view);
+                    }
                 }
                 catch (E2EException ex)
                 {
@@ -1231,14 +1238,33 @@ internal static partial class Runner
             var selection = await HostTestFilters
                 .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
+            // Only targets with tests to run start the services they need (upstream's active targets); each target's app command still
+            // starts, with the services it sees among the ones that started.
+            var activeTargets = (selection.Pairs ?? [])
+                .Where(pair => pair.Disposition == Disposition.Run)
+                .Select(pair => pair.Target.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Select(name => config.Targets.FirstOrDefault(target => target.Name == name))
+                .OfType<TargetConfig>()
+                .ToList();
             // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
             // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
-            if (discovered.Any(test => !selection.Excluded.ContainsKey(test.Key)))
+            if (activeTargets.Count > 0)
             {
                 started = true;
-                await RunApps
-                    .StartServicesAsync(config, null, cancellationToken, cleanup.Add, forceToken)
+                var services = await RunApps
+                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
                     .ConfigureAwait(false);
+                var configAgents = config.Agents.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value.CreateOptions(),
+                    StringComparer.Ordinal
+                );
+                foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                {
+                    ResolvedAgent.CheckAgentTools(configAgents, view);
+                }
+
                 foreach (var target in config.Targets)
                 {
                     // Nothing spawns once the run was interrupted.
@@ -1248,7 +1274,7 @@ internal static partial class Runner
                     }
 
                     await RunApps
-                        .StartAsync(config, target, null, cancellationToken, cleanup.Add)
+                        .StartAsync(config, target, null, cancellationToken, cleanup.Add, services)
                         .ConfigureAwait(false);
                 }
             }
@@ -1416,6 +1442,9 @@ internal static partial class Runner
         /// <summary>The shared session of the serial group attempt this fixture runs a member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>).</summary>
         public SharedSerialSession? SharedSession { get; init; }
 
+        /// <summary>The member's id in the report, which its artifact ids are minted from.</summary>
+        public string? MemberId { get; init; }
+
         /// <summary>The video the group attempt planned for the session this fixture launches as the group's.</summary>
         public VideoRecording? PlannedVideo { get; init; }
 
@@ -1435,15 +1464,18 @@ internal static partial class Runner
 
         internal override SharedSerialSession? Shared => SharedSession;
 
+        internal override string? SerialMemberId => MemberId;
+
         internal override VideoRecording? GivenVideo => PlannedVideo;
 
         internal override IReadOnlyList<string>? ArtifactDirSegments => GroupSegments;
 
         protected override ResolvedRecording Trace =>
             // The plan already holds the attempt's decision (`PairRecordings` of the group's attempt): the launching session takes the screens whenever it says traced, on any attempt.
-            InGroup
-                ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
-                : base.Trace;
+            Launcher ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
+            : InGroup ? base.Trace
+            : registered.Trace is { } mode ? new ResolvedRecording(mode, RecordingSource.Test)
+            : base.Trace;
 
         protected override E2EConfig Config => config;
 

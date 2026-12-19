@@ -2332,12 +2332,14 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     Report = Report,
                     ProjectRoot = ProjectRoot,
                     Redact = text => Redactor.Redact(text),
+                    RedactCut = text => Redactor.RedactCut(text),
                     AiTrace = AiTraceScope,
                     Signal = () => Token(),
                     Reason = Reason,
                     CancelsOnTestTimeout = CancelsOnTestTimeout,
                     RedactThrown = RedactThrown,
                     RetainSteps = RetainSteps,
+                    TestFailed = TestFailed,
                 }
             ));
 
@@ -2379,6 +2381,15 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The host store every artifact is handed to as it is produced (upstream's <c>artifacts.store</c>); null keeps files local only.</summary>
     public IArtifactStore? ArtifactStore { get; init; }
 
+    /// <summary>
+    /// What the ids of the attempt's artifacts are minted from when it is not <see cref="AttemptId"/>: a serial member's id in the report, <c>&lt;member id&gt;:artifact:&lt;n&gt;</c>,
+    /// which the report reads back to find which member wrote an app log file.
+    /// </summary>
+    public string? ArtifactsAttemptId { get; init; }
+
+    /// <summary>The attempt a store files the artifacts under when it is not <see cref="AttemptId"/>: the group attempt a serial member is the part of.</summary>
+    public string? StoreAttemptId { get; init; }
+
     private AttemptArtifacts? _artifacts;
 
     /// <summary>
@@ -2408,7 +2419,8 @@ internal sealed class AttemptScope : ISecretFillRuntime
                             .. RerunDir is null ? (string[])[] : [RerunDir],
                             Path.GetFileName(attempt),
                         ],
-                        AttemptId = AttemptId,
+                        // A serial member's artifacts land on the group attempt, so their ids name the member they are the part of.
+                        AttemptId = ArtifactsAttemptId ?? AttemptId,
                         CurrentStepId = Steps.ArtifactStepId,
                         OnScreenshot = OnScreenshot,
                         OnRecording = OnRecording,
@@ -2416,7 +2428,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
                         OnDownload = OnDownload,
                         Store = ArtifactStore,
                         Ledger = () => Redactor,
-                        Identity = new ArtifactIdentity(AttemptReport.RunId, Ids.TestId(TestFile ?? "", [TestTitle])),
+                        Identity = new ArtifactIdentity(
+                            AttemptReport.RunId,
+                            Ids.TestId(TestFile ?? "", [TestTitle]),
+                            StoreAttemptId
+                        ),
                     }
                 );
             });
@@ -2535,6 +2551,8 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey>? _claimKey;
 
+    private AgentCacheContext? _actCache;
+
     private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey> Claimer() =>
         LazyInitializer.EnsureInitialized(ref _claimKey, () =>
             CacheContexts.KeyClaimer(
@@ -2558,16 +2576,17 @@ internal sealed class AttemptScope : ISecretFillRuntime
     internal AgentCacheContext? ActCache() =>
         Actor is not null ? AgentCache
         : CacheEnabled && Cache is { } store
-            ? new AgentCacheContext(
-                CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
-                store,
-                ReplayEligible,
-                CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
-            )
-            {
-                TestId = TestTitle,
-                ClaimKey = Claimer(),
-            }
+            ? LazyInitializer.EnsureInitialized(ref _actCache, () => new AgentCacheContext(
+                    CacheWrite ? CacheMode.ReadWrite : CacheMode.ReadOnly,
+                    store,
+                    ReplayEligible,
+                    CacheStrict ? new AgentCacheStrict(StrictAdvice, RecordAdvice) : null
+                )
+                {
+                    TestId = TestTitle,
+                    ClaimKey = Claimer(),
+                    Staged = Acts,
+                })
         : null;
 
     /// <summary>

@@ -22,9 +22,13 @@ public sealed class DeviceTests : BenchmarkTest
     public async Task Permissions_all_grants_the_microphone_without_a_system_dialog()
     {
         await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Reset);
-        await MobileContext.OpenAppAsync(
-            "dev.e2e.benchmark",
-            new OpenAppOptions { Relaunch = true, AllPermissions = true }
+        await App.OpenAsync(
+            new MobileAppOpenOptions
+            {
+                App = "dev.e2e.benchmark",
+                Restart = true,
+                AllPermissions = true,
+            }
         );
         await OpenScenarioAsync("Permission Prompt");
         await Screen.GetByTestId("request-permission").TapAsync();
@@ -48,17 +52,17 @@ public sealed class DeviceTests : BenchmarkTest
         );
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Screen.GetByTestId("first-name-input").FillAsync("Jane");
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Screen.GetByTestId("last-name-input").FillAsync("Merchant");
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Screen.GetByTestId("phone-input").FillAsync("0612435678");
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
 
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Onboarding complete");
@@ -75,9 +79,9 @@ public sealed class DeviceTests : BenchmarkTest
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "the Android emulator in CI draws no soft keyboard");
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
-        await Expect.Poll(() => MobileContext.IsKeyboardShownAsync()).ToBeAsync(true);
-        await MobileContext.DismissKeyboardAsync();
-        await Expect.Poll(() => MobileContext.IsKeyboardShownAsync()).ToBeAsync(false);
+        await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(true);
+        await Screen.Keyboard.DismissAsync();
+        await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(false);
     }
 
     // With the keyboard up, Continue sits in the keyboard's band, so it reads as hidden, and a tap on it is refused before
@@ -98,7 +102,7 @@ public sealed class DeviceTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("email-input")).ToHaveValueAsync("jane@example.com");
         await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();
 
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Expect.That(continueButton).ToBeVisibleAsync();
         await continueButton.TapAsync();
         await Expect.That(Screen.GetByTestId("first-name-input")).ToBeVisibleAsync();
@@ -145,7 +149,7 @@ public sealed class DeviceTests : BenchmarkTest
         );
         await OpenScenarioAsync("Sequential Onboarding");
         await Screen.GetByTestId("email-input").FillAsync("jane");
-        await MobileContext.DismissKeyboardAsync();
+        await Screen.Keyboard.DismissAsync();
         await Screen.GetByTestId("continue-button").TapAsync();
         await Expect.That(Screen.GetByTestId("step-error")).ToHaveTextAsync("Enter a valid email address");
         await Expect.That(Screen.GetByTestId("onboarding-step-email")).ToBeVisibleAsync();

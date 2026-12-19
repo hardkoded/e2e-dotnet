@@ -192,7 +192,7 @@ public sealed class DoctorTests : IDisposable
     /// <summary>A harness whose doctor answers per selected device: found when its name is in <paramref name="known"/>.</summary>
     private static Harness DoctorHarness(
         Func<MobileOptions, MobileOptions>? configure = null,
-        Func<MobileApp, MobileApp>? app = null,
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         params string[] known
     )
     {
@@ -372,7 +372,11 @@ public sealed class DoctorTests : IDisposable
     {
         _dir = Directory.CreateTempSubdirectory("e2e-mobile-doctor-").FullName;
         File.WriteAllText(Path.Combine(_dir, "App.app"), "");
-        var present = DoctorHarness(app: _ => new MobileApp { AppPath = "App.app", BundleId = "com.example.app" });
+        var present = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "App.app",
+            BundleId = "com.example.app",
+        });
         var checks = await present.Engine.DoctorAsync(Info(present, _dir), CancellationToken.None);
         Assert.Equal(
             new EngineDoctorCheck("app-path", EngineDoctorStatus.Pass, Path.Combine(_dir, "App.app")),
@@ -380,7 +384,7 @@ public sealed class DoctorTests : IDisposable
         );
         Assert.False(present.Fake.LastArgs(DeviceMethods.CommandDoctor)!.ContainsKey("targetApp"));
 
-        var missing = DoctorHarness(app: _ => new MobileApp { AppPath = "Missing.app" });
+        var missing = DoctorHarness(app: _ => new MobileAppDeclaration { AppPath = "Missing.app" });
         var failed = (await missing.Engine.DoctorAsync(Info(missing, _dir), CancellationToken.None))[0];
         Assert.Equal(("app-path", EngineDoctorStatus.Fail), (failed.Id, failed.Status));
     }
@@ -390,7 +394,7 @@ public sealed class DoctorTests : IDisposable
     {
         var harness = DoctorHarness(
             options => options with { Provider = new CloudProvider() },
-            app: _ => new MobileApp { AppPath = "hosted.app" }
+            app: _ => new MobileAppDeclaration { AppPath = "hosted.app" }
         );
         Assert.Equal(
             [
@@ -410,7 +414,7 @@ public sealed class DoctorTests : IDisposable
     {
         var dir = NewDir();
         var appDir = WriteAppBundle(dir, "Simulator.app", XmlPlist("com.example.app", "iPhoneSimulator"));
-        var harness = DoctorHarness(app: _ => new MobileApp
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "Simulator.app",
             BundleId = "com.example.app",
@@ -430,7 +434,7 @@ public sealed class DoctorTests : IDisposable
                 ("CFBundleSupportedPlatforms", new[] { "iPhoneSimulator" })
             )
         );
-        var harness = DoctorHarness(app: _ => new MobileApp
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "BinarySim.app",
             BundleId = "com.example.app",
@@ -443,7 +447,11 @@ public sealed class DoctorTests : IDisposable
     {
         var dir = NewDir();
         var appDir = WriteAppBundle(dir, "Device.app", XmlPlist("com.example.app", "iPhoneOS"));
-        var harness = DoctorHarness(app: _ => new MobileApp { AppPath = "Device.app", BundleId = "com.example.app" });
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "Device.app",
+            BundleId = "com.example.app",
+        });
         Assert.Equal(
             AppPath(
                 EngineDoctorStatus.Fail,
@@ -465,7 +473,7 @@ public sealed class DoctorTests : IDisposable
                 ("CFBundleSupportedPlatforms", new[] { "iPhoneOS" })
             )
         );
-        var harness = DoctorHarness(app: _ => new MobileApp
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "BinaryDevice.app",
             BundleId = "com.example.app",
@@ -481,7 +489,7 @@ public sealed class DoctorTests : IDisposable
     {
         var dir = NewDir();
         var appDir = WriteAppBundle(dir, "Mismatch.app", XmlPlist("com.example.other", "iPhoneSimulator"));
-        var mismatch = DoctorHarness(app: _ => new MobileApp
+        var mismatch = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "Mismatch.app",
             BundleId = "com.example.app",
@@ -494,7 +502,7 @@ public sealed class DoctorTests : IDisposable
             await BuildCheck(mismatch, dir)
         );
 
-        var unpinned = DoctorHarness(app: _ => new MobileApp { AppPath = "Mismatch.app" });
+        var unpinned = DoctorHarness(app: _ => new MobileAppDeclaration { AppPath = "Mismatch.app" });
         var unpinnedInfo = Info(unpinned, dir) with { App = new EngineAppInfo { AppPath = "Mismatch.app" } };
         Assert.Equal(
             AppPath(EngineDoctorStatus.Pass, appDir),
@@ -511,7 +519,7 @@ public sealed class DoctorTests : IDisposable
         {
             var harness = DoctorHarness(
                 options => options with { Device = device },
-                app: _ => new MobileApp { AppPath = "Phone.app", BundleId = "com.example.app" }
+                app: _ => new MobileAppDeclaration { AppPath = "Phone.app", BundleId = "com.example.app" }
             );
             harness.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("iPhone 15", DeviceUdid, "device")));
             Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(harness, dir));
@@ -535,7 +543,11 @@ public sealed class DoctorTests : IDisposable
             }
         )
         {
-            var harness = DoctorHarness(app: _ => new MobileApp { AppPath = name, BundleId = "com.example.app" });
+            var harness = DoctorHarness(app: _ => new MobileAppDeclaration
+            {
+                AppPath = name,
+                BundleId = "com.example.app",
+            });
             Assert.Equal(AppPath(EngineDoctorStatus.Pass, expected), await BuildCheck(harness, dir));
         }
     }
@@ -547,7 +559,7 @@ public sealed class DoctorTests : IDisposable
         var appDir = WriteAppBundle(dir, "UnknownTarget.app", XmlPlist("com.example.app", "iPhoneOS"));
         var harness = DoctorHarness(
             options => options with { Device = "iPhone 15" },
-            app: _ => new MobileApp { AppPath = "UnknownTarget.app", BundleId = "com.example.app" }
+            app: _ => new MobileAppDeclaration { AppPath = "UnknownTarget.app", BundleId = "com.example.app" }
         );
         harness.Fake.Respond(DeviceMethods.DevicesList, _ => throw new InvalidOperationException("daemon unavailable"));
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(harness, dir));
@@ -558,11 +570,19 @@ public sealed class DoctorTests : IDisposable
     {
         var dir = NewDir();
         var tvSimulator = WriteAppBundle(dir, "TvSim.app", XmlPlist("com.example.tv", "AppleTVSimulator"));
-        var sim = DoctorHarness(app: _ => new MobileApp { AppPath = "TvSim.app", BundleId = "com.example.tv" });
+        var sim = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "TvSim.app",
+            BundleId = "com.example.tv",
+        });
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, tvSimulator), await BuildCheck(sim, dir));
 
         var tvDevice = WriteAppBundle(dir, "TvDevice.app", XmlPlist("com.example.tv", "AppleTVOS"));
-        var device = DoctorHarness(app: _ => new MobileApp { AppPath = "TvDevice.app", BundleId = "com.example.tv" });
+        var device = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "TvDevice.app",
+            BundleId = "com.example.tv",
+        });
         Assert.Equal(
             AppPath(
                 EngineDoctorStatus.Fail,
@@ -587,7 +607,7 @@ public sealed class DoctorTests : IDisposable
         ];
         foreach (var inventory in inventories)
         {
-            var harness = DoctorHarness(app: _ => new MobileApp
+            var harness = DoctorHarness(app: _ => new MobileAppDeclaration
             {
                 AppPath = "Mixed.app",
                 BundleId = "com.example.app",
@@ -606,7 +626,11 @@ public sealed class DoctorTests : IDisposable
             "Deep.app",
             $"""<?xml version="1.0"?><plist><dict><key>a</key>{string.Concat(Enumerable.Repeat("<array>", 200_000))}</dict></plist>"""
         );
-        var harness = DoctorHarness(app: _ => new MobileApp { AppPath = "Deep.app", BundleId = "com.example.app" });
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "Deep.app",
+            BundleId = "com.example.app",
+        });
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(harness, dir));
     }
 
@@ -617,7 +641,7 @@ public sealed class DoctorTests : IDisposable
         var appDir = WriteAppBundle(dir, "Unlisted.app", XmlPlist("com.example.app", "iPhoneOS"));
         var harness = DoctorHarness(
             options => options with { Device = "iPhone 99" },
-            app: _ => new MobileApp { AppPath = "Unlisted.app", BundleId = "com.example.app" }
+            app: _ => new MobileAppDeclaration { AppPath = "Unlisted.app", BundleId = "com.example.app" }
         );
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(harness, dir));
     }
@@ -627,7 +651,7 @@ public sealed class DoctorTests : IDisposable
     {
         var dir = NewDir();
         WriteAppBundle(dir, "Cancelled.app", XmlPlist("com.example.app", "iPhoneOS"));
-        var harness = DoctorHarness(app: _ => new MobileApp
+        var harness = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "Cancelled.app",
             BundleId = "com.example.app",
@@ -685,14 +709,14 @@ public sealed class DoctorTests : IDisposable
             """;
         var appDir = WriteAppBundle(dir, "SwiftUI.app", WithDisplayPlist);
 
-        var byDisplayName = DoctorHarness(app: _ => new MobileApp
+        var byDisplayName = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "SwiftUI.app",
             BundleId = "  with-swiftui  ",
         });
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(byDisplayName, dir));
 
-        var rejectedBundleName = DoctorHarness(app: _ => new MobileApp
+        var rejectedBundleName = DoctorHarness(app: _ => new MobileAppDeclaration
         {
             AppPath = "SwiftUI.app",
             BundleId = "HelloApp",
@@ -719,7 +743,11 @@ public sealed class DoctorTests : IDisposable
             </plist>
             """;
         var fallbackDir = WriteAppBundle(dir, "Fallback.APP", WithoutDisplayPlist);
-        var byBundleName = DoctorHarness(app: _ => new MobileApp { AppPath = "Fallback.APP", BundleId = "helloapp" });
+        var byBundleName = DoctorHarness(app: _ => new MobileAppDeclaration
+        {
+            AppPath = "Fallback.APP",
+            BundleId = "helloapp",
+        });
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, fallbackDir), await BuildCheck(byBundleName, dir));
     }
 
@@ -730,7 +758,7 @@ public sealed class DoctorTests : IDisposable
         var appDir = WriteAppBundle(dir, "Phone.APP", XmlPlist("com.example.app", "iPhoneOS"));
         var harness = DoctorHarness(
             options => options with { Device = "iphone_15" },
-            app: _ => new MobileApp { AppPath = "Phone.APP", BundleId = "com.example.app" }
+            app: _ => new MobileAppDeclaration { AppPath = "Phone.APP", BundleId = "com.example.app" }
         );
         harness.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("iPhone 15", DeviceUdid, "device")));
         Assert.Equal(AppPath(EngineDoctorStatus.Pass, appDir), await BuildCheck(harness, dir));

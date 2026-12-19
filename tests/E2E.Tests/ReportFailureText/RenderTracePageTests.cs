@@ -84,6 +84,44 @@ public sealed class RenderTracePageTests
     }
 
     [Fact]
+    public void Links_each_app_log_file_under_App_log_by_its_context_and_no_jsonl_the_app_downloaded()
+    {
+        ReportArtifact File(string id, string kind, string path, string? actor = null) =>
+            new(
+                id,
+                kind,
+                path,
+                Redaction: ArtifactRedaction.Complete,
+                Producer: new ArtifactProducer { Kind = ArtifactProducerKind.Attempt },
+                Actor: actor
+            );
+        var body = Page([
+            Failed(
+                artifacts:
+                [
+                    File("a:0", "download", "t/downloads/export.jsonl"),
+                    File("a:1", "log", "t/logs/made.jsonl", "made"),
+                    File("a:2", "log", "t/logs/default.jsonl"),
+                ]
+            ),
+        ]);
+        var lines = body.Split('\n');
+        var at = Array.IndexOf(lines, "## App log");
+        Assert.Equal(
+            [
+                "## App log",
+                "",
+                "Every console entry and uncaught error the attempt kept, one JSON object per line:",
+                "",
+                "- made app log `.e2e/artifacts/t/logs/made.jsonl`",
+            ],
+            lines[at..(at + 5)]
+        );
+        Assert.Equal("- app log `.e2e/artifacts/t/logs/default.jsonl`", lines[at + 5]);
+        Assert.DoesNotContain("export.jsonl", body.Split("## Evidence")[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Names_the_session_of_a_step_that_ran_on_one_the_test_opened_beside_its_own_and_places_it_in_that_sessions_recording()
     {
         DateTimeOffset At(int seconds) => new(2026, 10, 27, 10, 0, seconds, TimeSpan.Zero);

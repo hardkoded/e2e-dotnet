@@ -149,6 +149,74 @@ public sealed class AttemptSessionTests
     }
 
     [Fact]
+    public async Task Discards_a_replacement_first_tab_when_its_open_times_out_during_preparation()
+    {
+        var current = Remote("current");
+        var (first, closeFirst) = Closable("first");
+        current.Pages.Add(first.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        var (popup, _) = Closable("popup", "first");
+        current.Popup(popup.Page);
+        var tabs = WebEngine.TabsOf(owner);
+        await PollAsync(() => tabs.Open.Count == 2);
+        closeFirst();
+        await WebEngine.TabsSettledAsync(owner);
+        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+
+        var (replacement, closeReplacement) = Closable("replacement");
+        using var controller = new CancellationTokenSource();
+        var closes = 0;
+        replacement.PageFake.Members["CloseAsync"] = _ =>
+        {
+            Interlocked.Increment(ref closes);
+            closeReplacement();
+            return Task.CompletedTask;
+        };
+        replacement.PageFake.Members["SetViewportSizeAsync"] = _ =>
+        {
+            controller.Cancel();
+            return Task.CompletedTask;
+        };
+        current.Pages.Add(replacement.Page);
+        var video = new OpenedPages();
+        WebEngine.SetVideo(owner, video);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            WebEngine.EnsurePageAsync(owner, true, controller.Token)
+        );
+        Assert.DoesNotContain(replacement.Page, video.Opened);
+        Assert.Equal(1, closes);
+        Assert.Same(popup.Page, Assert.Single(tabs.Open).Page);
+        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+    }
+
+    /// <summary>A recording that notes the pages it was told opened.</summary>
+    private sealed class OpenedPages : IAttemptVideo
+    {
+        public List<IPage> Opened { get; } = [];
+
+        public bool IsArmed => true;
+
+        public Task ArmAsync(IPage page, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PageOpenedAsync(IPage page)
+        {
+            Opened.Add(page);
+            return Task.CompletedTask;
+        }
+
+        public Task PageClosingAsync() => Task.CompletedTask;
+
+        public Task PageClosedAsync() => Task.CompletedTask;
+
+        public Task<IReadOnlyList<VideoSegment>> StopAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<VideoSegment>>([]);
+
+        public Task AbandonAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task Shares_one_pending_page_between_concurrent_first_page_operations()
     {
         var current = Remote("current");

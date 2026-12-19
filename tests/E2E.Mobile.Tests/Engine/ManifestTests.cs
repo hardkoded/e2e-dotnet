@@ -23,7 +23,8 @@ public sealed class ManifestTests
                 | EngineCapabilities.Video
                 | EngineCapabilities.PinnedApp // .NET-only: upstream's launchesPinnedApp, which the port holds as a capability
                 | EngineCapabilities.OpenLink // .NET-only: upstream's session.openLink hook, which the port holds as a capability
-                | EngineCapabilities.ViewportIntersection,
+                | EngineCapabilities.ViewportIntersection
+                | EngineCapabilities.CloseApp, // .NET-only: upstream's engine.closeApp hook, which the port holds as a capability
             engine.Capabilities
         );
         Assert.Equal(
@@ -91,14 +92,14 @@ public sealed class ManifestTests
     public void Requires_a_bundle_id_or_a_build_on_the_target_returns_its_identity_and_refuses_a_URL_or_a_local_file()
     {
         var bundle = MobileEngineAdapter.Validate(
-            new MobileApp { BundleId = "com.example.app" },
+            new MobileAppDeclaration { BundleId = "com.example.app" },
             null,
             false,
             MobilePlatform.Ios
         );
         Assert.Equal("com.example.app", bundle?.AppIdentity);
         var build = MobileEngineAdapter.Validate(
-            new MobileApp { AppPath = "./build/App.app" },
+            new MobileAppDeclaration { AppPath = "./build/App.app" },
             null,
             false,
             MobilePlatform.Ios
@@ -106,7 +107,7 @@ public sealed class ManifestTests
         Assert.Equal("build/App.app", build?.AppIdentity);
         // `/`-separated on every OS, so the cache key and saved sessions travel between machines.
         var nested = MobileEngineAdapter.Validate(
-            new MobileApp
+            new MobileAppDeclaration
             {
                 AppPath =
                     $"build{Path.DirectorySeparatorChar}ios{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}App.app",
@@ -117,21 +118,21 @@ public sealed class ManifestTests
         );
         Assert.Equal("build/App.app", nested?.AppIdentity);
         var both = MobileEngineAdapter.Validate(
-            new MobileApp { BundleId = "com.example.app", AppPath = "./build/App.app" },
+            new MobileAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" },
             null,
             false,
             MobilePlatform.Ios
         );
         Assert.Equal("com.example.app", both?.AppIdentity);
         var missing = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(new MobileApp(), null, false, MobilePlatform.Ios)
+            MobileEngineAdapter.Validate(new MobileAppDeclaration(), null, false, MobilePlatform.Ios)
         );
         Assert.Equal("INVALID_CONFIG", missing.Code);
         Assert.Contains("mobile() needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
 
         var file = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "com.example.app" },
+                new MobileAppDeclaration { BundleId = "com.example.app" },
                 "file:///tmp/index.html",
                 true,
                 MobilePlatform.Ios
@@ -141,7 +142,7 @@ public sealed class ManifestTests
 
         var url = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "com.example.app" },
+                new MobileAppDeclaration { BundleId = "com.example.app" },
                 "http://127.0.0.1:3000",
                 false,
                 MobilePlatform.Ios
@@ -153,7 +154,12 @@ public sealed class ManifestTests
             url.Message
         );
         var android = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(new MobileApp(), "http://127.0.0.1:3000", false, MobilePlatform.Android)
+            MobileEngineAdapter.Validate(
+                new MobileAppDeclaration(),
+                "http://127.0.0.1:3000",
+                false,
+                MobilePlatform.Android
+            )
         );
         Assert.Contains(
             "127.0.0.1 on an Android emulator is the emulator itself (this machine is 10.0.2.2)",
@@ -169,7 +175,7 @@ public sealed class ManifestTests
         foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
         {
             var result = MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "com.example.app", LinkBase = good },
+                new MobileAppDeclaration { BundleId = "com.example.app", LinkBase = good },
                 null,
                 false,
                 MobilePlatform.Ios
@@ -193,7 +199,7 @@ public sealed class ManifestTests
         {
             var error = Assert.Throws<ConfigurationException>(() =>
                 MobileEngineAdapter.Validate(
-                    new MobileApp { BundleId = "com.example.app", LinkBase = bad },
+                    new MobileAppDeclaration { BundleId = "com.example.app", LinkBase = bad },
                     null,
                     false,
                     MobilePlatform.Ios
@@ -205,7 +211,11 @@ public sealed class ManifestTests
 
         var secret = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "com.example.app", LinkBase = "https://shop.example.com/?token=secret-123" },
+                new MobileAppDeclaration
+                {
+                    BundleId = "com.example.app",
+                    LinkBase = "https://shop.example.com/?token=secret-123",
+                },
                 null,
                 false,
                 MobilePlatform.Ios

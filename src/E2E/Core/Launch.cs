@@ -419,6 +419,7 @@ public static class Launch
                     Engine = engine,
                     EngineHandle = handle,
                     Definition = definition,
+                    App = handle is null && definition is null ? null : TargetApps.EngineAppInfoOf(resolved),
                     TargetName = target,
                     HostId = hostId,
                     ProjectRoot = projectRoot,

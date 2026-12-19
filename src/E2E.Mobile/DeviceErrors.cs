@@ -439,7 +439,7 @@ public static partial class DeviceErrors
         var location = where is null ? "" : $" ({where})";
         return new ConfigurationException(
             "TEST_SETUP_FAILED",
-            $"{operation} {app} failed: {app} is not installed on the device{location}. Check the bundle id or package name. Install the build with MobileContext.InstallAppAsync(path), or set the target's app.appPath and call MobileContext.InstallAppAsync().",
+            $"{operation} {app} failed: {app} is not installed on the device{location}. Check the bundle id or package name. Install the build with app.install(path), or set the target's app.appPath and call app.install().",
             error.InnerException!
         );
     }

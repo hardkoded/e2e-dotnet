@@ -24,7 +24,7 @@ public sealed class SwipeKeyboardTests : BenchmarkTest
         await OpenScenarioAsync("Debounced Search");
         await Screen.GetByTestId("search-input").FillAsync("e");
         await Expect.That(Screen.GetByTestId("result-Echo Environment")).ToBeVisibleAsync();
-        await Expect.Poll(() => MobileContext.IsKeyboardShownAsync()).ToBeAsync(true);
+        await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(true);
         await Screen.GetByTestId("search-results").SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Up });
     }
 }
