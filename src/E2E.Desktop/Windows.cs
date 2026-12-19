@@ -198,22 +198,22 @@ internal sealed class OpenWindows(IScreenLock @lock)
 {
     private string? _first;
 
-    /// <summary>Whether the first window closed while another stayed open: it then names no window until the app has none and opens one.</summary>
-    private bool _firstClosed;
+    /// <summary>A listing can omit the first window while another stays open: only the same id can bring it back.</summary>
+    private string? _missingFirst;
 
     /// <summary>When each open window was first listed, as a rank.</summary>
     private readonly Dictionary<string, int> _ranks = new(StringComparer.Ordinal);
 
     private int _rank;
 
-    /// <summary>The id of the first window; null once it closed, and while the app has shown none. Upstream's <c>firstId</c>.</summary>
+    /// <summary>The id of the first window, null while it is missing or the app has shown none. Upstream's <c>firstId</c>.</summary>
     public string? FirstId => _first;
 
     /// <summary>After a launch or a quit: the next window listed is the first. Upstream's <c>reset</c>.</summary>
     public void Reset()
     {
         _first = null;
-        _firstClosed = false;
+        _missingFirst = null;
         _ranks.Clear();
     }
 
@@ -221,7 +221,7 @@ internal sealed class OpenWindows(IScreenLock @lock)
     public void Launched(string id)
     {
         _first = id;
-        _firstClosed = false;
+        _missingFirst = null;
     }
 
     /// <summary>
@@ -232,7 +232,7 @@ internal sealed class OpenWindows(IScreenLock @lock)
     {
         if (windows.All(window => window.System == true))
         {
-            if ((_first is not null || _firstClosed || _ranks.Count > 0) && !@lock.Locked())
+            if ((_first is not null || _ranks.Count > 0) && !@lock.Locked())
             {
                 Reset();
             }
@@ -261,18 +261,30 @@ internal sealed class OpenWindows(IScreenLock @lock)
 
         if (_first is not null && !open.Contains(_first))
         {
+            _missingFirst = _first;
             _first = null;
-            _firstClosed = true;
         }
 
-        // A window no test can name, a helper the app keeps, is not another one open beside the first: with only such left, the next
-        // window to open is the first. A locked screen lists the app's windows as unreadable, which is no proof that they closed.
-        if (_firstClosed && !windows.Any(DesktopWindows.IsReadable) && !@lock.Locked())
+        if (_missingFirst is not null)
         {
-            _firstClosed = false;
+            if (
+                open.Contains(_missingFirst)
+                && windows.Any(window => window.Id == _missingFirst && DesktopWindows.IsReadable(window))
+            )
+            {
+                _first = _missingFirst;
+                _missingFirst = null;
+            }
+            else if (!windows.Any(DesktopWindows.IsReadable) && !@lock.Locked())
+            {
+                // Only unreadable helpers remain. The next window to open is the first.
+                _missingFirst = null;
+            }
+
+            return;
         }
 
-        if (_first is null && !_firstClosed)
+        if (_first is null)
         {
             _first = DesktopWindows.ByPreference(windows).FirstOrDefault(DesktopWindows.IsReadable)?.Id;
         }
@@ -292,7 +304,7 @@ internal sealed class OpenWindows(IScreenLock @lock)
 
         if (screen == OperationContext.FirstScreen && _first is null)
         {
-            return _firstClosed ? throw DesktopWindows.ClosedWindow(screen) : CallWindow.PendingFirst;
+            return _missingFirst is not null ? throw DesktopWindows.ClosedWindow(screen) : CallWindow.PendingFirst;
         }
 
         var id = screen == OperationContext.FirstScreen ? _first : screen;

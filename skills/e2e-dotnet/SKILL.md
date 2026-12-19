@@ -115,7 +115,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
   On a web page, Electron, or BiDi, `GetByLabel` matches an `aria-label`, an
   `aria-labelledby` target, or a `<label>`, not a button's own text.
-- **Popups and windows:** `Screen` and `App` stay on the first tab or window.
+- **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
   own node references, and a call on a popup runs in the background. The

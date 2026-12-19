@@ -71,7 +71,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 
 ### Work with several windows
 
-Each window is a screen of the test's context. `Screen` is the app's first window for the whole test, with its sheets and open menus. `WindowContext.WaitForScreenAsync()` runs the step that opens another window and returns it as a screen of its own:
+Each window is a screen of the test's context. `Screen` is the app's first window for the whole test, with its sheets and open menus. If the first window disappears from the list while another stays open, a call that names the first screen fails with `ACTION_FAILED`; it works again when the same window returns, and a new window with the same title doesn't take its place. `WindowContext.WaitForScreenAsync()` runs the step that opens another window and returns it as a screen of its own:
 
 ```csharp
 var context = (WindowContext)Context.Context!;
