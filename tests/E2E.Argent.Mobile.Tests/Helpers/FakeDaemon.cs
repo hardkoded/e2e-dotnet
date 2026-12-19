@@ -80,9 +80,33 @@ internal sealed class FakeDaemon : IDisposable
         }
 
         using var process = Process.Start(start)!;
-        var pid = int.Parse(await process.StandardOutput.ReadToEndAsync(), CultureInfo.InvariantCulture);
-        await process.WaitForExitAsync();
-        return new FakeDaemon(pid, childFile);
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        string pidText;
+        try
+        {
+            pidText = await process.StandardOutput.ReadToEndAsync(bound.Token);
+            await process.WaitForExitAsync(bound.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await process.WaitForExitAsync(stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException("the fake daemon launcher did not exit after being killed");
+                }
+            }
+
+            throw new TimeoutException("the fake daemon did not report ready within 30 s");
+        }
+
+        return new FakeDaemon(int.Parse(pidText, CultureInfo.InvariantCulture), childFile);
     }
 
     private static string Quote(string text) => System.Text.Json.JsonSerializer.Serialize(text);
@@ -105,6 +129,27 @@ internal sealed class FakeDaemon : IDisposable
     public void Kill()
     {
         Posix.Kill(Pid, Posix.Sigkill);
+    }
+
+    /// <summary>Stops the daemon's child if it started: cleanup for a test that failed before reading its pid.</summary>
+    public void KillChildIfStarted()
+    {
+        if (!File.Exists(_childFile))
+        {
+            return;
+        }
+
+        try
+        {
+            if (int.TryParse(File.ReadAllText(_childFile), CultureInfo.InvariantCulture, out var pid))
+            {
+                Posix.Kill(pid, Posix.Sigkill);
+            }
+        }
+        catch (IOException)
+        {
+            return;
+        }
     }
 
     public void Dispose() => Kill();

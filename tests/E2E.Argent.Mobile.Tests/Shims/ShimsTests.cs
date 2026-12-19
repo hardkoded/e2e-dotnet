@@ -51,8 +51,6 @@ public sealed class ShimsTests : IDisposable
         return "node";
     }
 
-    private static string Quote(string text) => JsonSerializer.Serialize(text);
-
     private static ProcessStartInfo StartInfo(
         string program,
         IEnumerable<string> arguments,
@@ -83,25 +81,73 @@ public sealed class ShimsTests : IDisposable
     private static (int Code, string Stdout, string Stderr) RunSync(
         string program,
         IEnumerable<string> arguments,
+        IReadOnlyDictionary<string, string?>? env = null
+    ) => RunAsync(program, arguments, env).GetAwaiter().GetResult();
+
+    private static async Task<(int Code, string Stdout, string Stderr)> RunAsync(
+        string program,
+        IEnumerable<string> arguments,
         IReadOnlyDictionary<string, string?>? env = null,
-        string? stdin = null
+        int timeoutSeconds = 30
     )
     {
         var start = StartInfo(program, arguments, env);
         start.RedirectStandardOutput = true;
         start.RedirectStandardError = true;
-        start.RedirectStandardInput = stdin is not null;
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (stdin is not null)
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
+        var output = process.StandardOutput.ReadToEndAsync(bound.Token);
+        var error = process.StandardError.ReadToEndAsync(bound.Token);
+        try
         {
-            process.StandardInput.Write(stdin);
-            process.StandardInput.Close();
+            await process.WaitForExitAsync(bound.Token);
+            return (process.ExitCode, await output, await error);
         }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await process.WaitForExitAsync(stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException($"`{Path.GetFileName(program)}` did not exit after being killed");
+                }
+            }
 
-        process.WaitForExit();
-        return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+            throw new TimeoutException($"`{Path.GetFileName(program)}` did not exit within {timeoutSeconds} s");
+        }
+    }
+
+    private static async Task WaitForExitAsync(Process process, int seconds, string what)
+    {
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        try
+        {
+            await process.WaitForExitAsync(bound.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await process.WaitForExitAsync(stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new TimeoutException($"{what} did not exit after being killed");
+                }
+            }
+
+            throw new TimeoutException($"{what} did not exit within {seconds} s");
+        }
     }
 
     private sealed class Detached(Process wrapper, int pid, string exitFile) : IDisposable
@@ -113,9 +159,40 @@ public sealed class ShimsTests : IDisposable
         public int Pid { get; } = pid;
 
         /// <summary>The exit code of the process (<see langword="null"/> when a signal killed it), once it exits.</summary>
-        public async Task<int?> ExitAsync()
+        public async Task<int?> ExitAsync(int withinSeconds = 10)
         {
-            await _wrapper.WaitForExitAsync();
+            using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(withinSeconds));
+            try
+            {
+                await _wrapper.WaitForExitAsync(bound.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                if (Posix.Exists(Pid))
+                {
+                    Posix.Kill(-Pid, Posix.Sigkill);
+                    Posix.Kill(Pid, Posix.Sigkill);
+                }
+
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await _wrapper.WaitForExitAsync(stop.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!_wrapper.HasExited)
+                    {
+                        _wrapper.Kill(entireProcessTree: true);
+                    }
+
+                    throw new TimeoutException("the detached launcher did not exit after its child was stopped");
+                }
+
+                _exited = true;
+                throw new TimeoutException($"the detached process did not exit within {withinSeconds} s");
+            }
+
             _exited = true;
             using var document = JsonDocument.Parse(File.ReadAllText(_exitFile));
             var code = document.RootElement.GetProperty("code");
@@ -132,9 +209,13 @@ public sealed class ShimsTests : IDisposable
         )]
         public void Dispose()
         {
-            if (!_exited && Posix.Exists(Pid))
+            if (!_exited)
             {
-                Posix.Kill(Pid, Posix.Sigkill);
+                KillGroup();
+                if (Posix.Exists(Pid))
+                {
+                    Posix.Kill(Pid, Posix.Sigkill);
+                }
             }
 
             try
@@ -176,7 +257,14 @@ public sealed class ShimsTests : IDisposable
             const [pidFile, exitFile, program, ...args] = process.argv.slice(1);
             const child = spawn(program, args, { detached: true, stdio: 'ignore', env: process.env });
             if (!child.pid) { process.stderr.write('spawn failed\n'); process.exit(1); }
-            fs.writeFileSync(pidFile, String(child.pid));
+            try {
+              fs.writeFileSync(pidFile, String(child.pid));
+            } catch (error) {
+              try { process.kill(-child.pid, 'SIGKILL'); } catch {}
+              try { child.kill('SIGKILL'); } catch {}
+              process.stderr.write(String(error) + '\n');
+              process.exit(1);
+            }
             child.on('exit', (code, signal) => {
               try { fs.writeFileSync(exitFile, JSON.stringify({ code, signal })); } catch {}
               process.exit(0);
@@ -189,9 +277,29 @@ public sealed class ShimsTests : IDisposable
         launcherArgs.AddRange(arguments);
         var wrapper = Process.Start(StartInfo(Node(), launcherArgs, env))
             ?? throw new InvalidOperationException("the detached launcher did not start");
-        await UntilAsync("the detached process", () => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0);
-        var pid = int.Parse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture);
-        return new Detached(wrapper, pid, exitFile);
+        try
+        {
+            await UntilAsync("the detached process", () =>
+                (File.Exists(pidFile) && new FileInfo(pidFile).Length > 0) || wrapper.HasExited
+            );
+            if (!File.Exists(pidFile) || new FileInfo(pidFile).Length == 0)
+            {
+                throw new InvalidOperationException("the detached launcher exited before publishing the child's pid");
+            }
+
+            var pid = int.Parse(File.ReadAllText(pidFile), CultureInfo.InvariantCulture);
+            return new Detached(wrapper, pid, exitFile);
+        }
+        catch (Exception)
+        {
+            if (!wrapper.HasExited)
+            {
+                wrapper.Kill(entireProcessTree: true);
+            }
+
+            wrapper.Dispose();
+            throw;
+        }
     }
 
     private static async Task UntilAsync(string what, Func<bool> check, int seconds = 10)
@@ -244,13 +352,13 @@ public sealed class ShimsTests : IDisposable
     private static int DeadPid()
     {
         using var process = Process.Start(StartInfo(Node(), ["-e", ""]))!;
-        process.WaitForExit();
+        WaitForExitAsync(process, 10, "the dead pid process").GetAwaiter().GetResult();
         return process.Id;
     }
 
     // On a Mac the platform is darwin already.
     [LinuxOnlyFact]
-    public void TellsAgentDeviceAndTheLeaseDriverTheyRunOnAMacAndNoOtherNodeScript()
+    public void Partial_TellsAgentDeviceAndTheLeaseDriverTheyRunOnAMacAndNoOtherNodeScript()
     {
         var host = Shim("agent-device-host.cjs");
         var printer = Path.Combine(_root, "print-platform.cjs");
@@ -305,10 +413,8 @@ public sealed class ShimsTests : IDisposable
                     }
                 )
             )!;
-            await watchdog.WaitForExitAsync();
-            var delay = Task.Delay(1000);
-            var first = await Task.WhenAny(daemon.ExitAsync(), delay);
-            Assert.True(first != delay, "the daemon was still running");
+            await WaitForExitAsync(watchdog, 10, "the watchdog");
+            await daemon.ExitAsync(withinSeconds: 1);
             Assert.False(Directory.Exists(lease));
         }
         finally
@@ -363,20 +469,12 @@ public sealed class ShimsTests : IDisposable
         }
 
         using var child = Process.Start(StartInfo(Node(), [Shim("lease-watchdog.mjs")], variables))!;
-        var exited = child.WaitForExitAsync();
-        var delay = Task.Delay(10_000);
-        if (await Task.WhenAny(exited, delay) == delay)
-        {
-            child.Kill(entireProcessTree: true);
-            await exited;
-            throw new TimeoutException("the watchdog did not exit within 10 s");
-        }
-
+        await WaitForExitAsync(child, 10, "the watchdog");
         return lease;
     }
 
     [Fact]
-    public async Task ReleasesTheLeaseOnceItsOwnersPidIsAnotherProcesss()
+    public async Task ReleasesTheLeaseOnceItsOwnersPidIsAnotherProcess()
     {
         // Runs under the owner's pid, but started at another time than the owner did.
         using var other = Process.Start(StartInfo(Node(), ["-e", "setInterval(() => {}, 1000)"]))!;
@@ -394,6 +492,7 @@ public sealed class ShimsTests : IDisposable
         finally
         {
             other.Kill(entireProcessTree: true);
+            other.WaitForExit(5000);
         }
     }
 
@@ -416,8 +515,9 @@ public sealed class ShimsTests : IDisposable
             env: new Dictionary<string, string?>
             {
                 ["ARGENT_LEASE_OWNER"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture),
+                ["FAKE_CALLS"] = calls,
             },
-            logout: $"echo out >>{Quote(calls)}; exit 0",
+            logout: "echo out >>\"$FAKE_CALLS\"; exit 0",
             before: dir =>
             {
                 File.WriteAllText(Path.Combine(dir, "unreleased"), "");
@@ -432,16 +532,16 @@ public sealed class ShimsTests : IDisposable
     public async Task StopsAProcessLeftInTheDaemonsGroupOnceItsOwnerDied()
     {
         using var fake = await FakeDaemon.StartAsync(_root, FakeDaemon.When.Now, Path.Combine(_root, "lease", "state"));
-        var recorder = await fake.ChildAsync();
         try
         {
+            var recorder = await fake.ChildAsync();
             await RunWatchdogAsync(fake.Pid);
             Assert.False(FakeDaemon.Running(recorder));
         }
         finally
         {
             fake.Kill();
-            Posix.Kill(recorder, Posix.Sigkill);
+            fake.KillChildIfStarted();
         }
     }
 
@@ -459,18 +559,12 @@ public sealed class ShimsTests : IDisposable
             await RunWatchdogAsync(fake.Pid);
             var bystander = await fake.ChildAsync();
             await Task.Delay(500);
-            try
-            {
-                Assert.True(FakeDaemon.Running(bystander));
-            }
-            finally
-            {
-                Posix.Kill(bystander, Posix.Sigkill);
-            }
+            Assert.True(FakeDaemon.Running(bystander));
         }
         finally
         {
             fake.Kill();
+            fake.KillChildIfStarted();
         }
     }
 
@@ -489,18 +583,28 @@ public sealed class ShimsTests : IDisposable
           process.on('SIGTERM', () => { record('stream stopped'); process.exit(0); });
           console.log('getpwuid_r did not find a match for uid 603');
           setTimeout(() => {
-            console.log('Filtering the log data using "process == Runner"');
             record('stream started');
-            if (process.env.FAKE_STREAM_EXITS) setTimeout(() => { console.log('authenticated with ' + process.env.ARGENT_CLOUD_API_KEY); process.exit(0); }, 100);
             let seen = launches().length;
             let reported = 0;
-            setInterval(() => {
-              for (const port of launches().slice(seen)) {
-                seen++;
-                const failed = reported++ === 0 && process.env.FAKE_FIRST_LISTEN_FAILS;
-                console.log('AGENT_DEVICE_RUNNER_LISTENER_' + (failed ? 'FAILED' : 'READY') + ' port=' + port);
-              }
-            }, 50);
+            if (process.env.FAKE_STREAM_EXITS) {
+              const watch = setInterval(() => {
+                if (launches().length > seen) {
+                  clearInterval(watch);
+                  console.log('authenticated with ' + process.env.ARGENT_CLOUD_API_KEY);
+                  process.exit(0);
+                }
+              }, 10);
+            }
+            console.log('Filtering the log data using "process == Runner"');
+            if (!process.env.FAKE_STREAM_EXITS) {
+              setInterval(() => {
+                for (const port of launches().slice(seen)) {
+                  seen++;
+                  const failed = reported++ === 0 && process.env.FAKE_FIRST_LISTEN_FAILS;
+                  console.log('AGENT_DEVICE_RUNNER_LISTENER_' + (failed ? 'FAILED' : 'READY') + ' port=' + port);
+                }
+              }, 50);
+            }
           }, Number(process.env.FAKE_BANNER_MS));
         } else if (args[0] === 'simctl' && args[1] === 'listapps') {
           const app = '/Users/host/Library/Developer/CoreSimulator/Devices/U1/data/Containers/Bundle/Application/A/Runner.app';
@@ -706,10 +810,8 @@ public sealed class ShimsTests : IDisposable
             },
             forwards: false
         );
-        var delay = Task.Delay(10_000);
-        var first = await Task.WhenAny(runner.Exited, delay);
-        Assert.True(first != delay, "still waiting");
         Assert.Equal(1, await runner.Exited);
+        Assert.Contains(runner.Calls(), static call => call.StartsWith("simctl launch", StringComparison.Ordinal));
         Assert.DoesNotContain(runner.Calls(), static call =>
             call.StartsWith("forward start", StringComparison.Ordinal)
         );
@@ -745,7 +847,9 @@ public sealed class ShimsTests : IDisposable
         using var runner = await StartRunnerAsync();
         runner.Signal(Posix.Sigkill);
         await runner.Exited;
-        await UntilAsync("the janitor's teardown", () => runner.Work().Length == 0);
+        await UntilAsync("the janitor's teardown", () =>
+            runner.Work().Length == 0 && runner.Calls().Contains("stream stopped")
+        );
         var made = runner.Calls();
         Assert.Contains("forward stop 41234", made);
         Assert.Contains("simctl terminate U1 dev.runner", made);
@@ -770,7 +874,9 @@ public sealed class ShimsTests : IDisposable
         File.WriteAllText(Path.Combine(runner.Lease, "released"), "");
         runner.Signal(Posix.Sigkill);
         await runner.Exited;
-        await UntilAsync("the janitor's teardown", () => runner.Work().Length == 0);
+        await UntilAsync("the janitor's teardown", () =>
+            runner.Work().Length == 0 && runner.Calls().Contains("stream stopped")
+        );
         var made = runner.Calls();
         Assert.Contains("stream stopped", made);
         Assert.DoesNotContain(made, static call =>
@@ -924,9 +1030,10 @@ public sealed class ShimsTests : IDisposable
     [Fact]
     public async Task StopsARecordingThatWasStoppedBeforeArgentCloudReportedItStarted()
     {
-        using var recording = await StartRecordingAsync(1000);
+        using var recording = await StartRecordingAsync(3000);
         // The shell has set its trap and started argent-cloud, which has not started recording yet.
         await UntilAsync("argent-cloud", () => RecordingCalls().Length > 0);
+        Assert.False(File.Exists(Path.Combine(_root, "calls.armed")));
         recording.Signal(Posix.Sigint);
         Assert.Equal(0, await recording.Exited);
         Assert.Equal("movie", File.ReadAllText(recording.Movie));

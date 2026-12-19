@@ -704,7 +704,7 @@ Not ported: upstream's `describe('explicit fixture operations')` in `packages/e2
 
 - Upstream's files map to types in `E2E.Argent.Mobile`: `provider.ts` to `ArgentDevices` (split into partial files by concern), `cloud.ts` to `ArgentCloudClient`, `daemon.ts` to `ArgentDaemon`, `driver.ts` to `ArgentDriver`, `lock.ts` to `CacheLock`, `teardown.ts` to `LeaseTeardown`, and `lease-watchdog.ts` to `Shims/lease-watchdog.mjs`. The holders have a type's name, since C# has no free functions. The shims (`xcrun`, `xcodebuild`, `plutil`, `xctestconfiguration.plist`, `agent-device-host.cjs`) are upstream's, embedded as resources and written into each lease directory.
 - The lease, the options, the `ARGENT_CLOUD_API_KEY`, `ARGENT_CLOUD_BIN` and `ARGENT_CLOUD_URL` variables, the cache layout (`e2e-argent/runner-<version>`, `logs`), the runner download checked against a pinned sha256, the stand-in Xcode, the keepalive, the reverse ports, the failure logs (the newest 20 kept), and the release order (stop the daemon, wait for the shims, log out, stop the session) are upstream's.
-- The tests ported in `tests/E2E.Argent.Mobile.Tests`: `cloud.test.ts` into `Cloud/`, `daemon.test.ts` into `Daemon/`, `driver.test.ts` into `Driver/`, `provider.test.ts` into `Provider/`, and `fake-daemon.ts` as `Helpers/FakeDaemon.cs`.
+- The tests ported in `tests/E2E.Argent.Mobile.Tests`: `cloud.test.ts` into `Cloud/`, `daemon.test.ts` into `Daemon/`, `driver.test.ts` into `Driver/`, `provider.test.ts` into `Provider/`, `shims.test.ts` into `Shims/`, and `fake-daemon.ts` as `Helpers/FakeDaemon.cs`.
 
 ### Differences
 
@@ -714,7 +714,7 @@ Not ported: upstream's `describe('explicit fixture operations')` in `packages/e2
 - **The watchdog is a Node script.** A process that must outlive the test host cannot be part of it, so `lease-watchdog.mjs` (upstream's `lease-watchdog.ts` with the parts of `cloud.ts` and `teardown.ts` it uses) is started by a short Node launcher that detaches it.
 - **Seams for tests.** `ProcessTable` (the reads of `/proc` and `ps`, and the signals), `IArgentDaemon`, `IDriverClient` and `ArgentDevicesHost` (the client package, HTTP, the runner sha256 map and the lease root) are .NET-only: upstream's tests mock modules and globals instead. `Posix` sends signals, which .NET only offers as a kill. `ArgentDevicesOptions` is a typed record, so the checks of an option that is not a string, or an unknown key (`rejectUnknownKeys`), have no counterpart; the ported refusal test covers the values C# can hold.
 - The `.sock` the client leaves, the keepalive and the `argent-cloud` error wording are upstream's. A client that cannot be started names the operating system's message ("No such file or directory"), where upstream names Node's `ENOENT`.
-- Not ported: `tests/unit/shims.test.ts` (the tests of the shim scripts, run against the shell and Node), tracked in #3866, with the apps/argent-testbed port in #3867. Not verified against a live account.
+- The `tells agent-device and the lease driver they run on a Mac` test in `Shims/` is `Partial_`: upstream checks the installed `agentDevice().bin` and its own `driver.ts` path, and the port has no `agentDevice()` counterpart (see above), so it checks representative paths. Not ported: the apps/argent-testbed port in #3867. Not verified against a live account.
 
 ## TestMu mobile
 
