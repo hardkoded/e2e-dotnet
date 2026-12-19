@@ -43,4 +43,23 @@ public sealed class AnEngineThatDoesNotDeclareLogsOrErrorsTests
         attempt.Report(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, "ready"));
         Assert.Equal(["ready"], AppLogsAttempt.Texts(await attempt.App.Logs.SnapshotAsync()));
     }
+
+    [Fact]
+    public async Task Refuses_it_on_a_window_screen_too()
+    {
+        await using var attempt = await WindowedAttempt.OpenAsync(logs: false, errors: false);
+        var screen = attempt.Context.Screen;
+        var logs = await Assert.ThrowsAsync<ConfigurationException>(() => screen.Logs.SnapshotAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", logs.Code);
+        Assert.Equal(
+            "screen.logs needs an engine that declares logs, and the engine of this target does not",
+            logs.Message
+        );
+        var errors = Assert.Throws<ConfigurationException>(() => screen.Errors.Watch());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", errors.Code);
+        Assert.Equal(
+            "screen.errors needs an engine that declares errors, and the engine of this target does not",
+            errors.Message
+        );
+    }
 }

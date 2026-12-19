@@ -6,12 +6,19 @@ using E2E.Engine;
 
 namespace E2E;
 
+/// <summary>What the views of one owner read: <c>app</c>'s, or one window screen's (upstream's <c>LogViewParts</c>).</summary>
+/// <param name="Owner">Names the views in errors and steps: <c>app.logs</c>, <c>screen.errors</c>.</param>
+/// <param name="Screen">The screen whose entries the views hold: an engine id, or <see cref="OperationContext.FirstScreen"/>; null for every screen.</param>
+/// <param name="Steps">Records <c>snapshot</c> as a step; null outside a session.</param>
+/// <param name="Session">Says whether the engine reports logs and errors; null outside a session, which reports neither.</param>
+internal sealed record LogViewParts(string Owner, string? Screen, StepRecorder? Steps, ITargetSession? Session);
+
 /// <summary>
-/// <c>app.Logs</c> and <c>app.Errors</c>: the app's console entries and the errors it did not catch, as the engine reported them during one
-/// attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read: the first catches a secret of a
-/// session beside this one, which that session takes back when it closes, and the second a secret the attempt learns after an entry arrived.
-/// A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no more than the cap
-/// times the entries kept.
+/// <c>app.Logs</c> and <c>app.Errors</c>, and a window screen's: the app's console entries and the errors it did not catch, as the engine
+/// reported them during one attempt (upstream's <c>run/log-stream.ts</c>). Redacted when they arrive and again each time they are read: the first
+/// catches a secret of a session beside this one, which that session takes back when it closes, and the second a secret the attempt learns after
+/// an entry arrived. A field is cut past 65,536 characters once it is redacted on arrival, so an app that logs megabytes in a loop holds no more
+/// than the cap times the entries kept.
 /// </summary>
 internal sealed class AppLogStore(Func<string, string> redact)
 {
@@ -19,10 +26,16 @@ internal sealed class AppLogStore(Func<string, string> redact)
     internal const int LogStreamLimit = 500;
 
     private readonly Lock _gate = new();
-    private readonly List<(int Index, LogEntry Value)> _errorsAndWarnings = [];
-    private readonly List<(int Index, LogEntry Value)> _infoAndDebug = [];
-    private readonly List<(int Index, AppError Value)> _uncaught = [];
+    private readonly List<Kept<LogEntry>> _errorsAndWarnings = [];
+    private readonly List<Kept<LogEntry>> _infoAndDebug = [];
+    private readonly List<Kept<AppError>> _uncaught = [];
     private int _last;
+
+    /// <summary>
+    /// One entry as the store keeps it, with its place in the one sequence both kinds share and the screen it came from, as the engine said
+    /// (upstream's <c>Kept</c>).
+    /// </summary>
+    private sealed record Kept<T>(int Index, T Value, string? ScreenId, bool FirstScreen);
 
     /// <summary>Keeps a <c>console</c> entry as a log and an <c>error</c> entry as an error. A <c>TraceOnly</c> entry, and any other source, are the trace's alone.</summary>
     public void Push(AppLogEntry entry, DateTimeOffset at)
@@ -52,7 +65,7 @@ internal sealed class AppLogStore(Func<string, string> redact)
                 _last++;
                 Keep(
                     entry.Level is AppLogLevel.Error or AppLogLevel.Warning ? _errorsAndWarnings : _infoAndDebug,
-                    (_last, kept)
+                    new Kept<LogEntry>(_last, kept, entry.ScreenId, entry.FirstScreen)
                 );
             }
 
@@ -70,31 +83,34 @@ internal sealed class AppLogStore(Func<string, string> redact)
         lock (_gate)
         {
             _last++;
-            Keep(_uncaught, (_last, error));
+            Keep(_uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen));
         }
     }
 
     /// <summary>
-    /// <c>app.Logs</c> and <c>app.Errors</c> (upstream's <c>streams</c>). <paramref name="steps"/> records each snapshot as a step;
-    /// <paramref name="session"/> says whether the engine reports them.
+    /// <c>logs</c> and <c>errors</c> of <c>app</c>, or of one window screen (upstream's <c>streams</c>): <see cref="LogViewParts.Steps"/> records
+    /// each <c>snapshot</c> as a step and <see cref="LogViewParts.Session"/> says whether the engine reports them.
     /// </summary>
-    public (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams(StepRecorder? steps, ITargetSession session)
+    public (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams(LogViewParts parts)
     {
-        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(parts);
+        bool Matches<T>(Kept<T> kept) =>
+            parts.Screen is null
+            || (parts.Screen == OperationContext.FirstScreen ? kept.FirstScreen : kept.ScreenId == parts.Screen);
         return (
             Stream(
-                "app.logs",
-                () => session.ReportsLogs,
+                $"{parts.Owner}.logs",
+                () => parts.Session?.ReportsLogs == true,
                 "logs",
-                steps,
-                after => Read(_errorsAndWarnings.Concat(_infoAndDebug), after, RedactLogEntry)
+                parts.Steps,
+                after => Read(_errorsAndWarnings.Concat(_infoAndDebug), after, Matches, RedactLogEntry)
             ),
             Stream(
-                "app.errors",
-                () => session.ReportsErrors,
+                $"{parts.Owner}.errors",
+                () => parts.Session?.ReportsErrors == true,
                 "errors",
-                steps,
-                after => Read(_uncaught, after, error => AppLogRoute.RedactErrorParts(error, redact))
+                parts.Steps,
+                after => Read(_uncaught, after, Matches, error => AppLogRoute.RedactErrorParts(error, redact))
             )
         );
     }
@@ -143,13 +159,18 @@ internal sealed class AppLogStore(Func<string, string> redact)
         return new LogStream<T>(Snapshot, Last, Require, 0);
     }
 
-    // Every entry of `buffers` after `after`, in the order they arrived, each redacted with what the attempt knows by now.
-    private IReadOnlyList<T> Read<T>(IEnumerable<(int Index, T Value)> buffers, int after, Func<T, T> redactEntry)
+    // Every entry of `buffers` after `after` that `matches` names, in the order they arrived, each redacted with what the attempt knows by now.
+    private IReadOnlyList<T> Read<T>(
+        IEnumerable<Kept<T>> buffers,
+        int after,
+        Func<Kept<T>, bool> matches,
+        Func<T, T> redactEntry
+    )
     {
-        (int Index, T Value)[] kept;
+        Kept<T>[] kept;
         lock (_gate)
         {
-            kept = [.. buffers.Where(each => each.Index > after).OrderBy(each => each.Index)];
+            kept = [.. buffers.Where(each => each.Index > after && matches(each)).OrderBy(each => each.Index)];
         }
 
         return [.. kept.Select(each => redactEntry(each.Value))];
@@ -163,7 +184,7 @@ internal sealed class AppLogStore(Func<string, string> redact)
         };
 
     // Keeps `value` in `buffer`, dropping its oldest past the limit. The caller holds the gate.
-    private static void Keep<T>(List<(int Index, T Value)> buffer, (int Index, T Value) value)
+    private static void Keep<T>(List<Kept<T>> buffer, Kept<T> value)
     {
         buffer.Add(value);
         if (buffer.Count > LogStreamLimit)

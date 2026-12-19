@@ -19,19 +19,35 @@ public abstract record SessionEvent
     /// <param name="Message">One line, with the host's secrets redacted.</param>
     public sealed record Notice(string Message) : SessionEvent;
 
-    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console', level, text, location?, traceOnly? }</c>.</summary>
+    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console', level, text, location?, screenId?, firstScreen?, traceOnly? }</c>.</summary>
     /// <param name="Level">How bad the line was; <see cref="AppLogLevel.Debug"/> is a <c>console.debug()</c> or <c>console.trace()</c> message.</param>
     /// <param name="Text">The whole line, with the host's secrets redacted.</param>
     /// <param name="Location">Where in the app's code it came from, with the host's secrets redacted.</param>
+    /// <param name="ScreenId">The id of the screen it came from, for a window screen's logs; without it, only the app's logs hold it.</param>
+    /// <param name="FirstScreen">It came from the screen <see cref="OperationContext.FirstScreen"/> names, for the test's own <c>screen</c>.</param>
     /// <param name="TraceOnly">Whether it is for the trace page alone, which <see cref="App.Logs"/> never holds.</param>
-    public sealed record Console(AppLogLevel Level, string Text, LogLocation? Location = null, bool TraceOnly = false)
-        : SessionEvent;
+    public sealed record Console(
+        AppLogLevel Level,
+        string Text,
+        LogLocation? Location = null,
+        string? ScreenId = null,
+        bool FirstScreen = false,
+        bool TraceOnly = false
+    ) : SessionEvent;
 
-    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError', text, error?, traceOnly? }</c>.</summary>
+    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }</c>.</summary>
     /// <param name="Text">The error, with the host's secrets redacted.</param>
     /// <param name="Error">The error's parts, with the host's secrets redacted.</param>
+    /// <param name="ScreenId">See <see cref="Console.ScreenId"/>.</param>
+    /// <param name="FirstScreen">See <see cref="Console.FirstScreen"/>.</param>
     /// <param name="TraceOnly">Whether it is for the trace page alone, which <see cref="App.Errors"/> never holds.</param>
-    public sealed record PageError(string Text, ErrorParts? Error = null, bool TraceOnly = false) : SessionEvent;
+    public sealed record PageError(
+        string Text,
+        ErrorParts? Error = null,
+        string? ScreenId = null,
+        bool FirstScreen = false,
+        bool TraceOnly = false
+    ) : SessionEvent;
 
     /// <summary>A request that failed, or was answered with an error status. Upstream's <c>{ type: 'network', method, url, status?, error? }</c>.</summary>
     /// <param name="Method">The request's method; empty when the engine reported the line alone.</param>
@@ -70,9 +86,17 @@ internal static class HeardEvents
                     entry.Level,
                     entry.Text,
                     entry.Location,
+                    entry.ScreenId,
+                    entry.FirstScreen,
                     entry.TraceOnly
                 ),
-                AppLogSource.Error => new SessionEvent.PageError(entry.Text, entry.Error, entry.TraceOnly),
+                AppLogSource.Error => new SessionEvent.PageError(
+                    entry.Text,
+                    entry.Error,
+                    entry.ScreenId,
+                    entry.FirstScreen,
+                    entry.TraceOnly
+                ),
                 AppLogSource.System => new SessionEvent.System(entry.Level, entry.Text),
                 AppLogSource.Network => entry.Request is { } request
                     ? new SessionEvent.Network(request.Method, request.Url, request.Status, request.Error)

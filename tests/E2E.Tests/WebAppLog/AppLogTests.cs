@@ -109,7 +109,9 @@ public sealed partial class AppLogTests
                 AppLogSource.Console,
                 AppLogLevel.Info,
                 "ready",
-                Location: new LogLocation($"{url}/", 2, 11)
+                Location: new LogLocation($"{url}/", 2, 11),
+                ScreenId: "tab-1",
+                FirstScreen: true
             )
         );
         Assert.Contains(logged, entry =>
@@ -118,7 +120,9 @@ public sealed partial class AppLogTests
                 AppLogSource.Console,
                 AppLogLevel.Warning,
                 "deprecated prop",
-                Location: new LogLocation($"{url}/", 3, 11)
+                Location: new LogLocation($"{url}/", 3, 11),
+                ScreenId: "tab-1",
+                FirstScreen: true
             )
         );
         Assert.Contains(logged, entry =>
@@ -127,7 +131,9 @@ public sealed partial class AppLogTests
                 AppLogSource.Console,
                 AppLogLevel.Error,
                 "failed to load todos",
-                Location: new LogLocation($"{url}/", 4, 11)
+                Location: new LogLocation($"{url}/", 4, 11),
+                ScreenId: "tab-1",
+                FirstScreen: true
             )
         );
         Assert.Contains(logged, entry =>
@@ -153,6 +159,8 @@ public sealed partial class AppLogTests
                 is {
                     Source: AppLogSource.Error,
                     Level: AppLogLevel.Error,
+                    ScreenId: "tab-1",
+                    FirstScreen: true,
                     Error: { Name: "RangeError", Message: "render loop exceeded" } error
                 }
             && error.Stack.Contains("RangeError: render loop exceeded", StringComparison.Ordinal)

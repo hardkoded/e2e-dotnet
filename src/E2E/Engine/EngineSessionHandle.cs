@@ -161,14 +161,15 @@ public sealed record EngineSessionHandle
     public EnginePointerActions? PointerActions { get; init; }
 
     /// <summary>
-    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <c>app.Logs</c>. Without it
-    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, each with its <c>ScreenId</c> (and
+    /// <c>FirstScreen</c>) where the handle has screens, for <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/>. Without it those fail with
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool? Logs { get; init; }
 
     /// <summary>
     /// The handle reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
-    /// <c>app.Errors</c>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool? Errors { get; init; }
 

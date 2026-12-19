@@ -75,20 +75,38 @@ public sealed class TheSessionSeamTests
         var location = new LogLocation("https://shop.test/app.js", 1, 2);
         var error = new ErrorParts("Error", "boom", "");
         var (logged, heard) = Routed([
-            new EngineEvent.Console(AppLogLevel.Debug, "tick", location),
-            new EngineEvent.PageError("boom", error, TraceOnly: true),
+            new EngineEvent.Console(AppLogLevel.Debug, "tick", location, ScreenId: "tab-2", FirstScreen: false),
+            new EngineEvent.PageError("boom", error, ScreenId: "tab-1", FirstScreen: true, TraceOnly: true),
         ]);
         Assert.Equal(
             [
-                Log(new AppLogEntry(AppLogSource.Console, AppLogLevel.Debug, "tick", Location: location)),
-                Log(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, "boom", Error: error, TraceOnly: true)),
+                Log(
+                    new AppLogEntry(
+                        AppLogSource.Console,
+                        AppLogLevel.Debug,
+                        "tick",
+                        Location: location,
+                        ScreenId: "tab-2"
+                    )
+                ),
+                Log(
+                    new AppLogEntry(
+                        AppLogSource.Error,
+                        AppLogLevel.Error,
+                        "boom",
+                        Error: error,
+                        ScreenId: "tab-1",
+                        FirstScreen: true,
+                        TraceOnly: true
+                    )
+                ),
             ],
             logged
         );
         Assert.Equal(
             [
-                new SessionEvent.Console(AppLogLevel.Debug, "tick", location),
-                new SessionEvent.PageError("boom", error, true),
+                new SessionEvent.Console(AppLogLevel.Debug, "tick", location, ScreenId: "tab-2"),
+                new SessionEvent.PageError("boom", error, "tab-1", true, true),
             ],
             heard
         );
@@ -123,6 +141,12 @@ public sealed class TheSessionSeamTests
             { "blank text", new EngineEvent.Console(AppLogLevel.Info, "  ") },
             { "a line from 0", new EngineEvent.Console(AppLogLevel.Info, "ok", new LogLocation("app.js", 0)) },
             { "a column from 0", new EngineEvent.Console(AppLogLevel.Info, "ok", new LogLocation("app.js", null, 0)) },
+            { "an empty screenId", new EngineEvent.Console(AppLogLevel.Info, "ok", ScreenId: "") },
+            { "a firstScreen with no screenId", new EngineEvent.Console(AppLogLevel.Info, "ok", FirstScreen: true) },
+            {
+                "the screenId core keeps for the first screen",
+                new EngineEvent.PageError("boom", ScreenId: OperationContext.FirstScreen)
+            },
             { "neither text nor error parts", new EngineEvent.PageError() },
         };
 

@@ -1,6 +1,6 @@
 ---
 title: "EngineNavigateOptions"
-description: "Upstream's EngineNavigateOptions: the URL as the test or the agent wrote it."
+description: "Upstream's EngineNavigateOptions: the URL as the test or the agent wrote it, and the engine-specific options of Screen.NavigateAsync(url, options). Options i..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,9 @@ public sealed record EngineNavigateOptions : IEquatable<EngineNavigateOptions>
 ```
 
 
-Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it.
+Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it, and the engine-specific options of
+`Screen.NavigateAsync(url, options)`. [Options](#E2E_Engine_EngineNavigateOptions_Options) is the options object a test passed (core reads
+[Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) from it); null when the call passed none or only a timeout.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -30,25 +32,43 @@ Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it.
 ## Constructors
 
 <a id="E2E_Engine_EngineNavigateOptions__ctor_"></a>
-<a id="E2E_Engine_EngineNavigateOptions__ctor_System_String_"></a>
+<a id="E2E_Engine_EngineNavigateOptions__ctor_System_String_System_Object_"></a>
 
-### EngineNavigateOptions(string)
+### EngineNavigateOptions(string, object?)
 
 
 ```csharp
-public EngineNavigateOptions(string Url)
+public EngineNavigateOptions(string Url, object? Options = null)
 ```
 
 
-Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it.
+Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it, and the engine-specific options of
+`Screen.NavigateAsync(url, options)`. [Options](#E2E_Engine_EngineNavigateOptions_Options) is the options object a test passed (core reads
+[Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) from it); null when the call passed none or only a timeout.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `Url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The path or URL to open. |
+| `Options` | [object](https://learn.microsoft.com/dotnet/api/system.object) | The test's options object when it carries engine-specific members; the engine validates it and rejects a member it does not take. |
 
 ## Properties
+
+<a id="E2E_Engine_EngineNavigateOptions_Options_"></a>
+<a id="E2E_Engine_EngineNavigateOptions_Options"></a>
+
+### Options
+
+
+```csharp
+public object? Options { get; init; }
+```
+
+
+The test's options object when it carries engine-specific members; the engine validates it and rejects a member it does not take.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 <a id="E2E_Engine_EngineNavigateOptions_Url_"></a>
 <a id="E2E_Engine_EngineNavigateOptions_Url"></a>
@@ -60,5 +80,7 @@ Upstream's `EngineNavigateOptions`: the URL as the test or the agent wrote it.
 public string Url { get; init; }
 ```
 
+
+The path or URL to open.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
