@@ -157,12 +157,10 @@ public sealed class FixmeBesideFailureFixture : E2ETest
     protected override string? ResultsDirectory => RunnerLifecycleResults.Of(GetType());
 
     [Fact(Explicit = true)]
-    public async Task Beside_a_failure()
+    public void Beside_a_failure()
     {
-        await Screen.NavigateAsync("/browser");
-        await Expect
-            .Soft(Screen.GetByLabel("Loads"))
-            .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));
+        // A soft failure kept before Fixme marks the skip, without a browser read whose timeout a loaded runner could fail on instead.
+        Expect.Soft(Screen, 1).ToBe(2);
         Fixme(reason: "not ready");
     }
 }
