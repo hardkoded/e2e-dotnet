@@ -502,30 +502,8 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                         }
 
                         // The run exits soon after the failure is thrown, so a grant still on its way is waited for here, no longer than the budget.
-                        try
-                        {
-                            await Timing
-                                .RaceAbortAsync(
-                                    async () =>
-                                    {
-                                        try
-                                        {
-                                            await Task.WhenAll(requests).ConfigureAwait(false);
-                                        }
-                                        catch (Exception)
-                                        {
-                                            // Every request settled; the slots' own failures are the reason for the rollback.
-                                        }
-                                    },
-                                    token,
-                                    leasing
-                                )
-                                .ConfigureAwait(false);
-                        }
-                        catch (Exception)
-                        {
-                            // The budget ended with requests still unanswered; they are counted below.
-                        }
+                        await WithoutFailure(Timing.RaceAbortAsync(() => Task.WhenAll(requests), token, leasing))
+                            .ConfigureAwait(false);
 
                         Task[] waiting;
                         lock (releases)
@@ -1215,15 +1193,21 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     private async Task ReleaseQuietlyAsync(BrowserLease lease, WorkerRun run)
     {
         using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-        try
-        {
-            await provider.ReleaseAsync(lease, ReleaseContext(run), budget.Token).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Best effort: a lease that cannot be given back is the sweep's to find.
-        }
+        await WithoutFailure(InvokeAsync(() => provider.ReleaseAsync(lease, ReleaseContext(run), budget.Token)))
+            .ConfigureAwait(false);
     }
+
+    /// <summary>Calls a provider method as a task, so a throw before its first await is a failed task like any other.</summary>
+    private static async Task InvokeAsync(Func<Task> call) => await call().ConfigureAwait(false);
+
+    /// <summary>Waits for <paramref name="task"/> to finish, absorbing a failure as upstream's <c>.catch(discard)</c>.</summary>
+    private static Task WithoutFailure(Task task) =>
+        task.ContinueWith(
+            static finished => _ = finished.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
 
     private BrowserReleaseContext ReleaseContext(WorkerRun run) =>
         new()
