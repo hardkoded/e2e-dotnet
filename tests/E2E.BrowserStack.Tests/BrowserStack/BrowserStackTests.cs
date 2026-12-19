@@ -32,6 +32,7 @@ public sealed class BrowserStackTests
 
     private readonly FakeLeases _leases = new();
     private readonly FakeAppAutomate _api = new();
+    private readonly FakePlugin _plugin = new();
     private AgentDeviceLeaseOptions? _leaseOptions;
 
     private BrowserStackDevices Provider(BrowserStackDevicesOptions options) =>
@@ -42,7 +43,8 @@ public sealed class BrowserStackTests
                 _leaseOptions = leaseOptions;
                 return _leases;
             },
-            _api.Client()
+            _api.Client(),
+            _plugin
         );
 
     private static DeviceRequest Request(
@@ -97,7 +99,25 @@ public sealed class BrowserStackTests
     }
 
     [Fact]
-    public async Task Leases_with_the_device_selectors_dashboard_labels_the_runs_credentials_and_a_summary_of_the_session()
+    public async Task Checks_the_plugin_against_the_engines_agent_device_before_anything_starts()
+    {
+        _plugin.VersionFailure = new InvalidOperationException(
+            "@agent-device/browserstack 0.21.28 is installed, but E2E.Mobile runs agent-device 0.21.30. Install matching versions."
+        );
+        var provider = Provider(Options);
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.AcquireAsync(Request(), CancellationToken.None)
+        );
+
+        Assert.Matches("Install matching versions", failure.Message);
+        Assert.Equal([AgentDeviceVersion.Pinned], _plugin.Versions);
+        Assert.Empty(_api.Calls);
+        Assert.Empty(_leases.Acquired);
+    }
+
+    [Fact]
+    public async Task Leases_with_the_device_selectors_dashboard_labels_the_runs_credentials_the_plugin_in_the_daemons_home_and_a_summary_of_the_session()
     {
         var provider = Provider(Options);
         var request = Request(slot: 1);
@@ -115,6 +135,7 @@ public sealed class BrowserStackTests
             leased.Env
         );
         Assert.Equal("Google Pixel 9, android 16.0; session e2e-run-1-android-2 reserved", leased.Summary);
+        Assert.Equal(_plugin.PrepareHomeAsync, leased.PrepareHome);
         Assert.Equal(
             new LeaseSelectors
             {

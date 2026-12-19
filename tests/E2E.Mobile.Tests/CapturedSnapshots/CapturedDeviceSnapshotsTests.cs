@@ -61,7 +61,7 @@ public sealed class CapturedDeviceSnapshotsTests
         ["product-catalog"] = "Product Catalog",
         ["sequential-onboarding"] = "Sequential Onboarding",
         ["sticky-chrome-target"] = "Sticky Chrome Target",
-        ["stripe-paymentsheet"] = null,
+        ["stripe-paymentsheet"] = "Stripe PaymentSheet",
         ["swiftui-compose"] = "Compose",
         ["swiftui-inbox"] = "Inbox",
         ["swiftui-message"] = "Message",

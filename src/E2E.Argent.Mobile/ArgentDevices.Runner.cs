@@ -18,7 +18,7 @@ public sealed partial class ArgentDevices
     /// </summary>
     internal static readonly Dictionary<string, string> RunnerSha256 = new(StringComparer.Ordinal)
     {
-        ["0.21.36"] = "b97c4cfbd7c19eab35e3d7220de8e5531bae34cde7c42cd677a577e006b1d2b6",
+        ["0.22.6"] = "674fd5dde8ed3ba3bbf1c6aa64d46351e7545e7a903625f0a625605fa47207ac",
     };
 
     internal static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };

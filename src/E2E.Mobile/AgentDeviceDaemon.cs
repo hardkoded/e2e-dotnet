@@ -5,6 +5,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -222,7 +223,7 @@ public static partial class AgentDeviceDaemon
     }
 
     /// <summary>
-    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.21.36</c>) in the agent-device home
+    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.22.6</c>) in the agent-device home
     /// <paramref name="home"/>, as <c>agent-device plugins add</c> does, so the daemon started with that home loads it. .NET-only:
     /// upstream links the plugin its integration package installed, and this port has no npm install to link.
     /// </summary>
@@ -265,6 +266,45 @@ public static partial class AgentDeviceDaemon
                 $"Could not install the agent-device plugin {package} (exit code {exitCode}): {Excerpt(FailureOutput(output, error), environment)}"
             );
         }
+    }
+
+    /// <summary>
+    /// Why a credential may not be sent to <paramref name="url"/>, or null when it may: only https, or http to a loopback host, unless
+    /// <c>AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1</c> (agent-device's <c>credentialTransportRefusal</c>, 0.22).
+    /// </summary>
+    internal static AgentDeviceError? CredentialTransportRefusal(
+        string url,
+        string hint = "Use https, ssh -L, or Tailscale Serve, or set AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1."
+    )
+    {
+        if (Environment.GetEnvironmentVariable("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT") == "1")
+        {
+            return null;
+        }
+
+        var parsed = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null;
+        if (parsed?.Scheme == Uri.UriSchemeHttps || (parsed?.Scheme == Uri.UriSchemeHttp && IsLoopback(parsed.Host)))
+        {
+            return null;
+        }
+
+        var origin = parsed is null ? "an invalid URL" : parsed.GetLeftPart(UriPartial.Authority);
+        return new AgentDeviceError(
+            "INVALID_ARGS",
+            $"Refusing to send a credential in cleartext to {origin}.",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["reason"] = "insecure_credential_transport",
+                ["origin"] = origin,
+                ["hint"] = hint,
+            }
+        );
+    }
+
+    private static bool IsLoopback(string host)
+    {
+        var name = host.Trim().Trim('[', ']').ToLowerInvariant();
+        return name == "localhost" || (IPAddress.TryParse(name, out var address) && IPAddress.IsLoopback(address));
     }
 
     /// <summary>A child that sees exactly <paramref name="environment"/>, not this process's own variables.</summary>
@@ -602,6 +642,14 @@ public sealed record DeviceClientConfig
     {
         if (!string.IsNullOrEmpty(DaemonBaseUrl))
         {
+            if (
+                !string.IsNullOrEmpty(DaemonAuthToken)
+                && AgentDeviceDaemon.CredentialTransportRefusal(DaemonBaseUrl) is { } refusal
+            )
+            {
+                throw refusal;
+            }
+
             var remote = new DaemonEndpoint(
                 new Uri(DaemonBaseUrl),
                 string.IsNullOrEmpty(DaemonAuthToken) ? null : DaemonAuthToken

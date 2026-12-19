@@ -264,7 +264,7 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
-            ("apps.open", "{" + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("apps.open", "{\"snapshot\":false," + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
@@ -514,7 +514,7 @@ public sealed class ContextAppsAndSettingsTests
             ("settings.update", """{"platform":"ios","setting":"touchid","state":"enroll"}"""),
             ("command.back", """{"settle":true,"settleQuietMs":150}"""),
             ("command.keyboard", """{"action":"dismiss"}"""),
-            ("apps.open", """{"app":"Reminders","platform":"ios","relaunch":true}"""),
+            ("apps.open", """{"snapshot":false,"app":"Reminders","platform":"ios","relaunch":true}"""),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             // The close names the app the session observed, so agent-device terminates it before the session ends.
             ("apps.close", """{"platform":"ios","app":"com.apple.Preferences"}"""),
@@ -549,7 +549,10 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 """{"setting":"permission","permission":"microphone","state":"reset","platform":"ios","device":"iPhone 16e","app":"Settings"}"""
             ),
-            ("apps.open", """{"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""),
+            (
+                "apps.open",
+                """{"snapshot":false,"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""
+            ),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"com.apple.Preferences"}"""),
             (
@@ -685,8 +688,14 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            ("apps.open", """{"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42?token=abc"}"""),
-            ("apps.open", """{"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}""")
+            (
+                "apps.open",
+                """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42?token=abc"}"""
+            ),
+            (
+                "apps.open",
+                """{"snapshot":false,"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}"""
+            )
         );
         Assert.Equal("dev.e2e.benchmark / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
@@ -711,7 +720,7 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            ("apps.open", """{"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""")
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""")
         );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             ((IEngineSession)session).OpenLinkAsync(
@@ -741,7 +750,7 @@ public sealed class ContextAppsAndSettingsTests
         Assert.Equal(before, h.Fake.Calls.Count);
         await session.OpenLinkAsync("https://example.com/verify", OperationContext.Test, CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
+            """{"snapshot":false,"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -758,7 +767,10 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "myapp://orders/42",
         });
         await androidSession.Device.OpenLinkAsync("myapp://orders/42");
-        JsonAssert.Args("""{"platform":"android","app":"myapp://orders/42"}""", android.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"android","app":"myapp://orders/42"}""",
+            android.Fake.LastArgs("apps.open")
+        );
         Assert.Equal("General", (await androidSession.ObserveAsync(CancellationToken.None)).Route);
         android.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
@@ -832,7 +844,7 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            ("apps.open", """{"app":"com.apple.mobilesafari","platform":"ios"}"""),
+            ("apps.open", """{"snapshot":false,"app":"com.apple.mobilesafari","platform":"ios"}"""),
             ("capture.snapshot", """{"interactiveOnly":true}""")
         );
     }
@@ -932,7 +944,12 @@ public sealed class ContextAppsAndSettingsTests
             ["state"] = "clear",
             ["app"] = "com.example.app",
         };
-        var open = new JsonObject { ["app"] = "com.example.app", ["relaunch"] = true };
+        var open = new JsonObject
+        {
+            ["snapshot"] = false,
+            ["app"] = "com.example.app",
+            ["relaunch"] = true,
+        };
         foreach (var (key, value) in selection)
         {
             reset[key] = value!.DeepClone();
@@ -986,7 +1003,7 @@ public sealed class ContextAppsAndSettingsTests
 
         static (string Method, string Args)[] Open(string extra) =>
             [
-                ("apps.open", "{\"platform\":\"ios\"," + extra + "}"),
+                ("apps.open", "{\"snapshot\":false,\"platform\":\"ios\"," + extra + "}"),
                 ("capture.snapshot", """{"interactiveOnly":true}"""),
             ];
         static (string Method, string Args) Permission(string name, string state) =>
@@ -1059,7 +1076,7 @@ public sealed class ContextAppsAndSettingsTests
             );
         (string Method, string Args)[] Open(string app) =>
             [
-                ("apps.open", $$"""{"platform":"{{wire}}","app":"{{app}}","relaunch":true}"""),
+                ("apps.open", $$"""{"snapshot":false,"platform":"{{wire}}","app":"{{app}}","relaunch":true}"""),
                 ("capture.snapshot", """{"interactiveOnly":true}"""),
             ];
         var fresh = Open("com.example.app");
@@ -1096,7 +1113,7 @@ public sealed class ContextAppsAndSettingsTests
         var session = await OpenAttempt(h);
         await session.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"android","app":"com.example.app","relaunch":true,"launchArgs":["--ez","e2e","true"]}""",
+            """{"snapshot":false,"platform":"android","app":"com.example.app","relaunch":true,"launchArgs":["--ez","e2e","true"]}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -1159,21 +1176,21 @@ public sealed class ContextAppsAndSettingsTests
             ),
             (
                 "apps.open",
-                """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["--reset-onboarding"]}"""
+                """{"snapshot":false,"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["--reset-onboarding"]}"""
             ),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "apps.open",
-                """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["-AppleLocale","fr_FR","-resetOnboarding","YES"]}"""
+                """{"snapshot":false,"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["-AppleLocale","fr_FR","-resetOnboarding","YES"]}"""
             ),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "settings.update",
                 """{"setting":"permission","permission":"photos","state":"reset","platform":"ios","app":"com.other"}"""
             ),
-            ("apps.open", """{"platform":"ios","app":"com.other"}"""),
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"com.other"}"""),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
-            ("apps.open", """{"platform":"ios","app":"com.other"}"""),
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"com.other"}"""),
             ("capture.snapshot", """{"interactiveOnly":true}""")
         );
     }

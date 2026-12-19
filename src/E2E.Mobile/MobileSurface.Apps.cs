@@ -257,6 +257,8 @@ internal sealed partial class MobileSurface
                     $"open {app}",
                     DeviceMethods.AppsOpen,
                     Selection.ToArgs(
+                        // The next read observes the launched screen as it arrives, so the open captures none.
+                        ("snapshot", JsonValue.Create(false)),
                         ("app", JsonValue.Create(app)),
                         ("relaunch", relaunch ? JsonValue.Create(true) : null),
                         (
@@ -488,8 +490,12 @@ internal sealed partial class MobileSurface
         }
 
         var args = target is null
-            ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)))
-            : Selection.ToArgs(("app", JsonValue.Create(target)), ("url", JsonValue.Create(url.AbsoluteUri)));
+            ? Selection.ToArgs(("snapshot", JsonValue.Create(false)), ("app", JsonValue.Create(url.AbsoluteUri)))
+            : Selection.ToArgs(
+                ("snapshot", JsonValue.Create(false)),
+                ("app", JsonValue.Create(target)),
+                ("url", JsonValue.Create(url.AbsoluteUri))
+            );
         JsonNode? result;
         try
         {
