@@ -105,7 +105,9 @@ internal static class ProjectTree
         BoundingBox? shown = box;
         foreach (var ancestor in frame.Ancestors ?? [])
         {
-            shown = shown is { } bounds ? FramePlacement.Clip(bounds, ContentBox(ancestor.Border, ancestor.Inset)) : null;
+            shown = shown is { } bounds
+                ? FramePlacement.Clip(bounds, ContentBox(ancestor.Border, ancestor.Inset))
+                : null;
         }
 
         if (shown is not { } visible)

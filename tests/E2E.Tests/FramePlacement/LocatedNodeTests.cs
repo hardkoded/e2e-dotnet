@@ -56,7 +56,10 @@ public sealed class LocatedNodeTests
     /// </summary>
     public sealed class InAFrameThatOverflowsTheFrameAroundIt
     {
-        private static readonly LocatedFrameBox Outer = new(new BoundingBox(100, 50, 110, 90), new BoundingBox(5, 5, 100, 80));
+        private static readonly LocatedFrameBox Outer = new(
+            new BoundingBox(100, 50, 110, 90),
+            new BoundingBox(5, 5, 100, 80)
+        );
         private static readonly BoundingBox InnerInOuter = new(90, 10, 60, 60);
         private static readonly BoundingBox Inset = new(0, 0, 60, 60);
         private static readonly LocatedFrame Inner = new(new BoundingBox(195, 65, 60, 60), Inset, [Outer]);
