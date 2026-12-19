@@ -49,6 +49,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             var response = await ObserveAsync(session, site, "/api/full");
             Assert.Equal(200, response.Status);
+            Assert.Equal((true, "OK"), (response.Ok, response.StatusText));
             Assert.Equal("{\"ok\":true}", await response.TextAsync());
             Assert.Equal(
                 new Dictionary<string, bool> { ["ok"] = true },
@@ -473,6 +474,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             var response = await ObserveAsync(session, site, "/api/redirect");
             Assert.Equal(302, response.Status);
+            Assert.Equal((false, "Found"), (response.Ok, response.StatusText));
             var error = await Assert.ThrowsAsync<TestException>(() => response.TextAsync());
             Assert.Equal("ACTION_FAILED", error.Code);
             Assert.Contains(

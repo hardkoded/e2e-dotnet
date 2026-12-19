@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+using E2E.Reports;
+
 namespace E2E.Tests.OpenHostLifecycle;
 
 /// <summary>
@@ -10,6 +13,50 @@ namespace E2E.Tests.OpenHostLifecycle;
 /// </summary>
 public sealed class DirectSessionWorkerTests
 {
+    [Fact]
+    public async Task Ends_app_log_subscriptions_after_a_direct_session_releases_its_engine()
+    {
+        EngineAttemptContext? attempt = null;
+        var handle = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "direct-log",
+                Version = "test",
+                Platform = "web",
+                Logs = true,
+                Observe = (_, _) =>
+                    Task.FromResult(
+                        new EngineSnapshot(
+                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                            new ViewportSize { Width = 0, Height = 0 }
+                        )
+                    ),
+                StartAttempt = context =>
+                {
+                    attempt = context;
+                    return Task.CompletedTask;
+                },
+                EndAttempt = _ =>
+                {
+                    attempt!.AppLog(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, "during engine cleanup"));
+                    return Task.CompletedTask;
+                },
+            }
+        );
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions { EngineHandle = handle, TestTitle = "direct log" }
+        );
+        var seen = new List<string>();
+        using var subscription = session.App.Logs.Subscribe(entry => seen.Add(entry.Text));
+        await session.Scope.Steps.AppLogs.SettleAsync();
+
+        await session.DisposeAsync();
+        attempt!.AppLog(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, "after disposal"));
+        await session.Scope.Steps.AppLogs.SettleAsync();
+
+        Assert.Equal(["during engine cleanup"], seen);
+    }
+
     [Fact]
     public async Task Disposes_the_worker_of_a_direct_session_when_it_closes()
     {

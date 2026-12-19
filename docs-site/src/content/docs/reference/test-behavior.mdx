@@ -465,8 +465,9 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   everything outside a modal `<dialog>` opened with `showModal()`), so it never
   aims at it; locators still find it.
 - **Network:** `WaitForResponseAsync(pattern | predicate, timeout?)` returns a
-  `PageResponse` (`Url`, `Status`, `Headers`, `BodyAsync()`, `TextAsync()`,
-  `JsonAsync<T>()`). If the body can't be read, `BodyAsync`, `TextAsync`, and
+  `PageResponse` (`Url`, `Status`, `Ok`, `StatusText`, `Headers`, `BodyAsync()`,
+  `TextAsync()`, `JsonAsync<T>()`). `Ok` is true for a 2xx status, and `StatusText`
+  is the text the server sent with the status (empty if it sent none, as over HTTP/2). If the body can't be read, `BodyAsync`, `TextAsync`, and
   `JsonAsync` fail with `ACTION_FAILED`; `WaitForResponseAsync` can return
   before the body finishes, so they may still wait for it. `JsonAsync` throws
   `JsonException` if the body isn't valid JSON. `WaitForRequestAsync` resolves when the page sends the

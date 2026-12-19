@@ -2346,6 +2346,11 @@ public sealed class E2ESession : IAsyncDisposable
         {
             // The commit failure is the one to report.
         }
+        finally
+        {
+            // End app-log subscriptions after the engine has finished reporting this attempt's entries.
+            _scope.Steps.AppLogs.Close();
+        }
 
         if (commitFailure is not null)
         {
