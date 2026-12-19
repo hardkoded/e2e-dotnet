@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.ReadSemanticsFunction;
 
 /// <summary>
-/// Upstream's <c>describe('a role query')</c> of <c>packages/electron/tests/integration/locate.test.ts</c>, run on the shared
+/// Upstream's <c>describe('a role query')</c> of <c>packages/electron/tests/integration/locators.test.ts</c>, run on the shared
 /// reader (<see cref="ReadSemantics.Function"/>) in a web page instead of through an Electron window's locator: the same
 /// assertions over the same reads, with <see cref="ResolveExpressionOptions.OffTree"/> over the read's <c>ariaHidden</c> ids as
 /// the Electron locator answers it. Partial: the selector answers themselves (a CSS selector matched in the page, forwarded

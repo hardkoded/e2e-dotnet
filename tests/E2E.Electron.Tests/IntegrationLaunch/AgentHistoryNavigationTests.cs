@@ -11,7 +11,7 @@ using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('agent history navigation')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('agent history navigation')</c> of <c>packages/electron/tests/integration/history.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class AgentHistoryNavigationTests : IAsyncDisposable

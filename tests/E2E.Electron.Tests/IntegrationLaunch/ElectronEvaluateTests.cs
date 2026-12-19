@@ -8,7 +8,7 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('context.evaluate')</c> of <c>tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Upstream's <c>describe('app.evaluate')</c> of <c>packages/electron/tests/integration/app-evaluate.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ElectronEvaluateTests : IAsyncDisposable
