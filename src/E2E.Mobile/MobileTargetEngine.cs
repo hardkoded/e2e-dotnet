@@ -93,6 +93,9 @@ public static class MobileTargetEngine
                 Provider = provider,
                 TargetName = target.Name,
                 App = app,
+                // .NET-only: the pinned agent-device daemon (0.21.36) cannot convert to dp, so a config target keeps physical pixels until
+                // the pin moves (#3991). A test that builds its own MobileOptions gets upstream's default, dp.
+                Coordinates = platform == MobilePlatform.Android ? MobileCoordinates.Px : null,
             }
         );
     }

@@ -439,7 +439,7 @@ On Android, element boxes (`Locator.BoundingBoxAsync()`), `MobileContext.Viewpor
 new MobileOptions { Platform = MobilePlatform.Android, Coordinates = MobileCoordinates.Px }; // default: Dp
 ```
 
-- `MobileCoordinates.Dp` (the default) needs an agent-device daemon of 0.21.47 or newer. An older daemon fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`, and a session it never opened gets no close.
+- `MobileCoordinates.Dp` (the default) needs an agent-device daemon of 0.21.47 or newer. An older daemon fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`, and a session it never opened gets no close. The port's pinned daemon is 0.21.36 and cannot convert, and a newer one speaks RPC protocol 3, which this client does not yet (#3991). Until then, set `Coordinates = MobileCoordinates.Px` on every Android `MobileOptions` you build. Targets from `e2e.config.json` already use `Px`.
 - `MobileCoordinates.Px` keeps the same surfaces in physical pixels. Use it on Revyl Android, on daemons older than agent-device 0.21.47, or while migrating a pixel-based suite.
 - Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
 - `MobileContext.ViewportAsync()` returns exact points on iOS and whole dp on Android. An Android box is whole physical pixels divided by the density, so it can differ from the layout's dp value by a fraction of a dp (100.19 for a 100 dp height at density 2.625). Compare Android sizes with a tolerance.

@@ -1210,6 +1210,11 @@ internal sealed partial class MobileSurface
                                     token
                                 )
                                 .ConfigureAwait(false);
+                            if (InDp() && Text(shot?["coordinates"]?["unit"]) == "px")
+                            {
+                                throw DeviceErrors.DensityUnknown("screenshot");
+                            }
+
                             return await read(
                                     new RawScreenshotResult
                                     {
@@ -1320,11 +1325,6 @@ internal sealed partial class MobileSurface
         CaptureScreenshotAsync(
             async (shot, file) =>
             {
-                if (InDp() && shot.Coordinates is { Unit: "px" })
-                {
-                    throw DeviceErrors.DensityUnknown("screenshot");
-                }
-
                 return (
                     await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
                     shot.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null
