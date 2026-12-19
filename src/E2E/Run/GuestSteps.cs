@@ -12,6 +12,9 @@ internal interface IGuestSession
     /// <summary>The directory the session's step sources are relative to.</summary>
     string Root { get; }
 
+    /// <summary>What the session's app logged, whose lines the attempt writes as the context's app log file.</summary>
+    AppLogStore AppLogs { get; }
+
     /// <summary>Whether a step of the session is still running.</summary>
     bool Busy();
 

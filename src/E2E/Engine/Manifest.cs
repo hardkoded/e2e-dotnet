@@ -59,6 +59,9 @@ public sealed record EngineSessionSpec
     public Func<OperationContext, Task>? Restart { get; init; }
 
     public Func<OperationContext, Task>? Reset { get; init; }
+
+    /// <summary>Closes every tab and keeps the context and its storage (upstream's <c>session.close</c>, the engine's <c>closeApp</c>).</summary>
+    public Func<OperationContext, Task>? Close { get; init; }
 }
 
 /// <summary>

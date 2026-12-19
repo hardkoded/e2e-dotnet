@@ -279,7 +279,7 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
-`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules
+`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
 (docs/reference/web.mdx, "WebEngine options"). To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.

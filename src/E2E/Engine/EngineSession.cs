@@ -429,6 +429,12 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     public Task RestartAsync(OperationContext context, CancellationToken cancellationToken) =>
         Guard("app restart", cancellationToken, () => _engine.RestartAsync(Stamp(context), cancellationToken));
 
+    public Task CloseAppAsync(CancellationToken cancellationToken) =>
+        Guard("closing the app", cancellationToken, () => _engine.CloseAppAsync(cancellationToken));
+
+    public Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Guard("closing the app", cancellationToken, () => _engine.CloseAppAsync(Stamp(context), cancellationToken));
+
     public Task ClearStateAsync(CancellationToken cancellationToken) =>
         Guard("app state reset", cancellationToken, () => _engine.ClearStateAsync(cancellationToken));
 

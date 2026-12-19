@@ -16,6 +16,7 @@ Public types in the `E2E.Engine` namespace.
 | --- | --- |
 | [AppEvent](/api/E2E.Engine/AppEvent/) | What the app did on its own, as the session passes it on: a log line, or where it went. |
 | [AppLogEntry](/api/E2E.Engine/AppLogEntry/) | One line of what the app did on its own, as an engine reports it to AppLog (upstream's AppLogEntry): console output, an exception nothing caught, a failed request. The harness redacts and bounds it. |
+| [AppLogField](/api/E2E.Engine/AppLogField/) | A text field of an app log entry that can be cut at its limit (upstream's AppLogField). |
 | [AppLogEvent](/api/E2E.Engine/AppLogEvent/) | An app log entry the engine reported. |
 | [AppLogRequest](/api/E2E.Engine/AppLogRequest/) | A request that failed or got an error status: the fields of upstream's network engine event. |
 | [AppLogRoute](/api/E2E.Engine/AppLogRoute/) | Upstream's AppLogRoute (engine/session.ts): where the engine's app log goes. The engine reports from startAttempt on, before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own quota so chatter never crowds out an error. |

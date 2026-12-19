@@ -245,6 +245,9 @@ public abstract class E2EFixture
     /// <summary>The shared session of the serial group attempt this fixture runs a member of (.NET-only: upstream's <c>AttemptContext</c> of kind <c>serial</c>); null for a test that runs alone.</summary>
     internal virtual SharedSerialSession? Shared => null;
 
+    /// <summary>The id the member this fixture runs has in the report (upstream's <c>memberId</c> of <c>AttemptContext</c>); null for a test that runs alone.</summary>
+    internal virtual string? SerialMemberId => null;
+
     /// <summary>The video a session this fixture launches records, given by the group attempt that plans it (upstream's <c>recordings.video</c>); null plans it from <see cref="Video"/>.</summary>
     internal virtual VideoRecording? GivenVideo => null;
 
@@ -646,6 +649,7 @@ public abstract class E2EFixture
                     Video = Video,
                     VideoRecording = GivenVideo,
                     Shared = Shared,
+                    MemberId = SerialMemberId,
                     ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
                     TestTimeout = TestTimeout,
                     LaunchTimeout = LaunchTimeout,

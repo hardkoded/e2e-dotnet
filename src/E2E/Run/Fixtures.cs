@@ -99,7 +99,7 @@ public class App
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
-        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
             new LogViewParts("app", null, steps, session)
         );
     }
@@ -364,6 +364,20 @@ public class App
             operation = operation with { Timeout = timeout };
         }
         return _session.App.BackAsync(operation.WithSignal(Token(cancellationToken)));
+    }
+
+    /// <summary>
+    /// Closes every tab and keeps the browser context, its cookies, storage, routes, and scripts. Screen reads then fail with <c>APP_NOT_OPEN</c>
+    /// and <see cref="WindowScreen.IsClosedAsync"/> is true until <see cref="OpenAsync"/> opens the app again on the same first screen; on the web,
+    /// <see cref="Screen.NavigateAsync(string, CancellationToken)"/> opens a fresh tab. Upstream's <c>app.close</c>.
+    /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that cannot close its app.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the close.</param>
+    public Task CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return RunStepAsync("app.close", "", () =>
+            _session.App.CloseAppAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+        );
     }
 
     /// <summary>
