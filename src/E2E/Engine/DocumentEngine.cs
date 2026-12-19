@@ -150,7 +150,7 @@ public static class DocumentEngine
                     {
                         return action switch
                         {
-                            LocatorAction.Swipe swipe => Require().SwipeAsync(swipe.Direction, context.Signal),
+                            LocatorAction.Swipe swipe => Require().SwipeAsync(swipe, context.Signal),
                             LocatorAction.ScrollTo => Task.FromException(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
@@ -213,10 +213,12 @@ public static class DocumentEngine
             return Task.CompletedTask;
         }
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RequirePage().OnScroll?.Invoke(direction);
+            var page = RequirePage();
+            page.OnScroll?.Invoke(swipe.Direction);
+            page.OnSwipe?.Invoke(swipe);
             return Task.CompletedTask;
         }
 
@@ -373,6 +375,7 @@ public static class DocumentEngine
                     break;
                 case LocatorAction.Swipe swipe:
                     element.OnScroll?.Invoke(swipe.Direction);
+                    element.OnSwipe?.Invoke(swipe);
                     break;
                 default:
                     throw new EngineException(
@@ -653,6 +656,9 @@ public sealed class DocumentPage
     /// <summary>Runs when the viewport scrolls, for a page that loads more as it is scrolled. The page has no viewport of its own.</summary>
     public Action<ScrollDirection>? OnScroll { get; set; }
 
+    /// <summary>Runs when the viewport scrolls with the action's distance and duration, beside <see cref="OnScroll"/>. .NET-only: reads the gesture.</summary>
+    public Action<LocatorAction.Swipe>? OnSwipe { get; set; }
+
     internal List<DocumentElement> Roots { get; } = [];
 
     public DocumentElement Heading(string name, int level = 1)
@@ -803,6 +809,9 @@ public sealed class DocumentElement
 
     /// <summary>Runs when this element is scrolled with <see cref="LocatorAction.Swipe"/>.</summary>
     public Action<ScrollDirection>? OnScroll { get; set; }
+
+    /// <summary>Runs when this element is scrolled with the action's distance and duration, beside <see cref="OnScroll"/>. .NET-only: reads the gesture.</summary>
+    public Action<LocatorAction.Swipe>? OnSwipe { get; set; }
 
     public List<DocumentElement> Children { get; } = [];
 }

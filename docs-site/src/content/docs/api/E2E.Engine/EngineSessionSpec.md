@@ -58,6 +58,24 @@ another, such as the tab that opened it. An index with no open tab, or the last 
 
 **Value:** [Func&lt;int, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineSessionSpec_Navigate_"></a>
+<a id="E2E_Engine_EngineSessionSpec_Navigate"></a>
+
+### Navigate
+
+
+```csharp
+public Func<EngineNavigateOptions, OperationContext, Task>? Navigate { get; init; }
+```
+
+
+Opens [Url](/api/E2E.Engine/EngineNavigateOptions/#E2E_Engine_EngineNavigateOptions_Url) as the test wrote it and takes the engine-specific
+[Options](/api/E2E.Engine/EngineNavigateOptions/#E2E_Engine_EngineNavigateOptions_Options) of `Screen.NavigateAsync(url, options)`. When set it replaces [Open](#E2E_Engine_EngineSessionSpec_Open) and
+[OpenLink](#E2E_Engine_EngineSessionSpec_OpenLink) as the engine's navigate; without it, `Options` is refused with `INVALID_ARGUMENT`, since the
+engine takes none. Upstream's `navigate` of the session handle.
+
+**Value:** [Func&lt;EngineNavigateOptions, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSessionSpec_Open_"></a>
 <a id="E2E_Engine_EngineSessionSpec_Open"></a>
 

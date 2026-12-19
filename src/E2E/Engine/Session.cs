@@ -906,15 +906,7 @@ public static class EngineSessionFactory
             await Call(operation, "actions", () => perform(reference, action, Of(operation))).ConfigureAwait(false);
         }
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation) =>
-            SwipeAsync(direction, momentum, operation, continuation: false);
-
-        public async Task SwipeAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
-            OperationContext operation,
-            bool continuation
-        )
+        public async Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation)
         {
             if (!Actions.Contains("swipe"))
             {
@@ -922,7 +914,6 @@ public static class EngineSessionFactory
             }
 
             var m = Memory(operation);
-            var swipe = new LocatorAction.Swipe(direction, momentum, continuation);
             if (m.Root is { } known)
             {
                 await PerformAsync(known, swipe, operation).ConfigureAwait(false);

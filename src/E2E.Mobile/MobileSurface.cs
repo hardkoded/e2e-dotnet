@@ -371,7 +371,17 @@ internal sealed partial class MobileSurface
         TimeSpan timeout,
         CancellationToken signal,
         CancellationToken timeoutSignal = default
-    ) => new(label, timeout, pending => Track(pending), _runtime.Clock, signal, _timing, timeoutSignal);
+    ) =>
+        new(
+            label,
+            timeout,
+            pending => Track(pending),
+            _runtime.Clock,
+            signal,
+            _timing,
+            timeoutSignal,
+            () => _unchangedCapture = null
+        );
 
     /// <summary>
     /// Runs <paramref name="work"/> and reports how long it took under <c>mobile.{phase}</c>, whether it succeeds, fails or is cancelled. A
@@ -689,28 +699,12 @@ internal sealed partial class MobileSurface
     internal Task PressFocusedKeyAsync(string key, CancellationToken cancellationToken) =>
         _runtime.Actions.PressAsync(this, key, "context.keyboard.press", cancellationToken);
 
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, null, DefaultContext, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken = default) =>
+        SwipeAsync(swipe, DefaultContext, cancellationToken);
 
-    /// <summary>A device has one stride for a viewport swipe, so <paramref name="momentum"/> is dropped.</summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, context, continuation: false, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint:
-    /// a further swipe of one <c>Screen.ScrollUntilVisibleAsync</c> search waits at most the default transition (500 ms) since the last action.
-    /// </summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => _runtime.Actions.SwipeAsync(this, direction, context, continuation, cancellationToken);
+    /// <summary>The viewport swipe: upstream's <c>session.swipe(action, operation)</c>, through <c>perform(root, swipe)</c>.</summary>
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        _runtime.Actions.SwipeAsync(this, swipe, context, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>perform(rootRef, scrollTo, operation)</c> on the observation root,
@@ -878,6 +872,7 @@ internal sealed partial class MobileSurface
         InstalledApp = null;
         _knownViewport = null;
         _latestScreen = null;
+        _unchangedCapture = null;
         _generation = [];
         ClearLocated();
     }
@@ -1176,6 +1171,7 @@ internal sealed partial class MobileSurface
         projected.KeyboardVisible = KeyboardShowing(raw);
         projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
         _latestScreen = projected;
+        _unchangedCapture = (raw, projected, _runtime.Clock.GetUtcNow());
         if (projected.Viewport is { } read && (_knownViewport is not { } known || SameScreen(read, known)))
         {
             _knownViewport = read;

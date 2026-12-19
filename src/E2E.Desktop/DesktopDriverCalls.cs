@@ -198,7 +198,8 @@ internal static class DesktopDriverCalls
                 ? new EngineException(
                     "ACTION_MAY_HAVE_COMMITTED",
                     $"{options.Label} timed out before the driver answered; its input may have reached the app",
-                    retryable: false
+                    retryable: false,
+                    new EngineException("OPERATION_TIMEOUT", $"{options.Label} timed out", retryable: false)
                 )
                 : new EngineException("OPERATION_TIMEOUT", $"{options.Label} timed out", retryable: false);
         }

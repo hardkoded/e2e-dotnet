@@ -858,8 +858,8 @@ public sealed class E2ESession : IAsyncDisposable
                     DismissKeyboard = target.Verbs.Contains("dismissKeyboard")
                         ? (operation, token) => TargetLocatorCalls.DismissKeyboardAsync(target, operation, token)
                         : null,
-                    Swipe = (direction, momentum, continuation, token) =>
-                        TargetLocatorCalls.SwipeAsync(target, direction, momentum, token, screenId, continuation),
+                    Swipe = (swipe, operation, token) =>
+                        TargetLocatorCalls.SwipeAsync(target, swipe, operation, token, screenId),
                     Windows = target.Windows,
                     ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,

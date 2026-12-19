@@ -24,7 +24,14 @@ internal enum Turning
 /// <param name="Swipes">How many swipes the scroll made.</param>
 /// <param name="Error">The code the scroll failed with, if it did.</param>
 /// <param name="Found">What the list read when the scroll ended.</param>
-internal sealed record Paged(IReadOnlyList<int> CapturesPerPage, int Swipes, string? Error, string? Found);
+/// <param name="Gestures">The distance and duration of each swipe sent while paging.</param>
+internal sealed record Paged(
+    IReadOnlyList<int> CapturesPerPage,
+    int Swipes,
+    string? Error,
+    string? Found,
+    IReadOnlyList<(double Distance, double DurationMs)> Gestures
+);
 
 /// <summary>
 /// A scroll scoped to the list by <paramref name="Within"/>, as the model names it, beside a heading that already reads
@@ -84,6 +91,7 @@ internal static class ScrollPagesKit
         var observations = 0;
         var page = 0;
         var atSwipe = new List<int>();
+        var gestures = new List<(double Distance, double DurationMs)>();
         // The observation that finds the rows drawn: the one after the first look at the thin page.
         var drawnAt = -1;
         var drawnPage = 0;
@@ -183,9 +191,18 @@ internal static class ScrollPagesKit
                     }
                 }
             };
+            Action<LocatorAction.Swipe> onSwipe = swipe =>
+            {
+                lock (gate)
+                {
+                    gestures.Add((swipe.Distance, swipe.Duration.TotalMilliseconds));
+                }
+            };
             // A swipe on the list reaches the list, and one on the viewport the document.
             document.OnScroll = onScroll;
+            document.OnSwipe = onSwipe;
             list.OnScroll = onScroll;
+            list.OnSwipe = onSwipe;
         });
         var engine = new ObservedDocumentEngine(
             world,
@@ -255,7 +272,7 @@ internal static class ScrollPagesKit
         session.Complete();
         lock (gate)
         {
-            return new Paged(capturesPerPage, atSwipe.Count, error, found);
+            return new Paged(capturesPerPage, atSwipe.Count, error, found, gestures);
         }
     }
 }

@@ -393,7 +393,7 @@ internal sealed class SessionCatalog
                     screen,
                     "scroll",
                     "scroll",
-                    "Scroll the viewport, or one scrollable node when a target is given, by a screen or a few.",
+                    "Scroll the target node by half its size, or scroll the screen by half when a target is omitted.",
                     Schema(OptionalTarget, ("direction", Direction, true), ("times", TimesProperty, false))
                 )
             );

@@ -200,6 +200,21 @@ Runs when this element is scrolled with [LocatorAction.Swipe](/api/E2E.Engine/Lo
 
 **Value:** [Action&lt;ScrollDirection&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_DocumentElement_OnSwipe_"></a>
+<a id="E2E_Engine_DocumentElement_OnSwipe"></a>
+
+### OnSwipe
+
+
+```csharp
+public Action<LocatorAction.Swipe>? OnSwipe { get; set; }
+```
+
+
+Runs when this element is scrolled with the action's distance and duration, beside [OnScroll](#E2E_Engine_DocumentElement_OnScroll). .NET-only: reads the gesture.
+
+**Value:** [Action&lt;LocatorAction.Swipe&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
 <a id="E2E_Engine_DocumentElement_OnTap_"></a>
 <a id="E2E_Engine_DocumentElement_OnTap"></a>
 

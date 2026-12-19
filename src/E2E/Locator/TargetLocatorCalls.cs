@@ -119,12 +119,19 @@ internal static class TargetLocatorCalls
     /// <summary>Upstream's <c>session.swipe</c>.</summary>
     internal static Task SwipeAsync(
         ITargetSession target,
-        ScrollDirection direction,
-        Momentum? momentum,
+        LocatorAction.Swipe swipe,
         CancellationToken token,
-        string? screen = null,
-        bool continuation = false
-    ) => target.SwipeAsync(direction, momentum, Operation(token, screen: screen), continuation);
+        string? screen = null
+    ) => target.SwipeAsync(swipe, Operation(token, screen: screen));
+
+    /// <summary>Upstream's <c>session.swipe(action, operation)</c>: the swipe under <paramref name="operation"/> and cancelled by <paramref name="token"/>.</summary>
+    internal static Task SwipeAsync(
+        ITargetSession target,
+        LocatorAction.Swipe swipe,
+        OperationContext operation,
+        CancellationToken token,
+        string? screen = null
+    ) => target.SwipeAsync(swipe, Signalled(screen is null ? operation : operation with { Screen = screen }, token));
 
     /// <summary>Upstream's <c>session.keyboard.type</c>.</summary>
     internal static Task TypeTextAsync(

@@ -748,45 +748,21 @@ public interface IEngineSession : IAsyncDisposable
     ) => LocateAsync(expression, timeout, cancellationToken);
 
     /// <summary>
-    /// Scrolls the viewport about three quarters of a screen. Engines that declare
-    /// <see cref="EngineCapabilities.Scroll"/> implement it.
+    /// Scrolls the viewport, or the scroll container under it: upstream's <c>session.swipe(action, operation)</c>, whose action is the
+    /// distance and duration of the gesture. Engines that declare <see cref="EngineCapabilities.Scroll"/> implement it.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) => Unsupported("scroll");
+    Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) => Unsupported("scroll");
 
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, CancellationToken)"/> with the stride of the gesture: upstream's <c>swipe(direction,
-    /// momentum)</c>. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
-    /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
+    /// <see cref="SwipeAsync(LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
     /// through <c>perform(root, swipe, operation)</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
-    Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/> with upstream's <c>continuation</c> hint
-    /// (<see cref="LocatorAction.Swipe.Continuation"/>): a further swipe of the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh check
-    /// of the target. An engine can use it to shorten the wait between swipes. The default drops the hint, as an engine that does not pace its swipes does.
-    /// </summary>
-    Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, context, cancellationToken);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        SwipeAsync(swipe, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream performs it on the observation root (<c>perform(rootRef, scrollTo, operation)</c>),
-    /// which this interface has no node for, as for <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>. An engine
+    /// which this interface has no node for, as for <see cref="SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)"/>. An engine
     /// that lists <c>scrollTo</c> in <see cref="ActionKinds"/> overrides it. The default refuses it, as an engine that does not declare the action does.
     /// </summary>
     Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>

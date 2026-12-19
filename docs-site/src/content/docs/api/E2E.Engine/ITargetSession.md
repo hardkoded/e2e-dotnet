@@ -448,49 +448,25 @@ skipped, so a hung handler cannot delay it), then rethrows the first failure the
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_ITargetSession_SwipeAsync_"></a>
-<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_E2E_Engine_OperationContext_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext)
+### SwipeAsync(Swipe, OperationContext)
 
 
 ```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation)
+Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation)
 ```
 
 
-Performs a viewport swipe: `perform(root, swipe)`, observing first when no observation has named the root yet.
+Performs a viewport swipe: `perform(root, swipe)`, observing first when no observation has named the root yet. Upstream's
+`swipe(action: SwipeAction, operation)`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Boolean_"></a>
-
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext, bool)
-
-
-```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation)
-```
-
-
-`SwipeAsync` with upstream's `continuation` hint: a further swipe of the same
-`Screen.ScrollUntilVisibleAsync` search, which an engine may pace more tightly ([Continuation](/api/E2E.Engine/LocatorAction.Swipe/#E2E_Engine_LocatorAction_Swipe_Continuation)).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
-| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `continuation` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

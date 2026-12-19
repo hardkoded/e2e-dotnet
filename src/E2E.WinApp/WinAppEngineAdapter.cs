@@ -29,7 +29,7 @@ public interface IWindowActions
 
     Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken, TimeSpan? timeout = null);
 
-    Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(WindowSession session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
 
     Task<EngineScreenshot> ScreenshotAsync(WindowSession session, CancellationToken cancellationToken);
 }
