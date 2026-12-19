@@ -234,6 +234,15 @@ public sealed partial class TheAppLogFileTests : IDisposable
     }
 
     [Fact]
+    public async Task Writes_half_of_a_surrogate_pair_as_the_replacement_character_not_as_a_failure()
+    {
+        var record = Assert.Single(
+            await WriteAsync("default", [new LoggedLine(new LogEntry(At, AppLogLevel.Info, "a\ud800b \ud83d\ude00"))])
+        );
+        Assert.Equal("a\uFFFDb \ud83d\ude00", Assert.Single(Read(record.Path!)).GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task Writes_and_registers_nothing_for_no_lines()
     {
         Assert.Empty(await WriteAsync("default", []));

@@ -238,11 +238,11 @@ internal static partial class ArtifactPaths
                     json.WriteString("kind", "log");
                     json.WriteString("at", At(entry.At));
                     json.WriteString("level", entry.Level.ToString().ToLowerInvariant());
-                    json.WriteString("text", entry.Text);
+                    json.WriteString("text", WellFormed(entry.Text));
                     if (entry.Location is { } location)
                     {
                         json.WriteStartObject("location");
-                        json.WriteString("url", location.Url);
+                        json.WriteString("url", WellFormed(location.Url));
                         if (location.Line is { } row)
                         {
                             json.WriteNumber("line", row);
@@ -260,9 +260,9 @@ internal static partial class ArtifactPaths
                 case ErroredLine { Error: var error }:
                     json.WriteString("kind", "error");
                     json.WriteString("at", At(error.At));
-                    json.WriteString("name", error.Name);
-                    json.WriteString("message", error.Message);
-                    json.WriteString("stack", error.Stack);
+                    json.WriteString("name", WellFormed(error.Name));
+                    json.WriteString("message", WellFormed(error.Message));
+                    json.WriteString("stack", WellFormed(error.Stack));
                     break;
                 default:
                     throw new ArgumentException("Not an app log line.", nameof(line));
@@ -273,6 +273,36 @@ internal static partial class ArtifactPaths
 
         buffer.WriteByte((byte)'\n');
         return buffer.ToArray();
+    }
+
+    // App text can hold a half of a surrogate pair, which JSON written as UTF-8 cannot carry: it becomes U+FFFD, as a UTF-8 encoder writes it.
+    private static string WellFormed(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            var current = text[index];
+            if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(current))
+            {
+                return string.Concat(
+                    text.Select(
+                        (each, at) =>
+                            char.IsSurrogate(each)
+                            && !(
+                                char.IsHighSurrogate(each) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
+                                || char.IsLowSurrogate(each) && at > 0 && char.IsHighSurrogate(text[at - 1])
+                            )
+                                ? '\uFFFD'
+                                : each
+                    )
+                );
+            }
+        }
+
+        return text;
     }
 
     private static string At(DateTimeOffset at) =>
