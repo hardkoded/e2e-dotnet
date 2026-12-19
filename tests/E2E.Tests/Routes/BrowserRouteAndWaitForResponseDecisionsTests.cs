@@ -20,6 +20,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(200, upstream.Status);
+                Assert.Equal((true, "OK"), (upstream.Ok, upstream.StatusText));
                 Assert.Equal(routes.Site.Origin + "/echo", upstream.Url);
                 Assert.Contains("application/json", upstream.Headers["content-type"], StringComparison.Ordinal);
                 var echo = (await upstream.JsonAsync<Echo>())!;
@@ -85,6 +86,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(302, upstream.Status);
+                Assert.Equal((false, "Found"), (upstream.Ok, upstream.StatusText));
                 Assert.Equal("/echo", upstream.Headers["location"]);
                 await route.FulfillAsync(new RouteFulfillResponse { Body = "inspected redirect" });
             });

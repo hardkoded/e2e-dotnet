@@ -46,6 +46,21 @@ Response headers, with lower-cased names.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_WebResponse_Ok_"></a>
+<a id="E2E_WebResponse_Ok"></a>
+
+### Ok
+
+
+```csharp
+public bool Ok { get; }
+```
+
+
+Whether the status is 2xx (200 to 299).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_WebResponse_Status_"></a>
 <a id="E2E_WebResponse_Status"></a>
 
@@ -60,6 +75,21 @@ public int Status { get; }
 HTTP status.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_WebResponse_StatusText_"></a>
+<a id="E2E_WebResponse_StatusText"></a>
+
+### StatusText
+
+
+```csharp
+public string StatusText { get; }
+```
+
+
+The status text the server sent, or an empty string if it sent none.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_WebResponse_Url_"></a>
 <a id="E2E_WebResponse_Url"></a>
