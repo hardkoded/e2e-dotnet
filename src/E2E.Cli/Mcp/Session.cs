@@ -434,12 +434,16 @@ internal sealed class SessionHost : IDisposable
     }
 
     private static string DescribeEngine(LiveSession live) =>
-        live.Engine is { } engine
-            ? engine.Platform + " " + engine.Version
-            : live.Handle!.Platform + " " + live.Handle.Version;
+        live.Engine is { } engine ? engine.Platform + " " + engine.Version
+        : live.Definition is { } definition ? definition.Platform + " " + definition.Version
+        : live.Handle!.Platform + " " + live.Handle.Version;
 
-    private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle) =>
-        engine?.Capabilities ?? handle!.CapabilitiesOfMembers();
+    // A v2 engine declares what it can do on the handle its session opened, so the open session is read for it.
+    private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle, E2ESession? session) =>
+        engine?.Capabilities
+        ?? handle?.CapabilitiesOfMembers()
+        ?? session?.TargetHandle.CapabilitiesOfMembers()
+        ?? EngineCapabilities.None;
 
     private static ConfigurationException NoNavigate(TargetConfig target) =>
         new(
@@ -530,8 +534,17 @@ internal sealed class SessionHost : IDisposable
             abort.Token.ThrowIfCancellationRequested();
             IEngine? engine = null;
             // A target that holds an engine handle is driven as it is, as upstream drives every engine: no IEngine stands in for it.
-            var handle = source.Engine is null ? target.EngineHandle : null;
-            if (handle is not null)
+            // An engine of contract v2 the target declares is driven as it is too, with no handle in between.
+            var definition =
+                source.Engine is null && target.Engine is { } declaredEngine
+                    ? EngineDefinitions.Of(declaredEngine)
+                    : null;
+            var handle = source.Engine is null && definition is null ? target.EngineHandle : null;
+            if (definition is not null)
+            {
+                TargetApps.CheckTargetApp(target, definition);
+            }
+            else if (handle is not null)
             {
                 TargetApps.CheckTargetApp(target, handle);
             }
@@ -571,19 +584,26 @@ internal sealed class SessionHost : IDisposable
                 elapsed = started.Elapsed;
                 if (
                     ran.Session is { } ranSession
-                    && (ran.Engine is not null || ran.Handle is not null || handle is not null)
+                    && (
+                        ran.Engine is not null
+                        || ran.Handle is not null
+                        || ran.Definition is not null
+                        || handle is not null
+                        || definition is not null
+                    )
                 )
                 {
                     engine = ran.Engine;
                     // The session the test handed over runs the handle its fixture built, in place of the target's own when it has one.
                     handle = ran.Handle ?? handle;
+                    definition = ran.Definition ?? definition;
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
                     attempt = new StandaloneAttempt(ranSession, async () =>
                         await CloseRanAsync(ranSession, liveRun, unload).ConfigureAwait(false)
                     );
-                    if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                    if (CapabilitiesOf(engine, handle, ranSession).HasFlag(EngineCapabilities.PinnedApp))
                     {
                         _sessions.ClaimEngine(id, target.Name);
                     }
@@ -605,6 +625,7 @@ internal sealed class SessionHost : IDisposable
                 // A handle factory stands in for CreateEngine: it is asked where the engine would be built, never for a hosted provider's engine.
                 if (
                     handle is null
+                    && definition is null
                     && (
                         source.Engine is not { } namedEngine
                         || (
@@ -640,7 +661,7 @@ internal sealed class SessionHost : IDisposable
                 }
 
                 engine =
-                    handle is not null ? null
+                    handle is not null || definition is not null ? null
                     : source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
                         ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
@@ -650,7 +671,8 @@ internal sealed class SessionHost : IDisposable
                     : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
                         ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);
-                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                // A v2 engine's capabilities are known once its session is open, where the claim is made below.
+                if (definition is null && CapabilitiesOf(engine, handle, null).HasFlag(EngineCapabilities.PinnedApp))
                 {
                     _sessions.ClaimEngine(id, target.Name);
                 }
@@ -671,6 +693,7 @@ internal sealed class SessionHost : IDisposable
                         {
                             Engine = engine,
                             EngineHandle = handle,
+                            Definition = definition,
                             Services = TargetServiceValues.Of(
                                 RunApps.ServicesOf(config),
                                 config.ServiceEntries,
@@ -713,6 +736,14 @@ internal sealed class SessionHost : IDisposable
             }
 
             var session = attempt.Session;
+            if (
+                definition is not null
+                && ran is null
+                && CapabilitiesOf(null, null, session).HasFlag(EngineCapabilities.PinnedApp)
+            )
+            {
+                _sessions.ClaimEngine(id, target.Name);
+            }
 
             // Every configured secret is a step secret: type_secret can fill it, and every output shows its name.
             session.Remember(secrets);
@@ -722,7 +753,7 @@ internal sealed class SessionHost : IDisposable
             var openedApp = false;
             if (ran is null && string.IsNullOrEmpty(target.App.Url) && options.Path is not null)
             {
-                if (CapabilitiesOf(engine, handle).HasFlag(EngineCapabilities.PinnedApp))
+                if (CapabilitiesOf(engine, handle, session).HasFlag(EngineCapabilities.PinnedApp))
                 {
                     throw NoNavigate(target);
                 }
@@ -739,7 +770,18 @@ internal sealed class SessionHost : IDisposable
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
-            var live = new LiveSession(id, target.Name, origin, headed, engine, handle, attempt, abort, apps!)
+            var live = new LiveSession(
+                id,
+                target.Name,
+                origin,
+                headed,
+                engine,
+                handle,
+                definition,
+                attempt,
+                abort,
+                apps!
+            )
             {
                 TestFailure = ran?.Failure,
                 Opened = opened,
@@ -1518,6 +1560,7 @@ internal sealed class SessionHost : IDisposable
         bool headed,
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         StandaloneAttempt attempt,
         CancellationTokenSource abort,
         IAppProcesses apps
@@ -1537,7 +1580,10 @@ internal sealed class SessionHost : IDisposable
         /// <summary>The engine handle the session drives; null for an in-tree engine.</summary>
         public EngineHandle? Handle { get; } = handle;
 
-        public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle);
+        /// <summary>The v2 engine the session drives; null for an in-tree engine or an <see cref="EngineHandle"/>.</summary>
+        public Engine<object>? Definition { get; } = definition;
+
+        public EngineCapabilities Capabilities => CapabilitiesOf(Engine, Handle, Attempt.Session);
 
         public StandaloneAttempt Attempt { get; } = attempt;
 

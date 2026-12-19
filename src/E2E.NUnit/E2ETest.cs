@@ -297,7 +297,8 @@ public abstract partial class E2ETest : E2EFixture
             }
             catch (OperationCanceledException)
             {
-                // The run was cancelled: the test's own result stands.
+                // The run was cancelled: the test's own result stands, so what the setup left is kept as it is.
+                late ??= null;
             }
 #pragma warning disable CA1031 // Reported below, after the session is released.
             catch (Exception ex)
@@ -319,13 +320,14 @@ public abstract partial class E2ETest : E2EFixture
         // A host that asked for this test (e2e mcp's open_session {test}) keeps the session open: it completes and disposes it at close.
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
         if (
-            (EngineInUse is not null || EngineHandleInUse is not null)
+            (EngineInUse is not null || EngineHandleInUse is not null || EngineDefinitionInUse is not null)
             && SessionHandover.TryOffer(
                 current.Test.FullName,
                 session,
                 EngineInUse,
                 EngineHandleInUse,
-                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken)
+                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
+                EngineDefinitionInUse
             )
         )
         {

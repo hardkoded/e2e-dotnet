@@ -60,6 +60,9 @@ public static class ElectronEngine
                 // Chromium paints the whole page past the viewport, and the masks with it.
                 PerformAt = surface.PerformAtAsync,
                 PointerActions = EngineActionKinds.Pointer,
+                // Each window's console calls and uncaught errors, and the main process's console.
+                Logs = true,
+                Errors = true,
                 Keyboard = new EngineKeyboardSpec
                 {
                     Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),

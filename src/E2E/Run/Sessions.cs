@@ -53,6 +53,18 @@ internal static class Sessions
         return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
     }
 
+    /// <summary><see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/> for a v2 engine.</summary>
+    public static SessionIdentity TargetIdentity(
+        string targetName,
+        string platform,
+        IEngineDefinition engine,
+        ResolvedApp app
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
+    }
+
     /// <summary>
     /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string
     /// (<c>storageIdentity</c> of upstream's <c>run/storage-blob.ts</c>). A target's name is left out, so another

@@ -297,6 +297,7 @@ The engine adds `--no-sandbox` on Linux automatically. Leave Chromium's frame ra
 | CSS selectors | `Locator()` on a screen's `ElectronScreenMembers` searches the window document and its shadow roots one root at a time, and never enters frames. A closed root is searched when a script attaches it; a declarative one (`shadowrootmode="closed"`) is not, and one attached while the app starts can be missed |
 | Large windows | A locator fails in a window with more than 50,000 elements |
 | Crashed renderers | A crashed window fails reads until you reload it with `ElectronContext.EvaluateAsync()` or restart the app |
+| Console and errors | [`App.Logs`](/reference/context/#app-logs-and-errors) captures console messages from every window and from the main process, with main-process lines prefixed with `[main] `. `App.Errors` captures uncaught errors and renderer crashes from every window |
 
 [Behavior on Electron](/reference/electron/#behavior-on-electron) has the full list.
 
@@ -318,7 +319,6 @@ The app runs in an isolated environment, password fields are never read and are 
 - Content inside an `iframe` or `webview` (a `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it)
 - Routes and cookies (use `session.defaultSession` in `ElectronContext.EvaluateAsync()` instead)
 - Session save and restore
-- Reading the app's console from a test
 
 ### Not in the port
 

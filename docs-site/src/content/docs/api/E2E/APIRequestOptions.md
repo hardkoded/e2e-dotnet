@@ -55,14 +55,15 @@ The content is read when the call is made, so later changes to it change nothing
 
 
 ```csharp
-public IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? Headers { get; init; }
+public IEnumerable<KeyValuePair<string, RequestHeaderValue>>? Headers { get; init; }
 ```
 
 
 Request headers as entries: a dictionary or a list of pairs. Names are case-insensitive; repeated names are joined in order as Fetch
-joins them, with `, `, or `; ` for `cookie`. Omit a key to leave it out. Values become strings.
+joins them, with `, `, or `; ` for `cookie`. Omit a key to leave it out. Non-string values become strings at runtime,
+including null and the default value (`undefined`); a header value is not nullable.
 
-**Value:** [IEnumerable&lt;KeyValuePair&lt;string, RequestHeaderValue?&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1)
+**Value:** [IEnumerable&lt;KeyValuePair&lt;string, RequestHeaderValue&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ienumerable-1)
 
 <a id="E2E_APIRequestOptions_Json_"></a>
 <a id="E2E_APIRequestOptions_Json"></a>

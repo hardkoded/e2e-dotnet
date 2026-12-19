@@ -381,6 +381,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         {
             var changedFrom = _pending;
             _pending = null;
+            var targetTab = changedFrom?.TargetTab;
             observation = await AgentObservation
                 .SettleAsync(
                     capture => SeeAsync(pixels, capture, diagnostic),
@@ -391,6 +392,15 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                         Transitional = AgentObservation.IsTransitional,
                         StableWait = mode == SettleMode.HeldStill ? SettlePolicy.HeldStill : TimeSpan.Zero,
                         SettledWhen = mode == SettleMode.HeldStill ? settledWhen : null,
+                        ConfirmsChange = targetTab is { } expectedTab
+                            ? (previous, current) =>
+                                AgentObservation.TabsOf(previous) is { } previousTabs
+                                && AgentObservation.TabsOf(current) is { } currentTabs
+                                && previousTabs.Active == expectedTab.Active
+                                && previousTabs.Count == expectedTab.Count
+                                && currentTabs.Active == expectedTab.Active
+                                && currentTabs.Count == expectedTab.Count
+                            : null,
                     },
                     time,
                     token
@@ -712,13 +722,23 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// Arms the change wait the committed action's settle policy asks for, against the newest observation's shape, so
     /// the next settled look reads the screen after the effect rather than before. An action whose effect the tree
     /// cannot show, or shows at once (<c>ChangeWaitAfter</c>), arms nothing. The newest observation is the one the action was resolved against.
+    /// Only an isolated replayed switch between known tabs can be confirmed by tab metadata alone: a prior action such as a tap
+    /// that opened a popup may still be updating the page we return to.
     /// </summary>
     public void ArmAfter(RecordedAction action, SemanticNode? node = null, bool replaying = false)
     {
         MarkActing();
         if (_latestLook is not null && SettlePolicy.ChangeWaitAfter(action, node, replaying) is { } wait)
         {
-            _pending = new PendingChange(AgentObservation.Shape(_latestLook), time.GetUtcNow() + wait);
+            var targetTab = replaying && action.Kind == "switchTab" ? action.Tab + 1 : null;
+            var tabs = AgentObservation.TabsOf(_latestLook);
+            _pending = new PendingChange(
+                AgentObservation.Shape(_latestLook),
+                time.GetUtcNow() + wait,
+                _pending is null && tabs is not null && targetTab is { } target && target != tabs.Active
+                    ? new ExecutorTabs(tabs.Count, target)
+                    : null
+            );
         }
     }
 

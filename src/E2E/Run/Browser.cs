@@ -1214,7 +1214,7 @@ public sealed record RouteMatcher
 }
 
 /// <summary>
-/// An HTTP response: what <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> and a route's <c>FetchAsync</c> return.
+/// An HTTP response: what the <c>request</c> fixture, <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>, and a route's <c>FetchAsync</c> return.
 /// A body reader fails with <c>ACTION_FAILED</c> if the body cannot be read. <c>WaitForResponseAsync</c> can return before the body
 /// finishes, so its readers may wait for it.
 /// </summary>
@@ -1225,6 +1225,7 @@ public class WebResponse
     private readonly Task<byte[]>? _bytes;
     private readonly TimeSpan _actionTimeout;
     private readonly Func<CancellationToken> _token;
+    private readonly string? _jsonLabel;
 
     internal WebResponse(BrowserResponse response, TimeSpan actionTimeout, Func<CancellationToken> token)
     {
@@ -1239,16 +1240,42 @@ public class WebResponse
         _token = token;
     }
 
+    /// <summary>
+    /// The response the <c>request</c> fixture buffered inside its step (upstream's <c>webResponse</c> of <c>run/request.ts</c>). The body is
+    /// already read, so its readers never wait, and <see cref="JsonAsync{T}"/> names the call instead of quoting the body.
+    /// </summary>
+    internal WebResponse(
+        string url,
+        int status,
+        string statusText,
+        IReadOnlyDictionary<string, string> headers,
+        byte[] body,
+        string label
+    )
+    {
+        Url = url;
+        Status = status;
+        StatusText = statusText;
+        Headers = headers;
+        _body = Task.FromResult(System.Text.Encoding.UTF8.GetString(body));
+        _bytes = Task.FromResult(body);
+        _actionTimeout = Time.Unbounded;
+        _token = () => CancellationToken.None;
+        _jsonLabel = label;
+    }
+
     /// <summary>Response URL.</summary>
     public string Url { get; }
 
     /// <summary>HTTP status.</summary>
     public int Status { get; }
 
-    /// <summary>Whether the status is 2xx (200 to 299).</summary>
-    public bool Ok => Status is >= 200 and <= 299;
+    /// <summary>
+    /// Whether <see cref="Status"/> is 2xx, 200 to 299: the statuses <c>toBeOK</c> passes on, from the <c>request</c> fixture or the web engine.
+    /// </summary>
+    public bool Ok => HttpStatus.IsOkStatus(Status);
 
-    /// <summary>The status text the server sent, or an empty string if it sent none.</summary>
+    /// <summary>The status text the server sent, such as <c>Not Found</c>; empty when it sent none, as over HTTP/2.</summary>
     public string StatusText { get; }
 
     /// <summary>Response headers, with lower-cased names.</summary>
@@ -1302,8 +1329,20 @@ public class WebResponse
     /// Parses the body as JSON. Throws <see cref="JsonException"/> (upstream's <c>SyntaxError</c>) if the body is not valid JSON, or
     /// fails with <c>ACTION_FAILED</c> if the body cannot be read, as <see cref="TextAsync"/> does.
     /// </summary>
-    public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default) =>
-        JsonSerializer.Deserialize<T>(await TextAsync(cancellationToken).ConfigureAwait(false), JsonDefaults.Options);
+    public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default)
+    {
+        var text = await TextAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(text, JsonDefaults.Options);
+        }
+        catch (JsonException) when (_jsonLabel is not null)
+        {
+            // V8's own error quotes the start of the text, which can be part of a secret the ledger only redacts whole, so the error
+            // names the call and quotes nothing (upstream's parseBody).
+            throw new JsonException($"the response body of {_jsonLabel} is not valid JSON");
+        }
+    }
 }
 
 /// <summary>What <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> returns and its predicate reads: a <see cref="WebResponse"/> and the request it answers.</summary>

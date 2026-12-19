@@ -49,6 +49,9 @@ public sealed class ElectronTests
         Assert.Null(engine.Screens?.Open);
         Assert.NotNull(engine.Members?.Screen);
         Assert.Null(engine.Members?.Context);
+        // The windows' console and uncaught errors reach `app.logs`, `app.errors`, and each window screen's.
+        Assert.True(engine.Logs);
+        Assert.True(engine.Errors);
     }
 
     [Fact]

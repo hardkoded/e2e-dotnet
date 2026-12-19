@@ -16,10 +16,7 @@ internal sealed record StandaloneHostOptions
     /// <summary>The target's engine when it is an engine handle (upstream's <c>target.engine</c>).</summary>
     public EngineHandle? EngineHandle { get; init; }
 
-    /// <summary>
-    /// The target's engine when it is a v2 <c>Engine&lt;TWorkerData&gt;</c> (contract v2), started and opened as it is, with no bridge; set this,
-    /// <see cref="Engine"/> or <see cref="EngineHandle"/>. Upstream's <c>target.engine</c> when it is a v2 engine. .NET-only name.
-    /// </summary>
+    /// <summary>The target's engine when it is an <see cref="Engine{TWorkerData}"/> (contract v2, <see cref="EngineDefinitions.Of"/>): prepared and started as it is.</summary>
     public Engine<object>? Definition { get; init; }
 
     /// <summary>
@@ -255,6 +252,9 @@ internal sealed class StandaloneHost
     /// <summary>The engine's worker this host opens its attempts on, for a host that borrows it (<see cref="StandaloneHostOptions.Borrows"/>); null for an engine with no handle.</summary>
     internal EngineSessions? Worker => _workerSessions;
 
+    /// <summary>This host's entry of what its v2 engine's <c>Prepare</c> returned, handed to the sessions it opens (upstream's <c>EngineStartOptions.worker</c>); null when there is none.</summary>
+    internal object? WorkerData { get; private set; }
+
     /// <summary>
     /// Opens the attempt, one at a time. The slot is taken before any engine work runs. A launch that fails has ended what it opened, and the
     /// host stays usable for the next attempt, unless an attempt's cleanup failed: what it left may be unclean, so the host refuses another.
@@ -354,7 +354,7 @@ internal sealed class StandaloneHost
         if (
             _options.Engine is IPreparableEngine or IDisposableEngine
             || _options.EngineHandle is { Prepare: not null } or { Finish: not null } or { Dispose: not null }
-            || _options.Definition is { Prepare: not null } or { Start: not null }
+            || _options.Definition is not null
         )
         {
             AppDomain.CurrentDomain.ProcessExit += _exit;
@@ -388,22 +388,23 @@ internal sealed class StandaloneHost
             _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
 
-        if (_options.Definition is { } starting)
+        if (_options.Definition is { } started)
         {
+            WorkerData = prepared?.Workers?[0];
             await _engines
                 .StartWorkerOnceAsync(
-                    starting,
+                    started,
                     _options.TargetName,
                     scope,
                     _workerEnv ?? _env,
                     _options.App,
+                    WorkerData,
                     _options.LaunchTimeout,
                     _options.CleanupTimeout,
-                    _signal,
-                    prepared?.Workers is { Count: > 0 } entries ? entries[0] : null
+                    _signal
                 )
                 .ConfigureAwait(false);
-            _workerSessions = _engines.Worker(starting);
+            _workerSessions = _engines.Worker(started);
         }
         else if (_options.EngineHandle is { } initialized)
         {

@@ -148,7 +148,8 @@ Assert.That(await popup.Errors.SnapshotAsync(), Is.Empty);
 - Keeps recorded entries after the tab or window closes.
 - Includes entries from the tab's iframes and dedicated workers. A service worker runs outside any single tab, so its console messages appear only in `App.Logs`.
 - Each call records a `screen.logs.snapshot` or `screen.errors.snapshot` step.
-- Throws `UNSUPPORTED_CAPABILITY` on engines that do not declare `EngineCapabilities.Logs` or `Errors`, such as Electron and desktop.
+- On Electron, main-process console output appears in `App.Logs` only. Workers and frames from another site do not report logs or errors.
+- Throws `UNSUPPORTED_CAPABILITY` on engines that do not declare `EngineCapabilities.Logs` or `Errors`, such as desktop.
 
 ### Screen.Keyboard
 
@@ -212,7 +213,7 @@ Assert.That(warnings, Is.Empty);
 - Each attempt, retry, and [`CreateAsync`](#createasync) context starts with an empty stream.
 - When an attempt that keeps its [trace](/features/debugging/#traces) ends, e2e writes what `Logs` and `Errors` kept to [a file per context](/reference/config/#app-log-files).
 - An uncaught error does not fail a test on its own. Assert that `App.Errors.SnapshotAsync()` is empty to fail on one.
-- An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web engine declares both; see [Console logs and errors](/reference/web/#console-logs-and-errors).
+- An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web and Electron engines declare both; see [Console logs and errors](/reference/web/#console-logs-and-errors) and, on Electron, [Console logs and errors](/reference/electron/#console-logs-and-errors).
 
 ## Not in the port yet
 

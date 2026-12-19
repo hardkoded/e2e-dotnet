@@ -179,7 +179,8 @@ internal sealed class Harness
         string targetName = "ios",
         Action<string>? log = null,
         IReadOnlyDictionary<string, string?>? env = null,
-        string? hostId = null
+        string? hostId = null,
+        IEnumerable<string>? reservedResources = null
     ) =>
         new()
         {
@@ -188,6 +189,7 @@ internal sealed class Harness
             HostId = hostId,
             ProjectRoot = Root,
             Slots = slots,
+            ReservedDevices = reservedResources is null ? null : Engine.Pool.Reservations(reservedResources),
             Env = env ?? new Dictionary<string, string?>(),
             App = App,
             Log = log ?? (_ => { }),

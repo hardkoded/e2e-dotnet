@@ -37,6 +37,10 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `UserAgent`, `Local
 
 ### The web context
 
+#### Web responses
+
+`WebContext.WaitForResponseAsync` and a route's `Route.FetchAsync()` return a `WebResponse` (`PageResponse` adds `Request`). `WebResponse.Ok` is `true` for a 2xx status, from 200 to 299 (the rule `Expect.That(response).ToBeOK()` holds to, not Playwright's `Ok()`, which also passes status 0); `WebResponse.StatusText` is the text the server sent with the status, empty over HTTP/2. The `request` fixture returns the same type.
+
 #### `Name`, `Version`
 
 `WebContext.Metadata.Browser` is the browser the test runs in (`BrowserName.Chromium`, `Firefox`, or `Webkit`) and `WebContext.Metadata.Version` the version it reports. Skip a test on one browser from its body:

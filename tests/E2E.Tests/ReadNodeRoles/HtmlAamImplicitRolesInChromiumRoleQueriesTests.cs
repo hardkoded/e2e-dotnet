@@ -1,0 +1,104 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace E2E.Tests.ReadNodeRoles;
+
+/// <summary>
+/// Upstream's <c>describe('HTML-AAM implicit roles in Chromium role queries')</c> (<c>packages/web/tests/integration/read-node-roles.test.ts</c>)
+/// holds the two <c>it</c>s e2e-inc/e2e#3272 adds. The describe's other <c>it</c>s come from e2e-inc/e2e#3184, the direct-CDP Chromium
+/// role-query reader the port replaces with Playwright's role selector (COMPATIBILITY.md, "Not ported"), and are not ported: one of them
+/// expects Playwright's <c>&lt;s&gt;</c> role to differ and another exercises the direct-CDP 50,000 candidate limit.
+/// </summary>
+[Collection(BrowserCollection.Name)]
+public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
+{
+    [Fact]
+    public async Task Checks_mixed_state_by_effective_role_on_role_overridden_inputs_and_indeterminate_radios()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <input id="btn-mixed" type="checkbox" role="button" aria-pressed="mixed" data-testid="btn-mixed">
+                <input id="btn-pressed" type="checkbox" role="button" aria-pressed="true" data-testid="btn-pressed">
+                <input id="ind-radio" type="radio" checked data-testid="ind-radio">
+                <script>
+                  document.getElementById('btn-pressed').indeterminate = true;
+                  document.getElementById('ind-radio').indeterminate = true;
+                </script>
+                """
+            )
+        );
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var pressedTrue = await TestIdsAsync(
+                session.Screen.GetByRole("button", new RoleOptions { Pressed = true })
+            );
+            var pressedFalse = await TestIdsAsync(
+                session.Screen.GetByRole("button", new RoleOptions { Pressed = false })
+            );
+            var radioTrue = await TestIdsAsync(session.Screen.GetByRole("radio", new RoleOptions { Checked = true }));
+            var radioFalse = await TestIdsAsync(session.Screen.GetByRole("radio", new RoleOptions { Checked = false }));
+            Assert.Equal(["btn-pressed"], pressedTrue);
+            Assert.Equal([], pressedFalse);
+            Assert.Equal([], radioTrue);
+            Assert.Equal([], radioFalse);
+        });
+    }
+
+    [Fact]
+    public async Task Excludes_name_prohibited_titles_time_term_mark_definition_generic_labels_aria_placeholder_and_editor_placeholders_from_strict_getByRole_names()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <p title="Help" data-testid="para">Plain copy</p>
+                <p role="none" aria-label="Lead" data-testid="role-none">None role</p>
+                <div role="generic" aria-label="G" data-testid="role-generic">Box</div>
+                <time aria-label="AL" data-testid="time-el">2026-12-17</time>
+                <dfn aria-label="T" data-testid="term-el">Term</dfn>
+                <mark aria-label="M" data-testid="mark-el">Mark</mark>
+                <dl><dd aria-label="D" data-testid="def-el">Def</dd></dl>
+                <textarea aria-placeholder="Details" data-testid="ta"></textarea>
+                <div contenteditable="true" role="textbox" aria-placeholder="Hello" data-placeholder="World" data-testid="ed-both"></div>
+                <div contenteditable="true" role="textbox" data-placeholder="OnlyEditor" data-testid="ed-only"></div>
+                """
+            )
+        );
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            async Task<List<string?>> LocateIds(string role, string name) =>
+                await TestIdsAsync(session.Screen.GetByRole(role, name, exact: true));
+            Assert.Equal([], await LocateIds("paragraph", "Help"));
+            Assert.Equal(["para"], await LocateIds("paragraph", ""));
+            Assert.Equal(["role-none"], await LocateIds("none", "Lead"));
+            Assert.Equal([], await LocateIds("generic", "G"));
+            Assert.Equal([], await LocateIds("time", "AL"));
+            Assert.Equal([], await LocateIds("term", "T"));
+            Assert.Equal([], await LocateIds("mark", "M"));
+            Assert.Equal([], await LocateIds("definition", "D"));
+            Assert.Equal([], await LocateIds("textbox", "Details"));
+            Assert.Equal([], await LocateIds("textbox", "Hello"));
+            Assert.Equal([], await LocateIds("textbox", "World"));
+            Assert.Equal([], await LocateIds("textbox", "OnlyEditor"));
+            Assert.Equal(["ta", "ed-both", "ed-only"], await LocateIds("textbox", ""));
+        });
+    }
+
+    private static string Page(string body) => $"<!DOCTYPE html><html><body>{body}</body></html>";
+
+    private static async Task<List<string?>> TestIdsAsync(Locator locator)
+    {
+        var testIds = new List<string?>();
+        foreach (var match in await locator.AllAsync())
+        {
+            testIds.Add(await match.GetAttributeAsync("data-testid"));
+        }
+
+        return testIds;
+    }
+}
