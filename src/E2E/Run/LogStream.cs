@@ -35,7 +35,7 @@ internal sealed class AppLogStore
     // The replays `Subscribe` started and has not finished, for `SettleAsync`.
     private readonly List<Task> _replays = [];
     private ManualResetEventSlim? _replayGate;
-    private bool _ended;
+    private volatile bool _ended;
     private bool _delivering;
     private int _last;
 
@@ -75,6 +75,11 @@ internal sealed class AppLogStore
             };
             lock (_gate)
             {
+                if (_ended)
+                {
+                    return;
+                }
+
                 _last++;
                 Keep(
                     _logs,
@@ -97,6 +102,11 @@ internal sealed class AppLogStore
         );
         lock (_gate)
         {
+            if (_ended)
+            {
+                return;
+            }
+
             _last++;
             Keep(_errors, _uncaught, (_last, error));
         }
@@ -248,10 +258,10 @@ internal sealed class AppLogStore
                 }
 
                 had = kept.Index;
-                // A test may set a provider key after the entry arrived, as before a step.
-                Secrecy.RegisterProviderKeys();
                 try
                 {
+                    // A test may set a provider key after the entry arrived, as before a step.
+                    Secrecy.RegisterProviderKeys();
                     listener(kind.Redact(kept.Value));
                 }
 #pragma warning disable CA1031 // A listener runs inside the engine's notification: what it throws must not stop the entries after it, or the attempt.
@@ -278,9 +288,14 @@ internal sealed class AppLogStore
             }
 
             // Replayed once `Subscribe` has returned, so a listener may dispose what it returned from the start.
-            Task replay = null!;
             var held = _replayGate;
-            replay = Task.Run(() =>
+            var started = new TaskCompletionSource();
+            lock (_gate)
+            {
+                _replays.Add(started.Task);
+            }
+
+            _ = Task.Run(() =>
             {
                 try
                 {
@@ -306,17 +321,12 @@ internal sealed class AppLogStore
                 {
                     lock (_gate)
                     {
-                        _replays.Remove(replay);
+                        _replays.Remove(started.Task);
                     }
+
+                    started.SetResult();
                 }
             });
-            lock (_gate)
-            {
-                if (!replay.IsCompleted)
-                {
-                    _replays.Add(replay);
-                }
-            }
 
             return new Subscription(Unsubscribe);
         }
