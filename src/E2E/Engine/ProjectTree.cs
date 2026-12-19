@@ -9,9 +9,14 @@ internal sealed record FrameChild(SemanticNode Tree, BoundingBox Inset);
 
 /// <summary>
 /// Where the frame a node was located in sits: its element's border box and the content box inside it. Null for a frame with no
-/// box. Upstream's <c>LocatedFrame</c> (<c>dom/project.ts</c>).
+/// box. <paramref name="Ancestors"/> are the frames around it, whose content boxes clip what it shows. Upstream's <c>LocatedFrame</c>
+/// (<c>dom/project.ts</c>).
 /// </summary>
-internal sealed record LocatedFrame(BoundingBox Border, BoundingBox Inset);
+internal sealed record LocatedFrame(
+    BoundingBox Border,
+    BoundingBox Inset,
+    IReadOnlyList<LocatedFrame>? Ancestors = null
+);
 
 /// <summary>
 /// The host side of a read: the flat node list each document's reader answered, built into the contract's tree, with every child
@@ -92,12 +97,31 @@ internal static class ProjectTree
             return node with { Rect = null, Origin = null };
         }
 
-        var (rect, origin) = FramePlacement.PlaceBoxInFrame(
-            node.Rect,
-            node.Origin,
-            ContentBox(frame.Border, frame.Inset)
-        );
+        var box = ContentBox(frame.Border, frame.Inset);
+        // The tree is clipped once per frame it is placed in; a located node meets all its frames at once.
+        var shown = (BoundingBox?)box;
+        foreach (var ancestor in frame.Ancestors ?? [])
+        {
+            shown = shown is { } bounds ? ClipRect(bounds, ContentBox(ancestor.Border, ancestor.Inset)) : null;
+        }
+
+        if (shown is not { } visible)
+        {
+            return node with { Rect = null, Origin = null };
+        }
+
+        var (rect, origin) = FramePlacement.PlaceBoxInFrame(node.Rect, node.Origin, box, visible);
         return node with { Rect = rect, Origin = origin };
+    }
+
+    /// <summary>The part of <paramref name="rect"/> inside <paramref name="bounds"/>, null when they share no area. Upstream's <c>clipRect</c>.</summary>
+    private static BoundingBox? ClipRect(BoundingBox rect, BoundingBox bounds)
+    {
+        var x0 = Math.Max(rect.X, bounds.X);
+        var y0 = Math.Max(rect.Y, bounds.Y);
+        var x1 = Math.Min(rect.X + rect.Width, bounds.X + bounds.Width);
+        var y1 = Math.Min(rect.Y + rect.Height, bounds.Y + bounds.Height);
+        return x1 <= x0 || y1 <= y0 ? null : new BoundingBox(x0, y0, x1 - x0, y1 - y0);
     }
 
     /// <summary>A frame element's content box, from its border box and where the content box sits inside it.</summary>
