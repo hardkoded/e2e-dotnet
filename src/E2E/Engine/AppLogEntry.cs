@@ -12,7 +12,24 @@ namespace E2E.Engine;
 /// <param name="Level">How bad it was.</param>
 /// <param name="Text">The line. A blank one is dropped.</param>
 /// <param name="Request">The request a <see cref="AppLogSource.Network"/> line is about, when the engine knows it; <c>launch</c>'s <c>OnEvent</c> hears it as a <see cref="SessionEvent.Network"/>.</param>
-public sealed record AppLogEntry(AppLogSource Source, AppLogLevel Level, string Text, AppLogRequest? Request = null);
+/// <param name="Location">Where in the app's code a <see cref="AppLogSource.Console"/> entry came from.</param>
+/// <param name="Error">The parts of an <see cref="AppLogSource.Error"/> entry, which <see cref="App.Errors"/> returns.</param>
+/// <param name="TraceOnly">For the trace page alone: <see cref="App.Logs"/> and <see cref="App.Errors"/> never hold it.</param>
+public sealed record AppLogEntry(
+    AppLogSource Source,
+    AppLogLevel Level,
+    string Text,
+    AppLogRequest? Request = null,
+    LogLocation? Location = null,
+    ErrorParts? Error = null,
+    bool TraceOnly = false
+);
+
+/// <summary>The parts of an error nothing in the app caught: upstream's inline <c>{ name, message, stack }</c> of a <c>pageError</c> event.</summary>
+/// <param name="Name">The error's name, such as <c>TypeError</c>; empty when the engine reports none.</param>
+/// <param name="Message">The error's message.</param>
+/// <param name="Stack">The stack as the app's runtime printed it; empty when the engine reports none.</param>
+public sealed record ErrorParts(string Name, string Message, string Stack);
 
 /// <summary>A request that failed or got an error status: the fields of upstream's <c>network</c> engine event.</summary>
 /// <param name="Method">The request's method.</param>

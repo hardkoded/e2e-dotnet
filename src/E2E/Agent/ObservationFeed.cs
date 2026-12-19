@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
@@ -68,6 +69,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     // Strings the screens of a step showed, kept for telling a typed value read off the screen from one the model composed
     // (Derived): one per node, the oldest dropped first past this many (upstream's MAX_SHOWN_TEXTS).
     private const int MaxShownTexts = 4_096;
+
+    // A container label that encodes list position ("1", "#2", "1st", "Rank 2", "Row 1") rather than record identity (upstream's POSITIONAL_CONTAINER_KEY).
+    private static readonly Regex PositionalContainerKey = new(
+        @"\A(?:(?:rank|row|line|pos(?:ition)?|no\.?)\s+)?#?[0-9]+(?:st|nd|rd|th)?[.)]?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(2)
+    );
 
     // Whether any screen in this step listed a field marked as taking a one-time code (upstream's `oneTimeCodeSeen`).
     private bool _oneTimeCodeSeen;
@@ -718,17 +726,117 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// Upstream's <c>relocate</c>: finds a node that went stale in one fresh look, exactly one match or null. The look is
     /// taken directly, as upstream's is, because this runs inside an action. The stale node is matched with the trace recorder's
     /// own descriptor rules (<c>cache/relocate.ts</c>): role, name, text, test id, placeholder, and input purpose, with a changed test id
-    /// forgiven when the rest still identifies it. Like upstream's <c>describeTarget</c> it carries no container key and no position.
+    /// forgiven when the rest still identifies it. It only relocates a target that was unique on the previous screen, globally or in its
+    /// container, and keeps twin evidence seen on the previous screen or the fresh one.
     /// </summary>
-    public async Task<SemanticNode?> Relocate(SemanticNode stale, Redactor redactor, CancellationToken token)
+    public async Task<Resolved?> Relocate(
+        SemanticNode stale,
+        PreparedObservation previous,
+        Redactor redactor,
+        CancellationToken token,
+        Placement placement = default,
+        bool allowGlobalStrict = true
+    )
     {
-        if (!RelocateRules.NamesAnything(TraceRecorder.DescribeTarget(stale, redactor)))
+        var baseDescriptor = TraceRecorder.DescribeTarget(stale, redactor);
+        if (!RelocateRules.NamesAnything(baseDescriptor))
+        {
+            return null;
+        }
+
+        var wasUniqueGlobal =
+            RelocateRules.RelocateDescriptor(baseDescriptor, previous, redactor) is RelocationResult.Found
+            && RelocateRules.MatchedTierRank(baseDescriptor, previous, redactor) == 0;
+        var rawWithin = placement.Within is null ? null : AgentActions.WithinKey(placement.Within);
+        // Reject bare positional row labels ("1", "2") as a container discriminator: they stay put when rows reorder.
+        var within = rawWithin is not null && !PositionalContainerKey.IsMatch(rawWithin) ? rawWithin : null;
+        var scopedBase = baseDescriptor;
+        if (within is not null)
+        {
+            scopedBase = baseDescriptor.Copy();
+            scopedBase.Within = within;
+        }
+
+        // Check scoped uniqueness directly on the previous observation rather than via describePosition (which caps at 1,000
+        // twins and counts shape-tier twins even when an exact testId is unique).
+        var wasUniqueScoped =
+            within is not null
+            && RelocateRules.RelocateDescriptor(scopedBase, previous, redactor) is RelocationResult.Found
+            && RelocateRules.MatchedTierRank(scopedBase, previous, redactor) == 0;
+        if (!wasUniqueGlobal && !wasUniqueScoped)
         {
             return null;
         }
 
         var observation = await ObserveAsync(SettleMode.Raw, "relocate", token).ConfigureAwait(false);
-        return observation.IsPixelsOnly() ? null : RefindOne(PreparedOf(observation), stale, redactor);
+        if (observation.IsPixelsOnly())
+        {
+            return null;
+        }
+
+        var fresh = PreparedOf(observation);
+        // A globally unique testId checks strict matches across the screen first: a unique match follows the control across
+        // container labels, and an ambiguous strict match stops instead of falling back to a semantic neighbor in the old container.
+        if (baseDescriptor.TestId is not null && wasUniqueGlobal)
+        {
+            var globalRank = RelocateRules.MatchedTierRank(baseDescriptor, fresh, redactor);
+            if (globalRank == 0)
+            {
+                if (
+                    RelocateRules.RelocateDescriptor(baseDescriptor, fresh, redactor)
+                    is not RelocationResult.Found strictGlobal
+                )
+                {
+                    return null;
+                }
+
+                if (allowGlobalStrict)
+                {
+                    var node = RelocateRules.NodeOf(fresh, strictGlobal.Id);
+                    return node is null ? null : new Resolved(node, fresh);
+                }
+            }
+        }
+
+        var twinsWithoutTestId =
+            placement.TwinsWithoutTestId
+            || RelocateRules.HasTwinsWithoutTestId(stale, null, previous, redactor)
+            || RelocateRules.HasTwinsWithoutTestId(stale, null, fresh, redactor);
+        var descriptor = scopedBase.Copy();
+        if (twinsWithoutTestId)
+        {
+            descriptor.TwinsWithoutTestId = true;
+        }
+
+        var relocated = RelocateRules.RelocateDescriptor(descriptor, fresh, redactor);
+        if (relocated is RelocationResult.Found found)
+        {
+            var node = RelocateRules.NodeOf(fresh, found.Id);
+            return node is null ? null : new Resolved(node, fresh);
+        }
+
+        // A control without a testId that has been globally unique on every look so far keeps relocating
+        // if its container label changes during the same re-render (e.g. "Loading..." -> "Results").
+        if (
+            relocated is RelocationResult.Failed { Failure: RelocationFailure.TargetNotFound }
+            && baseDescriptor.TestId is null
+            && within is not null
+            && wasUniqueGlobal
+            && allowGlobalStrict
+        )
+        {
+            var globalStrict = RelocateRules.RelocateDescriptor(baseDescriptor, fresh, redactor);
+            if (
+                globalStrict is RelocationResult.Found globalFound
+                && RelocateRules.MatchedTierRank(baseDescriptor, fresh, redactor) == 0
+            )
+            {
+                var node = RelocateRules.NodeOf(fresh, globalFound.Id);
+                return node is null ? null : new Resolved(node, fresh);
+            }
+        }
+
+        return null;
     }
 
     // The one node of the observation that reads as the stale node did, by the recorder's descriptor rules, or null (upstream's relocateDescriptor on describeTarget).

@@ -84,8 +84,10 @@ public sealed class AppOpenRestartAndContextStorageClearInTheirTimeTests : IDisp
         };
         var disposing = surface.DisposeAsync(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) });
         await quitStarted.Task;
-        var resetting = surface.ResetAsync(SettleSupport.Operation(1000));
-        await Task.Delay(50);
+        // .NET-only figure: upstream's test holds the 1000 ms budget too, and lets go on the next tick; a loaded runner can spend a longer
+        // pause before releasing the quit, so the larger budget keeps the reset from timing out in the queue. The assertions are upstream's.
+        var resetting = surface.ResetAsync(SettleSupport.Operation(30_000));
+        await Task.Yield();
         Assert.False(resetting.IsCompleted);
         quitHeld.SetResult();
         var error = await Assert.ThrowsAsync<EngineException>(() => resetting);

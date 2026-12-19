@@ -71,7 +71,6 @@ export default defineConfig({
                         { label: "Windows", slug: "get-started/windows" },
                         { label: "macOS", slug: "get-started/macos" },
                         { label: "Electron", slug: "get-started/electron" },
-                        { label: "WebDriver BiDi", slug: "get-started/bidi" },
                     ],
                 },
                 {
@@ -141,6 +140,7 @@ export default defineConfig({
                         {
                             label: "Browsers and devices",
                             items: [
+                                { label: "Argent Cloud", slug: "integrations/argent" },
                                 { label: "Limrun", slug: "integrations/limrun" },
                                 { label: "BrowserStack", slug: "integrations/browserstack" },
                                 { label: "Revyl", slug: "integrations/revyl" },

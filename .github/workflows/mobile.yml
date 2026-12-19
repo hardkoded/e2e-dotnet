@@ -164,15 +164,17 @@ jobs:
       - name: Build the tests
         run: dotnet build apps/MobileBenchmark.E2ETests -c Debug
 
-      # The newest available iPhone on the newest iOS runtime. `bootstatus -b`
+      # The newest available phone-shaped iPhone on the newest iOS runtime: a
+      # foldable layout (such as "iPhone Duo") lays the home list out
+      # differently and the suite did not find it there (#3875). `bootstatus -b`
       # boots a device that is not up yet and waits for it.
       - name: Boot a simulator
         run: |
           set -euo pipefail
           UDID="$(xcrun simctl list devices available -j | jq -r '
             [.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | .key as $runtime
-              | .value[] | select(.name | startswith("iPhone")) | {udid, $runtime}]
-            | sort_by(.runtime) | last | .udid')"
+              | .value[] | select(.name | startswith("iPhone")) | select(.name | test("Duo|Fold|Flip") | not) | {udid, name, $runtime}]
+            | sort_by([.runtime, .name]) | last | .udid')"
           test -n "$UDID" && test "$UDID" != null
           echo "booting $UDID"
           xcrun simctl bootstatus "$UDID" -b

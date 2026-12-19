@@ -62,7 +62,7 @@ public sealed record LaunchOptions
     /// Secret values by name, at least 6 characters each. An agent receives one by name only. The values
     /// are redacted from what <c>Screen.Tree()</c> and the agent read, and from the errors a context throws.
     /// A <see langword="null"/> value takes its value from the <c>E2E_SECRET_&lt;NAME&gt;</c> variable of the same name
-    /// (<see cref="Env"/>). Read one with <see cref="Context.Secrets"/>. A value computed at fill time goes in <see cref="SecretProviders"/>.
+    /// (<see cref="Env"/>): the name uppercased with every character outside A-Z and 0-9, <c>-</c> included, replaced by <c>_</c>, so <c>stripe-key</c> reads <c>E2E_SECRET_STRIPE_KEY</c>. Read one with <see cref="Context.Secrets"/>. A value computed at fill time goes in <see cref="SecretProviders"/>.
     /// </summary>
     public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
 

@@ -171,7 +171,7 @@ public sealed class AttemptScopeTests
             granted.SetResult();
             var error = await starting;
             Assert.Equal("CANCELLED", error.Code);
-            Assert.Contains("arrived after the attempt ended; released", error.Message, StringComparison.Ordinal);
+            Assert.Equal("browser lease from \"toy-cloud\" arrived after the attempt ended", error.Message);
             Assert.Equal(["lease-0"], cloud.ReleasedIds);
             Assert.Empty(dialer.Endpoints);
 
@@ -199,7 +199,7 @@ public sealed class AttemptScopeTests
             granted.SetResult();
             var error = await starting;
             Assert.Equal("CANCELLED", error.Code);
-            Assert.Contains("arrived after the attempt ended; released", error.Message, StringComparison.Ordinal);
+            Assert.Equal("browser lease from \"toy-cloud\" arrived after the attempt ended", error.Message);
             Assert.Equal(["lease-0"], cloud.ReleasedIds);
 
             await leases.StartAttemptAsync("a2", None);

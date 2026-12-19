@@ -26,6 +26,12 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
+    /// <summary>Whether the handle declared <c>Logs</c>, so <c>app.Logs</c> reads what it reports. Upstream's <c>reportsLogs</c>.</summary>
+    bool ReportsLogs { get; }
+
+    /// <summary>Whether the handle declared <c>Errors</c>, so <c>app.Errors</c> reads what it reports. Upstream's <c>reportsErrors</c>.</summary>
+    bool ReportsErrors { get; }
+
     /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
     bool MeasuresViewport { get; }
 
@@ -122,14 +128,14 @@ public interface ISessionKeyboard
 /// <summary>Upstream's <c>SessionApp</c>: the app's session hooks, each failing with <c>UNSUPPORTED_CAPABILITY</c> when the engine lacks it.</summary>
 public interface ISessionApp
 {
-    /// <summary>Opens the app at one resolved URL.</summary>
-    Task OpenAsync(string url, OperationContext operation);
+    /// <summary>Opens the app at one resolved URL. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
+    Task OpenAsync(string url, OperationContext operation, object? options = null);
 
     /// <summary>Navigates back once.</summary>
     Task BackAsync(OperationContext operation);
 
-    /// <summary>Opens one checked link in the app under test.</summary>
-    Task OpenLinkAsync(string url, OperationContext operation);
+    /// <summary>Opens one checked link in the app under test. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
+    Task OpenLinkAsync(string url, OperationContext operation, object? options = null);
 
     /// <summary>Sets the viewport size in CSS pixels.</summary>
     Task ResizeAsync(ViewportSize size, OperationContext operation);

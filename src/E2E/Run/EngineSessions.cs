@@ -301,20 +301,20 @@ internal sealed class EngineSessions
                         _options.InterruptSignal,
                         async signal =>
                         {
-                            var startOptions = new EngineStartOptions<object>
-                            {
-                                App = _options.App,
-                                ProjectRoot = _options.ProjectRoot,
-                                Worker = _options.WorkerData,
-                                Headed = _options.Headed,
-                                Signal = signal,
-                                OnNotice = line => _options.OnNotice?.Invoke(line),
-                            };
-                            var started = await (
-                                engine.Start is { } start
-                                    ? start(startOptions)
-                                    : Task.FromResult(EngineManifest.StartEmpty())
-                            ).ConfigureAwait(false);
+                            var started = await EngineManifest
+                                .StartAsync(
+                                    engine,
+                                    new EngineStartOptions<object>
+                                    {
+                                        App = _options.App,
+                                        ProjectRoot = _options.ProjectRoot,
+                                        Worker = _options.WorkerData,
+                                        Headed = _options.Headed,
+                                        Signal = signal,
+                                        OnNotice = line => _options.OnNotice?.Invoke(line),
+                                    }
+                                )
+                                .ConfigureAwait(false);
                             ownership.Retain(started);
 
                             // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
@@ -1141,7 +1141,7 @@ internal sealed class EngineSessions
     /// that throws never fails what reported. An <c>error</c> is kept, never thrown here: the attempt fails with it when it settles. Upstream's
     /// <c>route</c> in <c>HandleSession</c> (<c>engine/session.ts</c>).
     /// </summary>
-    private static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
+    internal static Action<EngineEvent> Route(EngineAttemptSinks sinks, AttemptOpening opening, bool traced) =>
         engineEvent =>
         {
             if (engineEvent is null)
@@ -1162,10 +1162,19 @@ internal sealed class EngineSessions
                         sinks.Failure?.Invoke(error.Cause);
                         break;
                     case EngineEvent.Console console:
-                        sinks.AppLog(new AppLogEntry(AppLogSource.Console, console.Level, console.Text));
+                        // A malformed one is dropped whole.
+                        if (AppLogRoute.ConsoleEntryOf(console) is { } consoleEntry)
+                        {
+                            sinks.AppLog(consoleEntry);
+                        }
+
                         break;
                     case EngineEvent.PageError pageError:
-                        sinks.AppLog(new AppLogEntry(AppLogSource.Error, AppLogLevel.Error, pageError.Text));
+                        if (AppLogRoute.PageErrorEntryOf(pageError) is { } errorEntry)
+                        {
+                            sinks.AppLog(errorEntry);
+                        }
+
                         break;
                     case EngineEvent.Network network:
                         sinks.AppLog(AppLogRoute.AppLogEntryOf(network));

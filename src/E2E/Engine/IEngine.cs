@@ -83,6 +83,18 @@ public enum EngineCapabilities
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
+
+    /// <summary>
+    /// The engine reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <see cref="App.Logs"/>. Without it
+    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>logs</c> on the handle.
+    /// </summary>
+    Logs = 262144,
+
+    /// <summary>
+    /// The engine reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <see cref="App.Errors"/>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
+    /// </summary>
+    Errors = 524288,
 }
 
 /// <summary>
@@ -167,13 +179,15 @@ public sealed class EngineFixtureContext
 
     /// <summary>
     /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
-    /// the action or assertion timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// the action, assertion, or lifecycle (navigation) timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
     /// </summary>
     private TimeSpan? BoundOf(EngineStepBudget budget) =>
         budget switch
         {
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
+                ?? E2EDefaults.TestTimeout,
             EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
             _ => null,
         };

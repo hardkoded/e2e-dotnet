@@ -37,7 +37,6 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
-| Running browser tests on Chromium or Firefox over WebDriver BiDi, experimental (`BidiEngine`, `BidiTest`, `BidiContext`) | `setup` | [references/setup.md](references/setup.md#bidi-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
 References keep the rules and point to the docs for full API tables. A
@@ -113,7 +112,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
-  On a web page, Electron, or BiDi, `GetByLabel` matches an `aria-label`, an
+  On a web page, or Electron, `GetByLabel` matches an `aria-label`, an
   `aria-labelledby` target, or a `<label>`, not a button's own text.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
@@ -122,7 +121,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   agent, `WebContext`, and `Expect.That(WebContext)` act on the active tab, and
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
-  windows").
+  windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
 - **WebMCP:** to list or call the tools a page registers through WebMCP, set
   `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
   (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
@@ -207,6 +206,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   targets that list its name in their `needs` (an object of service names in
   the config file), and only those targets see its value. The start selection
   uses all config targets, not the run's selected targets.
+- **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
   A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits

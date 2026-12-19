@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E;
 
 /// <summary>
@@ -17,14 +19,19 @@ public abstract record SessionEvent
     /// <param name="Message">One line, with the host's secrets redacted.</param>
     public sealed record Notice(string Message) : SessionEvent;
 
-    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console', level, text }</c>.</summary>
-    /// <param name="Level">How bad the line was.</param>
-    /// <param name="Text">The line, with the host's secrets redacted.</param>
-    public sealed record Console(AppLogLevel Level, string Text) : SessionEvent;
+    /// <summary>A line of the app's console. Upstream's <c>{ type: 'console', level, text, location?, traceOnly? }</c>.</summary>
+    /// <param name="Level">How bad the line was; <see cref="AppLogLevel.Debug"/> is a <c>console.debug()</c> or <c>console.trace()</c> message.</param>
+    /// <param name="Text">The whole line, with the host's secrets redacted.</param>
+    /// <param name="Location">Where in the app's code it came from, with the host's secrets redacted.</param>
+    /// <param name="TraceOnly">Whether it is for the trace page alone, which <see cref="App.Logs"/> never holds.</param>
+    public sealed record Console(AppLogLevel Level, string Text, LogLocation? Location = null, bool TraceOnly = false)
+        : SessionEvent;
 
-    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError', text }</c>.</summary>
+    /// <summary>An error nothing in the app caught. Upstream's <c>{ type: 'pageError', text, error?, traceOnly? }</c>.</summary>
     /// <param name="Text">The error, with the host's secrets redacted.</param>
-    public sealed record PageError(string Text) : SessionEvent;
+    /// <param name="Error">The error's parts, with the host's secrets redacted.</param>
+    /// <param name="TraceOnly">Whether it is for the trace page alone, which <see cref="App.Errors"/> never holds.</param>
+    public sealed record PageError(string Text, ErrorParts? Error = null, bool TraceOnly = false) : SessionEvent;
 
     /// <summary>A request that failed, or was answered with an error status. Upstream's <c>{ type: 'network', method, url, status?, error? }</c>.</summary>
     /// <param name="Method">The request's method; empty when the engine reported the line alone.</param>
@@ -59,8 +66,13 @@ internal static class HeardEvents
             AppEvent.Navigation navigation => new SessionEvent.Navigation(navigation.Line),
             AppEvent.Log { Entry: var entry } => entry.Source switch
             {
-                AppLogSource.Console => new SessionEvent.Console(entry.Level, entry.Text),
-                AppLogSource.Error => new SessionEvent.PageError(entry.Text),
+                AppLogSource.Console => new SessionEvent.Console(
+                    entry.Level,
+                    entry.Text,
+                    entry.Location,
+                    entry.TraceOnly
+                ),
+                AppLogSource.Error => new SessionEvent.PageError(entry.Text, entry.Error, entry.TraceOnly),
                 AppLogSource.System => new SessionEvent.System(entry.Level, entry.Text),
                 AppLogSource.Network => entry.Request is { } request
                     ? new SessionEvent.Network(request.Method, request.Url, request.Status, request.Error)
@@ -75,8 +87,21 @@ internal static class HeardEvents
         heard switch
         {
             SessionEvent.Notice notice => notice with { Message = redact(notice.Message) },
-            SessionEvent.Console console => console with { Text = redact(console.Text) },
-            SessionEvent.PageError pageError => pageError with { Text = redact(pageError.Text) },
+            SessionEvent.Console console => console with
+            {
+                Text = redact(console.Text),
+                Location = console.Location is null
+                    ? null
+                    : console.Location with
+                    {
+                        Url = redact(console.Location.Url),
+                    },
+            },
+            SessionEvent.PageError pageError => pageError with
+            {
+                Text = redact(pageError.Text),
+                Error = pageError.Error is null ? null : AppLogRoute.RedactErrorParts(pageError.Error, redact),
+            },
             SessionEvent.System system => system with { Text = redact(system.Text) },
             SessionEvent.Network network => network with
             {

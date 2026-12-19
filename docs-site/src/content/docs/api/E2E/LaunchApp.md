@@ -100,7 +100,8 @@ public string? Environment { get; init; }
 ```
 
 
-Separates replay recordings and sessions for the same app: `test`, `staging`, or `production`. Defaults to `test` for loopback, `.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. See [Environment](/api/E2E/AppConfig/#E2E_AppConfig_Environment).
+Separates replay recordings and sessions for the same app: `test`, `staging`, or `production`. Defaults to `test` for loopback,
+`.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. See [Environment](/api/E2E/AppConfig/#E2E_AppConfig_Environment).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

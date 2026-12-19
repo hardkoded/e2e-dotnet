@@ -285,6 +285,7 @@ internal sealed class MadeContexts : IContextMaker
             ? environment.EnginePlatform
             : environment.TargetName;
         EngineHandle? sibling = null;
+        Engine<object>? siblingDefinition = null;
         StandaloneHost? host = null;
         StandaloneAttempt? attempt = null;
         Task? closing = null;
@@ -397,17 +398,29 @@ internal sealed class MadeContexts : IContextMaker
                     .ConfigureAwait(false)
                 : null;
             // Made inside the try, so a factory that throws still frees the name and the output directory.
-            sibling = environment.EngineHandle?.Sibling?.Invoke();
+            // Upstream reads the engine's `sibling` for a second isolated host: the legacy handle declares it on its spec, and a v2 engine record on
+            // itself (`Engine<TWorkerData>.Sibling`).
+            if (environment.Definition is { } definition)
+            {
+                siblingDefinition = definition.Sibling?.Invoke();
+            }
+            else
+            {
+                sibling = environment.EngineHandle?.Sibling?.Invoke();
+            }
+
+            // An engine that serves one attempt per handle (or per worker) makes the context's engine itself (upstream's `sibling`), with a worker of
+            // its own; any other opens a second handle on the test's own worker.
+            var own = sibling is not null || siblingDefinition is not null;
             host = await Standalone
                 .OpenWorkerAsync(
                     new StandaloneHostOptions
                     {
-                        Engine = environment.Engine,
-                        // An engine that serves one attempt per handle makes the context's handle itself (upstream's `sibling`), with a worker of its
-                        // own; any other opens a second handle on the test's own worker.
-                        EngineHandle = sibling ?? environment.EngineHandle,
-                        App = sibling is null ? null : environment.HookApp,
-                        BorrowsWorker = sibling is null ? _hosting.Worker : null,
+                        Engine = own ? null : environment.Engine,
+                        EngineHandle = own ? sibling : environment.EngineHandle,
+                        Definition = own ? siblingDefinition : environment.Definition,
+                        App = own ? environment.HookApp : null,
+                        BorrowsWorker = own ? null : _hosting.Worker,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         Env = _hosting.Env,
@@ -428,6 +441,7 @@ internal sealed class MadeContexts : IContextMaker
                         () => Close(),
                         () => attempt,
                         sibling,
+                        siblingDefinition,
                         Hold
                     ),
                     openingSignal,
@@ -489,15 +503,17 @@ internal sealed class MadeContexts : IContextMaker
         Func<Task> close,
         Func<StandaloneAttempt?> attempt,
         EngineHandle? sibling,
+        Engine<object>? siblingDefinition,
         Action<Action> holdSecrets
     )
     {
         var (name, key) = (made.Name, made.Key);
         return _environment with
         {
-            // A sibling handle makes the context's own handle its engine: the attempt starts on it, beside the test's own.
-            Engine = sibling is null ? _environment.Engine : null,
+            // A sibling engine (a handle or a v2 engine record) makes the context's own engine: the attempt starts on it, beside the test's own.
+            Engine = sibling is null && siblingDefinition is null ? _environment.Engine : null,
             EngineHandle = sibling ?? _environment.EngineHandle,
+            Definition = siblingDefinition ?? _environment.Definition,
             // Only what the test's record lists goes to the artifact store: the copies the attempt takes of the context's video and screenshots.
             ResultsDirectory = output.Dir,
             ArtifactStore = null,

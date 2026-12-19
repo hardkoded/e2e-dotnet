@@ -141,6 +141,8 @@ public enum OperationOrigin { Test, Agent }
 | Flag | Needs | Unlocks |
 | --- | --- | --- |
 | `Observation` | `ObserveAsync` | The judgment tier, prompt snapshots, trace replay. |
+| `Logs` | the handle reports the app's console as `EngineEvent.Console` events | [`App.Logs`](/reference/context/#app-logs-and-errors). Upstream's `logs: true` on the handle. |
+| `Errors` | the handle reports each error the app did not catch as `EngineEvent.PageError` events with their `Error` parts | [`App.Errors`](/reference/context/#app-logs-and-errors). Upstream's `errors: true` on the handle. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
@@ -157,6 +159,7 @@ public enum OperationOrigin { Test, Agent }
 | `Resize` | `ResizeAsync` | The agent's `resize_viewport`. .NET-only name for the optional `session.resize`. |
 | `SwitchTab` | `SwitchTabAsync` | The agent's `switch_tab`. .NET-only name for the optional `session.switchTab`. Report the tabs with `Observation.Tabs`. |
 | `CloseTab` | `CloseTabAsync` | The agent's `close_tab`. .NET-only name for the optional `session.closeTab`. |
+| `Navigate` | `Screen.NavigateAsync(url, options)` | The engine's navigate, taking `EngineNavigateOptions(Url, Options)`. Core strips `Timeout` and forwards the engine-specific options object, such as the mobile engine's `MobileNavigateOptions { App }`, in `Options`; validate it there. Without `Navigate`, `Open` or `OpenLink` serves as the navigate and a call with options is `INVALID_ARGUMENT`. Upstream's `EngineNavigateOptions.options`. |
 | `OpenLink` | `OpenLinkAsync` | `Screen.NavigateAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
 
 #### Viewport intersection
@@ -329,9 +332,9 @@ public async Task<IEngineSession> StartAsync(EngineStartOptions options, Cancell
 | `ArtifactsDir` | `artifactsDir` | Where a recording is written, under `video`. |
 | `Screen` | `screen` | Takes the screen an action left, for the trace. Null when the attempt keeps no trace. A read after an action is on the action's path: bound it. It never fails the action. |
 | `Environment` | `environment` | Takes facts such as the browser and its user agent for the trace page. |
-| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. |
+| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. A `Console` entry may carry its `Location`, and an `Error` entry its `Error` parts (`ErrorParts(Name, Message, Stack)`), which `App.Logs` and `App.Errors` return; `AppLogLevel.Debug` reaches `App.Logs` only, and `TraceOnly` keeps an entry on the trace page alone. The trace keeps 200 errors and warnings and 100 `Info` lines; `App.Logs` and `App.Errors` keep their own 500 per buffer. |
 | `Navigation` | `navigation` | Takes one line saying where the app went on its own. |
-| `OnEvent` | `onEvent` | Takes an `EngineEvent`, as `EngineOpenOptions.OnEvent` does on a handle: `Notice(Message)` for progress after the engine started, `Failure(Cause)` for a failure on a path no call awaited (a throwing route handler; the next step fails with it, or the settle), and the app's `Console`, `PageError`, `Network`, `System`, `Navigation`, `Download`, and `Snapshot` events. The harness redacts every text before a program's `LaunchOptions.OnEvent` hears it. A sink that throws never fails the attempt. |
+| `OnEvent` | `onEvent` | Takes an `EngineEvent`, as `EngineOpenOptions.OnEvent` does on a handle: `Notice(Message)` for progress after the engine started, `Failure(Cause)` for a failure on a path no call awaited (a throwing route handler; the next step fails with it, or the settle), and the app's `Console(Level, Text, Location, TraceOnly)`, `PageError(Text, Error, TraceOnly)`, `Network`, `System`, `Navigation`, `Download`, and `Snapshot` events. A `PageError` with `Error` parts may leave out `Text`: core builds it from the error's `Name: Message` and the top frame of its stack. A malformed `Console` or `PageError` (an unknown level, a blank line, a line or column below 1) is dropped whole. The harness redacts every text before a program's `LaunchOptions.OnEvent` hears it. A sink that throws never fails the attempt. |
 | `OnTiming` | `onTiming` | With `E2E_DEBUG=1`, records one completed phase in milliseconds. Use a fixed name such as `mobile.snapshot`. Keep arguments and app content out of phase names. Null without debugging. |
 
 `ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `Log`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it.
@@ -602,7 +605,7 @@ await budget.RunAsync(async () =>
 | `Withdraw()` | Takes back what `SendAsync` marked, for an input that reached nothing after all, such as a refusal; returns what marks it sent again. Only for the call's first input. |
 | `RunAsync(work)` | Checks, then runs `work` within the deadline and the call's signal, and passes a failure to `translate` with `Sent`. A call that already ended never runs `work`. |
 
-`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Bidi and Electron engines derive their budgets from `CallBudget`.
+`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Electron engine derives its budget from `CallBudget`.
 
 ### State
 
@@ -762,7 +765,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 - The session remembers what it read of each screen on its own (a ref never crosses screens) and forgets a screen once it closed or `List` no longer holds it. A listing that fails with a retryable error is asked again while the call's budget lasts.
 - Over the engine protocol, the four hooks are the methods `screens/list`, `screens/activate`, `screens/close`, and `screens/open`, and a call's screen crosses as `screen` in its operation. A manifest that lists any of them lists `screens/list`, `screens/activate`, and `screens/close` together, and `engine/observe`.
 
-`EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`: the harness opens the context on the handle `Sibling` makes, with a worker of its own, instead of a second attempt on the test's handle, so its `Prepare`, `Init`, and `Finish` hooks run once per `context.create()`. An engine without `Sibling` opens a second handle on the test's own worker.
+`EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`: the harness opens the context on the handle `Sibling` makes, with a worker of its own, instead of a second attempt on the test's handle, so its `Prepare`, `Init`, and `Finish` hooks run once per `context.create()`. An engine without `Sibling` opens a second handle on the test's own worker. A v2 `Engine<TWorkerData>` declares the same on itself (`Engine<TWorkerData>.Sibling`, .NET-only since upstream's v2 engine has none): `context.create()` opens the context on the engine it returns, with a worker of its own, so its `Prepare`, `Start`, and `Finish` (the `Prepare` result's `Dispose`) run once per `context.create()`; without it, a second handle opens on the test's own worker.
 
 ## Not in the port
 

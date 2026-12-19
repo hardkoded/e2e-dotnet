@@ -140,9 +140,12 @@ public sealed record BrowserProviderDownloads
 /// <see cref="BrowserProviderScope.Worker"/> scope <see cref="AcquireAsync"/> is called once per worker slot, for every
 /// slot at once, in the runner; a worker whose browser drops calls it again, from its own process, for a replacement.
 /// In <see cref="BrowserProviderScope.Attempt"/> scope every attempt start calls it from the worker. <see cref="ReleaseAsync"/>
-/// is called exactly once per lease, by the process that acquired it, also after an acquire of another slot failed; a worker
-/// that dies first never calls it, and <see cref="SweepAsync"/> releases what it left. A provider must not rely on
-/// runner-process state to serve a request from a worker. Nothing here knows any vendor.
+/// is called exactly once per lease, by the process that acquired it, also after an acquire of another slot failed, for a lease
+/// that arrived after its request was cancelled, and for one with an id the engine refuses; a worker that dies first never
+/// calls it, and <see cref="SweepAsync"/> releases what it left. A provider must not rely on runner-process state to serve a
+/// request from a worker. Nothing here knows any vendor. The token <see cref="AcquireAsync"/> takes cancels on interrupt,
+/// when the worker or handle that needs the browser is cancelled or exceeds its budget, and when another worker slot of
+/// the same run fails to lease.
 /// </summary>
 public interface IBrowserProvider
 {
@@ -220,11 +223,12 @@ internal sealed record LeaseRecording
 
 /// <summary>
 /// Browsers a provider leases for one target, on both sides of the worker boundary. In the runner, prepare leases one
-/// per slot, all at once (hosted browsers start in parallel and are billed from the moment they do), and holds every
-/// lease granted for finish before the outcome is known, so a slot that fails to lease fails the run and the others are
-/// still released. In a worker, init reads the slot's lease from the environment; a browser that drops is replaced by a
-/// lease the worker acquires itself, and per-attempt leases come and go with the attempt. Each lease is released exactly
-/// once, by the side that acquired it.
+/// per slot, all at once (hosted browsers start in parallel and are billed from the moment they do), each handed to its
+/// worker through the environment; a slot that fails to lease, or an abort, fails the run without waiting for the other
+/// slots: their requests are cancelled, the leases already granted are released at once, and one granted meanwhile as it
+/// arrives. In a worker, init reads the slot's lease from the environment; a browser that drops is replaced by a lease
+/// the worker acquires itself, and per-attempt leases come and go with the attempt. Each lease is released exactly once,
+/// by the side that acquired it.
 /// </summary>
 internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
 {
@@ -308,69 +312,223 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         }
 
         info.Log($"leasing {info.Slots} browser(s) from {Name}");
+        // Set by the first failure. A grant that arrives after it belongs to the rollback.
+        var gate = new object();
+        var stopped = false;
+        Action<BrowserLease>? lateHandler = null;
+        var lateLeases = new List<BrowserLease>();
+        var unanswered = 0;
+        Task<BrowserLease>[] requests = [];
+        var leasing = $"browser lease from \"{Name}\"";
+        // Cancels every slot's request with the caller, or with the first slot to fail, so a provider still waiting on a
+        // browser it started deletes it within the rollback's budget. cancellationToken stays the caller's cancellation alone.
+        var failedSlots = new CancellationTokenSource();
+        var requestToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, failedSlots.Token);
+        async Task<BrowserLease> RequestAsync(int slot)
+        {
+            Interlocked.Increment(ref unanswered);
+            try
+            {
+                var lease = await AcquireLeaseAsync(
+                        new BrowserRequest
+                        {
+                            RunId = info.RunId,
+                            TargetName = info.TargetName,
+                            Slot = slot,
+                            Slots = info.Slots,
+                            Env = info.Env,
+                            Log = line => info.Log($"{Name} ({slot + 1} of {info.Slots}): {line}"),
+                        },
+                        requestToken.Token
+                    )
+                    .ConfigureAwait(false);
+                Action<BrowserLease>? handOff = null;
+                var handedOver = false;
+                lock (gate)
+                {
+                    if (!stopped)
+                    {
+                        // Held from here on whatever its fields: the provider bills for what it granted, and release is owed this same object.
+                        held.Add(lease);
+                    }
+                    else
+                    {
+                        handedOver = true;
+                        handOff = lateHandler;
+                        if (handOff is null)
+                        {
+                            lateLeases.Add(lease);
+                        }
+                    }
+                }
+
+                if (handOff is not null)
+                {
+                    handOff(lease);
+                }
+
+                if (handedOver)
+                {
+                    return lease;
+                }
+
+                // A provider that ignored the abort still granted a browser: failing the slot sends it back through the rollback below.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw Timing.CallAborted(cancellationToken, default, leasing);
+                }
+
+                if (!IsBrowserLease(lease))
+                {
+                    throw RefusedLease();
+                }
+
+                info.Log($"{Name}: leased {lease.Id}");
+                return lease;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref unanswered);
+            }
+        }
+
+        BrowserReleaseContext MakeReleaseContext() =>
+            new()
+            {
+                RunId = info.RunId,
+                TargetName = info.TargetName,
+                Env = info.Env,
+                Log = line => info.Log($"{Name}: {line}"),
+            };
         List<BrowserLease> leases;
         try
         {
-            leases = await AllOrFirstFailureAsync(
-                    Enumerable
-                        .Range(0, info.Slots)
-                        .Select<int, Func<Task<BrowserLease>>>(slot =>
-                            async () =>
-                            {
-                                var lease = await AcquireLeaseAsync(
-                                        new BrowserRequest
-                                        {
-                                            RunId = info.RunId,
-                                            TargetName = info.TargetName,
-                                            Slot = slot,
-                                            Slots = info.Slots,
-                                            Env = info.Env,
-                                            Log = line => info.Log($"{Name} ({slot + 1} of {info.Slots}): {line}"),
-                                        },
-                                        cancellationToken
-                                    )
-                                    .ConfigureAwait(false);
-                                lock (held)
-                                {
-                                    held.Add(lease);
-                                }
+            // Ends with the first slot that fails or with the abort: a request that never answers must not keep the granted leases billed.
+            leases = await Timing
+                .RaceAbortAsync(
+                    async () =>
+                    {
+                        requests = new Task<BrowserLease>[info.Slots];
+                        for (var slot = 0; slot < info.Slots; slot++)
+                        {
+                            requests[slot] = RequestAsync(slot);
+                        }
 
-                                info.Log($"{Name}: leased {lease.Id}");
-                                return lease;
-                            }
-                        ),
-                    $"browser provider \"{Name}\" could not lease a browser"
+                        return await AllAsync(requests).ConfigureAwait(false);
+                    },
+                    cancellationToken,
+                    leasing
                 )
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
         {
-            // Every slot has settled: what was granted goes back, within 30 seconds, since no finish gives it a budget before this failure surfaces.
+            failedSlots.Cancel();
+            lock (gate)
+            {
+                stopped = true;
+            }
+
+            var cleanupNotice = (string detail) => info.Log($"cleanup after failed prepare: {detail}");
             throw await RollbackAsync(
                     cause,
-                    token =>
+                    async token =>
                     {
+                        var failures = new List<string>();
+                        var releases = new List<Task>();
+                        async Task GiveBack(IReadOnlyList<BrowserLease> granted)
+                        {
+                            try
+                            {
+                                await ReleaseAllAsync(granted, MakeReleaseContext(), PartialReleaseTimeout, token)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception failure)
+                            {
+                                lock (releases)
+                                {
+                                    failures.Add(failure.Message);
+                                }
+                            }
+                        }
+
+                        void ArriveLate(BrowserLease lease)
+                        {
+                            if (token.IsCancellationRequested)
+                            {
+                                // Past the budget the failure is already thrown, so this release gets a budget of its own and can only report a line.
+                                _ = RollbackAsync(
+                                        cause,
+                                        own =>
+                                            ReleaseAllAsync([lease], MakeReleaseContext(), PartialReleaseTimeout, own),
+                                        cleanupNotice
+                                    )
+                                    .ContinueWith(
+                                        static task => _ = task.Exception,
+                                        CancellationToken.None,
+                                        TaskContinuationOptions.OnlyOnFaulted,
+                                        TaskScheduler.Default
+                                    );
+                                return;
+                            }
+
+                            var giving = GiveBack([lease]);
+                            lock (releases)
+                            {
+                                releases.Add(giving);
+                            }
+                        }
+
                         BrowserLease[] granted;
-                        lock (held)
+                        BrowserLease[] queued;
+                        lock (gate)
                         {
                             granted = [.. held];
                             held.Clear();
+                            queued = [.. lateLeases];
+                            lateLeases.Clear();
+                            lateHandler = ArriveLate;
                         }
 
-                        return ReleaseAllAsync(
-                            granted,
-                            new BrowserReleaseContext
+                        var first = GiveBack(granted);
+                        lock (releases)
+                        {
+                            releases.Add(first);
+                        }
+
+                        foreach (var lease in queued)
+                        {
+                            ArriveLate(lease);
+                        }
+
+                        // The run exits soon after the failure is thrown, so a grant still on its way is waited for here, no longer than the budget.
+                        await WithoutFailure(Timing.RaceAbortAsync(() => Task.WhenAll(requests), token, leasing))
+                            .ConfigureAwait(false);
+
+                        Task[] waiting;
+                        lock (releases)
+                        {
+                            waiting = [.. releases];
+                        }
+
+                        await Task.WhenAll(waiting).ConfigureAwait(false);
+                        var left = Volatile.Read(ref unanswered);
+                        if (left > 0)
+                        {
+                            lock (releases)
                             {
-                                RunId = info.RunId,
-                                TargetName = info.TargetName,
-                                Env = info.Env,
-                                Log = line => info.Log($"{Name}: {line}"),
-                            },
-                            PartialReleaseTimeout,
-                            token
-                        );
+                                failures.Add(
+                                    $"browser provider \"{Name}\" did not answer {left} browser request(s) within {(long)PartialReleaseTimeout.TotalMilliseconds}ms"
+                                );
+                            }
+                        }
+
+                        if (failures.Count > 0)
+                        {
+                            throw new Exception(string.Join('\n', failures));
+                        }
                     },
-                    info.Log
+                    cleanupNotice
                 )
                 .ConfigureAwait(false);
         }
@@ -430,7 +588,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         }
     }
 
-    /// <summary>How long a prepare that failed part-way gets to give back the leases it was granted: no finish follows to give it a budget.</summary>
+    /// <summary>How long a rollback gets to give back the leases nothing will use: no dispose follows to give it a budget.</summary>
     private static readonly TimeSpan PartialReleaseTimeout = TimeSpan.FromSeconds(30);
 
     /// <summary>The clock the 30 second rollback deadline reads; tests replace it.</summary>
@@ -544,9 +702,11 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     }
 
     /// <summary>
-    /// Releases the leases a prepare that failed part-way was granted, within 30 seconds, and returns the error to throw: <paramref name="cause"/>
-    /// itself when every lease went back, else a new error of its kind naming what did not. Upstream's <c>rollback</c>
-    /// (<c>packages/web/src/provider.ts</c>).
+    /// Releases the leases nothing will use (what a prepare that failed part-way was granted, or one a worker cannot attach
+    /// to) within 30 seconds of its own, never under the token that asked for them: that one has often cancelled already,
+    /// and a provider that hands it to its API would stop the release before it started. Returns the error to throw:
+    /// <paramref name="cause"/> itself when every lease went back, else a new error of its kind naming what did not, which
+    /// <paramref name="notice"/> gets too. Upstream's <c>rollback</c> (<c>packages/web/src/provider.ts</c>).
     /// </summary>
     private async Task<Exception> RollbackAsync(
         Exception cause,
@@ -563,7 +723,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         catch (Exception failure)
         {
             var detail = failure.Message;
-            notice($"cleanup after failed prepare: {detail}");
+            notice(detail);
             var text = $"{cause.Message}\n{detail}";
             return cause switch
             {
@@ -626,9 +786,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 $"browser provider \"{Name}\" prepared nothing for target \"{info.TargetName}\"; the runner must prepare the target before a worker starts",
                 retryable: false
             );
-        _run = new WorkerRun(info.RunId, info.TargetName, info.Env, info.WorkerSlot, handoff.Slots, line =>
-            info.Log($"{Name}: {line}")
-        );
+        _run = new WorkerRun(info.RunId, info.TargetName, info.Env, info.WorkerSlot, handoff.Slots, info.Log);
         if (Scope == BrowserProviderScope.Attempt)
         {
             return;
@@ -650,8 +808,8 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// The lease the worker's shared browser attaches to, in <see cref="BrowserProviderScope.Worker"/> scope: the
     /// slot's lease while its browser holds, and a replacement the worker leases itself once <see cref="ConnectionEnded"/>
     /// found the browser dropped. A dead lease is released by the side that acquired it: the worker here, best effort, or
-    /// the runner in finish. A replacement that arrives once the attempt was cancelled or the worker disposed is given
-    /// straight back and never committed.
+    /// the runner in finish. A replacement that arrives once the attempt was cancelled or the worker disposed, or that
+    /// names no endpoint, is given straight back and never committed.
     /// </summary>
     public async Task<BrowserLease> EndpointAsync(CancellationToken cancellationToken)
     {
@@ -664,21 +822,21 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
 
         var tenure = _tenure;
         var lease = await AcquireLeaseAsync(NewRequest(run, attemptId: null), cancellationToken).ConfigureAwait(false);
-        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(_tenure, tenure))
+        var unusable = Unusable(
+            lease,
+            cancellationToken.IsCancellationRequested || !ReferenceEquals(_tenure, tenure),
+            "the worker gave up"
+        );
+        if (unusable is not null)
         {
-            await GiveBackAsync(lease, run).ConfigureAwait(false);
-            throw new EngineException(
-                EngineErrorCodes.Cancelled,
-                $"browser lease from \"{Name}\" arrived after the worker gave up; released",
-                retryable: false
-            );
+            throw await GiveBackAsync(lease, unusable, run).ConfigureAwait(false);
         }
 
         _current = new WorkerLease(lease, Owned: true);
         _dropped = false;
         if (previous is { Owned: true })
         {
-            await GiveBackAsync(previous.Lease, run).ConfigureAwait(false);
+            await ReleaseQuietlyAsync(previous.Lease, run).ConfigureAwait(false);
         }
 
         return lease;
@@ -713,23 +871,32 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// <summary>
     /// Leases a fresh browser for the attempt, in <see cref="BrowserProviderScope.Attempt"/> scope;
     /// <see cref="EndAttemptAsync"/> releases it on every path. A lease that arrives once the attempt was cancelled or
-    /// already ended (a provider that ignored the abort) is given straight back and never committed, so a retry never
-    /// finds it.
+    /// already ended (a provider that ignored the abort), or that names no endpoint, is given straight back and never
+    /// committed, so a retry never finds it.
     /// </summary>
     public async Task<BrowserLease> StartAttemptAsync(string attemptId, CancellationToken cancellationToken)
     {
         var run = RequireRun();
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new EngineException(
+                EngineErrorCodes.Cancelled,
+                $"browser lease from \"{Name}\" cancelled",
+                retryable: false
+            );
+        }
+
         var opened = new object();
         _opened = opened;
         var lease = await AcquireLeaseAsync(NewRequest(run, attemptId), cancellationToken).ConfigureAwait(false);
-        if (cancellationToken.IsCancellationRequested || !ReferenceEquals(_opened, opened))
+        var unusable = Unusable(
+            lease,
+            cancellationToken.IsCancellationRequested || !ReferenceEquals(_opened, opened),
+            "the attempt ended"
+        );
+        if (unusable is not null)
         {
-            await GiveBackAsync(lease, run).ConfigureAwait(false);
-            throw new EngineException(
-                EngineErrorCodes.Cancelled,
-                $"browser lease from \"{Name}\" arrived after the attempt ended; released",
-                retryable: false
-            );
+            throw await GiveBackAsync(lease, unusable, run).ConfigureAwait(false);
         }
 
         _attempt = lease;
@@ -917,10 +1084,16 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             Slots = run.Slots,
             AttemptId = attemptId,
             Env = run.Env,
-            Log = run.Log,
+            Log = line => run.Log($"{Name}: {line}"),
         };
 
-    /// <summary>One acquire, its result checked field by field; a failure is named after the provider.</summary>
+    /// <summary>
+    /// One acquire; a failure is named after the provider, and a configuration error (a missing key, an unknown region)
+    /// stays one, so the run exits with its code. Anything else is <c>ENGINE_FAILURE</c>, an <c>EngineException</c>
+    /// included: the runner would report its code differently for a slot's lease than for a worker's, and replace an
+    /// <c>OPERATION_TIMEOUT</c>'s text, which here is the provider's diagnosis. What it returns has an id and nothing
+    /// else checked: the caller holds it for release first, then refuses one <see cref="IsBrowserLease"/> does not pass.
+    /// </summary>
     private async Task<BrowserLease> AcquireLeaseAsync(BrowserRequest request, CancellationToken cancellationToken)
     {
         BrowserLease? lease;
@@ -940,22 +1113,39 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 );
             }
 
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"browser provider \"{Name}\" could not lease a browser: {cause.Message}",
-                retryable: false,
-                cause
-            );
+            var text = $"browser provider \"{Name}\" could not lease a browser: {cause.Message}";
+            if (cause is ConfigurationException configuration)
+            {
+                throw new ConfigurationException(configuration.Code, text, cause);
+            }
+
+            throw new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, cause);
         }
 
-        return IsBrowserLease(lease)
-            ? lease
-            : throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"browser provider \"{Name}\" returned a lease without an id and a cdpEndpoint",
-                retryable: false
-            );
+        return IsGrantedLease(lease) ? lease! : throw RefusedLease();
     }
+
+    /// <summary>The failure for a lease without the fields a worker attaches by.</summary>
+    private EngineException RefusedLease() =>
+        new(
+            EngineErrorCodes.EngineFailure,
+            $"browser provider \"{Name}\" returned a lease without an id and a cdpEndpoint",
+            retryable: false
+        );
+
+    /// <summary>An object with a lease id: something the provider granted and release is owed, whatever the field check makes of it.</summary>
+    private static bool IsGrantedLease(BrowserLease? lease) => lease is not null && !string.IsNullOrEmpty(lease.Id);
+
+    /// <summary>Why a lease just granted is not committed: whoever asked for it gave up (<paramref name="ended"/> says who), or it lacks the fields a worker attaches by.</summary>
+    private EngineException? Unusable(BrowserLease lease, bool gaveUp, string ended) =>
+        gaveUp
+            ? new EngineException(
+                EngineErrorCodes.Cancelled,
+                $"browser lease from \"{Name}\" arrived after {ended}",
+                retryable: false
+            )
+        : IsBrowserLease(lease) ? null
+        : RefusedLease();
 
     /// <summary>One release from the worker, bounded by the cleanup budget; a failure is a cleanup error named after the provider.</summary>
     private async Task ReleaseAsync(BrowserLease lease, CancellationToken cleanup)
@@ -983,58 +1173,79 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     }
 
     /// <summary>
+    /// Gives back a lease the worker will not use, and returns the error to throw: <paramref name="cause"/>, or one of
+    /// its kind naming a release that failed, which the worker log gets too since a cancelled caller may never read the error.
+    /// </summary>
+    private async Task<Exception> GiveBackAsync(BrowserLease lease, EngineException cause, WorkerRun run)
+    {
+        return await RollbackAsync(
+                cause,
+                token => ReleaseAllAsync([lease], ReleaseContext(run), PartialReleaseTimeout, token),
+                run.Log
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Gives back a lease that arrived too late, best effort. It gets its own cleanup budget: the token the lease was
     /// asked under is the one that gave up, and a release under it would be cancelled before it began.
     /// </summary>
-    private async Task GiveBackAsync(BrowserLease lease, WorkerRun run)
+    private async Task ReleaseQuietlyAsync(BrowserLease lease, WorkerRun run)
     {
         using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-        try
-        {
-            await provider.ReleaseAsync(lease, ReleaseContext(run), budget.Token).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Best effort: a lease that cannot be given back is the sweep's to find.
-        }
+        await WithoutFailure(InvokeAsync(() => provider.ReleaseAsync(lease, ReleaseContext(run), budget.Token)))
+            .ConfigureAwait(false);
     }
 
-    private static BrowserReleaseContext ReleaseContext(WorkerRun run) =>
+    /// <summary>Calls a provider method as a task, so a throw before its first await is a failed task like any other.</summary>
+    private static async Task InvokeAsync(Func<Task> call) => await call().ConfigureAwait(false);
+
+    /// <summary>Waits for <paramref name="task"/> to finish, absorbing a failure as upstream's <c>.catch(discard)</c>.</summary>
+    private static Task WithoutFailure(Task task) =>
+        task.ContinueWith(
+            static finished => _ = finished.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+
+    private BrowserReleaseContext ReleaseContext(WorkerRun run) =>
         new()
         {
             RunId = run.RunId,
             TargetName = run.TargetName,
             Env = run.Env,
-            Log = run.Log,
+            Log = line => run.Log($"{Name}: {line}"),
         };
 
-    /// <summary>Runs every task, then reports the first failure: nothing is skipped because a sibling failed.</summary>
-    private static async Task<List<T>> AllOrFirstFailureAsync<T>(IEnumerable<Func<Task<T>>> tasks, string describe)
+    /// <summary>Runs every task at once; completes when all succeed, and faults as soon as any fails (upstream's <c>Promise.all</c>).</summary>
+    private static async Task<List<T>> AllAsync<T>(IReadOnlyList<Task<T>> running)
     {
-        // A task that throws before its first await is a failed task like any other, not an escape.
-        var running = tasks.Select(async task => await task().ConfigureAwait(false)).ToList();
-        try
+        var positions = new Dictionary<Task<T>, int>();
+        for (var index = 0; index < running.Count; index++)
         {
-            await Task.WhenAll(running).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Every task has finished; the first failure in order is reported below.
-        }
-
-        if (running.Find(task => task.IsFaulted || task.IsCanceled) is { } failed)
-        {
-            var cause = failed.Exception?.GetBaseException() ?? new OperationCanceledException();
-            throw cause as EngineException
-                ?? new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"{describe}: {cause.Message}",
-                    retryable: false,
-                    cause
+            positions[running[index]] = index;
+            // A failed sibling that loses the race must still have its failure observed.
+            _ = running[index]
+                .ContinueWith(
+                    static failed => _ = failed.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted,
+                    TaskScheduler.Default
                 );
         }
 
-        return [.. running.Select(task => task.Result)];
+        var results = new T[running.Count];
+        var pending = new HashSet<Task<T>>(running);
+        while (pending.Count > 0)
+        {
+            var finished = await Task.WhenAny(pending).ConfigureAwait(false);
+            pending.Remove(finished);
+            await finished.ConfigureAwait(false);
+            results[positions[finished]] = finished.Result;
+        }
+
+        return [.. results];
     }
 
     /// <summary>A lease as a provider returned it or as JSON parsed it back, checked field by field: the engine trusts nothing it did not write.</summary>

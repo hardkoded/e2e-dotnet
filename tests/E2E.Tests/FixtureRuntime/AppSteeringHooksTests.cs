@@ -93,6 +93,35 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
+    [Fact]
+    public async Task Keeps_URL_credentials_out_of_navigation_steps_unreachable_errors_and_their_causes()
+    {
+        await using var session = await StartAsync([], "https://example.test", openFailure: url => new EngineException(
+            "APP_UNREACHABLE",
+            "ECONNREFUSED",
+            false,
+            new Exception(url)
+        ));
+        const string link = "https://user:pw@example.test/verify?token=private#test";
+        var error = await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.NavigateAsync(link));
+        Assert.Equal("APP_UNREACHABLE", error.Code);
+        Assert.Contains("https://example.test/verify (ECONNREFUSED)", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotMatch("user:pw|private|#test", error.InnerException?.ToString() ?? "");
+        foreach (var route in new[] { "/@oskar", "/users/a@b.co" })
+        {
+            Assert.Equal(
+                "APP_UNREACHABLE",
+                (await Assert.ThrowsAnyAsync<E2EException>(() => session.Screen.NavigateAsync(route))).Code
+            );
+        }
+
+        Assert.Equal(
+            ["https://example.test/verify", "/@oskar", "/users/a@b.co"],
+            session.StepRecords.Select(step => step.Label)
+        );
+        Assert.DoesNotMatch("user:pw|private|#test", System.Text.Json.JsonSerializer.Serialize(session.Steps()));
+    }
+
     // Upstream's engine has back and no navigate; here the engine has no Open or OpenLink hook.
     [Fact]
     public async Task Supports_screen_back_on_a_handle_with_history_but_no_navigation_hook()
@@ -130,13 +159,14 @@ public sealed class AppSteeringHooksTests
         bool device = false,
         Exception? restartFailure = null,
         bool links = true,
-        Action? back = null
+        Action? back = null,
+        Func<string, Exception>? openFailure = null
     )
     {
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new SteerableEngine(calls, device, restartFailure, links, back).Handle,
+                EngineHandle = new SteerableEngine(calls, device, restartFailure, links, back, openFailure).Handle,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -149,7 +179,8 @@ public sealed class AppSteeringHooksTests
         bool device,
         Exception? restartFailure,
         bool links,
-        Action? back
+        Action? back,
+        Func<string, Exception>? openFailure
     )
     {
         /// <summary>The handle of this engine.</summary>
@@ -183,6 +214,11 @@ public sealed class AppSteeringHooksTests
                                     return Task.FromException(
                                         new ConfigurationException("APP_URL_REQUIRED", "no app.url configured")
                                     );
+                                }
+
+                                if (openFailure is not null)
+                                {
+                                    return Task.FromException(openFailure(url));
                                 }
 
                                 calls.Add("open " + url);

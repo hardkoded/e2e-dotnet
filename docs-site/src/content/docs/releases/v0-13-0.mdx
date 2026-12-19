@@ -1,13 +1,13 @@
 ---
 title: "v0.13.0"
-description: "E2E for .NET v0.13.0: contexts and screens for tabs, popups, and windows, a second user with Context.CreateAsync, the experimental WebDriver BiDi engine, DesktopEngine on Windows, and a simpler Launch.LaunchAsync."
+description: "E2E for .NET v0.13.0: contexts and screens for tabs, popups, and windows, a second user with Context.CreateAsync, DesktopEngine on Windows, and a simpler Launch.LaunchAsync."
 sidebar:
   label: "v0.13.0"
 ---
 
 _Released December 15, 2026_
 
-v0.13.0 gives every test a **context**: one client of the app, with its own `App`, `Screen`, and `Agent`. Each tab, popup, or window is a **screen** of that context, so a test can drive a popup or a second window without switching away from the first one. `Context.CreateAsync` opens a **second user** in the same test, with its own cookies, storage, or app data. Two new engines join: the experimental **WebDriver BiDi** engine for Chromium and Firefox, and **`DesktopEngine` on Windows**. And `Launch.LaunchAsync` now returns a `Context` directly, so scripts and tests share one API.
+v0.13.0 gives every test a **context**: one client of the app, with its own `App`, `Screen`, and `Agent`. Each tab, popup, or window is a **screen** of that context, so a test can drive a popup or a second window without switching away from the first one. `Context.CreateAsync` opens a **second user** in the same test, with its own cookies, storage, or app data. A new engine joins: **`DesktopEngine` on Windows**. And `Launch.LaunchAsync` now returns a `Context` directly, so scripts and tests share one API.
 
 This release also changes some APIs. See [Breaking changes](#breaking-changes) before you upgrade.
 
@@ -18,7 +18,7 @@ dotnet tool update --global E2E.Cli
 
 ## Contexts and screens: tabs, popups, and windows
 
-A test's `Screen` and `App` stay on the first screen for the whole test: the first tab on the web and on BiDi, the first window on Electron and the desktop. They no longer follow the active tab or window when the app opens another. A popup, a new tab, or a second window is a screen of its own. `WaitForScreenAsync` runs the step that opens it and returns it, and `ScreensAsync` lists the open ones. Each screen has every member of `Screen`, plus `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. A call on a screen reads and acts there without making it active. See [Context and screens](/reference/context/).
+A test's `Screen` and `App` stay on the first screen for the whole test: the first tab on the web, the first window on Electron and the desktop. They no longer follow the active tab or window when the app opens another. A popup, a new tab, or a second window is a screen of its own. `WaitForScreenAsync` runs the step that opens it and returns it, and `ScreensAsync` lists the open ones. Each screen has every member of `Screen`, plus `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. A call on a screen reads and acts there without making it active. See [Context and screens](/reference/context/).
 
 ```csharp
 using E2E;
@@ -49,7 +49,7 @@ If a locator on `Screen` finds nothing while another screen is active, the error
 
 ## A second user in one test
 
-`Context.Context!.CreateAsync(options)` opens another context of the test on the same target: a second user, with cookies, storage, and app data of its own. It has its own `App`, `Screen`, and `Agent`, and the report lists its steps under its `Name`. Its recordings, downloads, and screenshots are kept with the test's. It closes with the test, or earlier with `CloseAsync()`. Web, BiDi, Electron, and mobile targets support it; desktop targets don't.
+`Context.Context!.CreateAsync(options)` opens another context of the test on the same target: a second user, with cookies, storage, and app data of its own. It has its own `App`, `Screen`, and `Agent`, and the report lists its steps under its `Name`. Its recordings, downloads, and screenshots are kept with the test's. It closes with the test, or earlier with `CloseAsync()`. Web, Electron, and mobile targets support it; desktop targets don't.
 
 ```csharp
 [Test]
@@ -68,34 +68,7 @@ public async Task Author_submits_and_reviewer_approves()
 }
 ```
 
-`Session` starts the new context from a session a setup test saved. List it with `[E2ESessions]`, so that setup test runs first. `Storage` restores a storage `Blob` instead. Without either, a browser or Electron context starts signed out, and a mobile context takes another free device from the pool. See [Signing in](/features/signing-in).
-
-## WebDriver BiDi engine (experimental)
-
-`BidiEngine`, in the new `E2E.Bidi` package, drives Chromium or Firefox over [WebDriver BiDi](https://w3c.github.io/webdriver-bidi/), the W3C protocol both browsers speak. Tests use the same `Screen`, `Expect`, and agent APIs as on the web engine. Derive from `BidiTest` (packages `E2E.Bidi.NUnit`, `E2E.Bidi.XUnit.V3`, and `E2E.Bidi.TUnit`). The engine downloads its pinned browser the first time it needs it. Chromium needs `node` on the `PATH`; Firefox speaks BiDi natively. See [WebDriver BiDi](/get-started/bidi/).
-
-```csharp
-using System.Text.RegularExpressions;
-using E2E.Bidi;
-using BrowserName = E2E.Bidi.Install.BrowserName;
-using E2E.Bidi.NUnit;
-
-public sealed class SignInTests : BidiTest
-{
-    protected override BidiOptions CreateBidiOptions() => new() { Browser = BrowserName.Firefox };
-
-    [Test]
-    public async Task Signs_in()
-    {
-        await App.OpenAsync("/sign-in");
-        await Screen.GetByLabel("Email").FillAsync("ada@example.test");
-        await Screen.GetByRole("button", "Sign in").TapAsync();
-        await BidiContext.Expect.ToHaveUrlAsync(new Regex(@"/dashboard$"));
-    }
-}
-```
-
-`BidiContext` has navigation, `EvaluateAsync`, keyboard and mouse, cookies, dialogs, viewport, and the screen members. Network interception, the clock, video, and downloads aren't supported yet. For production suites, use the web engine.
+`Session` starts the new context from a session a setup test saved. List it with `[E2ESessions]`, so that setup test runs first. `Storage` restores a storage `Blob` instead. Without either, a web or Electron context starts signed out, and a mobile context takes another free device from the pool. See [Signing in](/features/signing-in).
 
 ## Windows apps with `DesktopEngine` (experimental)
 
@@ -214,5 +187,4 @@ Assert.That(save.Shortcut, Is.EqualTo("Meta+S"));
 - [GitHub release](https://github.com/hardkoded/e2e-dotnet/releases/tag/v0.13.0)
 - [Full changelog: v0.12.0...v0.13.0](https://github.com/hardkoded/e2e-dotnet/compare/v0.12.0...v0.13.0)
 - [Context and screens](/reference/context/)
-- [WebDriver BiDi](/get-started/bidi/)
 - [Drive an app without a test runner](/docs/core/)

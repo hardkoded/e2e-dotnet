@@ -481,16 +481,23 @@ public sealed class E2ESession : IAsyncDisposable
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
         Action<SessionEvent>? tell = null;
+        // Every secret the session knows by now replaced (upstream's `redacted`): a host may set a provider key after the session opened, and the
+        // app may print it before any step reads the environment.
+        string RedactNow(string text)
+        {
+            Secrecy.RegisterProviderKeys();
+            return Volatile.Read(ref hearing[0]) is { } own
+                ? own.Redactor.Redact(OpenSession.Redact(text))
+                : RedactWithStartupLedger(ledger, text);
+        }
+
+        // An entry redacted before it can wait for a step recorder: a session beside this one takes its secrets back when it closes, so a secret
+        // that session shared is known now, and may no longer be once a recorder takes the entry.
+        void PushRedacted(AppLogEntry entry) => appLog.Push(AppLogRoute.RedactEntry(entry, RedactNow));
+
         if (options.OnEvent is { } hear)
         {
-            tell = heard =>
-                hear(
-                    HeardEvents.Redacted(heard, text =>
-                        Volatile.Read(ref hearing[0]) is { } own
-                            ? own.Redactor.Redact(OpenSession.Redact(text))
-                            : RedactWithStartupLedger(ledger, text)
-                    )
-                );
+            tell = heard => hear(HeardEvents.Redacted(heard, RedactNow));
             appLog.Heard = appEvent =>
             {
                 if (HeardEvents.Of(appEvent) is { } heard)
@@ -565,7 +572,7 @@ public sealed class E2ESession : IAsyncDisposable
                             attemptDir,
                             new EngineAttemptSinks
                             {
-                                AppLog = appLog.Push,
+                                AppLog = PushRedacted,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
                                 Download = downloads.Push,
@@ -781,6 +788,19 @@ public sealed class E2ESession : IAsyncDisposable
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
+            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command (upstream's unreachableHint).
+            string? unreachableHint = null;
+            if (options.Config is { } config)
+            {
+                var targetConfig = config.Targets.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, scope.TargetName, StringComparison.Ordinal)
+                );
+                if (targetConfig?.App.Command is { } command)
+                {
+                    unreachableHint = TargetApps.UnreachableHint(command);
+                }
+            }
+
             var app = new App(
                 target,
                 baseUrl,
@@ -798,6 +818,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Attach = scope.AttachArtifact,
                 Recordings = recordings,
                 SinkOf = () => scope.Artifacts?.Sink,
+                UnreachableHint = unreachableHint,
             };
             var agent = new Agent(scope);
             // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
@@ -2103,6 +2124,8 @@ public sealed class E2ESession : IAsyncDisposable
         // Upstream's standalone attempt `verdict()`: with no other failure, a hosted session's first step that did not pass is the verdict.
         var stepFailure =
             _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
+        // What the engine reports from here belongs to no attempt: nothing more is kept for app.Logs, and its subscriptions end.
+        _scope.Steps.AppLogs.Close();
         // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
         Exception? unkept = null;
         try
@@ -3173,13 +3196,13 @@ public sealed record E2ESessionOptions
 
     /// <summary>
     /// The engine handle the session drives (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), served as it is: every call crosses the
-    /// handle's own hooks. Set this or <see cref="Engine"/>.
+    /// handle's own hooks. Set this, <see cref="Engine"/> or <see cref="Definition"/>.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
 
     /// <summary>
-    /// The in-tree engine a host in this assembly hands the session until the engines are handles (#2966); set this or <see cref="EngineHandle"/>.
-    /// .NET-only and not public: upstream's session options hold an engine handle only.
+    /// The in-tree engine a host in this assembly hands the session until the engines are handles (#2966); set this, <see cref="EngineHandle"/> or
+    /// <see cref="Definition"/>. .NET-only and not public: upstream's session options hold an engine handle only.
     /// </summary>
     internal IEngine? Engine { get; init; }
 

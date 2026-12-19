@@ -187,7 +187,7 @@ public IReadOnlyDictionary<string, string?>? Secrets { get; init; }
 Secret values by name, at least 6 characters each. An agent receives one by name only. The values
 are redacted from what `Screen.Tree()` and the agent read, and from the errors a context throws.
 A null value takes its value from the `E2E_SECRET_<NAME>` variable of the same name
-([Env](#E2E_LaunchOptions_Env)). Read one with [Secrets](/api/E2E/Context/#E2E_Context_Secrets). A value computed at fill time goes in [SecretProviders](#E2E_LaunchOptions_SecretProviders).
+([Env](#E2E_LaunchOptions_Env)): the name uppercased with every character outside A-Z and 0-9, `-` included, replaced by `_`, so `stripe-key` reads `E2E_SECRET_STRIPE_KEY`. Read one with [Secrets](/api/E2E/Context/#E2E_Context_Secrets). A value computed at fill time goes in [SecretProviders](#E2E_LaunchOptions_SecretProviders).
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

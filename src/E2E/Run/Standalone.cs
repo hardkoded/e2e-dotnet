@@ -406,8 +406,7 @@ internal sealed class StandaloneHost
                 .ConfigureAwait(false);
             _workerSessions = _engines.Worker(started);
         }
-
-        if (_options.EngineHandle is { } initialized)
+        else if (_options.EngineHandle is { } initialized)
         {
             await _engines
                 .StartWorkerOnceAsync(

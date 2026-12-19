@@ -43,8 +43,14 @@ public sealed record EnginePointerActions
     public required IReadOnlyList<string> Kinds { get; init; }
 }
 
-/// <summary>Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it.</summary>
-public sealed record EngineNavigateOptions(string Url);
+/// <summary>
+/// Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it, and the engine-specific options of
+/// <c>Screen.NavigateAsync(url, options)</c>. <see cref="Options"/> is the options object a test passed (core reads
+/// <see cref="ActionOptions.Timeout"/> from it); null when the call passed none or only a timeout.
+/// </summary>
+/// <param name="Url">The path or URL to open.</param>
+/// <param name="Options">The test's options object when it carries engine-specific members; the engine validates it and rejects a member it does not take.</param>
+public sealed record EngineNavigateOptions(string Url, object? Options = null);
 
 /// <summary>Upstream's <c>EngineTypeOptions</c>.</summary>
 public sealed record EngineTypeOptions(string Text)
@@ -154,6 +160,18 @@ public sealed record EngineSessionHandle
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
 
+    /// <summary>
+    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, for <c>app.Logs</c>. Without it
+    /// <c>app.Logs</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>
+    /// The handle reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <c>app.Errors</c>. Without it <c>app.Errors</c> fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Errors { get; init; }
+
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
 
@@ -212,37 +230,104 @@ public sealed record EngineSessionHandle
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
 
     /// <summary>
-    /// .NET-only: the <see cref="EngineCapabilities"/> flags this handle's own members declare, which the harness still reports and branches on
-    /// (upstream reads the members at each of those places). The counterpart of reading an <see cref="EngineHandle"/>'s members.
+    /// The engine capabilities the handle's own members declare: the read of an <see cref="EngineSessionHandle"/> as the
+    /// <see cref="EngineCapabilities"/> flags the harness still reports and branches on. Upstream reads the handle's own members at each of those
+    /// places; the flags go away with <see cref="IEngine"/> (#2341).
     /// </summary>
     internal EngineCapabilities CapabilitiesOfMembers()
     {
         var flags = EngineCapabilities.None;
-        var actions = Actions?.Kinds ?? [];
-        void Add(bool declared, EngineCapabilities flag)
+        var kinds = Actions?.Kinds ?? [];
+        if (Observe is not null)
         {
-            if (declared)
-            {
-                flags |= flag;
-            }
+            flags |= EngineCapabilities.Observation;
         }
 
-        Add(Observe is not null, EngineCapabilities.Observation);
-        Add(Perform is not null, EngineCapabilities.Actions);
-        Add(Locate is not null, EngineCapabilities.Location);
-        Add(Keyboard is not null, EngineCapabilities.Keyboard);
-        Add(actions.Contains("swipe") || actions.Contains("scrollIntoView"), EngineCapabilities.Scroll);
-        Add(Back is not null, EngineCapabilities.History);
-        Add(Artifacts?.Screenshot is not null, EngineCapabilities.Screenshot);
-        Add(Actions?.Modifiers == true, EngineCapabilities.TapModifiers);
-        Add(Artifacts?.StartVideo is not null, EngineCapabilities.Video);
-        Add(OpenApp is not null, EngineCapabilities.PinnedApp);
-        Add(actions.Contains("setInputFiles"), EngineCapabilities.Upload);
-        Add(Storage is { Get: not null, Set: not null }, EngineCapabilities.State);
-        Add(Resize is not null, EngineCapabilities.Resize);
-        Add(Screens?.Focus is not null, EngineCapabilities.SwitchTab);
-        Add(Screens?.Close is not null, EngineCapabilities.CloseTab);
-        Add(MeasureViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
+        if (Perform is not null)
+        {
+            flags |= EngineCapabilities.Actions;
+        }
+
+        if (Locate is not null)
+        {
+            flags |= EngineCapabilities.Location;
+        }
+
+        if (Keyboard is not null)
+        {
+            flags |= EngineCapabilities.Keyboard;
+        }
+
+        if (kinds.Contains("swipe") || kinds.Contains("scrollIntoView"))
+        {
+            flags |= EngineCapabilities.Scroll;
+        }
+
+        if (Back is not null)
+        {
+            flags |= EngineCapabilities.History;
+        }
+
+        if (Artifacts?.Screenshot is not null)
+        {
+            flags |= EngineCapabilities.Screenshot;
+        }
+
+        if (Actions?.Modifiers == true)
+        {
+            flags |= EngineCapabilities.TapModifiers;
+        }
+
+        if (Artifacts?.StartVideo is not null)
+        {
+            flags |= EngineCapabilities.Video;
+        }
+
+        if (OpenApp is not null)
+        {
+            flags |= EngineCapabilities.PinnedApp;
+        }
+
+        if (kinds.Contains("setInputFiles"))
+        {
+            flags |= EngineCapabilities.Upload;
+        }
+
+        if (Storage is { Get: not null, Set: not null })
+        {
+            flags |= EngineCapabilities.State;
+        }
+
+        if (Resize is not null)
+        {
+            flags |= EngineCapabilities.Resize;
+        }
+
+        if (Screens is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab | EngineCapabilities.CloseTab;
+        }
+
+        // The bridge's read of an in-tree engine: a handle with an OpenApp is a pinned app, and one with a navigate beside it opens links.
+        if (Navigate is not null && OpenApp is not null)
+        {
+            flags |= EngineCapabilities.OpenLink;
+        }
+
+        if (Screens?.Focus is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab;
+        }
+
+        if (Screens?.Close is not null)
+        {
+            flags |= EngineCapabilities.CloseTab;
+        }
+
+        if (MeasureViewportIntersection is not null)
+        {
+            flags |= EngineCapabilities.ViewportIntersection;
+        }
         return flags;
     }
 }

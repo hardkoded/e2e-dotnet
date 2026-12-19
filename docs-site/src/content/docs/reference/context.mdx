@@ -66,7 +66,7 @@ public async Task Two_users()
 | `Signal` | `CancellationToken` | none |
 
 - `Name` is what the report calls the context. Left out, the context is `context-1`, `context-2`, and so on, skipping names the test already used. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
-- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, BiDi, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Web, BiDi, Electron, and mobile targets support `CreateAsync`. Desktop targets do not.
+- `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Web, Electron, and mobile targets support `CreateAsync`. Desktop targets do not.
 - `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
 - The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
 - It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
@@ -98,7 +98,7 @@ await reviewer.CloseAsync();
 
 ### The first screen
 
-A test's `Screen` and `App` stay on the first screen: the first tab on the web and on BiDi, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent acts on the active screen.
+A test's `Screen` and `App` stay on the first screen: the first tab on the web, the first window on Electron and the desktop. They do not follow the active tab when the app opens another. A popup or a second window is a screen of its own, which `WaitForScreenAsync` and `ScreensAsync` return, with every member of `Screen` and the window members below. The agent acts on the active screen.
 
 A locator or an assertion on `Screen` that finds nothing while another screen is the active one says so:
 
@@ -145,9 +145,61 @@ A locator made on one screen is refused on another with `INVALID_LOCATOR` (`belo
 
 Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `Locator` has no `Keyboard`: its `PressAsync` and `FillAsync` send keys to its element.
 
+### App logs and errors
+
+`App.Logs` collects what the app wrote to its console during the attempt, across every tab or window, oldest first, and `App.Errors` the errors nothing in the app caught. Both are a `LogStream<T>` (upstream's `app.logs` and `app.errors`, `docs/reference/app.mdx`).
+
+```csharp
+await Screen.NavigateAsync("/checkout");
+var afterOpen = App.Logs.Watch();
+
+await Screen.GetByRole("button", "Place order").TapAsync();
+await Expect.That(Screen.GetByText("Order placed")).ToBeVisibleAsync();
+
+var errors = (await afterOpen.SnapshotAsync()).Where(entry => entry.Level == AppLogLevel.Error);
+Assert.That(errors, Is.Empty);
+Assert.That(await App.Errors.SnapshotAsync(), Is.Empty);
+```
+
+A `LogStream<T>` has three members:
+
+- `SnapshotAsync()` returns a new list of every entry in the stream so far, oldest first. Each call records an `app.logs.snapshot` or `app.errors.snapshot` step.
+- `Watch()` returns a new stream that collects only the entries arriving after the call.
+- `Subscribe(listener, cancellationToken?)` calls `listener` with every entry in the stream, oldest first, and then with each new entry as it arrives. It stops when you dispose the returned `IDisposable`, when `cancellationToken` is canceled, or when the attempt ends. The existing entries arrive just after `Subscribe()` returns, so the listener can dispose the subscription from its first entry. Every listener receives entries in the order the stream holds them, even when a listener logs. Call `Watch().Subscribe(...)` to receive only new entries. The listener runs on another thread, so write to a thread-safe collection and wait for the UI change before you read it. The harness ignores anything `listener` throws, so a failing listener does not block later entries or fail the attempt.
+
+```csharp
+var warnings = new ConcurrentQueue<string>();
+using var subscription = App.Logs.Subscribe(entry =>
+{
+    if (entry.Level == AppLogLevel.Warning)
+    {
+        warnings.Enqueue(entry.Text);
+    }
+});
+
+await Screen.GetByRole("button", "Sync").TapAsync();
+await Expect.That(Screen.GetByText("Synced")).ToBeVisibleAsync();
+Assert.That(warnings, Is.Empty);
+```
+
+| Type | Members |
+| --- | --- |
+| `LogEntry` | `At` (when the harness received it), `Level` (`AppLogLevel.Error`, `Warning`, `Info`, or `Debug`), `Text`, `Location` |
+| `LogLocation` | `Url` (a URL, a file path, or a runtime name such as `node:...`), and the 1-based `Line` and `Column` when the engine knows them |
+| `AppError` | `At`, `Name` (empty when the engine reports none), `Message`, `Stack` (empty when the engine reports none) |
+
+- Entries come from every tab and window of the context, closed ones included, across navigations, `App.OpenAsync(new AppOpenOptions { Restart = true })`, and `App.CloseAsync`. Before `App.OpenAsync`, `SnapshotAsync()` returns an empty list.
+- Each stream keeps 500 errors (`App.Errors`), 500 `Error` and `Warning` console entries, and 500 `Info` and `Debug` ones (`App.Logs`). Past a cap, the oldest of its group is dropped, so chatter never pushes out an error.
+- The harness redacts `Text` and `Location.Url` with the attempt's secrets when an entry arrives and on each `SnapshotAsync()`, and before it passes an entry to a `Subscribe()` listener, so a secret the test learns later is covered. It cuts a field longer than 65,536 characters after the first redaction, so it ends in `…[cut: <n> more characters]`. `App.Errors` redacts and cuts `Name`, `Message`, and `Stack` the same way.
+- Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.
+- Each attempt, retry, and [`CreateAsync`](#createasync) context starts with an empty stream.
+- An uncaught error does not fail a test on its own. Assert that `App.Errors.SnapshotAsync()` is empty to fail on one.
+- An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web engine declares both; see [Console logs and errors](/reference/web/#console-logs-and-errors).
+
 ## Not in the port yet
 
 | Upstream | Where |
 | --- | --- |
 | Members an engine adds to `context` and each screen (`url`, `goto`, `newPage`) copied onto them | A C# object takes none at run time: read them with `Members<T>()`. On a web target the context's is `PageMembers` (`UrlAsync`, `GotoAsync`, `EvaluateAsync<T>`, on the tab shown) and each screen's is `WebScreenMembers`, which adds `Locator(selector, { Within })` and `FrameLocator(selector)`: `context.Members<PageMembers>()`, `screen.Members<WebScreenMembers>()`. A screen's members stay on its own tab whichever tab is active. |
+| A serial group member that reads only its own `App.Logs` and `App.Errors`, the session's logs between members kept for the trace alone, and a persistent browser that leaves out what its earlier and foreign tabs log | [#3950](https://github.com/hardkoded/e2e-dotnet/issues/3950), [#3951](https://github.com/hardkoded/e2e-dotnet/issues/3951) |
 | The deprecated `Browser.Tabs`, `Electron.Windows`, and `Desktop.Windows` | Removed, not deprecated: see [The typed context of a test class](#the-typed-context-of-a-test-class). |
