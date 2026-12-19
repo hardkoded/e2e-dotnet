@@ -83,8 +83,8 @@ internal sealed class HookedEngine(IEngine inner) : IEngine
             CancellationToken cancellationToken
         ) => inner.LocateAsync(expression, timeout, cancellationToken);
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-            inner.SwipeAsync(direction, cancellationToken);
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+            inner.SwipeAsync(swipe, cancellationToken);
 
         public Task BackAsync(CancellationToken cancellationToken) => inner.BackAsync(cancellationToken);
 

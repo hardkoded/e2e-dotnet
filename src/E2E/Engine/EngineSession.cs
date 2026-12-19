@@ -381,32 +381,11 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private static EngineException Stale(SemanticNode node) =>
         new(EngineErrorCodes.NodeStale, $"node {node.Ref.Id} is stale; re-resolve", retryable: true);
 
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, cancellationToken));
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        Guard("actions", cancellationToken, () => _engine.SwipeAsync(swipe, cancellationToken));
 
-    public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, momentum, cancellationToken));
-
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        Guard("actions", cancellationToken, () =>
-            _engine.SwipeAsync(direction, momentum, Stamp(context), cancellationToken)
-        );
-
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) =>
-        Guard("actions", cancellationToken, () =>
-            _engine.SwipeAsync(direction, momentum, Stamp(context), continuation, cancellationToken)
-        );
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        Guard("actions", cancellationToken, () => _engine.SwipeAsync(swipe, Stamp(context), cancellationToken));
 
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () => _engine.ScrollToAsync(edge, Stamp(context), cancellationToken));

@@ -91,7 +91,7 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `TypeTextAsync(text, replace, ct)` | `Keyboard` | `keyboard.type` |
 | `CanDismissKeyboard`, `DismissKeyboardAsync(ct)` | `Keyboard` | `keyboard.dismiss` |
 | `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
-| `SwipeAsync(direction, ct)`, `(direction, momentum, ct)`, `(direction, momentum, context, ct)` | `Scroll` | `perform(root, swipe)` |
+| `SwipeAsync(swipe, ct)`, `SwipeAsync(swipe, context, ct)` | `Scroll` | `perform(root, swipe)` |
 | `BackAsync(ct)`, `BackAsync(context, ct)` | `History` | `session.back` |
 | `ResizeAsync(size, context, ct)` | `Resize` | `session.resize` |
 | `SwitchTabAsync(index, context, ct)` | `SwitchTab` | `session.switchTab` |
@@ -431,17 +431,21 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `setInputFiles` | `SetInputFiles(Paths)`, absolute; empty clears the input | yes | - |
 | `setInputFilePayloads` | `SetInputFilePayloads(Files)`: `FilePayload`s with `Name`, `MimeType`, and `Buffer`. An empty `Files` clears the input. The runner uses it to clear when the engine declares this kind without `setInputFiles`. | yes | - |
 | `dragTo` | `DragTo(Target)`: a `NodeRef` (the ref of the observation or locate that named the node, which a session refuses when a later locate superseded it); `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
-| `swipe` | `Swipe(Direction, Momentum?, Continuation)` | yes | yes |
+| `swipe` | `Swipe(Direction, Distance, Duration, Continuation)`; `PointerAction.Swipe(Direction, Distance, Duration)` | yes | yes |
 | `scrollTo` | `ScrollTo(Edge)`: `ScrollEdge.Top`, `Bottom`, `Left`, or `Right`. On a node, the node or its nearest ancestor that scrolls along that axis; on the screen, its main scrolling content, else what is under the viewport's center. Resolves once nothing scrolls further toward `Edge`, at once when nothing does, within the operation's budget. Not in SPI v1, so list it explicitly. `IEngineSession.ScrollToAsync(edge, context, ct)` is the screen form: upstream performs it on the observation root, which this interface has no node for, as for `SwipeAsync`. | yes | - |
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |
 
-The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe travels. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor.
+The grammar is closed. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor. `Swipe.Distance` is above 0 and at most 1; `Swipe.Duration` is a whole number of milliseconds from 16 through 10000.
 
 #### Locator actions
 
-On a viewport swipe, `Continuation` is `true` when the same `Screen.ScrollUntilVisibleAsync` call has already swiped and checked the target
-again. Engines can use it to shorten the wait between swipes. `IEngineSession.SwipeAsync(direction, momentum, context, continuation, ct)` is the
-screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes and agent replay leave it `false`.
+A `swipe` scrolls `Distance`, greater than 0 and up to 1, of the target box along `Direction`. On a locator the target is the node itself; on the observation root, scroll the viewport or the scroll container under its center. Touch engines run each drag for `Duration`, and wheel engines ignore it. The harness always sets both fields. `Screen.SwipeAsync(SwipeOptions)` and the agent's `scroll` default to `0.5` and `400` ms, while `ScrollUntilVisibleAsync` and `scroll_to` default to `ScrollStep.Distance` (`0.65`) and `ScrollStep.Duration` (`800` ms).
+
+When a `swipe` or `scrollIntoView` runs out of time before sending any input, throw `OPERATION_TIMEOUT`. If input may have gone out, throw `ACTION_MAY_HAVE_COMMITTED` with an `OPERATION_TIMEOUT` `InnerException`. If you refuse early because the remaining time can't fit the gesture, attach an `OPERATION_TIMEOUT` `InnerException` in both cases: throw `OPERATION_TIMEOUT` when no input went out, or `ACTION_MAY_HAVE_COMMITTED` when some input already did. On a swipe, `ScrollUntilVisibleAsync` treats all of these as its timeout expiring.
+
+When `ScrollUntilVisibleAsync` or the agent's `scroll_to({ text })` calls `scrollIntoView`, it caps `OperationContext.Timeout` at 10 seconds. If that call throws one of those timeout errors or `NOT_ACTIONABLE`, the search reads the target again and succeeds if it still reads as visible. `scroll_to({ target })` uses the normal action timeout. Both call `scrollIntoView` after finding the target, even if it matched on the first read. Leave a node alone when it is already fully in view: the web engine scrolls only when part of the node lies outside the viewport, and the mobile engine drags a node toward its container's middle only when an edge cuts it off.
+
+Only repeat viewport swipes inside `Screen.ScrollUntilVisibleAsync` set `Continuation`, so engines can shorten the wait between swipes. `SwipeAsync` is the screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes, and agent replay leave it `false`.
 
 ```csharp
 public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch

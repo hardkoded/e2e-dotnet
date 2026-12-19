@@ -178,25 +178,12 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
         _surface.TypeTextAsync(text, replace, cancellationToken);
 
     /// <inheritdoc />
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        _surface.SwipeAsync(direction, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        _surface.SwipeAsync(swipe, cancellationToken);
 
-    /// <inheritdoc cref="MobileSurface.SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)" />
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => _surface.SwipeAsync(direction, momentum, context, cancellationToken);
-
-    /// <inheritdoc />
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        bool continuation,
-        CancellationToken cancellationToken
-    ) => _surface.SwipeAsync(direction, momentum, context, continuation, cancellationToken);
+    /// <inheritdoc cref="MobileSurface.SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)" />
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.SwipeAsync(swipe, context, cancellationToken);
 
     /// <inheritdoc cref="MobileSurface.ScrollToAsync" />
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>

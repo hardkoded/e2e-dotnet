@@ -47,15 +47,11 @@ public interface ITargetSession
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);
 
-    /// <summary>Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet.</summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
-
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext)"/> with upstream's <c>continuation</c> hint: a further swipe of the same
-    /// <c>Screen.ScrollUntilVisibleAsync</c> search, which an engine may pace more tightly (<see cref="LocatorAction.Swipe.Continuation"/>).
+    /// Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet. Upstream's
+    /// <c>swipe(action: SwipeAction, operation)</c>.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation, bool continuation) =>
-        SwipeAsync(direction, momentum, operation);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation);
 
     /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no

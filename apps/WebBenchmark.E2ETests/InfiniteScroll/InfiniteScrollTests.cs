@@ -16,7 +16,7 @@ public sealed class InfiniteScrollTests : BenchmarkTest
         var feed = Screen.GetByTestId("feed");
         await Expect.That(feed.GetByTestId("feed-item")).ToHaveCountAsync(20);
         // The feed is its own scroll container, so the feed pages, not the viewport.
-        // The Golden Ticket is item 138: 137 rows of 61 px at a 360 px slow stride
+        // The Golden Ticket is item 138: 137 rows of 61 px at a 312 px step
         // and seven lazy loads of 400 ms, about 4 s measured, so the default 30 s
         // scroll budget holds seven of those.
         var claim = Screen.GetByRole("button", "Claim");

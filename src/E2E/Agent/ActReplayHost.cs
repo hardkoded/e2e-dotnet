@@ -298,8 +298,7 @@ public sealed partial class Agent
                 {
                     await scope
                         .Target.SwipeAsync(
-                            direction,
-                            null,
+                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);
@@ -309,7 +308,7 @@ public sealed partial class Agent
                     await scope
                         .Target.PerformAsync(
                             Resolve(list).Ref,
-                            new LocatorAction.Swipe(direction),
+                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
                             budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                         )
                         .ConfigureAwait(false);

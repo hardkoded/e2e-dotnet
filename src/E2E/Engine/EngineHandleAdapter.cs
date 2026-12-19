@@ -616,13 +616,7 @@ public static class EngineHandleAdapter
                         operation,
                         operation.Signal
                     ),
-                    LocatorAction.Swipe swipe => session.SwipeAsync(
-                        swipe.Direction,
-                        swipe.Momentum,
-                        operation,
-                        swipe.Continuation,
-                        operation.Signal
-                    ),
+                    LocatorAction.Swipe swipe => session.SwipeAsync(swipe, operation, operation.Signal),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
                 };
             }
