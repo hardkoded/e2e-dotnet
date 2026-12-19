@@ -14,7 +14,6 @@
 - Windows targets
 - macOS targets
 - Electron targets
-- BiDi targets
 - Done when
 
 ## Requirements
@@ -403,65 +402,6 @@ stays on the first window while the context's calls and the agent follow the
 active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
-
-## BiDi targets
-
-`BidiEngine` in the `E2E.Bidi` project drives Chromium or Firefox over the W3C
-WebDriver BiDi protocol, with no Playwright, chromedriver or geckodriver. Install
-`E2E.Bidi.NUnit`, `E2E.Bidi.XUnit.V3`, or `E2E.Bidi.TUnit`, declare the app as
-`"targets": [{ "platform": "web", "app": { "url": "http://localhost:3000" } }]`,
-and derive from its `BidiTest`. Tests use the same `Screen`, `Expect` and agent
-APIs as the web engine. **BiDi support is experimental**: it covers fewer
-browser features than the web engine, and its options and behavior can change
-in any release, so pin the package to an exact version. For production suites
-use the web engine.
-
-The engine downloads its pinned browser build (Chrome for Testing or Firefox)
-the first time a run needs it, checks the SHA-256, and caches it per user, or in
-`E2E_BIDI_BROWSERS_PATH`. `e2e doctor` says whether it is installed. Chromium
-speaks BiDi through the chromium-bidi mapper, which the engine runs in a Node
-child process, so `node` and `npm` must be on the `PATH` once. Firefox speaks it
-natively. On Windows Mozilla ships Firefox as an installer only, so install it
-and set `BidiOptions.ExecutablePath`. A headless Chromium run uses
-`chrome-headless-shell`; `--headed` uses full Chrome.
-
-`BidiTest.CreateBidiOptions()` returns the `BidiOptions` (`BidiEngine.Create(options)`
-makes the engine for a host):
-
-| `BidiOptions` | Type | Default |
-| --- | --- | --- |
-| `Browser` | `E2E.Bidi.Install.BrowserName?` (`Chromium`, `Firefox`). Alias it: `using BrowserName = E2E.Bidi.Install.BrowserName;`, or it clashes with `E2E.Engine.BrowserName` | `Chromium` |
-| `ExecutablePath` | `string?`, absolute or from the project root | the pinned build |
-| `Args` | `IReadOnlyList<string>?`, extra browser arguments | none |
-| `Viewport` | `ViewportSize?`, CSS pixels | 1280 by 720 |
-| `TestIdAttribute` | `string?`, what `GetByTestId` reads | `data-testid` |
-| `Settle`, `SettleMilliseconds` | `bool`, `int?`, ms to wait after an agent action | `true`, `100` |
-
-`Args` cannot set the profile, the debugging endpoint or headless mode: the
-engine owns those, and a bad option throws `INVALID_CONFIG`. A failed launch is
-`BROWSER_LAUNCH_FAILED`. Each attempt gets its own user context, so it starts
-with no cookies, storage or tabs of another test. The test's context is a
-`BidiContext`, and the browser's members are flat on it: `GotoAsync`,
-`ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
-`WaitForUrlAsync`, `EvaluateAsync`, `CookiesAsync`, `SetCookiesAsync`,
-`ClearCookiesAsync`, `OnDialogAsync`, `SetViewportAsync`, `Keyboard`
-(`PressAsync`, `DownAsync`, `UpAsync`, `TypeAsync`), `Mouse` (`MoveAsync`,
-`WheelAsync`, `DownAsync`, `UpAsync`), and `Metadata` (`BidiMetadata`: `Browser`,
-`Version`). `BidiContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync` and
-`ToHaveClassAsync`. Each tab is a screen: `ScreensAsync`, `WaitForScreenAsync`,
-`NewScreenAsync` and `CreateAsync` (a second user) work as on the web engine, and
-`screen.Members<BidiScreenMembers>()` has `UrlAsync`, `GotoAsync`, `EvaluateAsync`,
-`Locator` and `FrameLocator`. Sessions work: a saved session keeps the user
-context's cookies and each open origin's `localStorage`.
-
-Not supported yet: network interception (`route`), the clock, video and
-downloads; `app.permissions`, `app.basicAuth`, emulation (geolocation, locale,
-color scheme) and hosted browser providers; an HTML drag starts in the page, so
-its drag events are not trusted. On Firefox, `<input type="month">` and
-`type="week"` are plain text fields, the tap after one that opens a `<select>`
-only closes its list, and a key pressed with Alt held still types its character.
-
-Full reference: docs/get-started/bidi.mdx.
 
 ## Done when
 

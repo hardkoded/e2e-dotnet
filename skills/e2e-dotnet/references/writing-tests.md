@@ -378,7 +378,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   assertion pass, so check it positively.
 - `GetByText` returns the innermost match, so a container echoing its child
   does not count twice. `GetByLabel` does too wherever a node's name is its
-  label; on a web page, Electron, and BiDi it matches the `aria-label`,
+  label; on a web page and Electron it matches the `aria-label`,
   `aria-labelledby` target, and `<label>` text instead, skips a button named by
   its own text, and returns every node a label names, parent and child alike. On a web page, `GetByText` matches
   the DOM text only: the `<label>` answers, not the control it names, and a
@@ -576,9 +576,6 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   one, and `NewScreenAsync("/path")` one at that path, where the engine can (`CanOpenScreens`).
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
-- On the BiDi engine, `screen.Members<BidiScreenMembers>()` adds `UrlAsync()`,
-  `GotoAsync()`, `EvaluateAsync()`, `Locator()` and `FrameLocator()`; the browser's
-  members are flat on `BidiContext` (see setup.md, BiDi targets).
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
   `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
