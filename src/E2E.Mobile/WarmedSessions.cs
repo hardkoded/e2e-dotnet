@@ -71,6 +71,15 @@ internal sealed class WarmedSessions
         _closes.Clear();
     }
 
+    /// <summary>Forgets a session the daemon never opened, so no close is sent for it. Upstream's <c>forget(session)</c>.</summary>
+    public void Forget(string session)
+    {
+        lock (_open)
+        {
+            _open.RemoveAll(warmed => warmed.Session == session);
+        }
+    }
+
     /// <summary>Gives up a slot's device: closes its session, so the device is free for another session. Upstream's <c>abandon</c>.</summary>
     public async Task AbandonAsync(string session, CancellationToken cancellationToken)
     {
@@ -322,6 +331,13 @@ internal sealed class WarmedSessions
                 await Task.WhenAny(closing, Task.Delay(RollbackTimeout)).ConfigureAwait(false);
             }
 
+            throw;
+        }
+        catch (Exception cause)
+            when (DeviceErrors.IsDpUnsupported(cause) || DeviceErrors.IsDpUnsupported(cause.InnerException))
+        {
+            // The daemon refused every command, a close included: it never opened the session.
+            sessions.Forget(session);
             throw;
         }
         catch (Exception cause)

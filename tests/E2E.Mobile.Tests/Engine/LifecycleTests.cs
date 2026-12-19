@@ -545,6 +545,36 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Fails_an_Android_prepare_on_a_daemon_without_dp_coordinates_as_a_configuration_error_and_sends_no_close_for_the_session_it_never_opened()
+    {
+        var h = Harness.Create(options => options with { Device = "emulator-5556", Platform = MobilePlatform.Android });
+        JsonNode? Refusal() =>
+            throw new AgentDeviceError(
+                "UNSUPPORTED_OPERATION",
+                "the daemon does not support dp coordinates",
+                new Dictionary<string, object?> { ["reason"] = "dp_coordinates_unsupported" }
+            )
+            {
+                Reported = true,
+            };
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => Refusal());
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ => Refusal());
+        var lines = new List<string>();
+
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(targetName: "android", log: lines.Add), CancellationToken.None)
+        );
+
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains(
+            "Upgrade the daemon to agent-device 0.21.47 or newer",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(lines, line => line.Contains("did not close", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Logs_a_runner_prepare_a_provider_owned_device_does_not_support_instead_of_failing_the_run()
     {
         // A cloud device runs its own automation, so agent-device refuses to prepare a runner on it. Upstream's prepareRunner
@@ -989,6 +1019,31 @@ public sealed class LifecycleTests
                 .Throws<ConfigurationException>(() => Harness.Create(options => options with { Devices = [] }))
                 .Message
         );
+    }
+
+    [Fact]
+    public void Takes_coordinates_on_Android_only_as_dp_or_px()
+    {
+        foreach (var (coordinates, shown) in new[] { ((MobileCoordinates)7, "7"), ((MobileCoordinates)(-1), "-1") })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Harness.Create(options => options with { Platform = MobilePlatform.Android, Coordinates = coordinates })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Equal($"mobile: `coordinates` must be 'dp' or 'px', got {shown}", error.Message);
+        }
+
+        foreach (var coordinates in new[] { MobileCoordinates.Dp, MobileCoordinates.Px })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Harness.Create(options => options with { Platform = MobilePlatform.Ios, Coordinates = coordinates })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Equal(
+                "mobile: `coordinates` is Android only; iOS always uses points, so leave it out",
+                error.Message
+            );
+        }
     }
 
     [Fact]

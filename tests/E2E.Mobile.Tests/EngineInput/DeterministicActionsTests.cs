@@ -449,7 +449,7 @@ public sealed class DeterministicActionsTests
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Func<JsonNode?> Refuse(int width, int height, int x, int y) =>
+        Func<JsonNode?> Refuse(double width, int height, int x, int y) =>
             () =>
                 throw new AgentDeviceError(
                     "INVALID_ARGS",
@@ -511,6 +511,8 @@ public sealed class DeterministicActionsTests
         await RefusedWith(Refuse(390, 500, 603, 1800), null, ownHint);
         await RefusedWith(Refuse(390, 844, 201, 5000), null, ownHint);
         await RefusedWith(Refuse(844, 390, 201, 610), null, ownHint);
+        // A viewport under a point narrower than the screen is another screen in points.
+        await RefusedWith(Refuse(389.5, 500, 201, 610), null, ownHint);
     }
 
     // .NET-only: upstream's operation always carries an origin. A caller of the members that take no context (the ones IEngineSession had

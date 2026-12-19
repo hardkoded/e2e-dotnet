@@ -570,6 +570,12 @@ public sealed record DeviceClientConfig
     /// <summary><c>attach</c> to reach only a daemon already running in the state directory, never start one.</summary>
     public string? DaemonLifecycle { get; init; }
 
+    /// <summary>
+    /// <c>dp</c> to have the daemon answer in density-independent pixels (Android), sent in every command's <c>meta</c>; null leaves the unit
+    /// unset, so agent-device keeps its own. Upstream's <c>coordinateUnit</c> client setting.
+    /// </summary>
+    public string? CoordinateUnit { get; init; }
+
     /// <summary>The lease's client configuration, as it arrived.</summary>
     public JsonObject Settings { get; init; } = [];
 
@@ -577,7 +583,7 @@ public sealed record DeviceClientConfig
     /// The configuration for one session. A provider's local daemon (a lease with a <c>stateDir</c> and no daemon)
     /// must not inherit the user's remote-daemon connection, so it is pinned local.
     /// </summary>
-    public static DeviceClientConfig For(string session, DeviceConnection? connection)
+    public static DeviceClientConfig For(string session, DeviceConnection? connection, string? coordinateUnit = null)
     {
         var local = connection?.Client?["stateDir"] is not null && connection.Daemon is null;
         return new DeviceClientConfig
@@ -587,6 +593,7 @@ public sealed record DeviceClientConfig
             DaemonBaseUrl = local ? "" : connection?.Daemon?.BaseUrl,
             DaemonAuthToken = local ? "" : connection?.Daemon?.AuthToken,
             DaemonTransport = local ? "auto" : null,
+            CoordinateUnit = coordinateUnit,
         };
     }
 
@@ -633,7 +640,10 @@ public sealed record DeviceClientConfig
                 Settings,
                 token => CheckedOnce().WaitAsync(token),
                 AgentDeviceDaemon.SharedHttp
-            );
+            )
+            {
+                CoordinateUnit = CoordinateUnit,
+            };
         }
 
         var stateDirectory = Settings["stateDir"]?.GetValue<string>();
@@ -644,7 +654,10 @@ public sealed record DeviceClientConfig
                 Settings,
                 _ => AgentDeviceDaemon.AttachAsync(stateDirectory),
                 AgentDeviceDaemon.SharedHttp
-            );
+            )
+            {
+                CoordinateUnit = CoordinateUnit,
+            };
         }
 
         return new AgentDeviceRpcClient(
@@ -652,6 +665,9 @@ public sealed record DeviceClientConfig
             Settings,
             token => AgentDeviceDaemon.LocalAsync(stateDirectory, token),
             AgentDeviceDaemon.SharedHttp
-        );
+        )
+        {
+            CoordinateUnit = CoordinateUnit,
+        };
     }
 }
