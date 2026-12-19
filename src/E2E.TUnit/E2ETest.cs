@@ -381,7 +381,10 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         ArgumentNullException.ThrowIfNull(context);
         var completed = await FinishPendingAsync(context.Execution.Result, context).ConfigureAwait(false);
         // An uncaught app error (or a setup session that could not be saved) the test passed with fails it here, where TUnit's result is set.
-        if (completed is TestException { Code: "APP_ERROR" } appError)
+        if (
+            completed is TestException { Code: "APP_ERROR" } appError
+            && context.Execution.Result?.State is null or TestState.Passed
+        )
         {
             context.Execution.OverrideResult(TestState.Failed, $"{appError.Code}: {appError.Message}");
         }
