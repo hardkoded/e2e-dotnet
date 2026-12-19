@@ -114,6 +114,12 @@ internal sealed class SessionHostOptions
 
     /// <summary>Logs a line for the operator and the client: <c>info</c>, <c>warning</c>, or <c>error</c>.</summary>
     public Action<string, string> Log { get; init; } = static (_, _) => { };
+
+    /// <summary>
+    /// Test seam (.NET-only): runs when a session's teardown ends, after its engine and app stopped; a throw fails the close,
+    /// as upstream's <c>onSessionEnd</c> hook does. The port sends no telemetry, so it has no usage hook.
+    /// </summary>
+    public Action? OnSessionEnd { get; init; }
 }
 
 /// <summary>
@@ -991,60 +997,67 @@ internal sealed class SessionHost : IDisposable
 
     private async Task<string> TeardownAsync(LiveSession live, string reason)
     {
-        // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
-        await live.Abort.CancelAsync().ConfigureAwait(false);
-        live.StopTimers();
-        var lines = new List<string>
+        try
         {
-            "Session "
-                + live.Id
-                + " closed ("
-                + reason
-                + "); "
-                + live.Calls.ToString(CultureInfo.InvariantCulture)
-                + " tool calls ran.",
-        };
-
-        // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
-        if (live.Recorder is { } recorder)
-        {
-            try
+            // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
+            await live.Abort.CancelAsync().ConfigureAwait(false);
+            live.StopTimers();
+            var lines = new List<string>
             {
-                using var settle = new CancellationTokenSource(live.CleanupTimeout);
-                if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                "Session "
+                    + live.Id
+                    + " closed ("
+                    + reason
+                    + "); "
+                    + live.Calls.ToString(CultureInfo.InvariantCulture)
+                    + " tool calls ran.",
+            };
+
+            // A recording still running is saved before the engine goes, and the close says where it went or why it was lost.
+            if (live.Recorder is { } recorder)
+            {
+                try
                 {
-                    lines.Add(SessionRecorder.Describe(recording));
+                    using var settle = new CancellationTokenSource(live.CleanupTimeout);
+                    if (await recorder.StopAsync(settle.Token).ConfigureAwait(false) is { } recording)
+                    {
+                        lines.Add(SessionRecorder.Describe(recording));
+                    }
+                }
+#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
                 }
             }
-#pragma warning disable CA1031 // A recording that cannot be saved is reported to the agent, never thrown past the close.
+
+            try
+            {
+                live.Session.Complete(live.TestFailure);
+                await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
             catch (Exception cause)
 #pragma warning restore CA1031
             {
-                lines.Add("The running recording could not be saved: " + Tools.CodedMessage(cause));
+                lines.Add("Cleanup: " + Tools.CodedMessage(cause));
             }
-        }
 
-        try
+            // The app command stops with the last session that holds it, after the engine is done with it.
+            await live
+                .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
+                .ConfigureAwait(false);
+            live.Abort.Dispose();
+            live.Recorder?.Dispose();
+
+            // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
+            return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
+        }
+        finally
         {
-            live.Session.Complete(live.TestFailure);
-            await live.Attempt.DisposeAsync().ConfigureAwait(false);
+            _options.OnSessionEnd?.Invoke();
         }
-#pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
-        catch (Exception cause)
-#pragma warning restore CA1031
-        {
-            lines.Add("Cleanup: " + Tools.CodedMessage(cause));
-        }
-
-        // The app command stops with the last session that holds it, after the engine is done with it.
-        await live
-            .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
-            .ConfigureAwait(false);
-        live.Abort.Dispose();
-        live.Recorder?.Dispose();
-
-        // Redacted here, not only at the tool boundary: CloseAllAsync writes it to stderr.
-        return live.Session.Redactor.Redact(_secrets.Redact(string.Join('\n', lines)));
     }
 
     private static async Task DisposeQuietlyAsync(StandaloneAttempt attempt, Action<string> failed)
