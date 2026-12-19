@@ -310,6 +310,7 @@ internal sealed partial class MobileSurface
             {
                 // Nothing reached the device, so there is no recording to stop.
                 ClearRecording(_worker, recording);
+                TryDelete(dir, recursive: true);
                 lock (_scratchGate)
                 {
                     _recordings.Remove(recording);

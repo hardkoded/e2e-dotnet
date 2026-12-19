@@ -28,7 +28,7 @@ internal sealed class DeviceActions : IDeviceActions
 
     /// <summary>Digit-only text of two or more digits: the strings a formatter can drop digits from while typing.</summary>
     private static readonly System.Text.RegularExpressions.Regex IosPacedDigits = new(
-        @"^\d{2,}\z",
+        @"^[0-9]{2,}\z",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1)
     );

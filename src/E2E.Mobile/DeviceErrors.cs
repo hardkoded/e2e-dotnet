@@ -183,15 +183,16 @@ public static partial class DeviceErrors
         "invalid-quality-payload",
     ];
 
+    /// <summary>The <c>errorType</c> the Android helper reports when it captured no hierarchy at startup.</summary>
+    private const string IncompleteCaptureException =
+        "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
+
     /// <summary>
     /// The <c>details.androidSnapshotHelperFailureReason</c> values agent-device gives up on a capture with when the foreground
     /// holds too little to read: the helper returned nothing, only a system window, or an app window with almost no content. A
     /// cold-starting app on a slow emulator does this until it renders. Mirrors agent-device's <c>isUnreadableCaptureContentError</c>,
     /// which its root entry does not export (0.21.25).
     /// </summary>
-    private const string IncompleteCaptureException =
-        "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
-
     private static readonly HashSet<string> UnreadableCaptureReasons =
     [
         "empty-helper-output",
