@@ -772,7 +772,7 @@ internal sealed class PreparedEngines
     }
 
     // Runs a v2 engine's Engine<TWorkerData>.Prepare. What releases it is registered once the hook returns, since the hook cleans up after itself
-    // when it throws part-way, as its contract says.
+    // when it throws part-way, as its contract says. Its worker entries are checked and capped to the slots asked, as PreparedEngines.prepare does.
     private async Task<EnginePrepareResult<object>?> PrepareDefinitionAsync(
         Engine<object> engine,
         string targetName,
@@ -803,7 +803,29 @@ internal sealed class PreparedEngines
             _finishers[engine] = result.Dispose;
         }
 
-        return result;
+        if (result.Workers is null)
+        {
+            return result;
+        }
+
+        if (result.Workers.Count == 0)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"prepare() returned no worker entry: the run has nothing to start a worker with while preparing engine {engine.Platform} for target \"{targetName}\""
+            );
+        }
+
+        var slotsAsked = Math.Max(1, slots);
+        if (result.Workers.Count <= slotsAsked)
+        {
+            return result;
+        }
+
+        log(
+            $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {slotsAsked} worker{(slotsAsked == 1 ? "" : "s")}; the run uses the first {slotsAsked}"
+        );
+        return result with { Workers = [.. result.Workers.Take(slotsAsked)] };
     }
 
     /// <summary>
