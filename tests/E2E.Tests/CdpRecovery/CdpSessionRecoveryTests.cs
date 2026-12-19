@@ -1144,6 +1144,10 @@ public sealed class CdpSessionRecoveryTests
     ) => StartAsync(app.Url, app.Url + "login", engine, actionTimeout, appLog);
 
     /// <summary>Starts the engine's attempt at <paramref name="baseUrl"/> and opens <paramref name="loginUrl"/>; a page that is not served over the network cannot be aborted by a loaded runner.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The retry loop deliberately ignores OPERATION_TIMEOUT for a cold browser until the third attempt"
+    )]
     private static async Task<IEngineSession> StartAsync(
         string baseUrl,
         string loginUrl,
