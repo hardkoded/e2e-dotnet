@@ -40,6 +40,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares <c>session.open</c> and <c>session.back</c>.</summary>
     public bool Navigation { get; init; }
 
+    /// <summary>Declares <c>session.close</c> (upstream's <c>closeApp</c>) and nothing else of the session: every call is a <c>session.close</c> record.</summary>
+    public bool CloseApp { get; init; }
+
     /// <summary>Declares <c>performAt</c> for the <c>tap</c> pointer kind.</summary>
     public bool PointerActions { get; init; }
 
@@ -602,6 +605,28 @@ internal sealed class FakeScreensEngine
                     Reset = operation =>
                     {
                         Record("session.reset", operation);
+                        return Task.CompletedTask;
+                    },
+                    Close = _behavior.CloseApp
+                        ? operation =>
+                        {
+                            Record("session.close", operation);
+                            return Task.CompletedTask;
+                        }
+                        : null,
+                },
+            };
+        }
+
+        if (_behavior.CloseApp && !_behavior.Navigation)
+        {
+            spec = spec with
+            {
+                Session = new EngineSessionSpec
+                {
+                    Close = operation =>
+                    {
+                        Record("session.close", operation);
                         return Task.CompletedTask;
                     },
                 },

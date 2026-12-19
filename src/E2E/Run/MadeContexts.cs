@@ -581,6 +581,8 @@ internal sealed class MadeContexts : IContextMaker
     {
         public string Root { get; } = root;
 
+        public AppLogStore AppLogs => attempt.Session.Recorder.AppLogs;
+
         public bool Busy() => attempt.Session.Recorder.Busy;
 
         public Exception? AbandonRunning() => attempt.Session.Recorder.AbandonRunning();

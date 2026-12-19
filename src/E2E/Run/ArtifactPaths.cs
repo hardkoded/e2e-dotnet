@@ -166,6 +166,156 @@ internal static partial class ArtifactPaths
         return WriteNumberedArtifactAsync(dir, name + ".png", bytes, cancellationToken);
     }
 
+    /// <summary>
+    /// Writes <paramref name="lines"/>, redacted already, as <c>logs/&lt;name&gt;.jsonl</c> under the sink's directory, one JSON object per line, and
+    /// registers it with <paramref name="registration"/>. The name is claimed exclusively, so a file already there, one a test wrote say, is never
+    /// replaced: the first free <c>&lt;name&gt;~copy2.jsonl</c>, <c>&lt;name&gt;~copy3.jsonl</c>, ... is taken instead. <c>~copy&lt;n&gt;</c> never matches a
+    /// context's file name, which has <c>~</c> only first or last. No lines write no file. Upstream's <c>writeAppLogFile</c>.
+    /// </summary>
+    internal static async Task WriteAppLogFileAsync(
+        IArtifactSink sink,
+        string name,
+        IReadOnlyList<AppLogLine> lines,
+        ArtifactRegistration? registration = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(lines);
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        _ = Directory.CreateDirectory(Path.Combine(sink.Dir, "logs"));
+        for (var copy = 1; ; copy++)
+        {
+            var relative =
+                $"logs/{name}{(copy == 1 ? "" : "~copy" + copy.ToString(CultureInfo.InvariantCulture))}.jsonl";
+            try
+            {
+                await BlobFile
+                    .WriteBlobAsync(
+                        Path.Combine(sink.Dir, relative),
+                        JsonLines(lines),
+                        exclusive: true,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (IOException)
+                when (File.Exists(Path.Combine(sink.Dir, relative))
+                    || Directory.Exists(Path.Combine(sink.Dir, relative))
+                )
+            {
+                continue;
+            }
+            catch (UnauthorizedAccessException) when (Directory.Exists(Path.Combine(sink.Dir, relative)))
+            {
+                // Windows refuses a directory at the name as an access error.
+                continue;
+            }
+
+            _ = sink.Register(ArtifactKind.Log, relative, registration);
+            return;
+        }
+    }
+
+    // Each of `lines` as one line of JSON, made only as the file takes it: a context keeps up to 1,500 entries of up to three 65,536-character
+    // fields, and escaping can make a field six times longer, too much to hold whole beside the entries.
+    private static IEnumerable<ReadOnlyMemory<byte>> JsonLines(IReadOnlyList<AppLogLine> lines) =>
+        lines.Select(line => (ReadOnlyMemory<byte>)JsonLine(line));
+
+    private static byte[] JsonLine(AppLogLine line)
+    {
+        using var buffer = new MemoryStream();
+        using (
+            var json = new System.Text.Json.Utf8JsonWriter(
+                buffer,
+                new System.Text.Json.JsonWriterOptions
+                {
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                }
+            )
+        )
+        {
+            json.WriteStartObject();
+            switch (line)
+            {
+                case LoggedLine { Entry: var entry }:
+                    json.WriteString("kind", "log");
+                    json.WriteString("at", At(entry.At));
+                    json.WriteString("level", entry.Level.ToString().ToLowerInvariant());
+                    json.WriteString("text", WellFormed(entry.Text));
+                    if (entry.Location is { } location)
+                    {
+                        json.WriteStartObject("location");
+                        json.WriteString("url", WellFormed(location.Url));
+                        if (location.Line is { } row)
+                        {
+                            json.WriteNumber("line", row);
+                        }
+
+                        if (location.Column is { } column)
+                        {
+                            json.WriteNumber("column", column);
+                        }
+
+                        json.WriteEndObject();
+                    }
+
+                    break;
+                case ErroredLine { Error: var error }:
+                    json.WriteString("kind", "error");
+                    json.WriteString("at", At(error.At));
+                    json.WriteString("name", WellFormed(error.Name));
+                    json.WriteString("message", WellFormed(error.Message));
+                    json.WriteString("stack", WellFormed(error.Stack));
+                    break;
+                default:
+                    throw new ArgumentException("Not an app log line.", nameof(line));
+            }
+
+            json.WriteEndObject();
+        }
+
+        buffer.WriteByte((byte)'\n');
+        return buffer.ToArray();
+    }
+
+    // App text can hold a half of a surrogate pair, which JSON written as UTF-8 cannot carry: it becomes U+FFFD, as a UTF-8 encoder writes it.
+    private static string WellFormed(string text)
+    {
+        for (var index = 0; index < text.Length; index++)
+        {
+            var current = text[index];
+            if (char.IsHighSurrogate(current) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(current))
+            {
+                return string.Concat(
+                    text.Select(
+                        (each, at) =>
+                            char.IsSurrogate(each)
+                            && !(
+                                char.IsHighSurrogate(each) && at + 1 < text.Length && char.IsLowSurrogate(text[at + 1])
+                                || char.IsLowSurrogate(each) && at > 0 && char.IsHighSurrogate(text[at - 1])
+                            )
+                                ? '\uFFFD'
+                                : each
+                    )
+                );
+            }
+        }
+
+        return text;
+    }
+
+    private static string At(DateTimeOffset at) =>
+        at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
     private static string NumberedName(string relative, int copy)
     {
         if (copy == 1)
@@ -417,6 +567,11 @@ internal static partial class ArtifactPaths
         if (relativePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             return "application/json";
+        }
+
+        if (relativePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        {
+            return "application/x-ndjson";
         }
 
         if (

@@ -78,4 +78,7 @@ public partial class ExampleList : ContentPage
 
     private async void OnApplePayBillingAddressClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(ApplePayBillingAddress));
+
+    private async void OnTapAfterScrollClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(TapAfterScroll));
 }

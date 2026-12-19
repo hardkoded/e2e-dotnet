@@ -154,6 +154,12 @@
         IsVisible="{OnPlatform iOS=True, Default=False}"
         Clicked="OnApplePayBillingAddressClicked"
       />
+      <Button
+        AutomationId="Tap After Scroll"
+        Text="Tap After Scroll"
+        SemanticProperties.Description="Tap After Scroll. A long list for the deterministic suite: a fixed header shows the last pressed row and the press count. Not a hard surface."
+        Clicked="OnTapAfterScrollClicked"
+      />
     </VerticalStackLayout>
   </ScrollView>
 </ContentPage>

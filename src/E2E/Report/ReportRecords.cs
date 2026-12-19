@@ -430,6 +430,12 @@ internal static class ReportRecords
 
     /// <summary>The cleanup-phase secondary errors of attempts whose cleanup failed (upstream's <c>cleanupErrorsOf</c>).</summary>
     public static IEnumerable<ReportError> CleanupErrorsOf(IEnumerable<ReportAttempt> attempts) =>
+        CleanupErrorsOf(attempts.Select(attempt => (attempt.Cleanup, attempt.SecondaryErrors)));
+
+    /// <summary>The cleanup-phase secondary errors of the parts whose cleanup failed: a serial member's own and its group attempt's.</summary>
+    public static IEnumerable<ReportError> CleanupErrorsOf(
+        IEnumerable<(AttemptCleanup Cleanup, IReadOnlyList<ReportError> SecondaryErrors)> attempts
+    ) =>
         attempts
             .Where(attempt => attempt.Cleanup == AttemptCleanup.Failed)
             .SelectMany(attempt => attempt.SecondaryErrors.Where(secondary => secondary.Phase == "cleanup"));

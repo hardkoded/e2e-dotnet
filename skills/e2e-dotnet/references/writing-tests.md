@@ -309,7 +309,7 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `RestartAsync`, and
+- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
@@ -644,7 +644,7 @@ engine with screens (the web engine), each `WindowScreen` has its own
 `Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
 `SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
 the entries arriving after the call. Entries are redacted and cut past 65,536
-characters, and each attempt, retry, and `context.CreateAsync()` context starts
+characters, and each attempt, retry, serial group member, and `context.CreateAsync()` context starts
 with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
 other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
 docs/reference/context.mdx.
