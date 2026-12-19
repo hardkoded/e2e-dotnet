@@ -28,15 +28,21 @@ public enum RequestRedirect
 }
 
 /// <summary>
-/// One request header value (upstream's <c>RequestHeaderValue</c>, <c>core/types.ts</c>). Values become strings, as Fetch converts them;
-/// <see langword="null"/> as a value sends <c>null</c> and the default value (<c>default(RequestHeaderValue)</c>) sends <c>undefined</c>.
+/// One request header value (upstream's <c>RequestHeaderValue</c>, <c>core/types.ts</c>). Values become strings at runtime, as Fetch converts
+/// them, including <see langword="null"/> and the default value (<c>default(RequestHeaderValue)</c>), which send <c>null</c> and <c>undefined</c>.
+/// A header value is not nullable: <see langword="null"/> does not compile.
 /// </summary>
 public readonly record struct RequestHeaderValue
 {
     private readonly string? _text;
+    private readonly bool _isNull;
 
     /// <summary>Makes a header value from <paramref name="value"/>.</summary>
-    public RequestHeaderValue(string value) => _text = value;
+    public RequestHeaderValue(string value)
+    {
+        _text = value;
+        _isNull = value is null;
+    }
 
     /// <summary>Converts a string header value.</summary>
     public static implicit operator RequestHeaderValue(string value) => new(value);
@@ -50,10 +56,8 @@ public readonly record struct RequestHeaderValue
     /// <summary>Converts a boolean header value as <c>true</c> or <c>false</c>.</summary>
     public static implicit operator RequestHeaderValue(bool value) => new(value ? "true" : "false");
 
-    /// <summary>The text sent, or <c>undefined</c> for the default value.</summary>
-    public override string ToString() => _text ?? "undefined";
-
-    internal static string TextOf(RequestHeaderValue? value) => value is { } present ? present.ToString() : "null";
+    /// <summary>The text sent: <c>null</c> for a null string, or <c>undefined</c> for the default value.</summary>
+    public override string ToString() => _isNull ? "null" : _text ?? "undefined";
 }
 
 /// <summary>
@@ -112,9 +116,10 @@ public record APIRequestOptions
 {
     /// <summary>
     /// Request headers as entries: a dictionary or a list of pairs. Names are case-insensitive; repeated names are joined in order as Fetch
-    /// joins them, with <c>, </c>, or <c>; </c> for <c>cookie</c>. Omit a key to leave it out. Values become strings.
+    /// joins them, with <c>, </c>, or <c>; </c> for <c>cookie</c>. Omit a key to leave it out. Non-string values become strings at runtime,
+    /// including <see langword="null"/> and the default value (<c>undefined</c>); a header value is not nullable.
     /// </summary>
-    public IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? Headers { get; init; }
+    public IEnumerable<KeyValuePair<string, RequestHeaderValue>>? Headers { get; init; }
 
     /// <summary>
     /// Query parameters, added after the query the URL already has: a dictionary or a list of pairs of names to string, finite number, or
@@ -409,7 +414,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         };
     }
 
-    private static HeaderMap BuildHeaders(IEnumerable<KeyValuePair<string, RequestHeaderValue?>>? given)
+    private static HeaderMap BuildHeaders(IEnumerable<KeyValuePair<string, RequestHeaderValue>>? given)
     {
         var headers = new HeaderMap();
         string? connectionName = null;
@@ -421,7 +426,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                 foreach (var pair in given)
                 {
                     var name = pair.Key;
-                    var value = RequestHeaderValue.TextOf(pair.Value);
+                    var value = pair.Value.ToString();
                     var lower = name.ToLowerInvariant();
                     if (OverwrittenHeaders.Contains(lower))
                     {
