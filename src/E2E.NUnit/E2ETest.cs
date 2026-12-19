@@ -297,7 +297,8 @@ public abstract partial class E2ETest : E2EFixture
             }
             catch (OperationCanceledException)
             {
-                // The run was cancelled: the test's own result stands.
+                // The run was cancelled: the test's own result stands, so what the setup left is kept as it is.
+                late ??= null;
             }
 #pragma warning disable CA1031 // Reported below, after the session is released.
             catch (Exception ex)
@@ -326,6 +327,7 @@ public abstract partial class E2ETest : E2EFixture
                 EngineInUse,
                 EngineHandleInUse,
                 session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
+                EngineDefinitionInUse,
                 EngineDefinitionInUse
             )
         )
