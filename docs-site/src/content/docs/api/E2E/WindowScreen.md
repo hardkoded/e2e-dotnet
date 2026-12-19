@@ -26,6 +26,40 @@ active. Upstream's `WindowScreen` (`types.ts`), the `asWindowScreen` of `run/con
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/WindowScreen.cs)
 
+## Properties
+
+<a id="E2E_WindowScreen_Errors_"></a>
+<a id="E2E_WindowScreen_Errors"></a>
+
+### Errors
+
+
+```csharp
+public LogStream<AppError> Errors { get; }
+```
+
+
+The errors nothing caught on this screen during the attempt, as [Errors](/api/E2E/App/#E2E_App_Errors) keeps them. Needs an engine that declares
+[Errors](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Errors); any other fails with `UNSUPPORTED_CAPABILITY`. Upstream's `screen.errors`.
+
+**Value:** `LogStream<AppError>`
+
+<a id="E2E_WindowScreen_Logs_"></a>
+<a id="E2E_WindowScreen_Logs"></a>
+
+### Logs
+
+
+```csharp
+public LogStream<LogEntry> Logs { get; }
+```
+
+
+What the app wrote to its console on this screen during the attempt, as [Logs](/api/E2E/App/#E2E_App_Logs) keeps it. A screen that has closed keeps its
+entries. Needs an engine that declares [Logs](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Logs); any other fails with `UNSUPPORTED_CAPABILITY`. Upstream's `screen.logs`.
+
+**Value:** `LogStream<LogEntry>`
+
 ## Methods
 
 <a id="E2E_WindowScreen_ActivateAsync_"></a>

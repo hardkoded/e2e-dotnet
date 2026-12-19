@@ -19,6 +19,7 @@ public class WindowScreen : Screen
         : base(screen, engine)
     {
         _id = id;
+        _logs = new Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)>(Streams);
     }
 
     /// <summary>The first screen of an attempt, which owns its state: <paramref name="engine"/> names <see cref="OperationContext.FirstScreen"/>.</summary>
@@ -31,10 +32,32 @@ public class WindowScreen : Screen
         : base(engine, verified, softFailures, swipe)
     {
         _id = OperationContext.FirstScreen;
+        _logs = new Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)>(Streams);
     }
 
     /// <summary>The engine's id for this screen, or <see cref="OperationContext.FirstScreen"/> for the pinned one.</summary>
     internal string Id => _id;
+
+    /// <summary>
+    /// What the app wrote to its console on this screen during the attempt, as <see cref="App.Logs"/> keeps it. A screen that has closed keeps its
+    /// entries. Needs an engine that declares <see cref="EngineCapabilities.Logs"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>screen.logs</c>.
+    /// </summary>
+    public LogStream<LogEntry> Logs => _logs.Value.Logs;
+
+    /// <summary>
+    /// The errors nothing caught on this screen during the attempt, as <see cref="App.Errors"/> keeps them. Needs an engine that declares
+    /// <see cref="EngineCapabilities.Errors"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>screen.errors</c>.
+    /// </summary>
+    public LogStream<AppError> Errors => _logs.Value.Errors;
+
+    // Built on first read, once the attempt's step recorder and session are on the engine: the screen's views over the attempt's app log store,
+    // of one screen, named by the engine id or FIRST_SCREEN (upstream's windowMembers in run/context.ts).
+    private readonly Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)> _logs;
+
+    private (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams() =>
+        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+            new LogViewParts("screen", _id, Engine.Steps, Engine.Session)
+        );
 
     /// <inheritdoc/>
     internal override App LifecycleOf(string api) => base.LifecycleOf(api).OnScreen(_id);

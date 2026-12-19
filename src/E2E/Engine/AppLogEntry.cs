@@ -14,6 +14,8 @@ namespace E2E.Engine;
 /// <param name="Request">The request a <see cref="AppLogSource.Network"/> line is about, when the engine knows it; <c>launch</c>'s <c>OnEvent</c> hears it as a <see cref="SessionEvent.Network"/>.</param>
 /// <param name="Location">Where in the app's code a <see cref="AppLogSource.Console"/> entry came from.</param>
 /// <param name="Error">The parts of an <see cref="AppLogSource.Error"/> entry, which <see cref="App.Errors"/> returns.</param>
+/// <param name="ScreenId">The id of the screen it came from, for a window screen's <c>Logs</c> and <c>Errors</c>; without it, the app's views hold it alone.</param>
+/// <param name="FirstScreen">It came from the screen <see cref="OperationContext.FirstScreen"/> names, for the test's own <c>screen</c>; set beside <paramref name="ScreenId"/>. Provisional: it may change in a later release.</param>
 /// <param name="TraceOnly">For the trace page alone: <see cref="App.Logs"/> and <see cref="App.Errors"/> never hold it.</param>
 public sealed record AppLogEntry(
     AppLogSource Source,
@@ -22,6 +24,8 @@ public sealed record AppLogEntry(
     AppLogRequest? Request = null,
     LogLocation? Location = null,
     ErrorParts? Error = null,
+    string? ScreenId = null,
+    bool FirstScreen = false,
     bool TraceOnly = false
 );
 

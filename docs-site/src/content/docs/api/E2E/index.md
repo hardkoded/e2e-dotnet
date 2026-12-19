@@ -200,12 +200,12 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ServiceStartContext](/api/E2E/ServiceStartContext/) | Context passed to a service's Start function (upstream's ServiceStartContext, types/services.ts). |
 | [ServiceValues](/api/E2E/ServiceValues/) | The values the configured services yielded, keyed by name (upstream's ServiceValues, types/services.ts): what the services fixture holds and what an app.command.env function receives. A service the config sets to nothing has no entry. |
 | [SessionEvent](/api/E2E/SessionEvent/) | What happened outside operations, on a host or any session of it, as OnEvent hears it. Upstream's SessionEvent (engine/session.ts), the engine events other than a download or a snapshot: SessionEvent.Notice, SessionEvent.Console, SessionEvent.PageError, SessionEvent.Network, SessionEvent.System, SessionEvent.Navigation, and SessionEvent.Failure. |
-| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text, location?, traceOnly? }. |
+| [SessionEvent.Console](/api/E2E/SessionEvent.Console/) | A line of the app's console. Upstream's { type: 'console', level, text, location?, screenId?, firstScreen?, traceOnly? }. |
 | [SessionEvent.Failure](/api/E2E/SessionEvent.Failure/) | A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's { type: 'error', error }. |
 | [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/) | Where the app went on its own, as one line: navigated to /login. Upstream's { type: 'navigation', line }. |
 | [SessionEvent.Network](/api/E2E/SessionEvent.Network/) | A request that failed, or was answered with an error status. Upstream's { type: 'network', method, url, status?, error? }. |
 | [SessionEvent.Notice](/api/E2E/SessionEvent.Notice/) | Progress such as provisioning, downloads, and device leases. Upstream's { type: 'notice', message }. |
-| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, traceOnly? }. |
+| [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }. |
 | [SessionEvent.System](/api/E2E/SessionEvent.System/) | The system the app runs on: a crash, an OS log. Upstream's { type: 'system', level, text }. |
 | [SkipException](/api/E2E/SkipException/) | Thrown by Skip when a test stops early and is reported skipped. |
 | [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/) | The browser matchers of BrowserExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does. |

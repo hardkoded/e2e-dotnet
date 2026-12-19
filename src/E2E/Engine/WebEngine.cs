@@ -1979,6 +1979,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The refs of a call before any tab is open: nothing is ever minted there, but a lookup finds it empty rather than failing.
         private readonly RefRegistry _noTabRefs;
 
+        // Which screen each page's console messages and errors name (upstream's pageLogs).
+        private readonly PageLogTracker _pageLogs;
+
         /// <summary>The refs of the tab the current call is on: the tab it names, else the tab shown (upstream's <c>TabTarget.refs</c>).</summary>
         internal RefRegistry Refs => (_scope.Value?.Tab ?? ShownTab())?.Refs ?? _noTabRefs;
 
@@ -2033,6 +2036,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ? new ViewportSize { Width = viewport.Width, Height = viewport.Height }
                 : null;
             _actionTimeout = actionTimeout;
+            _pageLogs = new PageLogTracker(page =>
+                _persistent is not null && !_ownPages.TryGetValue(page, out _) && !_claimed.TryGetValue(page, out _)
+            );
         }
 
         private IPage Page
@@ -4968,6 +4974,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             context.Page += (_, page) =>
             {
+                _pageLogs.Hold(page);
                 var applied = ApplyMediaAsync(page);
                 _emulated.AddOrUpdate(page, applied);
                 _ = applied.ContinueWith(
@@ -6406,7 +6413,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             AppLog.Install(
                 context,
                 entry => _appLog?.Invoke(entry),
-                new NavigationLog(line => _navigation?.Invoke(line), Navigates, OpenPage)
+                new NavigationLog(
+                    line => _navigation?.Invoke(line),
+                    Navigates,
+                    OpenPage,
+                    (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
+                )
             );
             foreach (var (matches, playwrightHandler, _) in _routes)
             {
@@ -6668,6 +6680,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         _lifetime.Token,
                         async candidate =>
                         {
+                            // What the pages a reconnect finds log waits, until `RemapTabsAsync` maps them.
+                            foreach (var existing in candidate.Context.Pages)
+                            {
+                                _pageLogs.Hold(existing);
+                            }
+
                             await ConfigureAsync(candidate.Context).ConfigureAwait(false);
                             await RemapTabsAsync(candidate.Context).ConfigureAwait(false);
                             if (candidate.Page is { } page)

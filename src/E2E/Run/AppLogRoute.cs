@@ -231,6 +231,7 @@ internal sealed class AppLogRoute
             !Enum.IsDefined(console.Level)
             || string.IsNullOrWhiteSpace(console.Text)
             || (console.Location is { } location && !IsLocation(location))
+            || !OriginIsValid(console.ScreenId, console.FirstScreen)
         )
         {
             return null;
@@ -241,6 +242,8 @@ internal sealed class AppLogRoute
             console.Level,
             console.Text,
             Location: console.Location is { } place ? new LogLocation(place.Url, place.Line, place.Column) : null,
+            ScreenId: console.ScreenId,
+            FirstScreen: console.FirstScreen,
             TraceOnly: console.TraceOnly
         );
     }
@@ -256,7 +259,7 @@ internal sealed class AppLogRoute
             !string.IsNullOrWhiteSpace(pageError.Text) ? pageError.Text
             : pageError.Text is null && pageError.Error is { } parts ? ErrorLine(parts)
             : null;
-        return text is null
+        return text is null || !OriginIsValid(pageError.ScreenId, pageError.FirstScreen)
             ? null
             : new AppLogEntry(
                 AppLogSource.Error,
@@ -265,9 +268,20 @@ internal sealed class AppLogRoute
                 Error: pageError.Error is { } error
                     ? new ErrorParts(error.Name ?? "", error.Message ?? "", error.Stack ?? "")
                     : null,
+                ScreenId: pageError.ScreenId,
+                FirstScreen: pageError.FirstScreen,
                 TraceOnly: pageError.TraceOnly
             );
     }
+
+    /// <summary>
+    /// Whether the origin of a <c>console</c> or <c>pageError</c> event is well formed (upstream's <c>originOf</c>): a
+    /// <paramref name="screenId"/> that is empty, or the id core keeps for the first screen, drops the event; so does a
+    /// <paramref name="firstScreen"/> with no screen id.
+    /// </summary>
+    private static bool OriginIsValid(string? screenId, bool firstScreen) =>
+        (screenId is null || (screenId.Length > 0 && screenId != OperationContext.FirstScreen))
+        && (!firstScreen || screenId is not null);
 
     private static bool IsLocation(LogLocation location) =>
         location.Url is not null && location.Line is null or >= 1 && location.Column is null or >= 1;

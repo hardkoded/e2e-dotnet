@@ -173,7 +173,7 @@ bool ReportsErrors { get; }
 ```
 
 
-Whether the handle declared `Errors`, so `app.Errors` reads what it reports. Upstream's `reportsErrors`.
+Whether the handle declared `Errors`, so [Errors](/api/E2E/App/#E2E_App_Errors) and [Errors](/api/E2E/WindowScreen/#E2E_WindowScreen_Errors) read what it reports. Upstream's `reportsErrors`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -188,7 +188,7 @@ bool ReportsLogs { get; }
 ```
 
 
-Whether the handle declared `Logs`, so `app.Logs` reads what it reports. Upstream's `reportsLogs`.
+Whether the handle declared `Logs`, so [Logs](/api/E2E/App/#E2E_App_Logs) and [Logs](/api/E2E/WindowScreen/#E2E_WindowScreen_Logs) read what it reports. Upstream's `reportsLogs`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
