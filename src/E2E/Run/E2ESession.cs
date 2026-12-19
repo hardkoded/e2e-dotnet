@@ -794,7 +794,7 @@ public sealed class E2ESession : IAsyncDisposable
                 );
                 if (targetConfig?.App.Command is { } command)
                 {
-                    unreachableHint = TargetApps.UnreachableHintOf(command);
+                    unreachableHint = TargetApps.UnreachableHint(command);
                 }
             }
 

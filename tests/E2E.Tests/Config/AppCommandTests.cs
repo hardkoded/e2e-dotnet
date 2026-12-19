@@ -94,8 +94,9 @@ public sealed class AppCommandTests
         }
     }
 
+    /// <summary>.NET-only (no upstream <c>it</c>): the port's config-level check of the target's unreachable hint, from <c>app.command</c> (<c>reuseExisting</c> or not) and the no-command fallback.</summary>
     [Fact]
-    public void Unreachable_hint_follows_the_command()
+    public void Unreachable_hint_follows_the_target_command()
     {
         // A target with a base but no command gets the no-command hint.
         var none = ResolveConfigTests.Resolved($$"""{ "url": "{{AppUrl}}" }""");

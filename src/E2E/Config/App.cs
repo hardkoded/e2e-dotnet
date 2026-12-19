@@ -542,7 +542,7 @@ internal static partial class TargetApps
 
         var hostname = baseUrl is null || file ? null : new Uri(baseUrl.Href).Host;
         // A target that has neither a base URL nor a command has no app to open, so no hint; upstream's unreachableHint is set when the target has a base or a command.
-        var unreachableHint = command is not null || baseUrl is not null ? UnreachableHintOf(command) : null;
+        var unreachableHint = command is not null || baseUrl is not null ? UnreachableHint(command) : null;
         return new ResolvedApp(
             baseUrl,
             portRequest,
@@ -571,7 +571,7 @@ internal static partial class TargetApps
     }
 
     /// <summary>A reused process may have no output in the command log. Upstream's <c>unreachableHint</c>: the hint an <c>APP_UNREACHABLE</c> error words, which the target's app command decides (a target with a base but no command gets the no-command hint).</summary>
-    internal static string UnreachableHintOf(CommandConfig? command)
+    internal static string UnreachableHint(CommandConfig? command)
     {
         if (command is null)
         {

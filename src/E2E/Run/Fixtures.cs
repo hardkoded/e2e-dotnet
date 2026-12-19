@@ -521,7 +521,7 @@ public class App
 
         var reason = engine.Message.Trim();
         var detail = BareToken.IsMatch(reason) ? reason : "";
-        var effectiveHint = hint ?? TargetApps.UnreachableHintOf(null);
+        var effectiveHint = hint ?? TargetApps.UnreachableHint(null);
         return new EngineException(
             EngineErrorCodes.AppUnreachable,
             detail.Length == 0
