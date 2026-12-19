@@ -219,4 +219,67 @@ public sealed class BrowserFixtureTests : E2ETest
         );
         Assert.That(await Names(), Is.EqualTo(new[] { "elsewhere", "encrypted", "everywhere", "scoped", "shared" }));
     }
+
+    [Test]
+    public async Task App_logs_and_app_errors_read_the_console_and_uncaught_errors_and_watch_and_subscribe_what_arrives_after_it_across_a_restart()
+    {
+        await Screen.NavigateAsync(
+            Content(
+                """
+                <script>
+                console.log('ready');
+                console.warn('slow');
+                console.debug('details');
+                setTimeout(() => { throw new TypeError('thrown'); });
+                </script>
+                """
+            )
+        );
+
+        await Expect
+            .Poll(async () =>
+                (await App.Errors.SnapshotAsync()).Select(error => $"{error.Name}: {error.Message}").ToArray()
+            )
+            .ToMatchAsync(Is.EqualTo(new[] { "TypeError: thrown" }));
+        Assert.That((await App.Errors.SnapshotAsync())[0].Stack, Does.Contain("TypeError: thrown"));
+
+        var snapshot = await App.Logs.SnapshotAsync();
+        Assert.That(
+            snapshot.Select(entry => (entry.Level, entry.Text)).ToArray(),
+            Is.EqualTo(
+                new[]
+                {
+                    (E2E.AppLogLevel.Info, "ready"),
+                    (E2E.AppLogLevel.Warning, "slow"),
+                    (E2E.AppLogLevel.Debug, "details"),
+                }
+            )
+        );
+        Assert.That(snapshot[0].Location, Is.Not.Null);
+        Assert.That(snapshot[0].Location!.Url, Does.Contain("/content?html="));
+        Assert.That(snapshot[0].Location!.Line, Is.EqualTo(2));
+        Assert.That(snapshot[0].Location!.Column, Is.EqualTo(9));
+
+        var later = App.Logs.Watch();
+        var delivered = new List<string>();
+        using var subscription = later.Subscribe(entry => delivered.Add(entry.Text));
+        await App.RestartAsync();
+        await WebContext.EvaluateAsync<object>(
+            """
+            () => {
+              console.log('after restart');
+              return null;
+            }
+            """
+        );
+
+        await Expect
+            .Poll(async () => (await later.SnapshotAsync()).Select(entry => entry.Text).ToArray())
+            .ToMatchAsync(Is.EqualTo(new[] { "after restart" }));
+        Assert.That(delivered, Is.EqualTo(new[] { "after restart" }));
+        Assert.That(
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToArray(),
+            Is.EqualTo(new[] { "ready", "slow", "details", "after restart" })
+        );
+    }
 }
