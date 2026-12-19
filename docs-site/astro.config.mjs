@@ -90,6 +90,7 @@ export default defineConfig({
                     label: "Features",
                     items: [
                         { label: "Authentication", slug: "features/signing-in" },
+                        { label: "API testing", slug: "api-testing" },
                         { label: "Caching & self-healing", slug: "features/caching" },
                         { label: "Observation limits", slug: "features/agent-budgets" },
                         { label: "Test filters", slug: "docs/test-filters" },
@@ -181,6 +182,7 @@ export default defineConfig({
                         { label: "Context and screens", slug: "reference/context" },
                         { label: "Launch and contexts", slug: "reference/core" },
                         { label: "Browser", slug: "reference/web" },
+                        { label: "request", slug: "reference/request" },
                         { label: "Desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },
                         { label: "MCP server", slug: "reference/mcp" },

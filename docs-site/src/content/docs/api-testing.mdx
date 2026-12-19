@@ -1,0 +1,107 @@
+---
+title: API
+description: "Test HTTP APIs with the request fixture and value matchers, in the same files, run, and report as your UI tests, with no model calls."
+sidebar:
+  label: "API testing"
+---
+
+API tests use the [`request`](/reference/request) fixture and value matchers right alongside your UI tests, with no model calls.
+
+```csharp title="tests/users-api.e2e.cs"
+public sealed class UsersApiTests : E2ETest
+{
+    [Test]
+    public async Task GET_api_users_returns_the_seeded_users()
+    {
+        var response = await Request.GetAsync("/api/users");
+        Expect.That(response).ToBeOK();
+        Expect.That(response.Headers["content-type"]).ToContain("application/json");
+        var users = await response.JsonAsync<List<User>>();
+        Expect.That(users!).ToHaveLength(3);
+        Expect.That(users!.Select(user => user.Name).ToArray()).ToEqual(new[] { "Ada", "Grace", "Linus" });
+    }
+}
+```
+
+Each call is a step in the report, such as `GET /api/users`, and fails the test when it runs past `actionTimeout`. On a test class the fixture is `Request` (the same object as `Context.Request`).
+
+[`Expect.That(response).ToBeOK()`](/features/assertions/#value-checks) requires a 2xx status. When it fails, it names the status and the response's origin and path.
+
+To check the body against a schema, call `Response.JsonAsync<T>()` and validate the value with `ToMatchSchema` and a [Standard Schema](/features/assertions/#value-checks), or deserialize it into your C# type and check its fields with the value matchers.
+
+## Where the API runs
+
+A path such as `/api/users` resolves against the target's `app.url`, with the port the run picked when the URL declares port `0`. So one file runs against the `app.command` the config starts and against a deployed preview. A leading `/` starts at the origin: when `app.url` has a path, such as `/shop`, write `Request.GetAsync($"{App.BaseUrl}/api/users")`.
+
+When the API writes state after it answers, use [`Expect.Poll`](#polling) to read again until a matcher passes.
+
+## Query parameters, forms, and uploads
+
+`Params` adds query parameters to the URL; `Query` adds a raw query string. `Body` takes an `HttpContent`: text, a form, a multipart form, a `Blob`, or bytes. Forms set their own content type. A `ByteArrayContent` with a content type in its `Headers.ContentType` sends that type; bytes otherwise have no content type unless you set one in `Headers`.
+
+```csharp title="tests/reports-api.e2e.cs"
+[Test]
+public async Task attaches_a_report_to_an_open_order()
+{
+    var orders = await Request.GetAsync(
+        "/api/orders",
+        new APIRequestOptions
+        {
+            Params = new Dictionary<string, RequestParamValue> { ["status"] = "open", ["page"] = 1 },
+        }
+    );
+    var order = (await orders.JsonAsync<List<Order>>())![0];
+
+    var upload = new MultipartFormDataContent();
+    upload.Add(new StringContent("id,total\n1,42\n"), "report", "report.csv");
+    var attached = await Request.PostAsync($"/api/orders/{order.Id}/reports", new APIRequestOptions { Body = upload });
+    Expect.That(attached).ToBeOK();
+}
+```
+
+For a form post, pass a `FormUrlEncodedContent` as `Body`. A step's label never shows the query, so a token in `Params` stays out of the report. See [`request` options](/reference/request#options) for every body type.
+
+For a call that only sets state up, check it with `Expect.That(response).ToBeOK()`, so a setup the server refused fails there and not at a later step:
+
+```csharp
+Expect.That(await Request.PostAsync("/api/orders", new APIRequestOptions { Json = order })).ToBeOK();
+```
+
+## Signed-in requests
+
+`Request` does not send the browser's cookies. To call the API as the user the test signed in, send the cookies the browser holds for that URL in a header. `WebContext.CookiesAsync` needs a web target:
+
+```csharp
+await Screen.NavigateAsync("/sign-in");
+// ...sign in through the UI...
+var cookies = await WebContext.CookiesAsync("/api/orders");
+var cookie = string.Join("; ", cookies.Select(c => $"{c.Name}={c.Value}"));
+var response = await Request.GetAsync(
+    "/api/orders",
+    new APIRequestOptions
+    {
+        Headers = new Dictionary<string, RequestHeaderValue?> { ["cookie"] = cookie },
+    }
+);
+Expect.That(response).ToBeOK();
+```
+
+`WebContext.CookiesAsync(url)` returns only the cookies the browser would send to that URL, so another site's, such as a sign-in provider's, stay out of the header.
+
+## Tests without `app.url`
+
+A target with no `app.url` still runs API calls: pass absolute URLs to `Request`. Without a URL a path fails with `APP_URL_REQUIRED`. API tests do not need to call `App.OpenAsync` or use `Screen`.
+
+## Polling
+
+A read that has to wait for the API, such as one that waits for a job to finish, can be polled:
+
+```csharp
+await Expect.Poll(() => Request.GetAsync("/api/reports/7")).ToBeOKAsync();
+```
+
+## Next
+
+- [request](/reference/request): every method, option, and response field.
+- [Assertions](/features/assertions/): value matchers, soft assertions, and `Expect.Poll`.
+- [Cookies and sign-in](/features/signing-in/): sign in once and reuse the session in every test.

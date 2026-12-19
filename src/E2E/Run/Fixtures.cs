@@ -787,6 +787,12 @@ public sealed class TestContext
     public required Screen Screen { get; init; }
 
     /// <summary>
+    /// The <c>request</c> fixture: HTTP calls from the test, each one a step bounded by the attempt's budget (upstream's <c>request</c>
+    /// fixture, <c>run/fixtures.ts</c>). A path resolves against the target's app URL.
+    /// </summary>
+    public required APIRequest Request { get; init; }
+
+    /// <summary>
     /// The test's own context: its <see cref="App"/>, <see cref="Screen"/>, and <see cref="Agent"/>, and on an engine with tabs or windows (a
     /// <see cref="WindowContext"/>), its other screens. Upstream's <c>context</c> fixture.
     /// </summary>

@@ -161,6 +161,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     public TestContext Fixtures => Context;
 
+    /// <summary>The <c>request</c> fixture of this attempt, the same as <c>Context.Request</c> (upstream's <c>request</c> fixture).</summary>
+    public APIRequest Request => Context.Request;
+
     /// <summary>The records of the artifacts the attempt kept, settled once the session has closed. .NET-only: upstream reads them from the report.</summary>
     internal IReadOnlyList<Reports.ArtifactRecord> Artifacts => _scope.Attached;
 
@@ -1095,12 +1098,16 @@ public sealed class E2ESession : IAsyncDisposable
                 ObserveScreen = (named, observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
+            var request = new RequestFixture(
+                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout)
+            );
             var context = new TestContext
             {
                 App = app,
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
+                Request = request,
                 Context = (
                     addressable
                         ? (
