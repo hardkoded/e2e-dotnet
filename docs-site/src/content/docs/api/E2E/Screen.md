@@ -447,7 +447,7 @@ public Task NavigateAsync(string url, CancellationToken cancellationToken = defa
 Opens `url` as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
 policy. After `App.CloseAsync` on the web it opens a fresh tab. Throws `APP_URL_REQUIRED` for a relative URL when the test declares no
 base URL, `POLICY_DENIED` for a malformed URL or a scheme other than `http:` or `https:` (the exact `about:blank` is
-admitted), and `APP_UNREACHABLE` when nothing answers there. Throws `UNSUPPORTED_CAPABILITY` on an engine that opens no URL or link
+admitted; when the app is a file, a `file:` URL for a file in the app file's directory or below it is admitted too), and `APP_UNREACHABLE` when nothing answers there. Throws `UNSUPPORTED_CAPABILITY` on an engine that opens no URL or link
 (Electron, desktop, or a device target with no `app.linkBase`): it launches the app and takes no path. Upstream's `screen.navigate`.
 
 **Parameters**

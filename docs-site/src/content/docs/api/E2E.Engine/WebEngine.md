@@ -28,7 +28,7 @@ same node actions the document engine does. Install browsers once with
 
 **Implements:** `IEngine<WebFixtures>`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable), [IDisposableEngine](/api/E2E.Engine/IDisposableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngine.cs)
 
 ## Constructors
 

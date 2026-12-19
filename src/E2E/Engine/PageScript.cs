@@ -68,7 +68,7 @@ internal static class PageScript
           // Render visibility as the walk reads it: hidden, or a box with no
           // size, which shows no words.
           const invisible = (el, style) => {
-            if (hidden(el, style)) return true;
+            if (hidden(el)) return true;
             if (style.display === "contents") return false;
             const box = el.getBoundingClientRect();
             return !(box.width > 0 && box.height > 0);
@@ -265,7 +265,7 @@ internal static class PageScript
             if (el.tagName === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
             let n = 0;
             const style = getComputedStyle(el);
-            const isHidden = !!parentHidden || hidden(el, style) || hiddenAbove(el);
+            const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             // Upstream returns at a hidden select, so its options are neither listed nor counted.
             if (isHidden && el.tagName === "SELECT") return 0;
             const childrenHidden = !!parentHidden || hidesSubtree(el, style);
@@ -306,7 +306,7 @@ internal static class PageScript
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return;
             const style = getComputedStyle(el);
-            const isHidden = !!parentHidden || hidden(el, style) || hiddenAbove(el);
+            const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             const childrenHidden = !!parentHidden || hidesSubtree(el, style);
             const role = roleOf(el);
             const isFrame = el.tagName === "IFRAME";

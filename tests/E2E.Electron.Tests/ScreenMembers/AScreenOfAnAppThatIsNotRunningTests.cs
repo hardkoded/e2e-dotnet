@@ -45,4 +45,25 @@ public sealed class AScreenOfAnAppThatIsNotRunningTests
         Assert.Equal("INVALID_STATE", refused.Code);
         Assert.Matches("the app is not running", refused.Message);
     }
+
+    [Fact]
+    public async Task Declares_the_navigation_timeout_budget_for_screen_reload()
+    {
+        var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
+        var declared = new List<EngineStepBudget>();
+        var members = ElectronScreenMembers.Over(
+            surface,
+            () => Operation(OperationContext.FirstScreen),
+            (name, budget) =>
+            {
+                if (name == "screen.reload")
+                {
+                    declared.Add(budget);
+                }
+            }
+        );
+        var error = await Assert.ThrowsAnyAsync<E2EException>(() => members.ReloadAsync());
+        Assert.Equal("ACTION_FAILED", error.Code);
+        Assert.Equal([EngineStepBudget.Navigation], declared);
+    }
 }

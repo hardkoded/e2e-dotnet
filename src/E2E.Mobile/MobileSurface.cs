@@ -57,6 +57,9 @@ internal sealed partial class MobileSurface
 
     /// <summary>True from a launch until a snapshot succeeds: an app iOS reports not running in between is still starting, not gone.</summary>
     private bool _launching;
+
+    /// <summary>Whether an app is open on this attempt: set by a launch, cleared by a close or a storage clear (upstream's <c>handle.session</c>). A read or an input before one is <c>INVALID_STATE</c>.</summary>
+    private bool _appSession;
     private ViewportSize? _knownViewport;
 
     private readonly (string Target, int Slot) _slot;
@@ -552,6 +555,7 @@ internal sealed partial class MobileSurface
         }
 
         // Cleared state is closed: the next app.open() launches it fresh.
+        _appSession = false;
         _appIdentity = null;
         _launching = false;
         ScreenReplaced();
@@ -562,6 +566,7 @@ internal sealed partial class MobileSurface
     public async Task BackAsync(OperationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
+        RequireApp();
         var input = InputBudget("back", cancellationToken, context.TimeoutSignal);
         var before = _latestScreen;
         await CommandAsync(
@@ -615,6 +620,7 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        RequireApp();
         if (options is { Pixels: true, FullPage: true })
         {
             throw new EngineException(
@@ -718,6 +724,7 @@ internal sealed partial class MobileSurface
     public async Task<Blob> ScreenshotArtifactAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         _ = _artifactsDir ?? throw DeviceSupport.InvalidState("screenshot outside an attempt");
+        RequireApp();
         var masked = await MaskedScreenshotAsync(
                 normalizeStatusBar: false,
                 InputBudget("screenshot", timeout, cancellationToken),
@@ -839,8 +846,18 @@ internal sealed partial class MobileSurface
         await RestoreLocaleAsync(linked.Token).ConfigureAwait(false);
     }
 
+    /// <summary>A new attempt must never read or drive the screen the previous test left behind (upstream's <c>requireApp</c>).</summary>
+    internal void RequireApp()
+    {
+        if (!_appSession)
+        {
+            throw DeviceSupport.InvalidState("the app is not open; call app.open() or screen.navigate() first");
+        }
+    }
+
     private void ClearAttemptState()
     {
+        _appSession = false;
         _appIdentity = null;
         InstalledApp = null;
         _knownViewport = null;

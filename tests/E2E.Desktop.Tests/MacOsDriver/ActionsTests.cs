@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using E2E.Desktop.MacOs;
 
 namespace E2E.Desktop.Tests.MacOsDriver;
@@ -770,6 +771,108 @@ public sealed class ActionsTests
         {
             Assert.Null(Actions.Finite(text));
         }
+    }
+
+    [Fact]
+    public void Matches_a_numeric_value_read_back_with_f32_rounding()
+    {
+        // Exact matches, including integers and signed zero.
+        foreach (var expected in new[] { 0.0, 0.5, 1.0, -1.0, 42.0, 1_000_000.0 })
+        {
+            Assert.True(Actions.NumericMatches(new AxValue.NumberValue(expected), expected), $"{expected}");
+        }
+
+        Assert.True(Actions.NumericMatches(new AxValue.NumberValue(-0.0), 0.0));
+
+        // 32-bit float round-trips (such as AppKit's NSSlider storing 0.6 as 0.6000000238418579).
+        foreach (
+            var expected in new[] { 0.1, 0.3, 0.6, 0.7, -0.6, 100.3, 0.0001, -12_345.678, 1_000_000.3, 1e-6, 1e-40 }
+        )
+        {
+            var roundTrip = (double)(float)expected;
+            Assert.True(
+                Actions.NumericMatches(new AxValue.NumberValue(roundTrip), expected),
+                $"{expected} -> {roundTrip}"
+            );
+            Assert.True(
+                Actions.NumericMatches(
+                    new AxValue.TextValue(roundTrip.ToString(CultureInfo.InvariantCulture)),
+                    expected
+                ),
+                $"text {expected} -> {roundTrip}"
+            );
+        }
+
+        Assert.True(Actions.NumericMatches(new AxValue.TextValue(" 0.60 "), 0.6));
+        Assert.True(Actions.NumericMatches(new AxValue.NumberValue(1e40), 1e40));
+
+        // Clamped, unchanged, or wrong numeric values still fail.
+        foreach (
+            var (actual, expected, why) in new[]
+            {
+                (1.0, 1.5, "clamped to max of [0, 1]"),
+                (0.0, -0.1, "clamped to min of [0, 1]"),
+                (0.5, 0.6, "unchanged slider"),
+                (100.0, 100.00001, "clamped near max of [0, 100]"),
+                (100.0, 100.00004, "clamped slightly above max of [0, 100]"),
+                (1_000_000.0, 1_000_000.25, "clamped distinct exact f32 near 1e6"),
+                (1_000_000.0, 1_000_000.3, "integer-snapped slider near 1e6"),
+                (1.0, 1.0000003, "unchanged slider off by a few f32 ULPs"),
+                (1.00000001, 1.0, "f64 read-back off from exact f32 target"),
+                (0.6, 0.6000002, "unchanged slider near target"),
+                (0.599, 0.6, "off by 0.001"),
+                (0.59999, 0.6, "off by 1e-5"),
+                (0.0, 0.0001, "unchanged from zero for small target"),
+                (0.0, 0.00001, "unchanged from zero for 1e-5 target"),
+                (0.0, 1e-7, "unchanged from zero for 1e-7 target"),
+                (0.0, -1e-7, "clamped to zero from -1e-7"),
+                (0.0, 1e-9, "unchanged from zero for 1e-9 target"),
+                (1e-9, 0.0, "nonzero slider still shows a representable value"),
+                (-1e-8, 1e-8, "opposite sign near zero"),
+                (0.0, 1e-40, "unchanged from zero for subnormal f32 target"),
+                (0.0, 1e-50, "underflow to f32 zero does not match unchanged zero"),
+                (0.0, -1e-50, "negative underflow to f32 zero does not match clamped zero"),
+                (0.6, -0.6, "wrong sign"),
+                (100.0, 100.3, "integer-snapped slider"),
+                (1_000_000.0, 1_000_001.0, "distinct exact f32 integers"),
+                (16_777_215.0, 16_777_216.0, "distinct integers at 2^24"),
+                (16_777_216.0, 16_777_218.0, "distinct exact f32 integers above 2^24"),
+                (20_000_000.0, 20_000_005.0, "clamped large integer above 2^24"),
+                (1e40, 2e40, "distinct large values beyond f32::MAX"),
+            }
+        )
+        {
+            Assert.False(
+                Actions.NumericMatches(new AxValue.NumberValue(actual), expected),
+                $"{why}: actual={actual}, expected={expected}"
+            );
+        }
+
+        // Non-numeric and non-finite read-backs or targets fail.
+        var bad = new AxValue[]
+        {
+            new AxValue.TextValue("abc"),
+            new AxValue.TextValue(string.Empty),
+            new AxValue.TextValue("NaN"),
+            new AxValue.TextValue("inf"),
+            new AxValue.NumberValue(double.NaN),
+            new AxValue.NumberValue(double.PositiveInfinity),
+            new AxValue.NumberValue(double.NegativeInfinity),
+            new AxValue.BoolValue(true),
+            new AxValue.BoolValue(false),
+            new AxValue.PointValue(0.6, 0.0),
+            new AxValue.OtherValue(),
+        };
+
+        foreach (var value in bad)
+        {
+            Assert.False(Actions.NumericMatches(value, 0.6));
+            Assert.False(Actions.NumericMatches(value, 1.0));
+            Assert.False(Actions.NumericMatches(value, 0.0));
+        }
+
+        Assert.False(Actions.NumericMatches(new AxValue.NumberValue(0.0), double.NaN));
+        Assert.False(Actions.NumericMatches(new AxValue.NumberValue(double.PositiveInfinity), double.PositiveInfinity));
     }
 
     [Fact]

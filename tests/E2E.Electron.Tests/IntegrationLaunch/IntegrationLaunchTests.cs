@@ -7,7 +7,7 @@ using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from the tests outside any <c>describe</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from the tests outside any <c>describe</c> in upstream's <c>packages/electron/tests/integration/global-setup.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 [Collection("Electron apps")]

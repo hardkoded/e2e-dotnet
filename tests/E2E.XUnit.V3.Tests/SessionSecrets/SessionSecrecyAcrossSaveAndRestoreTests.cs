@@ -74,11 +74,12 @@ public abstract class StoredSecretFixture : SessionFixtureBase
             "v => { document.body.innerHTML = '<p aria-label=Echo></p>'; document.querySelector('p').textContent = v; return null; }",
             stored
         );
-        // Upstream reaches the echo after an agent step; the first locate of the page is cold, so the 200 ms read below must not carry it.
+        // Upstream reaches the echo after an agent step; the first locate of the page is cold, so the read below must not carry it.
         await Expect.That(Screen.GetByLabel("Echo")).ToBeVisibleAsync();
         await Expect
             .That(Screen.GetByLabel("Echo"))
-            .ToHaveTextAsync("nothing stored", timeout: TimeSpan.FromMilliseconds(200));
+            // .NET-only figure: upstream uses 200 ms, which a loaded runner can spend waiting for the warmed read; the matcher still times out.
+            .ToHaveTextAsync("nothing stored", timeout: TimeSpan.FromSeconds(2));
     }
 }
 

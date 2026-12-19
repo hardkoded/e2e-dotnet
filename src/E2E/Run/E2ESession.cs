@@ -143,8 +143,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal ITargetSession TargetSession => _launched.Target;
 
-    /// <summary>The handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
-    internal EngineHandle TargetHandle => _launched.Handle;
+    /// <summary>The session handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
+    internal EngineSessionHandle TargetHandle => _launched.Handle;
 
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
@@ -883,7 +883,7 @@ public sealed class E2ESession : IAsyncDisposable
                         ),
                     scope.AttemptId
                 );
-            var memberSpec = launched.Starter.Members;
+            var memberSpec = launched.Starter?.Members;
             // What the engine adds over the session (`Engine.extend`), built on first read with its steps in this attempt, over the screen the
             // context's members act on (the focused one). Upstream's `extension` of `createFixtures`.
             var lifecycleFallback = Bounded(options.TestTimeout) ? options.TestTimeout : E2EDefaults.TestTimeout;
@@ -981,7 +981,7 @@ public sealed class E2ESession : IAsyncDisposable
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
             IBrowserSession? browserSurface = null;
-            foreach (var (fixtureName, factory) in launched.Starter.Fixtures ?? new Dictionary<string, Delegate>())
+            foreach (var (fixtureName, factory) in launched.Starter?.Fixtures ?? new Dictionary<string, Delegate>())
             {
                 object? served;
                 try

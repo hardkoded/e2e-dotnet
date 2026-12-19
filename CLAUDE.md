@@ -42,7 +42,7 @@ This port has no `--shard`, no `e2e merge-reports`, and no `run.shard`, `run.mer
 
 ## No build-time compaction of the in-page scripts
 
-This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs`, `src/E2E.Bidi/InPage/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (e2e-inc/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
+This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (e2e-inc/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
 
 ## No telemetry
 

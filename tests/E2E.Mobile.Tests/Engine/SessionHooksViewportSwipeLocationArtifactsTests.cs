@@ -67,10 +67,11 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         // Nothing pinned, nothing opened, no title: no location, and never an invented URL.
         var cold = Harness.Create(pinned: false);
         var coldSession = await OpenAttempt(cold);
+        await coldSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         cold.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.NodesOnly([N("@e1", type: "button", rect: new Rect(0, 0, 10, 10))])
         );
-        Assert.Equal("", await Location(coldSession));
+        Assert.Equal("com.apple.Preferences", await Location(coldSession));
     }
 
     [Fact]

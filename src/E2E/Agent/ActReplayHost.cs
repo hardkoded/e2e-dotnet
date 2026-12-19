@@ -468,7 +468,18 @@ public sealed partial class Agent
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = kind, Value = value });
+            // Upstream's replay acts through the dispatcher, whose armAfter reads the key and the node it acted on: a caret key on the focused
+            // text field arms no change wait while replaying (changeWaitAfter).
+            feed.ArmAfter(
+                new RecordedAction
+                {
+                    Kind = kind,
+                    Value = value,
+                    Key = (action as LocatorAction.Press)?.Key,
+                },
+                Resolve(target),
+                replaying: true
+            );
         }
     }
 }

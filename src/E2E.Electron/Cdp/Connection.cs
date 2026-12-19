@@ -203,9 +203,19 @@ public static class Transports
                     var end = Array.IndexOf(chunk, (byte)0, start, count - start);
                     while (end != -1)
                     {
-                        buffered.Write(chunk, start, end - start);
-                        var message = Encoding.UTF8.GetString(buffered.GetBuffer(), 0, (int)buffered.Length);
-                        buffered.SetLength(0);
+                        // Upstream skips Buffer.concat for a one-chunk message: nothing buffered, so decode the chunk as it is.
+                        string message;
+                        if (buffered.Length == 0)
+                        {
+                            message = Encoding.UTF8.GetString(chunk, start, end - start);
+                        }
+                        else
+                        {
+                            buffered.Write(chunk, start, end - start);
+                            message = Encoding.UTF8.GetString(buffered.GetBuffer(), 0, (int)buffered.Length);
+                            buffered.SetLength(0);
+                        }
+
                         Action<string>[] handlers;
                         lock (_messageHandlers)
                         {

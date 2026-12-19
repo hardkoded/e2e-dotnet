@@ -37,7 +37,6 @@ trip. The installed tool prints the same text with `e2e guide <topic>`
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
-| Running browser tests on Chromium or Firefox over WebDriver BiDi, experimental (`BidiEngine`, `BidiTest`, `BidiContext`) | `setup` | [references/setup.md](references/setup.md#bidi-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
 References keep the rules and point to the docs for full API tables. A
@@ -113,9 +112,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
-  On a web page, Electron, or BiDi, `GetByLabel` matches an `aria-label`, an
+  On a web page, or Electron, `GetByLabel` matches an `aria-label`, an
   `aria-labelledby` target, or a `<label>`, not a button's own text.
-- **Popups and windows:** `Screen` and `App` stay on the first tab or window.
+- **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
   own node references, and a call on a popup runs in the background. The
@@ -213,3 +212,29 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `AttemptStartedEvent` and `AttemptFinishedEvent`. An `IArtifactStore` reads
   `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
   (topic `running`).
+
+## Choose test cases
+
+Before writing tests, list the cases each requirement needs. Give each behavior
+its own test and setup (topic `writing-tests`, "Cases").
+
+- **Inputs:** try each allowed limit and the first value outside it. Where
+  relevant, try empty, whitespace-only, zero, negative and fractional values.
+- **Uniqueness:** try a duplicate of a record the test just created, even if
+  the app also has seeded records.
+- **Row actions:** repeat each action with each filter, search or sort active.
+  Hide or move an earlier row, act on the second visible row and check which
+  records changed. For filters, also cover groups where all, some or no rows
+  match.
+- **Totals:** use at least three counted items with different values and one
+  excluded item. Check the exact result.
+- **Rejections:** check the error and that the protected state stayed
+  unchanged. In a separate test, retry with valid input immediately after
+  rejection and verify success.
+- **State changes:** test the reverse action from its own starting state.
+  Reload to check persistence. After sign-out, revisit a protected page.
+- **Fixed sets:** check the full set and exercise each member that has its own
+  behavior.
+
+Before finishing, match each planned case to an assertion that would fail if
+the app broke that behavior.

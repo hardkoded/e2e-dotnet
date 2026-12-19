@@ -291,6 +291,7 @@ internal sealed partial class MobileSurface
             _appIdentity = identity;
         }
 
+        _appSession = true;
         _launching = true;
         ScreenReplaced();
     }
@@ -523,6 +524,7 @@ internal sealed partial class MobileSurface
                 cancellationToken
             )
             .ConfigureAwait(false);
+        _appSession = false;
         ScreenReplaced();
     }
 

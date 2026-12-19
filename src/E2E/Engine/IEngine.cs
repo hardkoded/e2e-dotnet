@@ -179,13 +179,15 @@ public sealed class EngineFixtureContext
 
     /// <summary>
     /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
-    /// the action or assertion timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// the action, assertion, or lifecycle (navigation) timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
     /// </summary>
     private TimeSpan? BoundOf(EngineStepBudget budget) =>
         budget switch
         {
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
+                ?? E2EDefaults.TestTimeout,
             EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
             _ => null,
         };
