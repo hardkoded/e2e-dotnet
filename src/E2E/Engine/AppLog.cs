@@ -42,6 +42,19 @@ internal static class AppLog
         public System.Threading.Timer? Timer { get; set; }
     }
 
+    // A persistent context has no browser of its own to name, and a context double may not say: a browser that refuses the session reports its errors as they come.
+    private static bool MaybeChromium(IBrowserContext context)
+    {
+        try
+        {
+            return context.Browser is not { } browser || browser.BrowserType.Name == "chromium";
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Playwright's split of the text of a thrown value: at its first colon, dropping the character after it.</summary>
     private static (string Name, string Message) PlaywrightSplit(string text)
     {
@@ -335,7 +348,7 @@ internal static class AppLog
         void Watch(IPage page)
         {
             // A persistent context has no browser of its own to name: a browser that refuses the session reports its errors as they come.
-            if (context.Browser is null || context.Browser.BrowserType.Name == "chromium")
+            if (MaybeChromium(context))
             {
                 _ = ReadThrownValuesAsync(page);
             }
