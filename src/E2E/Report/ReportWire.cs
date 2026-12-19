@@ -561,7 +561,7 @@ internal static partial class ReportWire
         {
             "video" => extension == ".mp4" ? "video/mp4" : "video/webm",
             "screenshot" => extension is ".jpg" or ".jpeg" ? "image/jpeg" : "image/png",
-            "log" => "text/plain",
+            "log" => extension == ".jsonl" ? "application/x-ndjson" : "text/plain",
 
             // A download keeps the name the app suggested, so its extension says what it is (upstream's artifact store, mediaTypeFor).
             "download" => ArtifactPaths.MediaTypeFor(extension),
@@ -689,7 +689,7 @@ internal static partial class ReportWire
     public static JsonObject SerialMember(ReportSerialMember member, int index)
     {
         var result = Compose(
-            ("id", UuidV7Pattern().IsMatch(member.Id) ? member.Id : Guid.CreateVersion7().ToString()),
+            ("id", member.Id),
             ("index", index),
             ("testId", member.TestId),
             ("status", AttemptStatusName(member.Status)),

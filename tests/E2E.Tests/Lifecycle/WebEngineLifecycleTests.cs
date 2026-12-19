@@ -235,6 +235,60 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
+    public async Task Renders_at_deviceScaleFactor_screen_screenshot_is_at_device_pixels_the_observation_at_CSS_pixels()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "form",
+            new WebEngineOptions
+            {
+                Headless = true,
+                Viewport = new WebViewport(400, 300),
+                DeviceScaleFactor = 2,
+            }
+        );
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        Assert.Equal(2, await page.EvaluateAsync<double>("() => devicePixelRatio"));
+
+        var screenshot = await session.ScreenshotAsync(CancellationToken.None);
+        Assert.Equal((800, 600), Pixels.ReadPngSize(screenshot.Png));
+
+        var snapshot = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None
+        );
+        Assert.Equal(new TraceViewport(400, 300), snapshot.Viewport);
+        Assert.NotNull(snapshot.Pixels);
+        Assert.Equal((400, 300), Pixels.ReadPngSize(snapshot.Pixels.Png));
+    }
+
+    [Fact]
+    public async Task Keeps_deviceScaleFactor_on_the_contexts_that_replace_the_first_a_state_reset_and_a_session_restore()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "form",
+            new WebEngineOptions
+            {
+                Headless = true,
+                Viewport = new WebViewport(400, 300),
+                DeviceScaleFactor = 2,
+            }
+        );
+        Task<double> Ratio() => WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
+        var state = await session.CaptureStateAsync(CancellationToken.None);
+
+        await session.ClearStateAsync(CancellationToken.None);
+        await session.OpenAsync(site.Url + "form", CancellationToken.None);
+        Assert.Equal(2, await Ratio());
+
+        await session.RestoreStateAsync(state, CancellationToken.None);
+        await session.OpenAsync(site.Url + "form", CancellationToken.None);
+        Assert.Equal(2, await Ratio());
+    }
+
+    [Fact]
     public async Task Follows_the_window_under_viewport_null_and_swipes_by_it()
     {
         using var site = await FixtureApp.StartAsync();

@@ -93,14 +93,17 @@ public Task CloseAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
-routes stay, and the next `OpenAsync` starts the app fresh. Upstream's `app.close`.
+Closes the app and keeps the context: a browser closes every tab while keeping its cookies, storage, routes, and scripts, and a device,
+Electron, or desktop app quits. Storage, cookies, and routes stay, and the next `OpenAsync` starts the app fresh. Screen reads then fail with
+`APP_NOT_OPEN` and [IsClosedAsync(CancellationToken)](/api/E2E/WindowScreen/#E2E_WindowScreen_IsClosedAsync_System_Threading_CancellationToken_) is true until `OpenAsync` opens the app again on the same first
+screen; on the web, `NavigateAsync` opens a fresh tab. Upstream's `app.close`.
+Throws `UNSUPPORTED_CAPABILITY` on an engine that cannot close its app.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the close. |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

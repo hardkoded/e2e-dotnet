@@ -89,7 +89,7 @@ public Func<EngineCall, Task>? CloseApp { get; init; }
 ```
 
 
-Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits.
+Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's `closeApp`).
 
 **Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 

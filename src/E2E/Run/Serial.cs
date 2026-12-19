@@ -85,8 +85,9 @@ internal sealed record SharedSerialSession(
 /// What an attempt runs in (upstream's <c>AttemptContext</c>, <c>run/execute.ts</c>, which the port has no file for): the serial arm, a member of
 /// a group attempt on its shared session.
 /// </summary>
+/// <param name="MemberId">The member's id in the report, which its artifact ids are minted from.</param>
 /// <param name="Shared">The group attempt's shared session.</param>
-internal sealed record AttemptContext(SharedSerialSession Shared)
+internal sealed record AttemptContext(SharedSerialSession Shared, string MemberId)
 {
     /// <summary>The arm's <c>kind</c>.</summary>
     public string Kind => "serial";
@@ -535,12 +536,20 @@ internal static class Serial
                         registered,
                         realm,
                         attemptIndex,
-                        new AttemptContext(shared)
+                        new AttemptContext(shared, memberId)
                     )
                     .ConfigureAwait(false);
 
                 // What a later member's agent reads as the steps before its own is the shared session's alone.
                 shared.PriorSteps.AddRange(memberAttempt.Steps.Where(OwnSteps.IsOwnStep));
+
+                // A member's failed cleanup fails the group attempt's, and the run with it, as an ordinary test's does. Its errors stay on the member,
+                // whose page alone shows them.
+                if (memberAttempt.Cleanup == AttemptCleanup.Failed)
+                {
+                    record.Cleanup = AttemptCleanup.Failed;
+                }
+
                 FinishMember(
                     new ReportSerialMember
                     {

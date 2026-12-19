@@ -200,11 +200,11 @@ public sealed record EngineSessionHandle
     /// <summary>Recreates the app's execution, keeping persisted storage.</summary>
     public Func<EngineCall, Task>? Restart { get; init; }
 
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's <c>closeApp</c>).</summary>
+    public Func<EngineCall, Task>? CloseApp { get; init; }
+
     /// <summary>Clears persisted storage and recreates the app's execution, as <see cref="Restart"/> does.</summary>
     public Func<EngineCall, Task>? Reset { get; init; }
-
-    /// <summary>Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits.</summary>
-    public Func<EngineCall, Task>? CloseApp { get; init; }
 
     /// <summary>Waits for in-flight background handlers before the harness captures failure evidence and fixes the verdict.</summary>
     public Func<EngineCall, Task>? Flush { get; init; }

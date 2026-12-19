@@ -148,11 +148,11 @@ public interface ISessionApp
     /// <summary>Recreates the app context without clearing persisted state; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task RestartAsync(OperationContext operation);
 
+    /// <summary>Closes every tab and keeps the context and its storage; shows nothing until <see cref="OpenAsync"/>. Upstream's <c>app.close</c>.</summary>
+    Task CloseAppAsync(OperationContext operation);
+
     /// <summary>Clears persisted client state and recreates the context; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task ResetAsync(OperationContext operation);
-
-    /// <summary>Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and routes stay, and the next open starts the app fresh.</summary>
-    Task CloseAsync(OperationContext operation);
 }
 
 /// <summary>

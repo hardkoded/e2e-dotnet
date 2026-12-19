@@ -42,19 +42,18 @@ public Func<OperationContext, Task>? Back { get; init; }
 
 **Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Engine_EngineSessionSpec_CloseApp_"></a>
-<a id="E2E_Engine_EngineSessionSpec_CloseApp"></a>
+<a id="E2E_Engine_EngineSessionSpec_Close_"></a>
+<a id="E2E_Engine_EngineSessionSpec_Close"></a>
 
-### CloseApp
+### Close
 
 
 ```csharp
-public Func<OperationContext, Task>? CloseApp { get; init; }
+public Func<OperationContext, Task>? Close { get; init; }
 ```
 
 
-Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
-routes stay, and the next open starts the app fresh. Upstream's `engine.closeApp` (`session.app.close`).
+Closes every tab and keeps the context and its storage (upstream's `session.close`, the engine's `closeApp`).
 
 **Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 

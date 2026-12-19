@@ -271,9 +271,10 @@ public static class EngineHandleAdapter
                 // .NET-only: a pinned-app engine (desktop, Windows, mobile) restarts and clears its app without a back stack, so it has no History.
                 Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
                 Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
-                CloseApp = capabilities.HasFlag(EngineCapabilities.CloseApp)
-                    ? op => holder.Require().CloseAppAsync(op, op.Signal)
-                    : null,
+                Close =
+                    (capabilities & (EngineCapabilities.CloseTab | EngineCapabilities.CloseApp)) != 0
+                        ? op => holder.Require().CloseAppAsync(op, op.Signal)
+                        : null,
             },
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec

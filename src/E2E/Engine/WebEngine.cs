@@ -177,6 +177,15 @@ public sealed class WebEngineOptions
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
+    /// <summary>
+    /// How many device pixels draw one CSS pixel, such as <c>2</c> for a Retina display; default <c>1</c>. <c>screen.screenshot()</c>
+    /// is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
+    /// state reset and a session restore. Must be a number above 0 and needs a <see cref="Viewport"/> size: <c>Viewport = null</c> leaves
+    /// the window at its own scale. A persistent context
+    /// (<c>Connect.ReconnectEndpoint</c>, or a provider with <c>Scope = Attempt</c>) refuses it.
+    /// </summary>
+    public double? DeviceScaleFactor { get; init; }
+
     /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="SemanticNode.TestId"/> reports.</summary>
     public string TestIdAttribute { get; init; } = "data-testid";
 
@@ -438,8 +447,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Upload
         | EngineCapabilities.State
         | EngineCapabilities.Logs
-        | EngineCapabilities.Errors
-        | EngineCapabilities.CloseApp;
+        | EngineCapabilities.Errors;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
@@ -1142,6 +1150,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ValidatePixelSize("web({ Viewport })", viewport);
         }
 
+        if (options.DeviceScaleFactor is { } deviceScaleFactor)
+        {
+            ValidateDeviceScaleFactor(deviceScaleFactor, options.Viewport);
+        }
+
         foreach (var (name, value) in options.Headers ?? new Dictionary<string, string>())
         {
             if (!ProtectedApp.HeaderNamePattern().IsMatch(name))
@@ -1236,6 +1249,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ("userAgent", options.UserAgent is not null),
                 ("locale", options.Locale is not null),
                 ("timezoneId", options.TimezoneId is not null),
+                ("deviceScaleFactor", options.DeviceScaleFactor is not null),
             }
                 .Where(option => option.Set)
                 .Select(option => option.Name)
@@ -1302,6 +1316,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     + string.Join(", ", BrowserConnection.BrowserNames)
                     + ", or a browser provider, got "
                     + ((int)browser).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            );
+        }
+    }
+
+    /// <summary><c>web({ DeviceScaleFactor })</c>: a number above 0, beside a viewport size the browser can scale (upstream <c>validateDeviceScaleFactor</c>).</summary>
+    private static void ValidateDeviceScaleFactor(double factor, WebViewport? viewport)
+    {
+        if (!double.IsFinite(factor) || factor <= 0)
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ deviceScaleFactor }) must be a number above 0");
+        }
+
+        if (viewport is null)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ deviceScaleFactor }) needs a viewport size; viewport: null leaves the window at its own scale"
             );
         }
     }
@@ -1468,6 +1499,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
     internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
+
+    /// <summary>Sets the recording a web session reports its pages to (upstream's tests spy <c>VideoRecorder.prototype.pageOpened</c>); for tests.</summary>
+    internal static void SetVideo(IEngineSession session, IAttemptVideo video) =>
+        ((WebSession)EngineSession.Unwrap(session)).SetVideo(video);
+
+    /// <summary>Opens the active page of a web session (upstream's <c>AttemptSession.ensurePage(first, signal)</c>); for tests.</summary>
+    internal static Task<IPage> EnsurePageAsync(
+        IEngineSession session,
+        bool first = false,
+        CancellationToken cancellationToken = default
+    ) => ((WebSession)EngineSession.Unwrap(session)).EnsurePageAsync(first, cancellationToken);
 
     /// <summary>Settles once every tab change queued on a web session has finished (upstream's <c>AttemptSession.tabsSettled</c>); for tests.</summary>
     internal static Task TabsSettledAsync(IEngineSession session) =>
@@ -1818,6 +1860,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             TimezoneId = options.TimezoneId,
         };
 
+        // A device scale only rides a viewport size: a null viewport leaves the window at its own scale.
+        if (options.DeviceScaleFactor is { } deviceScaleFactor && viewport is not null)
+        {
+            context.DeviceScaleFactor = (float)deviceScaleFactor;
+        }
+
         // On the context too, so a tab the app opens itself starts with the configured values before the session reaches it.
         ConfiguredMedia(options).ApplyTo(context);
         if (options.UserAgent is not null)
@@ -1967,6 +2015,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly object _pageLock = new();
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
+        private readonly double? _captureDeviceScaleFactor;
 
         // The media features every page the attempt opens emulates: the configured ones, until EmulateMediaAsync changes them.
         private WebMedia _media;
@@ -2033,6 +2082,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _testIdAttribute = options.TestIdAttribute;
             _credentials = credentials;
             _media = ConfiguredMedia(options);
+            _captureDeviceScaleFactor = options.Viewport is null ? null : options.DeviceScaleFactor ?? 1;
             _viewport = options.Viewport is { } viewport
                 ? new ViewportSize { Width = viewport.Width, Height = viewport.Height }
                 : null;
@@ -2293,7 +2343,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             viewport,
                             options?.FullPage == true,
                             options?.Scale,
-                            _seams.CapturePage
+                            _seams.CapturePage,
+                            _captureDeviceScaleFactor
                         )
                         .ConfigureAwait(false);
                     if (!pixels.MaskingProven)
@@ -2343,7 +2394,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, fullPage, scale, _seams.CapturePage)
+                    .CapturePixelsAsync(
+                        page,
+                        budget,
+                        viewport,
+                        fullPage,
+                        scale,
+                        _seams.CapturePage,
+                        _captureDeviceScaleFactor
+                    )
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -3747,30 +3806,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             });
 
-        public Task CloseAppAsync(CancellationToken cancellationToken) =>
-            CloseAppAsync(OperationContext.Test, cancellationToken);
-
-        // The operation's timeout bounds each tab close (upstream's closeApp(operation)).
-        public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            GuardAsync("close app", cancellationToken, async () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                var budget = Budget("close app", cancellationToken, operation.Timeout);
-                await VideoPageClosingAsync().ConfigureAwait(false);
-
-                // The closed tabs leave nothing to read; the context stays.
-                Invalidate();
-                _page = null;
-                _pendingPage = null;
-                ForgetTabs();
-
-                foreach (var page in context.Pages.ToList())
-                {
-                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
-                }
-            });
-
         public Task RestartAsync(CancellationToken cancellationToken) =>
             RestartAsync(OperationContext.Test, cancellationToken);
 
@@ -3793,6 +3828,32 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
+            });
+
+        public Task CloseAppAsync(CancellationToken cancellationToken) =>
+            CloseAppAsync(OperationContext.Test, cancellationToken);
+
+        // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
+        public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
+            GuardAsync("close", cancellationToken, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var context = RequireContext();
+                var budget = Budget("close", cancellationToken, operation.Timeout);
+                await VideoPageClosingAsync().ConfigureAwait(false);
+
+                Invalidate();
+                lock (_pageLock)
+                {
+                    _page = null;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                foreach (var page in context.Pages.ToList())
+                {
+                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+                }
             });
 
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
@@ -6334,14 +6395,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>Opens the active page once; concurrent callers share it.</summary>
-        private Task<IPage> EnsurePageAsync()
+        /// <summary>
+        /// Opens the active page once; concurrent callers share it. With <paramref name="first"/>, a missing first tab is replaced while other tabs
+        /// are open, and the call stops at <paramref name="cancellationToken"/> (upstream's <c>ensurePage(first, signal)</c>).
+        /// </summary>
+        internal Task<IPage> EnsurePageAsync(bool first = false, CancellationToken cancellationToken = default)
         {
             lock (_pageLock)
             {
-                if (_page is { IsClosed: false } open)
+                if (_page is { IsClosed: false } open && (!first || _tabs.FirstOpen))
                 {
                     return Task.FromResult(open);
+                }
+
+                if (first && _tabs.AnyOpen)
+                {
+                    return OpenReplacementFirstTabAsync(cancellationToken);
                 }
 
                 return _pendingPage is { IsCompleted: false } pending
@@ -6349,6 +6418,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     : _pendingPage = NewPageAsync(RequireContext());
             }
         }
+
+        private async Task<IPage> OpenReplacementFirstTabAsync(CancellationToken cancellationToken) =>
+            (await OpenFirstTabAsync(cancellationToken).ConfigureAwait(false)).Page;
 
         private async Task<IPage> NewPageAsync(IBrowserContext context)
         {

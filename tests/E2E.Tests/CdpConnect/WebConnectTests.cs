@@ -86,6 +86,11 @@ public sealed class WebConnectTests
             Refused(new WebEngineOptions { Connect = connect, TimezoneId = "Europe/Berlin" }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; deviceScaleFactor requires",
+            Refused(new WebEngineOptions { Connect = connect, DeviceScaleFactor = 2 }),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]

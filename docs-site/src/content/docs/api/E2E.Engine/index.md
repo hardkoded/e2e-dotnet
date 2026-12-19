@@ -239,6 +239,7 @@ Public types in the `E2E.Engine` namespace.
 
 | Type | Summary |
 | --- | --- |
+| [AppLogField](/api/E2E.Engine/AppLogField/) | A text field of an app log entry that can be cut at its limit (upstream's AppLogField). |
 | [BrowserName](/api/E2E.Engine/BrowserName/) | A browser the engine launches (upstream BrowserName). |
 | [BrowserProtocol](/api/E2E.Engine/BrowserProtocol/) | The protocol a leased browser's endpoint speaks. .NET-only: upstream's lease always carries a CDP endpoint. |
 | [BrowserProviderScope](/api/E2E.Engine/BrowserProviderScope/) | How long a lease lives. Worker (the default) is one browser per worker slot, acquired in prepare and released in finish. Attempt is a fresh browser per attempt, acquired when the attempt starts and released when it ends, reconnected through the lease's ReconnectEndpoint after a transport drop. |

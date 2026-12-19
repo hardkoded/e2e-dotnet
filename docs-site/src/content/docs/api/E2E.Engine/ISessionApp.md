@@ -46,18 +46,18 @@ Navigates back once.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_ISessionApp_CloseAsync_"></a>
-<a id="E2E_Engine_ISessionApp_CloseAsync_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionApp_CloseAppAsync_"></a>
+<a id="E2E_Engine_ISessionApp_CloseAppAsync_E2E_Engine_OperationContext_"></a>
 
-### CloseAsync(OperationContext)
+### CloseAppAsync(OperationContext)
 
 
 ```csharp
-Task CloseAsync(OperationContext operation)
+Task CloseAppAsync(OperationContext operation)
 ```
 
 
-Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and routes stay, and the next open starts the app fresh.
+Closes every tab and keeps the context and its storage; shows nothing until `OpenAsync`. Upstream's `app.close`.
 
 **Parameters**
 

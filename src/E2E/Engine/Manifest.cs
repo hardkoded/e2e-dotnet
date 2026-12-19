@@ -67,11 +67,8 @@ public sealed record EngineSessionSpec
 
     public Func<OperationContext, Task>? Reset { get; init; }
 
-    /// <summary>
-    /// Closes the app and keeps the context: a browser ends its tabs, a device, Electron, or desktop app quits. Storage, cookies, and
-    /// routes stay, and the next open starts the app fresh. Upstream's <c>engine.closeApp</c> (<c>session.app.close</c>).
-    /// </summary>
-    public Func<OperationContext, Task>? CloseApp { get; init; }
+    /// <summary>Closes every tab and keeps the context and its storage (upstream's <c>session.close</c>, the engine's <c>closeApp</c>).</summary>
+    public Func<OperationContext, Task>? Close { get; init; }
 }
 
 /// <summary>
@@ -422,7 +419,7 @@ public sealed class EngineHandle
         Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
         Add(ref flags, Logs == true, EngineCapabilities.Logs);
         Add(ref flags, Errors == true, EngineCapabilities.Errors);
-        Add(ref flags, session?.CloseApp is not null, EngineCapabilities.CloseApp);
+        Add(ref flags, session?.Close is not null, EngineCapabilities.CloseApp);
         return flags;
     }
 

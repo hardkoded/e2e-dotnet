@@ -510,6 +510,9 @@ internal sealed record StepRecorderOptions
     /// <summary>Replaces secret values in a step's label, and in its error's message, before the record keeps them.</summary>
     public Func<string, string>? Redact { get; init; }
 
+    /// <summary><see cref="Redact"/> for text cut at a length limit (<see cref="Redactor.RedactCut"/>), such as an app log field; <see cref="Redact"/> without it. Upstream's <c>redactCut</c>.</summary>
+    public Func<string, string>? RedactCut { get; init; }
+
     /// <summary>Cuts every running step when it fires: the step fails with <c>CANCELLED</c> and its body is abandoned.</summary>
     public CancellationToken Cancellation { get; init; }
 

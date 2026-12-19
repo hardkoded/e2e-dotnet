@@ -125,7 +125,7 @@ public static class MobileEngine
                     Back = operation => Surface().BackAsync(operation, operation.Signal),
                     Restart = operation => Surface().RestartAsync(operation, operation.Signal),
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
-                    CloseApp = operation => Surface().CloseAppAsync(operation.Signal),
+                    Close = operation => Surface().CloseAppAsync(operation.Signal),
                 },
                 Artifacts = new EngineArtifactsSpec
                 {

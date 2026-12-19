@@ -55,7 +55,7 @@ public class WindowScreen : Screen
     private readonly Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)> _logs;
 
     private (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams() =>
-        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text)).Streams(
+        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
             new LogViewParts("screen", _id, Engine.Steps, Engine.Session)
         );
 
