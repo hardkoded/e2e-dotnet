@@ -25,8 +25,6 @@ engine at config load, synchronously and loudly, and computes its capability set
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
-
 ## Methods
 
 <a id="E2E_Engine_EngineManifest_DefineEngine_"></a>
