@@ -38,6 +38,19 @@ public sealed class TranslatePwErrorTests
     }
 
     [Theory]
+    [InlineData("while parsing selector")]
+    [InlineData("Malformed selector:")]
+    public void Keeps_a_timeout_a_timeout_when_its_locator_text_reads_like_a_parse_error(string locatorText)
+    {
+        // .NET-only regression: upstream's translatePwError checks isPwTimeout before isSelectorParseError.
+        var timeout = new TimeoutException(
+            $"Timeout 5000ms exceeded.\nCall log:\n  - waiting for locator('text=\"{locatorText}\"')"
+        );
+        var error = Assert.IsType<EngineException>(WebErrors.Translate(timeout, "observe"));
+        Assert.Equal("OPERATION_TIMEOUT", error.Code);
+    }
+
+    [Theory]
     [InlineData(
         "locator.evaluateAll: Unexpected token \"\" while parsing css selector \"button[type=\"submit\"\". Did you mean to CSS.escape it?"
     )]

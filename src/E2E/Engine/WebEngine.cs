@@ -8116,15 +8116,18 @@ internal static partial class WebErrors
             return classified;
         }
 
+        var text = label + ": " + Message(cause);
+        if (cause is System.TimeoutException)
+        {
+            return new EngineException(EngineErrorCodes.OperationTimeout, text, cause);
+        }
+
         if (IsSelectorParseError(cause))
         {
             return new TestException("INVALID_LOCATOR", label + " failed: " + Message(cause), cause);
         }
 
-        var text = label + ": " + Message(cause);
-        return cause is System.TimeoutException
-            ? new EngineException(EngineErrorCodes.OperationTimeout, text, cause)
-            : new EngineException(EngineErrorCodes.EngineFailure, text, cause);
+        return new EngineException(EngineErrorCodes.EngineFailure, text, cause);
     }
 
     /// <summary>
