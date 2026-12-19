@@ -29,6 +29,7 @@ public sealed class ToolPixelsTests
 
         var outcome = await MobileRun.RunAsync(engine, [new InMemoryTest("keep pixels", async session =>
                 {
+                    await session.App.OpenAsync();
                     await session
                         .Context.Screen.GetByRole("textbox", name: "Password")
                         .FillAsync(Secret.Create("audit.password", "synthetic-device-secret"));

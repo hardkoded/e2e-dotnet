@@ -27,6 +27,7 @@ public sealed class TheTraceTests
             CancellationToken.None
         );
         Assert.Equal([new Dictionary<string, string> { ["platform"] = "ios", ["device"] = "iPhone 16" }], facts);
+        await session.RestartAsync(CancellationToken.None);
         await session.ObserveAsync(CancellationToken.None);
         var snapshots = h.Fake.Calls.Count(call => call.Method == "capture.snapshot");
         await session.LocateAsync(
