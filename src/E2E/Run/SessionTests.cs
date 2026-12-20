@@ -75,18 +75,65 @@ internal sealed record SessionTestOutcome(
     LiveRun? Run = null,
     string? ExpectedFailure = null,
     EngineHandle? Handle = null,
-    Engine<object>? Definition = null
+    Engine<object>? Definition = null,
+    DeferredTeardown? Teardown = null
 ) : IAsyncDisposable
 {
     /// <summary>Closes what the test left: ends its run, then disposes its session. A host that reports the close's failures does both itself.</summary>
+    [SlopwatchSuppress("SW003", "A host disposing without a close has nowhere to report the deferred teardown failure")]
     public async ValueTask DisposeAsync()
     {
+        if (Teardown is { } teardown)
+        {
+            try
+            {
+                _ = await teardown.RunAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The host owner is disposing without a close to report to; the teardown still ran.
+            catch (Exception)
+#pragma warning restore CA1031
+            { }
+        }
+
         Run?.End();
         if (Session is { } session)
         {
             await session.DisposeAsync().ConfigureAwait(false);
         }
     }
+}
+
+/// <summary>
+/// The teardown a test leaves for its host to run at close (.NET-only: upstream's standalone test runs <c>afterEach</c> and the fixture
+/// teardowns at <c>close_session</c>). Runs once, however often asked.
+/// </summary>
+internal sealed class DeferredTeardown(Func<Task<IReadOnlyList<Exception>>> run)
+{
+    private readonly Lock _gate = new();
+    private Task<IReadOnlyList<Exception>>? _running;
+
+    public Task<IReadOnlyList<Exception>> RunAsync()
+    {
+        lock (_gate)
+        {
+            return _running ??= run();
+        }
+    }
+}
+
+/// <summary>
+/// A cleanup failure that carries the phase of the hook it came from (.NET-only: upstream's serialized teardown errors keep the phase
+/// <c>afterEach</c>, which <c>close_session</c> prints as <c>Cleanup (afterEach)</c>).
+/// </summary>
+internal sealed class TeardownFailure : E2EException
+{
+    public TeardownFailure(Exception cause, string? phase)
+        : base(ErrorSerializer.Classify(cause).Code, cause.Message, cause)
+    {
+        Phase = phase;
+    }
+
+    public string? Phase { get; }
 }
 
 /// <summary>
@@ -590,6 +637,11 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.Host;
+            }
+
             lock (Gate)
             {
                 return _current?.Host;
@@ -605,6 +657,11 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.HostApp;
+            }
+
             lock (Gate)
             {
                 return _current?.HostApp;
@@ -617,11 +674,36 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.Services;
+            }
+
             lock (Gate)
             {
                 return _current?.Services;
             }
         }
+    }
+
+    /// <summary>
+    /// Restores the host binding a deferred teardown reads after its test's session turn ended (<c>BaseUrl</c>, the hosted config and services),
+    /// as if the test's turn were still active (.NET-only). Null values leave the binding unset.
+    /// </summary>
+    internal static IDisposable BindHost(E2EConfig? host, TargetConfig? hostApp, ServiceValues? services)
+    {
+        var previous = Bound.Value;
+        Bound.Value = new HostBinding(host, hostApp, services);
+        return new HostBindingScope(() => Bound.Value = previous);
+    }
+
+    private static readonly AsyncLocal<HostBinding?> Bound = new();
+
+    private sealed record HostBinding(E2EConfig? Host, TargetConfig? HostApp, ServiceValues? Services);
+
+    private sealed class HostBindingScope(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
     }
 
     /// <summary>
@@ -659,7 +741,8 @@ internal static class SessionHandover
         EngineHandle? handle,
         Exception? failure,
         RunPhase phase = RunPhase.Body,
-        Engine<object>? definition = null
+        Engine<object>? definition = null,
+        DeferredTeardown? teardown = null
     )
     {
         if (engine is null && handle is null && definition is null)
@@ -690,7 +773,8 @@ internal static class SessionHandover
                     null,
                     StrayRejections.Keep(testName),
                     Handle: handle,
-                    Definition: definition
+                    Definition: definition,
+                    Teardown: teardown
                 )
             );
         }

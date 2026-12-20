@@ -139,6 +139,7 @@ public Task CheckAsync(ActionOptions? options = null, CancellationToken cancella
 
 ### ClearAsync(ActionOptions?, CancellationToken)
 
+Empties a text field. On the web, calling it on a checkbox fails with `ACTION_FAILED`.
 
 ```csharp
 public Task ClearAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
@@ -388,6 +389,8 @@ six code points fails the step with `AUTH_CREDENTIAL_UNAVAILABLE` (a password) o
 
 ### FillAsync(string, ActionOptions?, CancellationToken)
 
+Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
+`ACTION_FAILED`.
 
 ```csharp
 public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
@@ -1364,7 +1367,7 @@ On the web it also takes a button that opens a file chooser. An empty list of pa
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without `multiple`. |
 | [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception) | `paths` has a blank entry (upstream's `INVALID_ARGUMENT`). |
 
 An empty collection expression binds here, not to the payload overload.
@@ -1396,7 +1399,7 @@ On the web it also takes a button that opens a file chooser. An empty list of pa
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without `multiple`. |
 
 <a id="E2E_Locator_SwipeAsync_"></a>
 <a id="E2E_Locator_SwipeAsync_E2E_SwipeOptions_System_Threading_CancellationToken_"></a>

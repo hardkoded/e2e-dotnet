@@ -162,6 +162,30 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
 
+    /// <summary>Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).</summary>
+    protected virtual bool TargetScopedResults => false;
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine). A target another than the fixture's runs on the engine its config declares, or on the
+    /// platform's engine; override to drive it as the fixture's own.
+    /// </summary>
+    internal virtual SessionTargetRuntime? ResolveSessionTarget(string name)
+    {
+        var target = Config.Targets.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal)
+        );
+        if (target is null)
+        {
+            return null;
+        }
+
+        var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var handle = definition is null ? target.EngineHandle : null;
+        var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+    }
+
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
     protected virtual string? AgentContext => HostedConfig.Agent.Context;
 
@@ -389,8 +413,8 @@ public abstract class E2EFixture
 
     /// <summary>
     /// <c>E2E_AI_TRACE</c>: when set to <c>1</c> or <c>true</c>, the port's counterpart of <c>--ai-trace</c>. Each test records every model call
-    /// in the AI SDK devtools shape. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
-    /// (<c>.e2e</c> by default); read it with <c>npx unbox-ai</c>. Override to turn it on in code.
+    /// as OpenTelemetry spans. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
+    /// (<c>.e2e</c> by default) as local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
     /// </summary>
     protected virtual bool AiTrace => IsOn("E2E_AI_TRACE");
 
@@ -745,6 +769,9 @@ public abstract class E2EFixture
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
                     Sessions = sessions,
+                    ResolveTarget = ResolveSessionTarget,
+                    RunEnvironment = RunEnvironment,
+                    TargetScopedResults = TargetScopedResults,
                     Model = defaultModel,
                     Judge = defaultJudge,
                     AgentExecutor = AgentExecutor,

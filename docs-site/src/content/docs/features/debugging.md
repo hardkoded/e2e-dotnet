@@ -147,20 +147,45 @@ directory every few seconds and on exit. Each test project runs in its own
 process, so several projects write several files; delete old ones, a new
 process does not clear them.
 
-The file has the AI SDK devtools shape, `{ runs[], steps[] }`: one run is one
-agent step (`<test title> · <api> "<label>"`), one step is one model call (an
-`ActAsync` turn, an `AssertAsync` judgment, a repair round) with the prompt as
-sent, tool schemas, response, usage, and error. Screenshots become byte counts,
-and the recorder redacts the prompt, tool results, response, and errors with the
-secrets the attempt knows. A step that replays from the cache makes no model
-call and leaves nothing; pair it with `"cache": { "mode": "off" }` to capture
-every call.
+The file is [OpenTelemetry](https://opentelemetry.io) traces as one line of OTLP
+JSON. Model calls use the
+[GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai).
+Each test attempt that calls the model gets one trace. This is local only; the
+port sends nothing.
+
+| Span | Holds |
+| --- | --- |
+| `<test title>` | The attempt. Named agents add ` · as <agent>`. Retries add ` · attempt <n>`, starting at 2. |
+| `agent.act "<label>"` and other agent steps | One step. |
+| `invoke_agent <model>` | One agent loop (or one judgment), with its first prompt, final output, and total token usage. |
+| `step <n>` | One round of a generation: a model call and the tools it asked for. |
+| `chat <model>` | One model call with system instructions, input and output messages, tool definitions, token usage, finish reason, and provider metadata. |
+| `execute_tool <tool>` | One tool the agent ran, with its arguments and result. |
+
+Every span of a test carries `e2e.test.title`, `e2e.test.id`, `e2e.test.attempt`
+(zero-based), and `e2e.target`. Spans of a step add `e2e.step.api` and
+`e2e.step.label`. Screenshots become byte counts, and the recorder redacts
+attribute names, JSON keys, and text with the secrets the attempt knows. If two
+names become identical, it adds ` (2)` to the second so both values survive. A
+step that replays from the cache makes no model call and leaves nothing; pair it
+with `"cache": { "mode": "off" }` to capture every call.
+
+To list spans in order and read one model response, set `SPAN_ID` to the ID of a
+`chat` span from the first command.
 
 ```console
-npx unbox-ai .e2e/ai-trace-1234.json        # viewer: treemap, waterfall, diffed turns
-npx unbox-ai runs .e2e/ai-trace-1234.json   # one line per agent step
+jq -r '[.resourceSpans[].scopeSpans[].spans[]] | sort_by(.startTimeUnixNano | tonumber)[] | [.spanId, .name, (.status.code // 0)] | @tsv' .e2e/ai-trace-1234.json
+jq -r --arg id "$SPAN_ID" '.resourceSpans[].scopeSpans[].spans[] | select(.spanId == $id) | .attributes[] | select(.key == "gen_ai.output.messages") | .value.stringValue' .e2e/ai-trace-1234.json
+```
+
+To load the trace into a viewer such as Jaeger, post the file to its OTLP/HTTP
+JSON receiver.
+
+```console
+curl -X POST -H 'Content-Type: application/json' \
+  --data-binary @.e2e/ai-trace-1234.json http://localhost:4318/v1/traces
 ```
 
 Do not open the raw file in an agent's context: it repeats the prompt on every
-turn and can be several megabytes. Add `.e2e/ai-trace-*.json` to `.gitignore`.
+turn and can be several megabytes. Query it with `jq`. Add `.e2e/ai-trace-*.json` to `.gitignore`.
 

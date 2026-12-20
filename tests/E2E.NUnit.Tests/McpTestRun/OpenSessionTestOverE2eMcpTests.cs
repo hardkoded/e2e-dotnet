@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
 using E2E.Engine;
 using E2E.NUnit.Tests.EngineContract;
+using E2E.NUnit.Tests.FailOnAppError;
 using static E2E.NUnit.Tests.Helpers;
 
 namespace E2E.NUnit.Tests.McpTestRun;
@@ -311,34 +312,21 @@ public sealed class OpenSessionTestOverE2eMcpTests
     }
 
     [Test]
-    public async Task Partial_Fails_the_test_when_its_body_ends_on_an_app_error_and_passes_a_test_that_opts_out()
+    public async Task Reports_what_the_app_threw_at_close_session_for_a_passing_test_with_no_teardown_hooks()
     {
-        var dir = Directory.CreateTempSubdirectory("e2e-fail-on-app-error-").FullName;
+        var dir = Directory.CreateTempSubdirectory("e2e-fail-on-app-error-no-hooks-").FullName;
         var sessions = AppErrorsHost(dir);
+        var name = typeof(FailOnAppErrorNoTeardownSessionFixture).FullName + ".Leaves_a_client_open";
         try
         {
-            var name = typeof(FailOnAppErrorSessionFixture).FullName + ".Throws";
             var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
             Assert.That(
-                opened.Split('\n')[0],
-                Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$")
-            );
-            Assert.That(
-                opened,
+                await sessions.CloseAsync("done"),
                 Does.Contain(
-                    "\nAPP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"Error: failed /boom\"."
+                    "Cleanup (afterEach): APP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: thrown as it closed\"."
                 )
             );
-            await sessions.CloseAsync("done");
-
-            foreach (var (method, title) in new[] { ("Opts_out", "opts out"), ("Stays_quiet", "stays quiet") })
-            {
-                var quietName = typeof(FailOnAppErrorSessionFixture).FullName + "." + method;
-                var quiet = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = quietName });
-                Assert.That(quiet, Does.StartWith("Test \"" + quietName + "\" ended without failing"));
-                var closed = await sessions.CloseAsync("done");
-                Assert.That(closed, Does.Not.Contain("APP_ERROR"));
-            }
         }
         finally
         {
@@ -348,19 +336,23 @@ public sealed class OpenSessionTestOverE2eMcpTests
         }
     }
 
-    private static SessionHost AppErrorsHost(string dir)
+    private static SessionHost AppErrorsHost(string dir, EngineHandle? engine = null)
     {
         var config =
             """{ "testAssembly": """
             + JsonSerializer.Serialize(typeof(SessionsSideBySideTests).Assembly.Location)
-            + """, "targets": [{ "name": "web", "platform": "web", "app": { "url": """
+            + """, "targets": [{ "name": "throwing", "platform": "web", "app": { "url": """
             + JsonSerializer.Serialize(E2E.Playground.Testbed.Url)
             + """ } }] }""";
         return new SessionHost(
             new SessionHostOptions
             {
                 LocateConfig = _ => Path.Combine(dir, "e2e.config.json"),
-                LoadConfig = _ => Task.FromResult(E2EConfig.Parse(config, dir, _ => null)),
+                LoadConfig = _ =>
+                {
+                    var loaded = E2EConfig.Parse(config, dir, _ => null);
+                    return Task.FromResult(engine is null ? loaded : loaded.WithTarget("throwing", engine));
+                },
                 Log = (_, _) => { },
             }
         );
@@ -1105,12 +1097,18 @@ public sealed class MarkedHooksFixture : E2ETest
     public async Task Needs_the_database() => await Screen.NavigateAsync("/");
 }
 
-/// <summary>The test that sees an app error fail its MCP session, and the test that opts out of it.</summary>
+/// <summary>The passing test that leaves a client open and has no <c>[TearDown]</c>, so only the close checks its app errors.</summary>
 [Explicit("Run by OpenSessionTestOverE2eMcpTests")]
-public sealed class FailOnAppErrorSessionFixture : E2ETest
+public sealed class FailOnAppErrorNoTeardownSessionFixture : E2ETest
 {
     private static readonly E2EConfig FixtureConfig = E2EConfig.Parse(
-        """{ "cache": { "mode": "off" } }""",
+        """
+        {
+          "cache": { "mode": "off" },
+          "failOnAppError": true,
+          "targets": [{ "name": "throwing", "platform": "web", "app": { "url": "https://counter.test" } }]
+        }
+        """,
         AppContext.BaseDirectory,
         _ => null
     );
@@ -1119,28 +1117,16 @@ public sealed class FailOnAppErrorSessionFixture : E2ETest
 
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
+    protected override EngineHandle? CreateEngineHandle() =>
+        SessionHandover.HostTarget?.EngineHandle ?? FailOnAppErrorEngine.Create();
+
     [Test]
-    [FailOnAppError]
-    public async Task Throws()
+    public async Task Leaves_a_client_open()
     {
-        await Screen.NavigateAsync(Content("<script>throw new Error('failed /boom');</script>"));
-        await WaitForOneErrorAsync();
+        await Screen.NavigateAsync("/quiet");
+        var made = await Context.Context!.CreateAsync(new ContextOptions { Name = "left-open" });
+        await made.Screen.NavigateAsync("/throws-on-close");
     }
-
-    [Test]
-    [FailOnAppError(false)]
-    public async Task Opts_out()
-    {
-        await Screen.NavigateAsync(Content("<script>throw new Error('opts out');</script>"));
-        await WaitForOneErrorAsync();
-    }
-
-    [Test]
-    [FailOnAppError]
-    public async Task Stays_quiet() => await Screen.NavigateAsync("/browser");
-
-    private Task WaitForOneErrorAsync() =>
-        Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
 }
 
 /// <summary>The tests <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>

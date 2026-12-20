@@ -5,6 +5,7 @@
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
+using E2E.Tests.AiTrace;
 
 namespace E2E.Tests.AgentAiTrace;
 
@@ -72,43 +73,71 @@ public sealed class AiTraceOnTheInProcessTransportTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Records_one_run_for_the_act_step_with_one_step_per_model_turn()
+    public void Records_one_trace_for_the_attempt_the_act_step_and_under_it_the_generation_with_a_chat_span_per_model_turn_and_the_tools_it_ran()
     {
         var document = Read();
-        ExpectDevtoolsShape(document);
+        var spans = document["resourceSpans"]!
+            .AsArray()
+            .SelectMany(resource => resource!["scopeSpans"]!.AsArray())
+            .SelectMany(scope => scope!["spans"]!.AsArray())
+            .Select(span => span!.AsObject())
+            .ToList();
+        Assert.Single(spans.Select(span => (string?)span["traceId"]).Distinct());
+        var roots = spans.Where(span => span["parentSpanId"] is null).ToList();
+        Assert.Equal(["default agent increments the counter"], roots.Select(root => (string?)root["name"]));
+        var attempt = roots[0];
+        List<JsonObject> ChildrenOf(JsonObject parent) =>
+            [.. spans.Where(span => (string?)span["parentSpanId"] == (string?)parent["spanId"])];
+        List<JsonObject> Within(JsonObject parent, string prefix)
+        {
+            var found = new List<JsonObject>();
+            foreach (var child in ChildrenOf(parent))
+            {
+                if (((string?)child["name"])!.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    found.Add(child);
+                }
 
-        var run = Assert.Single(document["runs"]!.AsArray())!;
+                found.AddRange(Within(child, prefix));
+            }
+
+            return found;
+        }
+
+        var step = Assert.Single(ChildrenOf(attempt));
+        Assert.Equal("agent.act \"increment the counter once and verify it shows 1\"", (string?)step["name"]);
+        var attributes = AiTraceTestSupport.AttributesOf(step);
+        Assert.Equal("default", attributes["gen_ai.agent.name"]);
+        Assert.Equal("default agent increments the counter", attributes["e2e.test.title"]);
+        Assert.Equal("web", attributes["e2e.target"]);
+        Assert.Equal(0L, attributes["e2e.test.attempt"]);
+        Assert.Equal("agent.act", attributes["e2e.step.api"]);
         Assert.Equal(
-            "default agent increments the counter · agent.act \"increment the counter once and verify it shows 1\"",
-            (string?)run["function_id"]
+            ["invoke_agent"],
+            ChildrenOf(step).Select(child => AiTraceTestSupport.AttributesOf(child)["gen_ai.operation.name"])
         );
-        var e2e = run["e2e"]!;
-        Assert.Equal("default agent increments the counter", (string?)e2e["test"]);
-        Assert.Equal("web", (string?)e2e["target"]);
-        Assert.Equal(0, (int?)e2e["attempt"]);
-        Assert.Equal("agent.act", (string?)e2e["api"]);
-        var steps = document["steps"]!.AsArray().Where(step => (string?)step!["run_id"] == (string?)run["id"]).ToList();
-        Assert.Equal([1, 2], steps.Select(step => (int?)step!["step_number"]));
-        Assert.All(steps, step => Assert.Equal("scripted", (string?)step!["model_id"]));
-        Assert.All(steps, step => Assert.Equal("Scripted", (string?)step!["provider"]));
+        Assert.Equal(["step 1", "step 2"], Within(step, "step ").Select(span => (string?)span["name"]));
+        var turns = Within(step, "chat ");
+        Assert.Equal(["chat scripted", "chat scripted"], turns.Select(span => (string?)span["name"]));
+        Assert.All(turns, turn =>
+        {
+            var turnAttributes = AiTraceTestSupport.AttributesOf(turn);
+            Assert.Equal("chat", turnAttributes["gen_ai.operation.name"]);
+            Assert.Equal("Scripted", turnAttributes["gen_ai.provider.name"]);
+            Assert.Equal("scripted", turnAttributes["gen_ai.request.model"]);
+        });
+        var output = AiTraceTestSupport.JsonAttribute(turns[0], "gen_ai.output.messages")!;
+        Assert.Equal("assistant", (string?)output[0]!["role"]);
+        Assert.Equal("tool_call", (string?)output[0]!["parts"]![0]!["type"]);
+        var input = AiTraceTestSupport.JsonAttribute(turns[1], "gen_ai.input.messages")!.AsArray();
+        Assert.Contains(input, message =>
+            (string?)message!["role"] == "tool" && (string?)message["parts"]![0]!["type"] == "tool_call_response"
+        );
+        Assert.Contains(
+            "execute_tool ",
+            string.Join(",", Within(step, "execute_tool ").Select(span => (string?)span["name"]))
+        );
     }
 
     private JsonNode Read() => JsonNode.Parse(File.ReadAllText(_path!))!;
-
-    // The checks a viewer's devtools adapter runs before accepting a database.
-    private static void ExpectDevtoolsShape(JsonNode document)
-    {
-        Assert.NotNull(document["runs"]?.AsArray());
-        Assert.NotNull(document["steps"]?.AsArray());
-        foreach (var run in document["runs"]!.AsArray())
-        {
-            Assert.IsType<string>((string?)run!["id"]);
-        }
-
-        foreach (var step in document["steps"]!.AsArray())
-        {
-            Assert.IsType<string>((string?)step!["run_id"]);
-            Assert.IsType<string>((string?)step["input"]);
-        }
-    }
 }

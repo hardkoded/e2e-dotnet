@@ -56,6 +56,13 @@ public sealed record ResolveExpressionOptions
     /// answers the innermost matches. Upstream's <c>ResolveExpressionOptions.labels</c>.
     /// </summary>
     public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; init; }
+
+    /// <summary>
+    /// Whether a node's <c>checked</c> or <c>pressed</c> state is mixed, as an indeterminate checkbox's is on the web. A <c>role</c> query
+    /// that requires either state matches a mixed node with neither <c>true</c> nor <c>false</c>, as a browser's role selector does.
+    /// Without it every node reads as its boolean state. Upstream's <c>ResolveExpressionOptions.mixed</c>.
+    /// </summary>
+    public Func<SemanticNode, bool>? Mixed { get; init; }
 }
 
 /// <summary>
@@ -85,7 +92,8 @@ public static class ExpressionResolution
             options?.Custom,
             options?.TextQuery == TextQuery.Text,
             options?.OffTree,
-            options?.Labels
+            options?.Labels,
+            options?.Mixed
         );
     }
 

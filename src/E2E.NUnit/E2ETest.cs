@@ -27,6 +27,7 @@ namespace E2E.NUnit;
 /// Settings come from <see cref="E2EFixture"/>.
 /// </summary>
 [LooksBeforeTeardown]
+[SessionTeardown]
 public abstract partial class E2ETest : E2EFixture
 {
     /// <summary>
@@ -285,6 +286,13 @@ public abstract partial class E2ETest : E2EFixture
             return;
         }
 
+        var deferredState = SessionTeardown.Current;
+        if (deferredState is not null)
+        {
+            // The fixture that started the session is this one, whatever instance the command wrapper saw.
+            deferredState.Fixture = this;
+        }
+
         var skipped = FailSkippedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         KeepSkipBesideFailure(session);
@@ -327,10 +335,19 @@ public abstract partial class E2ETest : E2EFixture
 
         // A host that asked for this test (e2e mcp's open_session {test}) keeps the session open: it completes and disposes it at close.
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
-        // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check).
+        // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check);
+        // while a host keeps the session open, only a body app error fails the opening now and the teardown's runs at close.
         if ((ErrorForCache(current.Result) ?? late) is null)
         {
-            if (await AppErrorsAfterTeardownAsync(session, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+            if (deferredState is null)
+            {
+                if (await AppErrorsAfterTeardownAsync(session, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+                {
+                    session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                    late ??= appErrors;
+                }
+            }
+            else if (FailsOnAppError(CurrentMethod) && session.UncaughtAppErrorFailure() is { } appErrors)
             {
                 session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
                 late ??= appErrors;
@@ -360,6 +377,14 @@ public abstract partial class E2ETest : E2EFixture
             }
         }
 
+        DeferredTeardown? deferred = null;
+        if (deferredState is not null)
+        {
+            var method = CurrentMethod;
+            var bodyPassed = (ErrorForCache(current.Result) ?? late) is null;
+            deferred = new DeferredTeardown(() => RunDeferredTeardownAsync(session, method, deferredState, bodyPassed));
+        }
+
         if (
             (EngineInUse is not null || EngineHandleInUse is not null || EngineDefinitionInUse is not null)
             && SessionHandover.TryOffer(
@@ -375,11 +400,33 @@ public abstract partial class E2ETest : E2EFixture
                     "beforeAll" => RunPhase.BeforeAll,
                     _ => RunPhase.Body,
                 },
-                EngineDefinitionInUse
+                EngineDefinitionInUse,
+                deferred
             )
         )
         {
             return;
+        }
+
+        if (deferred is not null)
+        {
+            IReadOnlyList<Exception> failures;
+            try
+            {
+                failures = await deferred.RunAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The teardown's own failure is the test's failure, as NUnit would have recorded it.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                failures = [ex];
+            }
+
+            if (late is null && failures.Count > 0)
+            {
+                late = failures[0] is TeardownFailure { InnerException: { } cause } ? cause : failures[0];
+                session.FailurePhase = "afterEach";
+            }
         }
 
         try

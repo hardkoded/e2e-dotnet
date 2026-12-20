@@ -952,10 +952,10 @@ public interface IEngineSession : IAsyncDisposable
     ) => Task.FromResult<Blob?>(null);
 
     /// <summary>
-    /// Starts recording the surface, once its page can be recorded. Engines that declare
-    /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
-    /// runner calls it for the attempt's video and for each <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns
-    /// before the next start. Upstream's <c>startVideo</c>.
+    /// Starts recording the surface. Engines that declare <see cref="EngineCapabilities.Video"/> implement it. An attempt may
+    /// start and stop more than once, never overlapping: the runner calls it for the attempt's video and for each
+    /// <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns before the next start. A surface with nothing
+    /// to show yet, such as one with no page open, may defer the capture until it does. Upstream's <c>startVideo</c>.
     /// </summary>
     Task StartVideoAsync(CancellationToken cancellationToken) => Unsupported("video recording");
 
@@ -1107,6 +1107,12 @@ public sealed record EnginePrepareInfo
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>
     public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// Resource ids reserved for this engine across the run (device ids other targets or workers hold), so prepare picks none of them.
+    /// Upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>. Empty when nothing is reserved.
+    /// </summary>
+    public IReadOnlyList<string> ReservedResources { get; init; } = [];
 }
 
 /// <summary>What prepare learned that the run must honour. Upstream's <c>EnginePrepareResult</c>.</summary>
@@ -1125,6 +1131,12 @@ public sealed record EnginePrepareResult
     /// (a device binding) to each worker's start, in <see cref="EngineStartOptions.Env"/>. The run's own variables win on a clash.
     /// </summary>
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Resource ids this prepare reserved for the engine, which every later prepare of the same engine receives as
+    /// <see cref="EnginePrepareInfo.ReservedResources"/>. Upstream's <c>reservedResources</c> of <c>EngineProvisionResult</c>.
+    /// </summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
 }
 
 /// <summary>

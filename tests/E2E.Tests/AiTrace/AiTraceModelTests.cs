@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Internal;
 using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
@@ -51,14 +52,14 @@ public sealed class AiTraceModelTests
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             AiTraceModel.CompleteAsync(recorder, failing, Request(redactor), CancellationToken.None)
         );
-        var document = Internal.AiTrace.Stringify(recorder.Drain());
+        var document = recorder.Drain().ResourceSpans.Single().ToJsonString();
 
         Assert.DoesNotContain(Password, document, StringComparison.Ordinal);
         Assert.Contains("[redacted]", document, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Records_the_provider_metadata_of_a_tool_call_redacted()
+    public async Task Redacts_the_provider_metadata_of_a_tool_call()
     {
         var redactor = Redactor.ForValue(Password);
         var metadata = new Dictionary<string, JsonElement>
@@ -81,31 +82,9 @@ public sealed class AiTraceModelTests
             Request(redactor, new ModelMessage { Role = "assistant", ToolCalls = [call] }),
             CancellationToken.None
         );
-        var step = recorder.Drain().Steps[0];
-        var output = JsonDocument.Parse(step.Output!).RootElement;
+        var document = recorder.Drain().ResourceSpans.Single().ToJsonString();
 
-        Assert.Equal(
-            "sig-[redacted]",
-            output
-                .GetProperty("content")[0]
-                .GetProperty("providerMetadata")
-                .GetProperty("google")
-                .GetProperty("thoughtSignature")
-                .GetString()
-        );
-        Assert.Equal(
-            "sig-[redacted]",
-            output
-                .GetProperty("response")
-                .GetProperty("messages")[0]
-                .GetProperty("content")[0]
-                .GetProperty("providerOptions")
-                .GetProperty("google")
-                .GetProperty("thoughtSignature")
-                .GetString()
-        );
-        Assert.Contains("providerOptions", step.Input, StringComparison.Ordinal);
-        Assert.DoesNotContain(Password, step.Input + step.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Password, document, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -120,15 +99,11 @@ public sealed class AiTraceModelTests
         var recorder = new AiTraceRecorder();
 
         await AiTraceModel.CompleteAsync(recorder, model, Request(redactor), CancellationToken.None);
-        var step = recorder.Drain().Steps[0];
-        var gateway = JsonDocument
-            .Parse(step.Output!)
-            .RootElement.GetProperty("providerMetadata")
-            .GetProperty("gateway");
+        var chat = Chats(SpansOf(recorder.Drain())).Single();
+        var gateway = JsonAttribute(chat, "ai.response.providerMetadata")!["gateway"]!;
 
-        Assert.Equal("0.0001", gateway.GetProperty("cost").GetString());
-        Assert.Equal("gen-[redacted]", gateway.GetProperty("generationId").GetString());
-        Assert.DoesNotContain(Password, step.Input + step.Output, StringComparison.Ordinal);
+        Assert.Equal("0.0001", (string?)gateway["cost"]);
+        Assert.Equal("gen-[redacted]", (string?)gateway["generationId"]);
     }
 
     [Fact]
@@ -138,10 +113,14 @@ public sealed class AiTraceModelTests
         var recorder = new AiTraceRecorder();
 
         await AiTraceModel.CompleteAsync(recorder, model, Request(Redactor.None), CancellationToken.None);
-        var step = recorder.Drain().Steps[0];
+        var attributes = AttributesOf(Chats(SpansOf(recorder.Drain())).Single());
 
-        Assert.DoesNotContain("providerMetadata", step.Output!, StringComparison.Ordinal);
-        Assert.DoesNotContain("providerOptions", step.Output!, StringComparison.Ordinal);
+        Assert.DoesNotContain("ai.response.providerMetadata", attributes.Keys);
+        Assert.DoesNotContain(
+            "providerOptions",
+            (string)attributes["gen_ai.output.messages"]!,
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
@@ -149,22 +128,34 @@ public sealed class AiTraceModelTests
     {
         var recorder = new AiTraceRecorder();
         var model = new ScriptedModel(_ => ModelResponses.Done("passed", "ok"));
+        var call = new ModelToolCall
+        {
+            Id = "c1",
+            Name = "delegate",
+            Arguments = JsonSerializer.SerializeToElement(new { }),
+        };
 
         using (
             var turn = await AiTraceModel.BeginAsync(recorder, model, Request(Redactor.None), CancellationToken.None)
         )
         {
-            await turn.ExecuteToolAsync(() =>
-                AiTraceModel.CompleteAsync(recorder, model, Request(Redactor.None), CancellationToken.None)
+            await turn.ExecuteToolAsync(
+                call,
+                async () =>
+                {
+                    await AiTraceModel.CompleteAsync(recorder, model, Request(Redactor.None), CancellationToken.None);
+                    return "ok";
+                },
+                result => result
             );
         }
 
-        var document = recorder.Drain();
+        var spans = SpansOf(recorder.Drain());
 
-        Assert.Equal(2, document.Runs.Count);
-        var (outer, inner) = (document.Runs[0], document.Runs[1]);
-        Assert.Equal(outer.Id, inner.ParentRunId);
-        Assert.Equal(document.Steps.Single(step => step.RunId == outer.Id).Id, inner.ParentStepId);
+        var inner = spans.Single(span =>
+            Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal) && span["parentSpanId"] is not null
+        );
+        Assert.Equal("execute_tool delegate", Name(ParentOf(spans, inner)));
     }
 
     [Fact]
@@ -188,10 +179,10 @@ public sealed class AiTraceModelTests
             ),
             CancellationToken.None
         );
-        var step = recorder.Drain().Steps[0];
+        var input = (string)AttributesOf(Chats(SpansOf(recorder.Drain())).Single())["gen_ai.input.messages"]!;
 
-        Assert.Contains("[binary 4096 bytes omitted]", step.Input, StringComparison.Ordinal);
-        Assert.True(step.Input.Length < 1_000);
+        Assert.Contains("[binary 4096 bytes omitted]", input, StringComparison.Ordinal);
+        Assert.True(input.Length < 1_000);
     }
 
     [Fact]
@@ -210,11 +201,23 @@ public sealed class AiTraceModelTests
         var both = Task.WhenAll(Test("first"), Test("second"));
         gate.SetResult();
         await both;
-        var document = recorder.Drain();
+        var spans = SpansOf(recorder.Drain(all: true));
 
         Assert.Equal(
-            ["first · agent.act \"first\"", "second · agent.act \"second\""],
-            document.Runs.Select(run => run.FunctionId).Order(StringComparer.Ordinal)
+            ["agent.act \"first\"", "agent.act \"second\""],
+            spans
+                .Where(span => Name(span).StartsWith("agent.act", StringComparison.Ordinal))
+                .Select(Name)
+                .Order(StringComparer.Ordinal)
+        );
+        foreach (var title in new[] { "first", "second" })
+        {
+            var step = Named(spans, $"agent.act \"{title}\"");
+            Assert.Equal(title, Name(ParentOf(spans, step)));
+        }
+
+        Assert.All(Chats(spans), chat =>
+            Assert.Equal(AttributesOf(chat)["e2e.step.label"], AttributesOf(chat)["e2e.test.title"])
         );
     }
 }

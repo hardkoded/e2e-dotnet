@@ -198,6 +198,11 @@ public sealed record ContextOptions
     /// </summary>
     public string? Name { get; init; }
 
+    /// <summary>
+    /// The configured target the context opens on (upstream's <c>launch()</c> <c>target</c> option): left out, the test's own target.
+    /// </summary>
+    public string? Target { get; init; }
+
     /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
     public string? Session { get; init; }
 

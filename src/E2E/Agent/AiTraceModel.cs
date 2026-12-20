@@ -20,10 +20,11 @@ internal static class AiTraceModel
         AiTraceRecorder? recorder,
         IAgentModel model,
         ModelRequest request,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        object? generation = null
     )
     {
-        var turn = await BeginAsync(recorder, model, request, cancellationToken).ConfigureAwait(false);
+        var turn = await BeginAsync(recorder, model, request, cancellationToken, generation).ConfigureAwait(false);
         turn.End();
         return turn.Response;
     }
@@ -31,13 +32,15 @@ internal static class AiTraceModel
     /// <summary>
     /// Asks <paramref name="model"/> for one turn and leaves the generation open, as the AI SDK does while a turn's tools run: the caller
     /// runs each tool through <see cref="AiTraceTurn.ExecuteToolAsync"/>, so a generation a tool starts is a child of this step, and then
-    /// calls <see cref="AiTraceTurn.End"/>.
+    /// calls <see cref="AiTraceTurn.End"/>. Turns made with the same <paramref name="generation"/> are the steps of one generation, as the
+    /// steps of one <c>generateText</c> call are.
     /// </summary>
     public static async Task<AiTraceTurn> BeginAsync(
         AiTraceRecorder? recorder,
         IAgentModel model,
         ModelRequest request,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        object? generation = null
     )
     {
         if (recorder is null)
@@ -66,7 +69,7 @@ internal static class AiTraceModel
             { } choice => Obj(choice.Type),
             _ => Obj("auto"),
         };
-        recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText"));
+        recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText", GenerationKey: generation));
         recorder.OnStepStart(
             new AiTraceStepStartEvent(callId, 0, provider, model.Name, instructions, messages, toolChoice)
         );
@@ -90,7 +93,9 @@ internal static class AiTraceModel
             recorder.OnError(
                 new AiTraceErrorEvent(
                     callId,
-                    ex is OperationCanceledException ? "the call was cancelled" : redactor.Redact(ex.Message)
+                    ex is OperationCanceledException ? "the call was cancelled" : redactor.Redact(ex.Message),
+                    ex is HttpRequestException { StatusCode: { } status } ? (int)status : null,
+                    ex.GetType().Name
                 )
             );
             throw;
@@ -114,9 +119,7 @@ internal static class AiTraceModel
             0,
             content,
             response.ToolCalls.Count > 0 ? "tool-calls" : "stop",
-            response.Usage is null
-                ? null
-                : Obj(null, ("inputTokens", response.Usage.InputTokens), ("outputTokens", response.Usage.OutputTokens)),
+            response.Usage is null ? null : Usage(response.Usage),
             new AiTraceResponse(
                 ModelId: model.Name,
                 Timestamp: DateTimeOffset.UtcNow,
@@ -125,6 +128,28 @@ internal static class AiTraceModel
             response.ProviderMetadata is { } providerMetadata ? ProviderMetadata(providerMetadata, redactor) : null
         );
         return new AiTraceTurn(response, recorder, callId, stepEnd);
+    }
+
+    // The SDK's usage: the totals, with the input split it reports (upstream's inputTokenDetails).
+    private static Dictionary<string, object?> Usage(ModelCallUsage usage)
+    {
+        var value = Obj(null, ("inputTokens", usage.InputTokens), ("outputTokens", usage.OutputTokens));
+        if (usage.CacheReadTokens is not null || usage.CacheWriteTokens is not null)
+        {
+            var details = Obj(
+                null,
+                ("cacheReadTokens", usage.CacheReadTokens),
+                ("cacheWriteTokens", usage.CacheWriteTokens)
+            );
+            if (usage.CacheReadTokens is { } read && usage.CacheWriteTokens is { } write)
+            {
+                details["noCacheTokens"] = Math.Max(0, usage.InputTokens - read - write);
+            }
+
+            value["inputTokenDetails"] = details;
+        }
+
+        return value;
     }
 
     private static Dictionary<string, object?> Message(ModelMessage message, Redactor redactor)
@@ -252,9 +277,14 @@ internal sealed class AiTraceTurn(
 
     public ModelResponse Response { get; } = response;
 
-    /// <summary>Runs a tool of this turn, so a generation it starts is attributed to the step that called it.</summary>
-    public Task ExecuteToolAsync(Func<Task> execute) =>
-        recorder is null || callId is null ? execute() : recorder.ExecuteTool(callId, execute);
+    /// <summary>
+    /// Runs a tool of this turn as an <c>execute_tool</c> span, so a generation it starts is attributed to the step that called it.
+    /// <paramref name="result"/> is the text the span keeps of what the tool returned.
+    /// </summary>
+    public Task<T> ExecuteToolAsync<T>(ModelToolCall call, Func<Task<T>> execute, Func<T, string?> result) =>
+        recorder is null || callId is null
+            ? execute()
+            : recorder.ExecuteTool(callId, call.Id, call.Name, call.Arguments, execute, result);
 
     /// <summary>Ends the step and the generation, as <see cref="End"/> does.</summary>
     public void Dispose() => End();

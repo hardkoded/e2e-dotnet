@@ -2,251 +2,460 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Net;
-using System.Text;
 using System.Text.Json.Nodes;
-using E2E.Engine;
 using E2E.Internal;
 using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
 namespace E2E.Tests.AiTrace;
 
-// Upstream's "registers through the SDK loader and tolerates a missing SDK" has no port: the port has no AI SDK to register with,
-// and AiTraceModel feeds the recorder directly.
-/// <summary>Upstream's <c>AiTraceRecorder</c> describe, with the AI SDK telemetry events as method calls.</summary>
+// The tests that need the AI SDK itself (streams that disconnect, SDK retries, runtime context, host tracing and metrics) have no port:
+// the port has no AI SDK, and AiTraceModel feeds the recorder from its own model seam. The report lists them.
+/// <summary>Upstream's <c>AiTraceRecorder</c> describe.</summary>
 public sealed class AiTraceRecorderTests
 {
+    private static readonly Func<Task<string>> Tapped = () => Task.FromResult("Tapped #n1.");
+
+    private static ToolRun Tap() => new("tap", O(("target", "n1")), Tapped, "c1-0");
+
     [Fact]
-    public async Task Records_one_run_per_agent_step_and_one_step_per_model_round_trip()
+    public async Task Records_one_trace_per_attempt_the_attempt_the_step_under_it_and_the_SDK_spans_of_the_generation_under_that()
     {
         var recorder = new AiTraceRecorder();
-        await InScope(Scope, () => Step("agent.act", "add a todo", () => Generation(recorder, "call-1")));
-        var (runs, steps) = Drained(recorder);
+        await InScope(Scope, () => Step("agent.act", "add a todo", () => Generate(recorder)));
 
-        Assert.Single(runs);
-        Assert.Single(steps);
-        var run = runs[0];
-        Assert.Equal("todos › adds one · agent.act \"add a todo\"", run.FunctionId);
-        Assert.Null(run.ParentRunId);
-        Assert.Equal(Scope with { Api = "agent.act", Label = "add a todo" }, run.E2e);
-        var step = steps[0];
-        Assert.Equal(run.Id, step.RunId);
-        Assert.Equal(1, step.StepNumber);
-        Assert.Equal("google/gemini-3-flash", step.ModelId);
-        Assert.Equal("gateway", step.Provider);
-        Assert.Equal(321, step.DurationMs);
-        Assert.Null(step.Error);
+        var spans = SpansOf(recorder.Drain());
+
+        Assert.Equal(
+            ["agent.act \"add a todo\"", $"chat {Model}", $"invoke_agent {Model}", "step 1", "todos › adds one"],
+            spans.Select(Name).Order(StringComparer.Ordinal)
+        );
+        var attempt = Named(spans, "todos › adds one");
+        var step = Named(spans, "agent.act \"add a todo\"");
+        var chat = Named(spans, $"chat {Model}");
+        Assert.Null(attempt["parentSpanId"]);
+        Assert.Equal((string?)attempt["spanId"], (string?)step["parentSpanId"]);
+        Assert.Equal((string?)step["spanId"], (string?)Named(spans, $"invoke_agent {Model}")["parentSpanId"]);
+        Assert.Equal("step 1", Name(ParentOf(spans, chat)));
+        Assert.Equal($"invoke_agent {Model}", Name(ParentOf(spans, ParentOf(spans, chat))));
+        Assert.Single(spans.Select(span => (string?)span["traceId"]).Distinct());
+        Assert.Matches("^[0-9a-f]{32}$", (string)attempt["traceId"]!);
+        Assert.Matches("^[0-9a-f]{16}$", (string)chat["spanId"]!);
+        Assert.Equal(
+            new Dictionary<string, object?>
+            {
+                ["gen_ai.agent.name"] = "default",
+                ["e2e.test.title"] = "todos › adds one",
+                ["e2e.test.id"] = "t1",
+                ["e2e.test.attempt"] = 0L,
+                ["e2e.target"] = "web",
+                ["e2e.step.api"] = "agent.act",
+                ["e2e.step.label"] = "add a todo",
+            },
+            AttributesOf(step)
+        );
+        var chatAttributes = AttributesOf(chat);
+        Assert.Equal("chat", chatAttributes["gen_ai.operation.name"]);
+        Assert.Equal("gateway", chatAttributes["gen_ai.provider.name"]);
+        Assert.Equal(Model, chatAttributes["gen_ai.request.model"]);
+        Assert.Equal("t1", chatAttributes["e2e.test.id"]);
+        Assert.Equal("agent.act", chatAttributes["e2e.step.api"]);
+        // OTLP's CLIENT, one above the API's.
+        Assert.Equal(3, (int)chat["kind"]!);
+        Assert.Equal(1, (int)attempt["kind"]!);
+        Assert.Empty(Status(chat).AsObject());
     }
 
     [Fact]
-    public async Task Writes_the_prompt_as_sent_with_the_system_prompt_in_front_and_tool_schemas_attached()
+    public async Task Gives_each_recorder_its_own_complete_tree_for_a_shared_attempt_and_step()
     {
         var recorder = new AiTraceRecorder();
-        await Generation(recorder, "call-1");
-        var step = recorder.Drain().Steps[0];
-        var input = Parse(step.Input);
+        var other = new AiTraceRecorder();
+        await InScope(Scope, () => Step("agent.act", "tap", async () =>
+            {
+                await Generate(recorder);
+                await Generate(other);
+            }));
 
-        var prompt = input["prompt"]!.AsArray();
-        Assert.Equal(["system", "user"], prompt.Select(message => (string?)message!["role"]));
-        Assert.Equal("You are a testing agent.", (string?)prompt[0]!["content"]);
+        var traces = new[] { recorder, other }.Select(current => SpansOf(current.Drain())).ToList();
 
-        // The model-call view (after the history is prepared) supersedes the step-start one.
-        Assert.Contains("(compacted)", (string?)prompt[1]!["content"], StringComparison.Ordinal);
-        Assert.True(
-            JsonNode.DeepEquals(
-                Json(
-                    A(
-                        O(
-                            ("name", "tap"),
-                            ("description", "Tap or click one node."),
-                            ("parameters", O(("type", "object"), ("properties", O(("target", O(("type", "string")))))))
+        foreach (var spans in traces)
+        {
+            var step = ParentOf(spans, Named(spans, $"invoke_agent {Model}"));
+            Assert.Equal("agent.act \"tap\"", Name(step));
+            Assert.Equal(Scope.Test, Name(ParentOf(spans, step)));
+        }
+
+        Assert.NotEqual((string?)traces[0][0]["traceId"], (string?)traces[1][0]["traceId"]);
+    }
+
+    [Fact]
+    public async Task Writes_the_prompt_as_sent_and_the_response_instructions_messages_tool_schemas_usage_provider_metadata()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        await Generate(recorder, new Turn { Key = key, Tools = [Tap()] });
+        await Generate(
+            recorder,
+            new Turn
+            {
+                Key = key,
+                Messages =
+                [
+                    O(("role", "user"), ("content", "Execute this test step: add a todo")),
+                    O(
+                        ("role", "assistant"),
+                        (
+                            "content",
+                            A(
+                                O(
+                                    ("type", "tool-call"),
+                                    ("toolCallId", "c1-0"),
+                                    ("toolName", "tap"),
+                                    ("input", O(("target", "n1")))
+                                )
+                            )
                         )
-                    )
-                ),
-                input["tools"]
+                    ),
+                    O(
+                        ("role", "tool"),
+                        (
+                            "content",
+                            A(
+                                O(
+                                    ("type", "tool-result"),
+                                    ("toolCallId", "c1-0"),
+                                    ("toolName", "tap"),
+                                    ("output", O(("type", "text"), ("value", "Tapped #n1.")))
+                                )
+                            )
+                        )
+                    ),
+                ],
+            }
+        );
+
+        var spans = SpansOf(recorder.Drain());
+
+        var chats = Chats(spans);
+        var first = chats[0];
+        var second = chats[1];
+        Assert.True(
+            Same(
+                A(O(("type", "text"), ("content", "You are a testing agent."))),
+                JsonAttribute(first, "gen_ai.system_instructions")
             )
         );
-        Assert.True(JsonNode.DeepEquals(Json(O(("type", "required"))), input["toolChoice"]));
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "user"),
+                        ("parts", A(O(("type", "text"), ("content", "Execute this test step: add a todo"))))
+                    )
+                ),
+                JsonAttribute(first, "gen_ai.input.messages")
+            )
+        );
+        var definition = JsonAttribute(first, "gen_ai.tool.definitions")![0]!;
+        Assert.Equal("function", (string?)definition["type"]);
+        Assert.Equal("tap", (string?)definition["name"]);
+        Assert.Equal("Tap or click one node.", (string?)definition["description"]);
+        Assert.Equal("object", (string?)definition["inputSchema"]!["type"]);
+        Assert.Equal("target", (string?)definition["inputSchema"]!["required"]![0]);
+        var attributes = AttributesOf(first);
+        Assert.Equal(Model, attributes["gen_ai.response.model"]);
+        Assert.Equal("r1", attributes["gen_ai.response.id"]);
+        Assert.Equal(100L, attributes["gen_ai.usage.input_tokens"]);
+        Assert.Equal(20L, attributes["gen_ai.usage.output_tokens"]);
+        Assert.Equal(40L, attributes["gen_ai.usage.cache_read.input_tokens"]);
+        Assert.Equal(5L, attributes["gen_ai.usage.cache_write.input_tokens"]);
+        Assert.Equal(55L, attributes["ai.usage.inputTokenDetails.noCacheTokens"]);
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "assistant"),
+                        (
+                            "parts",
+                            A(
+                                O(
+                                    ("type", "tool_call"),
+                                    ("id", "c1-0"),
+                                    ("name", "tap"),
+                                    ("arguments", O(("target", "n1")))
+                                )
+                            )
+                        ),
+                        ("finish_reason", "tool_call")
+                    )
+                ),
+                JsonAttribute(first, "gen_ai.output.messages")
+            )
+        );
+        Assert.True(Same(O(("gateway", O(("cost", "0.0001")))), JsonAttribute(first, "ai.response.providerMetadata")));
+        var next = JsonAttribute(second, "gen_ai.input.messages")!.AsArray();
+        Assert.Equal(["user", "assistant", "tool"], next.Select(message => (string?)message!["role"]));
+        Assert.Equal("tool_call_response", (string?)next[2]!["parts"]![0]!["type"]);
+        Assert.Equal("c1-0", (string?)next[2]!["parts"]![0]!["id"]);
+        Assert.Equal("Tapped #n1.", (string?)next[2]!["parts"]![0]!["response"]);
     }
 
     [Fact]
-    public async Task Closes_an_open_step_with_the_error_when_the_generation_fails()
+    public async Task Records_a_tool_the_SDK_ran_as_an_execute_tool_span_with_its_arguments_and_result_and_a_failed_one_with_its_error()
     {
         var recorder = new AiTraceRecorder();
-        await Generation(recorder, "call-1", new InvalidOperationException("provider exploded"));
-        var steps = recorder.Drain().Steps;
-
-        var step = Assert.Single(steps);
-        Assert.Equal("provider exploded", step.Error);
-        Assert.Null(step.Output);
-        Assert.False(recorder.Pending);
-    }
-
-    // The port quotes the body from the model itself, not from a parsed SDK error, so this goes through the real provider path.
-    [Fact]
-    public async Task Records_the_status_and_the_body_of_a_provider_error_the_SDK_could_not_parse()
-    {
-        const string body = """{"detail":"Unsupported service_tier: fast"}""";
-        using var http = new HttpClient(new RejectingHandler(HttpStatusCode.BadRequest, body));
-        using var model = new OpenAiCompatibleModel(
-            new OpenAiCompatibleModelOptions
+        await Generate(
+            recorder,
+            new Turn
             {
-                Model = "fake-model",
-                ApiKey = "key",
-                BaseUrl = "https://provider.test/v1",
-            },
-            http
-        );
-        var recorder = new AiTraceRecorder();
-        var request = new ModelRequest
-        {
-            System = "rules",
-            Messages = [new ModelMessage { Role = "user", Content = "hi" }],
-            Tools = [],
-            Redactor = Redactor.None,
-        };
-
-        await Assert.ThrowsAsync<AgentException>(() =>
-            AiTraceModel.CompleteAsync(recorder, model, request, CancellationToken.None)
+                Tools =
+                [
+                    Tap(),
+                    new ToolRun("fill", O(), () => throw new InvalidOperationException("no such node"), "c1-1"),
+                ],
+            }
         );
 
-        Assert.Equal("The model provider failed: HTTP 400: " + body, recorder.Drain().Steps[0].Error);
+        var spans = SpansOf(recorder.Drain());
+
+        var ran = Named(spans, "execute_tool tap");
+        Assert.Equal("step 1", Name(ParentOf(spans, ran)));
+        Assert.Equal(1, (int)ran["kind"]!);
+        var attributes = AttributesOf(ran);
+        Assert.Equal("execute_tool", attributes["gen_ai.operation.name"]);
+        Assert.Equal("tap", attributes["gen_ai.tool.name"]);
+        Assert.Equal("c1-0", attributes["gen_ai.tool.call.id"]);
+        Assert.Equal("function", attributes["gen_ai.tool.type"]);
+        Assert.Equal("""{"target":"n1"}""", attributes["gen_ai.tool.call.arguments"]);
+        Assert.Equal("\"Tapped #n1.\"", attributes["gen_ai.tool.call.result"]);
+        var failed = Named(spans, "execute_tool fill");
+        Assert.Equal(2, (int)failed["status"]!["code"]!);
+        Assert.Equal("no such node", (string?)failed["status"]!["message"]);
+        Assert.Equal("InvalidOperationException", AttributesOf(failed)["error.type"]);
+        Assert.Equal(["exception"], failed["events"]!.AsArray().Select(entry => (string?)entry!["name"]));
     }
 
     [Fact]
-    public async Task Names_a_run_after_the_scope_outside_a_scope_it_keeps_the_SDK_function_id()
+    public async Task Fails_the_model_call_its_step_and_the_generation_with_what_the_provider_threw()
     {
         var recorder = new AiTraceRecorder();
-        recorder.OnStart(new AiTraceStartEvent("x", "ai.generateText", "my-agent"));
-        recorder.OnEnd(new AiTraceEndEvent("x"));
-        await InScope(Scope with { Attempt = 1 }, () =>
-            Step("agent.assert", new string('a', 200), () => Generation(recorder, "y"))
-        );
-        var names = recorder.Drain().Runs.Select(run => run.FunctionId).ToList();
 
-        Assert.Equal("my-agent", names[0]);
-        Assert.Matches(@"^todos › adds one · attempt 2 · agent\.assert ""a{80}…""$", names[1]);
+        await Generate(recorder, new Turn { Fail = new InvalidOperationException("Unsupported service_tier") });
+
+        var spans = SpansOf(recorder.Drain());
+        foreach (var name in new[] { $"chat {Model}", "step 1", $"invoke_agent {Model}" })
+        {
+            var status = Status(Named(spans, name));
+            Assert.Equal(2, (int)status["code"]!);
+            Assert.Equal("Unsupported service_tier", (string?)status["message"]);
+        }
+
+        var chat = Named(spans, $"chat {Model}");
+        Assert.Equal("InvalidOperationException", AttributesOf(chat)["error.type"]);
+        Assert.DoesNotContain("gen_ai.output.messages", AttributesOf(chat).Keys);
     }
 
     [Fact]
-    public async Task Continues_one_run_across_the_generations_of_a_single_step_and_starts_a_new_run_per_step()
+    public async Task Names_a_step_after_its_API_and_label_outside_a_scope_a_generation_is_its_own_trace_under_the_SDK_function_id()
     {
         var recorder = new AiTraceRecorder();
-        await InScope(Scope, async () =>
+        await Generate(recorder, new Turn { FunctionId = "my-agent" });
+        await InScope(Scope with { Agent = "admin", Attempt = 1 }, () =>
+            Step("agent.assert", new string('a', 200), () => Generate(recorder))
+        );
+
+        var spans = SpansOf(recorder.Drain());
+
+        var loose = Named(spans, "invoke_agent my-agent");
+        Assert.Null(loose["parentSpanId"]);
+        var attributes = AttributesOf(loose);
+        Assert.Equal("invoke_agent", attributes["gen_ai.operation.name"]);
+        Assert.Equal("my-agent", attributes["gen_ai.agent.name"]);
+        Assert.DoesNotContain("e2e.test.id", attributes.Keys);
+        Assert.Contains(spans, span => Name(span) == $"agent.assert \"{new string('a', 80)}…\"");
+        var attempt = Named(spans, "todos › adds one · as admin · attempt 2");
+        Assert.NotEqual((string?)loose["traceId"], (string?)attempt["traceId"]);
+        Assert.Equal("admin", AttributesOf(attempt)["gen_ai.agent.name"]);
+    }
+
+    [Fact]
+    public async Task Puts_every_generation_of_a_step_under_the_step_span_and_one_made_outside_a_step_under_the_attempt()
+    {
+        var recorder = new AiTraceRecorder();
+        var attempt = new AiTraceActiveScope(Scope);
+        await AiTraceScopes.WithAiTraceScope(attempt, async () =>
         {
-            // A polling judgment: two generations in one step.
+            // A polling judgment: two generations in one step, and two more at once.
             await Step("agent.waitFor", "users appear", async () =>
             {
-                await Generation(recorder, "poll-1");
-                await Generation(recorder, "poll-2");
+                await Generate(recorder);
+                await Task.WhenAll(Generate(recorder), Generate(recorder));
             });
-            await Step("agent.assert", "saved", () => Generation(recorder, "judge"));
+            await Step("agent.assert", "saved", () => Generate(recorder));
+            await Generate(recorder);
+            return 0;
         });
 
-        // Outside any step, every generation is its own run.
-        await Generation(recorder, "loose-1");
-        await Generation(recorder, "loose-2");
-        var (runs, steps) = Drained(recorder);
+        var spans = SpansOf(recorder.Drain(all: true));
+
+        List<JsonObject> Under(string name) =>
+            [
+                .. spans.Where(span =>
+                    Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal)
+                    && (string?)span["parentSpanId"] == (string?)Named(spans, name)["spanId"]
+                ),
+            ];
+        Assert.Equal(3, Under("agent.waitFor \"users appear\"").Count);
+        Assert.Single(Under("agent.assert \"saved\""));
+        Assert.Single(Under("todos › adds one"));
+        Assert.Equal(5, Chats(spans).Count);
+        Assert.Equal(5, Chats(spans).Select(span => (string?)span["parentSpanId"]).Distinct().Count());
+        Assert.Single(spans.Select(span => (string?)span["traceId"]).Distinct());
+    }
+
+    [Fact]
+    public async Task Marks_what_a_final_drain_cuts_short_as_aborted_from_the_model_call_up_to_the_attempt()
+    {
+        var recorder = new AiTraceRecorder(text => text.Replace(Model, "[secret]", StringComparison.Ordinal));
+        var release = new TaskCompletionSource();
+        var started = new TaskCompletionSource();
+        var running = InScope(Scope, () => Step("agent.act", "cut", async () =>
+            {
+                recorder.OnStart(new AiTraceStartEvent("cut", "ai.generateText"));
+                recorder.OnStepStart(new AiTraceStepStartEvent("cut", 0, "gateway", Model, null, []));
+                recorder.OnLanguageModelCallStart(new AiTraceModelCallStartEvent("cut", Messages: []));
+                started.SetResult();
+                await release.Task;
+            }));
+        await started.Task;
+        Assert.Empty(SpansOf(recorder.Drain()));
+
+        var spans = SpansOf(recorder.Drain(all: true));
 
         Assert.Equal(
             [
-                "todos › adds one · agent.waitFor \"users appear\"",
-                "todos › adds one · agent.assert \"saved\"",
-                null,
-                null,
+                ("agent.act \"cut\"", "aborted"),
+                ("chat [secret]", "aborted"),
+                ("invoke_agent [secret]", "aborted"),
+                ("step 1", "aborted"),
+                ("todos › adds one", "aborted"),
             ],
-            runs.Select(run => run.FunctionId)
+            spans
+                .Select(span => (Name(span), (string?)AttributesOf(span)["error.type"]))
+                .Order()
+                .Select(pair => (pair.Item1, pair.Item2))
         );
-        Assert.Equal([1, 2], steps.Where(step => step.RunId == runs[0].Id).Select(step => step.StepNumber));
-        Assert.Equal([1], steps.Where(step => step.RunId == runs[1].Id).Select(step => step.StepNumber));
-        Assert.Equal(5, steps.Count);
+        Assert.Contains(
+            "run ended",
+            (string?)Status(Named(spans, "chat [secret]"))["message"],
+            StringComparison.Ordinal
+        );
+        recorder.Dispose();
+        release.SetResult();
+        await running;
+        Assert.Empty(SpansOf(recorder.Drain(all: true)));
     }
 
     [Fact]
-    public async Task Numbers_the_steps_of_generations_that_overlap_inside_one_step_without_collisions()
+    public async Task Writes_a_step_span_once_the_step_is_over_however_many_drains_it_spans()
     {
         var recorder = new AiTraceRecorder();
-        void Start(string callId) => recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText"));
-        void StepStart(string callId, int stepNumber) =>
-            recorder.OnStepStart(new AiTraceStepStartEvent(callId, stepNumber, "p", "m", "s", []));
-        void StepEnd(string callId, int stepNumber) =>
-            recorder.OnStepEnd(new AiTraceStepEndEvent(callId, stepNumber, A(), "stop", O(), new AiTraceResponse()));
-        await InScope(Scope, () => Step("agent.act", "parallel brain", () =>
+        var release = new TaskCompletionSource();
+        var running = InScope(Scope, () => Step("agent.act", "slow", async () =>
             {
-                // A custom executor firing two multi-step generations at once.
-                Start("a");
-                Start("b");
-                StepStart("a", 0);
-                StepStart("b", 0);
-                StepEnd("a", 0);
-                StepStart("a", 1);
-                StepEnd("b", 0);
-                StepStart("b", 1);
-                StepEnd("a", 1);
-                StepEnd("b", 1);
-                recorder.OnEnd(new AiTraceEndEvent("a"));
-                recorder.OnEnd(new AiTraceEndEvent("b"));
-                return Task.CompletedTask;
+                await Generate(recorder);
+                await release.Task;
             }));
-        var (runs, steps) = Drained(recorder);
 
-        Assert.Single(runs);
-        Assert.All(steps, step => Assert.Equal(runs[0].Id, step.RunId));
-        Assert.Equal([1, 2, 3, 4], steps.Select(step => step.StepNumber).Order());
+        Assert.Equal(
+            [$"chat {Model}", $"invoke_agent {Model}", "step 1"],
+            SpansOf(recorder.Drain()).Select(Name).Order(StringComparer.Ordinal)
+        );
+        release.SetResult();
+        await running;
+        Assert.Equal(
+            ["agent.act \"slow\"", "todos › adds one"],
+            SpansOf(recorder.Drain()).Select(Name).Order(StringComparer.Ordinal)
+        );
+        Assert.Empty(SpansOf(recorder.Drain()));
+    }
+
+    [Fact]
+    public async Task Uses_the_settled_attempt_and_step_verdicts_redacting_before_keeping_one_line()
+    {
+        var recorder = new AiTraceRecorder(text =>
+            text.Replace("line one\nline two", "[secret]", StringComparison.Ordinal)
+        );
+        var verdict = new AiTraceVerdict("failed", "ASSERTION_FAILED", "bad key line one\nline two\n+ diff");
+        await InScope(Scope, () => Step("agent.act", "fails", () => Generate(recorder), () => verdict), verdict);
+        await InScope(Scope, () => Generate(recorder));
+
+        var spans = SpansOf(recorder.Drain(all: true));
+
+        var step = Named(spans, "agent.act \"fails\"");
+        Assert.Equal(2, (int)step["status"]!["code"]!);
+        Assert.Equal("bad key [secret]", (string?)step["status"]!["message"]);
+        Assert.Equal("ASSERTION_FAILED", AttributesOf(step)["error.type"]);
+        var roots = spans.Where(span => span["parentSpanId"] is null).ToList();
+        Assert.Equal(2, roots.Count);
+        Assert.Equal(2, (int)roots[0]["status"]!["code"]!);
+        Assert.Equal("bad key [secret]", (string?)roots[0]["status"]!["message"]);
+        Assert.Empty(Status(roots[1]).AsObject());
     }
 
     [Fact]
     public async Task Attributes_a_nested_generation_to_the_tool_that_made_it_even_when_tools_overlap()
     {
         var recorder = new AiTraceRecorder();
-        var innerBDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        foreach (var callId in new[] { "A", "B" })
-        {
-            recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText"));
-            recorder.OnStepStart(new AiTraceStepStartEvent(callId, 0, "p", "m", null, []));
-        }
+        var innerBDone = new TaskCompletionSource();
 
         // Tool A starts first but its nested generation lands after tool B's.
-        await Task.WhenAll(recorder.ExecuteTool("A", async () =>
-            {
-                await innerBDone.Task;
-                await Generation(recorder, "innerA");
-            }), recorder.ExecuteTool("B", async () =>
-            {
-                await Generation(recorder, "innerB");
-                innerBDone.SetResult();
-            }));
-        var (runs, steps) = Drained(recorder, all: true);
+        async Task<string> ToolA()
+        {
+            await innerBDone.Task;
+            await Generate(recorder, new Turn { FunctionId = "innerA" });
+            return "1";
+        }
 
-        var (outerA, outerB, innerB, innerA) = (runs[0], runs[1], runs[2], runs[3]);
-        Assert.Equal(outerB.Id, innerB.ParentRunId);
-        Assert.Equal(outerA.Id, innerA.ParentRunId);
-        Assert.Equal(steps.Single(step => step.RunId == outerA.Id).Id, innerA.ParentStepId);
-        Assert.Equal(steps.Single(step => step.RunId == outerB.Id).Id, innerB.ParentStepId);
+        async Task<string> ToolB()
+        {
+            await Generate(recorder, new Turn { FunctionId = "innerB" });
+            innerBDone.SetResult();
+            return "1";
+        }
+
+        await InScope(Scope, () =>
+            Step("agent.act", "delegate", () =>
+                Generate(
+                    recorder,
+                    new Turn { Tools = [new ToolRun("toolA", O(), ToolA, "a"), new ToolRun("toolB", O(), ToolB, "b")] }
+                )
+            )
+        );
+
+        var spans = SpansOf(recorder.Drain(all: true));
+
+        foreach (var id in new[] { "A", "B" })
+        {
+            var inner = Named(spans, $"invoke_agent inner{id}");
+            Assert.Equal($"execute_tool tool{id}", Name(ParentOf(spans, inner)));
+            Assert.Equal("delegate", AttributesOf(inner)["e2e.step.label"]);
+        }
+
+        Assert.Single(spans.Select(span => (string?)span["traceId"]).Distinct());
     }
 
     [Fact]
-    public void Ignores_operations_that_are_not_text_generations()
+    public async Task Keeps_the_span_of_a_tool_whose_result_has_no_JSON()
     {
         var recorder = new AiTraceRecorder();
-        recorder.OnStart(new AiTraceStartEvent("e", "ai.embed"));
+        await Generate(recorder, new Turn { Tools = [new ToolRun("loop", O(), () => Task.FromResult(""), "l")] });
 
-        Assert.Empty(recorder.Drain().Runs);
-    }
+        var spans = SpansOf(recorder.Drain());
 
-    [Fact]
-    public void Keeps_open_steps_until_they_close_and_takes_them_at_a_final_drain()
-    {
-        var recorder = new AiTraceRecorder();
-        recorder.OnStart(new AiTraceStartEvent("c", "ai.generateText"));
-        recorder.OnStepStart(new AiTraceStepStartEvent("c", 0, "p", "m", "sys", []));
-
-        Assert.Empty(recorder.Drain().Steps);
-        Assert.True(recorder.Pending);
-        var final = recorder.Drain(all: true);
-        var step = Assert.Single(final.Steps);
-        Assert.Matches("run ended", step.Error);
-        Assert.False(recorder.Pending);
+        Assert.Equal("\"\"", AttributesOf(Named(spans, "execute_tool loop"))["gen_ai.tool.call.result"]);
+        Assert.Empty(Status(Named(spans, $"invoke_agent {Model}")).AsObject());
+        Assert.Empty(SpansOf(recorder.Drain(all: true)));
     }
 
     [Fact]
@@ -254,31 +463,61 @@ public sealed class AiTraceRecorderTests
     {
         var recorder = new AiTraceRecorder();
         recorder.Dispose();
-        await Generation(recorder, "late");
+
+        await Generate(recorder);
 
         var document = recorder.Drain(all: true);
-        Assert.Empty(document.Runs);
-        Assert.Empty(document.Steps);
+        Assert.Empty(document.ResourceSpans);
+        Assert.False(document.Failed);
     }
 
-    private static (List<AiTraceRun> Runs, List<AiTraceStep> Steps) Drained(AiTraceRecorder recorder, bool all = false)
+    [Fact]
+    public async Task Keeps_the_generation_of_an_agent_loop_open_across_a_drain_between_its_turns()
     {
-        var document = recorder.Drain(all);
-        return ([.. document.Runs], [.. document.Steps]);
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        var between = new List<JsonObject>();
+        await InScope(Scope, () => Step("agent.act", "loop", async () =>
+            {
+                await Generate(recorder, new Turn { Key = key });
+                between.AddRange(SpansOf(recorder.Drain()));
+                Assert.DoesNotContain(between, span =>
+                    Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal)
+                );
+                await Generate(recorder, new Turn { Key = key });
+            }));
+
+        var spans = between.Concat(SpansOf(recorder.Drain())).ToList();
+
+        var generation = Assert.Single(spans, span => Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal));
+        Assert.Equal(200L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+        Assert.Equal(
+            ["step 1", "step 2"],
+            spans
+                .Where(span => Name(span).StartsWith("step ", StringComparison.Ordinal))
+                .Select(Name)
+                .Order(StringComparer.Ordinal)
+        );
     }
 
-    private sealed class RejectingHandler(HttpStatusCode status, string body) : HttpMessageHandler
+    [Fact]
+    public async Task Marks_the_generation_of_an_agent_loop_a_final_drain_cuts_short_as_aborted()
     {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken
-        ) =>
-            Task.FromResult(
-                new HttpResponseMessage(status)
-                {
-                    ReasonPhrase = "",
-                    Content = new StringContent(body, Encoding.UTF8, "application/json"),
-                }
-            );
+        var recorder = new AiTraceRecorder();
+        var release = new TaskCompletionSource();
+        var started = new TaskCompletionSource();
+        var running = InScope(Scope, () => Step("agent.act", "cut", async () =>
+            {
+                await Generate(recorder, new Turn { Key = new object() });
+                started.SetResult();
+                await release.Task;
+            }));
+        await started.Task;
+
+        var spans = SpansOf(recorder.Drain(all: true));
+
+        Assert.Equal("aborted", AttributesOf(Named(spans, $"invoke_agent {Model}"))["error.type"]);
+        release.SetResult();
+        await running;
     }
 }

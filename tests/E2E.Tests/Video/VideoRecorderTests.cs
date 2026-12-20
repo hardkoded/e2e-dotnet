@@ -56,13 +56,11 @@ public sealed class VideoRecorderTests : IDisposable
         var first = new ScriptedPage();
         var second = new ScriptedPage(viewport: (390, 600));
         await video.ArmAsync(first.Page);
-        Assert.True(video.IsArmed);
         Assert.Equal([Path.Combine(_dir, "video", "video.webm")], first.Started);
 
         // A restart ends the segment before its page closes, then opens another page: the next segment.
         await video.PageClosingAsync();
         Assert.Equal(1, first.StoppedCount);
-        Assert.True(video.IsArmed);
         await video.PageOpenedAsync(second.Page);
         Assert.Equal([Path.Combine(_dir, "video", "video-part2.webm")], second.Started);
         Assert.Equal([Viewport, (390, 600)], [.. first.Sizes, .. second.Sizes]);
@@ -75,7 +73,6 @@ public sealed class VideoRecorderTests : IDisposable
             );
         }
 
-        Assert.False(video.IsArmed);
         Assert.Equal([1, 1], [first.StoppedCount, second.StoppedCount]);
     }
 
@@ -135,7 +132,6 @@ public sealed class VideoRecorderTests : IDisposable
         var caught = await Assert.ThrowsAsync<EngineException>(() => video.StopAsync());
         Assert.Contains("video/video.webm", caught.Message, StringComparison.Ordinal);
         Assert.Contains("screencast stop failed", caught.Message, StringComparison.Ordinal);
-        Assert.False(video.IsArmed);
 
         // Reported, then forgotten: the next stop has nothing to say.
         Assert.Empty(await video.StopAsync());
@@ -169,7 +165,6 @@ public sealed class VideoRecorderTests : IDisposable
         var late = new ScriptedPage();
         await video.ArmAsync(first.Page);
         await video.AbandonAsync();
-        Assert.False(video.IsArmed);
         await video.PageOpenedAsync(late.Page);
         Assert.Empty(late.Started);
     }
@@ -181,7 +176,9 @@ public sealed class VideoRecorderTests : IDisposable
         var dead = new ScriptedPage(startError: new InvalidOperationException("screencast unavailable"));
         var caught = await Assert.ThrowsAsync<InvalidOperationException>(() => video.ArmAsync(dead.Page));
         Assert.Contains("screencast unavailable", caught.Message, StringComparison.Ordinal);
-        Assert.False(video.IsArmed);
+        var next = new ScriptedPage();
+        await video.PageOpenedAsync(next.Page);
+        Assert.Empty(next.Started);
         Assert.Empty(await video.StopAsync());
         Assert.Equal(0, dead.StoppedCount);
     }
