@@ -737,11 +737,102 @@ public sealed class AttemptSessionTests
         Assert.Equal(80, page.Gotos.Single(navigation => navigation.Url == Url).Timeout);
     }
 
+    [Fact]
+    public async Task Keeps_late_recording_completion_confined_to_the_attempt_that_started_it()
+    {
+        var directory = Directory.CreateTempSubdirectory("e2e-attempt-recorder-").FullName;
+        var old = Remote("old");
+        var current = Remote("current");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstTarget = FakeTarget.Create("old-page");
+        var nextTarget = FakeTarget.Create("next-page");
+        var nextStops = 0;
+        firstTarget.PageFake.Members["get_ViewportSize"] = _ => new PageViewportSizeResult
+        {
+            Width = 320,
+            Height = 200,
+        };
+        nextTarget.PageFake.Members["get_ViewportSize"] = _ => new PageViewportSizeResult { Width = 320, Height = 200 };
+        var (firstScreencast, firstScreencastFake) = Fake<IScreencast>.New();
+        firstTarget.PageFake.Members["get_Screencast"] = _ => firstScreencast;
+        firstScreencastFake.Members["StartAsync"] = args =>
+        {
+            var options = (ScreencastStartOptions)args[0]!;
+            File.WriteAllText(options.Path!, "old");
+            options.OnFrame?.Invoke(new ScreencastFrame());
+            started.TrySetResult();
+            return resume.Task.ContinueWith(_ => FakeRemote.Registration, TaskScheduler.Default);
+        };
+        firstScreencastFake.Members["StopAsync"] = _ => Task.CompletedTask;
+        var (nextScreencast, nextScreencastFake) = Fake<IScreencast>.New();
+        nextTarget.PageFake.Members["get_Screencast"] = _ => nextScreencast;
+        nextScreencastFake.Members["StartAsync"] = args =>
+        {
+            var options = (ScreencastStartOptions)args[0]!;
+            File.WriteAllText(options.Path!, "next");
+            options.OnFrame?.Invoke(new ScreencastFrame());
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        nextScreencastFake.Members["StopAsync"] = _ =>
+        {
+            Interlocked.Increment(ref nextStops);
+            return Task.CompletedTask;
+        };
+        old.Pages.Add(firstTarget.Page);
+        current.Pages.Add(nextTarget.Page);
+        _connections.AddRange([old.Browser, current.Browser]);
+        IEngineSession? first = null;
+        IEngineSession? next = null;
+        try
+        {
+            first = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "old")), None);
+            await WebEngine.EnsurePageAsync(first);
+            var oldRecording = first.StartVideoAsync(None);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30), None);
+            await first.DisposeAsync();
+            next = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "next")), None);
+            await next.StartVideoAsync(None);
+            await WebEngine.EnsurePageAsync(next);
+            resume.SetResult();
+            await oldRecording;
+            await first.StopVideoAsync(None);
+            Assert.Equal(0, nextStops);
+            var segments = await next.StopVideoAsync(None);
+            var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
+            Assert.Equal("next", System.Text.Encoding.UTF8.GetString(await recorded.Data.ToArrayAsync(None)));
+            Assert.Equal(1, nextStops);
+        }
+        finally
+        {
+            resume.TrySetResult();
+            if (next is not null)
+            {
+                await next.DisposeAsync();
+            }
+
+            if (first is not null)
+            {
+                await first.DisposeAsync();
+            }
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private FakeRemote Remote(string identity, Task<JsonElement?>? response = null) =>
         FakeRemote.Create(identity + "-" + _run, response);
 
-    private static EngineStartOptions Start(TimeSpan? actionTimeout = null) =>
-        new() { BaseUrl = Url, ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(1) };
+    private static EngineStartOptions Start(TimeSpan? actionTimeout = null, string? artifactsDir = null) =>
+        new()
+        {
+            BaseUrl = Url,
+            ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(1),
+            ArtifactsDir = artifactsDir,
+        };
 
     private static async Task PollAsync(Func<bool> condition)
     {
