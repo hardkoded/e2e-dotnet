@@ -322,22 +322,37 @@ public sealed partial class WebEngine
         /// own page is not opened for it, so no extra blank page ever serves as the first screen: <c>INVALID_STATE</c>, which a test sees as
         /// <c>APP_NOT_OPEN</c> (upstream's <c>openTab</c>).
         /// </summary>
-        internal async Task<AttemptTab> OpenTabAsync()
+        internal async Task<AttemptTab> OpenTabAsync(CancellationToken cancellationToken = default)
         {
             if (_page is not { IsClosed: false })
             {
                 throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
             }
 
-            var tab = Adopt(
-                await CreatePageAsync(RequireContext()).ConfigureAwait(false),
-                null,
-                null,
-                TabOrigin.Attempt
-            );
+            var generation = Token();
+            var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
+            AttemptTab tab;
+            try
+            {
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.Attempt);
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
             try
             {
                 await Readied(tab).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsOpen(tab))
+                {
+                    throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
+                }
             }
             catch
             {
@@ -394,7 +409,7 @@ public sealed partial class WebEngine
 
         /// <summary>Opens a blank tab in the attempt's context and shows it (<c>browser.newTab</c>).</summary>
         public async Task<IAttemptTab> NewTabAsync(CancellationToken cancellationToken) =>
-            await GuardAsync("tab", cancellationToken, NewTabAsync).ConfigureAwait(false);
+            await GuardAsync("tab", cancellationToken, () => NewTabCoreAsync(cancellationToken)).ConfigureAwait(false);
 
         /// <summary>Closes one of the attempt's tabs (<c>BrowserTab.CloseAsync</c>); the tab shown next is shown before it resolves.</summary>
         public Task CloseTabAsync(IAttemptTab tab, CancellationToken cancellationToken) =>
@@ -601,11 +616,13 @@ public sealed partial class WebEngine
         /// <summary>Reopens the first tab while other tabs are still in the context, and shows it (upstream's <c>openFirstTab</c>).</summary>
         private async Task<AttemptTab> OpenFirstTabAsync(CancellationToken cancellationToken = default)
         {
+            var generation = Token();
             var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
             AttemptTab tab;
             try
             {
                 // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
                 cancellationToken.ThrowIfCancellationRequested();
                 tab = Adopt(page, null, null, TabOrigin.First);
             }
@@ -636,12 +653,26 @@ public sealed partial class WebEngine
         }
 
         /// <summary>Opens a new tab in the attempt's context, as a test asks, and shows it.</summary>
-        private async Task<AttemptTab> NewTabAsync()
+        private async Task<AttemptTab> NewTabCoreAsync(CancellationToken cancellationToken = default)
         {
             var context = RequireContext();
             _ = Page;
+            var generation = Token();
             var page = await CreatePageAsync(context).ConfigureAwait(false);
-            var tab = Adopt(page, null, null, TabOrigin.Attempt);
+            AttemptTab tab;
+            try
+            {
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.Attempt);
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
             try
             {
                 await InTurnAsync(() => ShowAsync(tab), rethrow: true).ConfigureAwait(false);

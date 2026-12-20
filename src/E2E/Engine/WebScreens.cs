@@ -56,9 +56,11 @@ public sealed partial class WebEngine
 
         /// <summary>Opens a blank tab in the background (upstream's <c>screens.open</c>).</summary>
         public Task<EngineScreen> OpenScreenAsync(OperationContext context, CancellationToken cancellationToken) =>
-            GuardAsync("screens", cancellationToken, async () =>
-                await DescribeAsync(await OpenTabAsync().ConfigureAwait(false), context, cancellationToken)
-                    .ConfigureAwait(false)
+            DeadlineAsync("screens", context, cancellationToken, token =>
+                GuardAsync("screens", token, async () =>
+                    await DescribeAsync(await OpenTabAsync(token).ConfigureAwait(false), context, token)
+                        .ConfigureAwait(false)
+                )
             );
 
         private async Task<EngineScreen> DescribeAsync(
