@@ -29,6 +29,14 @@ internal static partial class Runner
                 continue;
             }
 
+            if (
+                InMemoryRegistration.TargetsOptionOf(test) is { } declaredTargets
+                && !declaredTargets.Contains(target.Name, StringComparer.Ordinal)
+            )
+            {
+                continue;
+            }
+
             var file = test.File ?? options.Tests.File;
             var serialId = "serial::" + Ids.TestId(file, Registry.GroupTitles(root));
             if (!units.TryGetValue(serialId, out var members))

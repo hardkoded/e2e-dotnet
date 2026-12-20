@@ -21,13 +21,55 @@ namespace E2E;
 /// The replay cache of the agent steps of the context whose key is <c>key</c>; <c>placed</c> says where a step of the context's own record stands in the
 /// test's. Null when the attempt's cache is off.
 /// </param>
+/// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
 internal sealed record ContextHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
     EngineSessions Worker,
     IReadOnlyDictionary<string, string?>? Env,
-    Func<string, Func<int, int?>, AgentCacheContext?> Cache
+    Func<string, Func<int, int?>, AgentCacheContext?> Cache,
+    Func<string, SessionTargetRuntime?>? Target = null
 );
+
+/// <summary>The runtime of a configured target a context <c>Context.CreateAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
+internal sealed record SessionTargetRuntime(
+    TargetConfig Target,
+    IEngine? Engine,
+    EngineHandle? Handle,
+    Engine<object>? Definition,
+    EngineAppInfo? HookApp,
+    string? AppIdentity
+)
+{
+    /// <summary>Builds the runtime of <paramref name="target"/> on the engine or handle it holds, with its app identity and hook facts resolved.</summary>
+    public static SessionTargetRuntime Resolve(
+        TargetConfig target,
+        IEngine? engine,
+        EngineHandle? handle,
+        Engine<object>? definition,
+        string projectRoot
+    )
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.App.Command is not null)
+        {
+            // context.create() on another target refuses an app.command target before resolving its app, as upstream checks it first.
+            return new SessionTargetRuntime(target, engine, handle, definition, null, null);
+        }
+
+        var appIdentity =
+            definition is not null ? TargetApps.ValidateIdentity(target.Name, definition, target.App)
+            : handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
+            : TargetApps.ValidateIdentity(target.Name, engine!, target.App);
+        var resolvedApp = TargetApps.ResolveTargetApp(target.Name, target.App, projectRoot, appIdentity: appIdentity);
+        var hookApp = definition is not null || handle is not null ? TargetApps.EngineAppInfoOf(resolvedApp) : null;
+        var identity =
+            definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
+            : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
+            : Sessions.TargetIdentity(target.Name, target.Platform, engine!, resolvedApp);
+        return new SessionTargetRuntime(target, engine, handle, definition, hookApp, identity.AppIdentity);
+    }
+}
 
 /// <summary>A name a test's context took for as long as it is open, with the key its files are named after. Upstream's <c>NamedContext</c> (<c>run/made-contexts.ts</c>).</summary>
 internal sealed record NamedContext : MadeGuest
@@ -176,11 +218,13 @@ internal sealed class MadeContexts : IContextMaker
 
     public Task<Context> CreateAsync(ContextOptions options)
     {
+        CheckedContext checkedOptions;
         NamedContext made;
         try
         {
             // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
-            made = _names.Take(CheckOptions(options));
+            checkedOptions = CheckOptions(options);
+            made = _names.Take(checkedOptions.Name);
         }
         catch (Exception cause) when (cause is E2EException)
         {
@@ -190,14 +234,21 @@ internal sealed class MadeContexts : IContextMaker
         // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
         // One seat for the host and its session: the context is both, and its close ends both.
         var guest = new OwnedGuest(_hosting.Guests, made);
-        return guest.Opening(OpenGuardedAsync(made, guest, options));
+        return guest.Opening(OpenGuardedAsync(made, guest, options, checkedOptions.Destination));
     }
 
-    private async Task<Context> OpenGuardedAsync(NamedContext made, OwnedGuest guest, ContextOptions options)
+    private sealed record CheckedContext(string? Name, SessionTargetRuntime? Destination);
+
+    private async Task<Context> OpenGuardedAsync(
+        NamedContext made,
+        OwnedGuest guest,
+        ContextOptions options,
+        SessionTargetRuntime? destination
+    )
     {
         try
         {
-            return await OpenAsync(made, guest, options).ConfigureAwait(false);
+            return await OpenAsync(made, guest, options, destination).ConfigureAwait(false);
         }
         catch (Exception cause)
         {
@@ -216,7 +267,7 @@ internal sealed class MadeContexts : IContextMaker
         }
     }
 
-    private string? CheckOptions(ContextOptions? options)
+    private CheckedContext CheckOptions(ContextOptions? options)
     {
         if (options is null)
         {
@@ -232,6 +283,24 @@ internal sealed class MadeContexts : IContextMaker
         if (options.Signal is { IsCancellationRequested: true })
         {
             throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
+        }
+
+        var ownTarget = _environment.TargetName;
+        SessionTargetRuntime? destination = null;
+        if (options.Target is { } requested && !string.Equals(requested, ownTarget, StringComparison.Ordinal))
+        {
+            destination = _hosting.Target?.Invoke(requested)
+                ?? throw new ConfigurationException(
+                    "UNKNOWN_TARGET",
+                    $"context.create() needs a configured target name, got {LocatorExpect.Quote(requested)}"
+                );
+            if (destination.Target.App.Command is not null)
+            {
+                throw new ConfigurationException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"context.create() cannot start app.command on another target \"{destination.Target.Name}\": start the app separately"
+                );
+            }
         }
 
         if (options.Session is { } session)
@@ -252,6 +321,14 @@ internal sealed class MadeContexts : IContextMaker
                 );
             }
 
+            if (destination is not null)
+            {
+                throw new ConfigurationException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"context.create() cannot restore session \"{session}\" on \"{destination.Target.Name}\": setup sessions run on the test's own target"
+                );
+            }
+
             if (!_hosting.Sessions.Contains(session))
             {
                 throw new ConfigurationException(
@@ -264,14 +341,21 @@ internal sealed class MadeContexts : IContextMaker
             }
         }
 
-        return name;
+        return new CheckedContext(name, destination);
     }
 
-    private async Task<Context> OpenAsync(NamedContext made, OwnedGuest guest, ContextOptions options)
+    private async Task<Context> OpenAsync(
+        NamedContext made,
+        OwnedGuest guest,
+        ContextOptions options,
+        SessionTargetRuntime? destination
+    )
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
-            .OpenWithOutputAsync(null, "e2e-context-", output => OpenSessionAsync(made, output, options, guest))
+            .OpenWithOutputAsync(null, "e2e-context-", output =>
+                OpenSessionAsync(made, output, options, guest, destination)
+            )
             .ConfigureAwait(false);
         return opened;
     }
@@ -281,11 +365,35 @@ internal sealed class MadeContexts : IContextMaker
         NamedContext made,
         HostOutput output,
         ContextOptions options,
-        OwnedGuest guest
+        OwnedGuest guest,
+        SessionTargetRuntime? destination
     )
     {
         var (name, key) = (made.Name, made.Key);
         var environment = _environment;
+        if (destination is not null)
+        {
+            var dest = destination.Target;
+            environment = _environment with
+            {
+                Engine = destination.Engine,
+                EngineHandle = destination.Handle,
+                Definition = destination.Definition,
+                TargetName = dest.Name,
+                BaseUrl = dest.App.Url,
+                Permissions = dest.App.Permissions,
+                AllPermissions = dest.App.AllPermissions,
+                BasicAuth = dest.App.BasicAuth,
+                BundleId = dest.App.BundleId,
+                AppPath = dest.App.AppPath,
+                LinkBase = dest.App.LinkBase,
+                LaunchArguments = dest.App.LaunchArguments,
+                LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(dest.App.LaunchArgumentValues),
+                HookApp = destination.HookApp,
+                AppIdentity = destination.AppIdentity,
+            };
+        }
+
         var targetName = string.IsNullOrWhiteSpace(environment.TargetName)
             ? environment.EnginePlatform
             : environment.TargetName;
@@ -424,8 +532,8 @@ internal sealed class MadeContexts : IContextMaker
                         Engine = own ? null : environment.Engine,
                         EngineHandle = own ? sibling : environment.EngineHandle,
                         Definition = own ? siblingDefinition : environment.Definition,
-                        App = own ? environment.HookApp : null,
-                        BorrowsWorker = own ? null : _hosting.Worker,
+                        App = own || destination is not null ? environment.HookApp : null,
+                        BorrowsWorker = own || destination is not null ? null : _hosting.Worker,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         Env = _hosting.Env,
@@ -438,6 +546,7 @@ internal sealed class MadeContexts : IContextMaker
                 .ConfigureAwait(false);
             attempt = await host.OpenAttemptAsync(
                     SessionOptions(
+                        environment,
                         made,
                         output,
                         options.Session,
@@ -505,6 +614,7 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     private E2ESessionOptions SessionOptions(
+        E2ESessionOptions baseEnvironment,
         MadeGuest made,
         HostOutput output,
         string? session,
@@ -518,19 +628,19 @@ internal sealed class MadeContexts : IContextMaker
     )
     {
         var (name, key) = (made.Name, made.Key);
-        return _environment with
+        return baseEnvironment with
         {
             // A sibling engine (a handle or a v2 engine record) makes the context's own engine: the attempt starts on it, beside the test's own.
-            Engine = sibling is null && siblingDefinition is null ? _environment.Engine : null,
-            EngineHandle = sibling ?? _environment.EngineHandle,
-            Definition = siblingDefinition ?? _environment.Definition,
+            Engine = sibling is null && siblingDefinition is null ? baseEnvironment.Engine : null,
+            EngineHandle = sibling ?? baseEnvironment.EngineHandle,
+            Definition = siblingDefinition ?? baseEnvironment.Definition,
             // Only what the test's record lists goes to the artifact store: the copies the attempt takes of the context's video and screenshots.
             ResultsDirectory = output.Dir,
             ArtifactStore = null,
             ArtifactSegments = _ => ["context", key],
             // A context starts from a saved session, from a storage Blob restored as its state, or from nothing: the test's own
             // restore and staging are its own.
-            Sessions = _environment.Sessions is { } own
+            Sessions = baseEnvironment.Sessions is { } own
                 ? own with
                 {
                     Restore = state is null ? session : null,

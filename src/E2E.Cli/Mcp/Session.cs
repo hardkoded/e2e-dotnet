@@ -611,8 +611,9 @@ internal sealed class SessionHost : IDisposable
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
+                    var deferred = ran.Teardown;
                     attempt = new StandaloneAttempt(ranSession, async () =>
-                        await CloseRanAsync(ranSession, liveRun, unload).ConfigureAwait(false)
+                        await CloseRanAsync(ranSession, liveRun, unload, deferred).ConfigureAwait(false)
                     );
                     if (CapabilitiesOf(engine, handle, ranSession).HasFlag(EngineCapabilities.PinnedApp))
                     {
@@ -971,11 +972,26 @@ internal sealed class SessionHost : IDisposable
     private static async Task<IReadOnlyList<Exception>> CloseRanAsync(
         E2ESession session,
         LiveRun? run,
-        SessionTests.TestAssembly? tests
+        SessionTests.TestAssembly? tests,
+        DeferredTeardown? teardown = null
     )
     {
-        // What the test left rejected lands now; it is reported once, with the close's own failures.
+        // What the test left rejected lands now; it is reported once, with the close's own failures and the teardown it deferred.
         List<Exception> failures = [];
+        if (teardown is not null)
+        {
+            try
+            {
+                failures.AddRange(await teardown.RunAsync().ConfigureAwait(false));
+            }
+#pragma warning disable CA1031 // The close reports it.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                failures.Add(cause);
+            }
+        }
+
         try
         {
             await session.DisposeAsync().ConfigureAwait(false);
@@ -998,6 +1014,21 @@ internal sealed class SessionHost : IDisposable
         }
 
         return failures;
+    }
+
+    private static IEnumerable<Exception> CleanupFailures(Exception cause)
+    {
+        if (cause is AggregateException aggregate)
+        {
+            foreach (var member in aggregate.InnerExceptions.SelectMany(CleanupFailures))
+            {
+                yield return member;
+            }
+        }
+        else
+        {
+            yield return cause;
+        }
     }
 
     private async Task<string> TeardownAsync(LiveSession live, string reason)
@@ -1046,7 +1077,13 @@ internal sealed class SessionHost : IDisposable
             catch (Exception cause)
 #pragma warning restore CA1031
             {
-                lines.Add("Cleanup: " + Tools.CodedMessage(cause));
+                foreach (var failure in CleanupFailures(cause))
+                {
+                    var hook = failure is TeardownFailure { Phase: "afterEach" or "afterAll" } phased
+                        ? $" ({phased.Phase})"
+                        : string.Empty;
+                    lines.Add($"Cleanup{hook}: " + Tools.CodedMessage(failure));
+                }
             }
 
             // The app command stops with the last session that holds it, after the engine is done with it.

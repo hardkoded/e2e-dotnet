@@ -75,18 +75,64 @@ internal sealed record SessionTestOutcome(
     LiveRun? Run = null,
     string? ExpectedFailure = null,
     EngineHandle? Handle = null,
-    Engine<object>? Definition = null
+    Engine<object>? Definition = null,
+    DeferredTeardown? Teardown = null
 ) : IAsyncDisposable
 {
     /// <summary>Closes what the test left: ends its run, then disposes its session. A host that reports the close's failures does both itself.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (Teardown is { } teardown)
+        {
+            try
+            {
+                _ = await teardown.RunAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The host owner is disposing without a close to report to; the teardown still ran.
+            catch (Exception)
+#pragma warning restore CA1031
+            { }
+        }
+
         Run?.End();
         if (Session is { } session)
         {
             await session.DisposeAsync().ConfigureAwait(false);
         }
     }
+}
+
+/// <summary>
+/// The teardown a test leaves for its host to run at close (.NET-only: upstream's standalone test runs <c>afterEach</c> and the fixture
+/// teardowns at <c>close_session</c>). Runs once, however often asked.
+/// </summary>
+internal sealed class DeferredTeardown(Func<Task<IReadOnlyList<Exception>>> run)
+{
+    private readonly Lock _gate = new();
+    private Task<IReadOnlyList<Exception>>? _running;
+
+    public Task<IReadOnlyList<Exception>> RunAsync()
+    {
+        lock (_gate)
+        {
+            return _running ??= run();
+        }
+    }
+}
+
+/// <summary>
+/// A cleanup failure that carries the phase of the hook it came from (.NET-only: upstream's serialized teardown errors keep the phase
+/// <c>afterEach</c>, which <c>close_session</c> prints as <c>Cleanup (afterEach)</c>).
+/// </summary>
+internal sealed class TeardownFailure : E2EException
+{
+    public TeardownFailure(Exception cause, string? phase)
+        : base(ErrorSerializer.Classify(cause).Code, cause.Message, cause)
+    {
+        Phase = phase;
+    }
+
+    public string? Phase { get; }
 }
 
 /// <summary>
@@ -659,7 +705,8 @@ internal static class SessionHandover
         EngineHandle? handle,
         Exception? failure,
         RunPhase phase = RunPhase.Body,
-        Engine<object>? definition = null
+        Engine<object>? definition = null,
+        DeferredTeardown? teardown = null
     )
     {
         if (engine is null && handle is null && definition is null)
@@ -690,7 +737,8 @@ internal static class SessionHandover
                     null,
                     StrayRejections.Keep(testName),
                     Handle: handle,
-                    Definition: definition
+                    Definition: definition,
+                    Teardown: teardown
                 )
             );
         }

@@ -1307,7 +1307,8 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.Sessions?.Listed ?? [],
                                     engineSessions,
                                     env,
-                                    (key, placed) => session._contextRecordings?.Cache(key, placed)
+                                    (key, placed) => session._contextRecordings?.Cache(key, placed),
+                                    options.ResolveTarget
                                 ),
                                 () => session._failOnAppError
                             )
@@ -3584,6 +3585,12 @@ public sealed record E2ESessionOptions
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine; a session receives them from the fixture or run).
+    /// </summary>
+    internal Func<string, SessionTargetRuntime?>? ResolveTarget { get; init; }
 
     public bool CacheEnabled { get; init; } = true;
 

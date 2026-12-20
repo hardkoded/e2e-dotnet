@@ -192,7 +192,12 @@ framework owns both).
   already failed, skipped, timed out, or was interrupted keeps that result; a
   failure during the body captures the failure screen before teardown. A test
   that turns it on for a target whose engine reports no errors (or creates a
-  context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens.
+  context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens. In
+  the in-memory runner every configured target runs, and a test or class
+  `targets` option keeps it to the targets it names.
+- `open_session {test}` in `e2e mcp` runs the test's `[TearDown]` and final app
+  error check at `close_session`, not when the test stops; their failures show
+  as `Cleanup (afterEach)` lines.
 - `failOnSkippedFailure` and `maxDuration` are checked and carried but not
   used: the port has no runner to act on them.
 - Tests that run in parallel share the app's server data: give each test
