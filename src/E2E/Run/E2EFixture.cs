@@ -633,7 +633,12 @@ public abstract class E2EFixture
             definition is not null ? Sessions.TargetIdentity(TargetName, declared.Platform, definition, resolvedApp)
             : handle is null ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
-        var identity = sessionIdentity.AppIdentity;
+        // Replay cache entries key on the identity with the engine's replay profile folded in; sessions and storage on the bare target's.
+        var identity = (
+            definition is not null ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp)
+            : handle is null ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp)
+            : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp)
+        ).AppIdentity;
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
         var (restore, saves, consumed) = SessionNames(testMethod);

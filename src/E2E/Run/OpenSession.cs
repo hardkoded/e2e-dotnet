@@ -397,9 +397,9 @@ public sealed class E2EHost : IAsyncDisposable
         );
         var identity = (
             _definition is not null
-                ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
-            : _handle is null ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
-            : Sessions.TargetIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
+                ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
+            : _handle is null ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
+            : Sessions.ReplayIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
         ).AppIdentity;
         return new E2ESessionOptions
         {

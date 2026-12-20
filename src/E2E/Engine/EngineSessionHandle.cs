@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Reports;
 
 namespace E2E.Engine;
@@ -479,6 +480,13 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
 
     /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: return a plain object of the values that change
+    /// what the agent sees, or null for the default settings. Upstream's <c>replayProfile</c>. It only affects agent replay; it does not
+    /// restrict storage transfer.
+    /// </summary>
+    public Func<JsonObject?>? ReplayProfile { get; init; }
+
+    /// <summary>
     /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine
     /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>context.create()</c> hosts the context it makes on one. Without it the
     /// engine cannot host a second context beside the test's.
@@ -514,6 +522,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
             Secrets = Secrets,
             Validate = Validate,
             Doctor = Doctor,
+            ReplayProfile = ReplayProfile,
             Sibling = Sibling is { } sibling ? () => sibling().AsDefinition() : null,
             Prepare = Prepare is { } prepare
                 ? async options =>

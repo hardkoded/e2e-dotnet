@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Internal;
 
 namespace E2E.Engine;
@@ -449,6 +450,12 @@ public interface IEngine
     string Platform { get; }
 
     string Version { get; }
+
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
+    /// agent sees, or null for the default settings (upstream's <c>replayProfile</c>). It only affects agent replay.
+    /// </summary>
+    JsonObject? ReplayProfile() => null;
 
     /// <summary>
     /// The locator action kinds every session of this engine declares (<see cref="IEngineSession.ActionKinds"/>), known before a session starts, so an

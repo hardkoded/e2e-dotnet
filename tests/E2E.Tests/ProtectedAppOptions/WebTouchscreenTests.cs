@@ -8,8 +8,7 @@ namespace E2E.Tests.ProtectedAppOptions;
 
 /// <summary>
 /// Upstream's <c>describe('web({ touchscreen })')</c> of <c>packages/web/tests/unit/protected-app-options.test.ts</c>.
-/// The non-boolean value case cannot be written against the port's <c>bool?</c> option, so it is not ported. Upstream's
-/// <c>replayProfile</c> test is skipped: the port has no <c>replayProfile</c>.
+/// The non-boolean value case cannot be written against the port's <c>bool?</c> option, so it is not ported.
 /// </summary>
 public sealed class WebTouchscreenTests
 {
@@ -32,5 +31,16 @@ public sealed class WebTouchscreenTests
         _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Chromium, Touchscreen = true });
         _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Firefox, Touchscreen = false });
         _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Webkit });
+    }
+
+    [Fact]
+    public void Includes_touchscreen_in_ReplayProfile_only_when_enabled()
+    {
+        Assert.Null(new WebEngine().ReplayProfile());
+        Assert.Null(new WebEngine(new WebEngineOptions { Touchscreen = false }).ReplayProfile());
+        var profile = new WebEngine(new WebEngineOptions { Touchscreen = true }).ReplayProfile();
+        Assert.NotNull(profile);
+        Assert.Equal("chromium", (string?)profile["browser"]);
+        Assert.True((bool?)profile["touchscreen"]);
     }
 }

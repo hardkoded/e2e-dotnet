@@ -67,9 +67,9 @@ internal sealed record SessionTargetRuntime(
         var resolvedApp = TargetApps.ResolveTargetApp(target.Name, target.App, projectRoot, appIdentity: appIdentity);
         var hookApp = definition is not null || handle is not null ? TargetApps.EngineAppInfoOf(resolvedApp) : null;
         var identity =
-            definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
-            : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
-            : Sessions.TargetIdentity(target.Name, target.Platform, engine!, resolvedApp);
+            definition is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, definition, resolvedApp)
+            : handle is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, handle, resolvedApp)
+            : Sessions.ReplayIdentity(target.Name, target.Platform, engine!, resolvedApp);
         return new SessionTargetRuntime(
             target,
             engine,

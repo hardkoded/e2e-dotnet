@@ -56,6 +56,15 @@ public sealed class ElectronTests
     }
 
     [Fact]
+    public void Includes_touchscreen_in_ReplayProfile_only_when_enabled()
+    {
+        Assert.Null(ElectronEngine.Create().ReplayProfile!());
+        var profile = ElectronEngine.Create(new ElectronOptions { Touchscreen = true }).ReplayProfile!();
+        Assert.NotNull(profile);
+        Assert.Equal("""{"touchscreen":true}""", profile.ToJsonString());
+    }
+
+    [Fact]
     public void Needs_app_appPath_unless_a_packaged_app_names_its_own()
     {
         var needs = Assert.Throws<ConfigurationException>(() =>

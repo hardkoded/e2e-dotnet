@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Reports;
 
@@ -247,6 +248,12 @@ public sealed record EngineSpec
     /// <summary>Reports the engine's readiness checks.</summary>
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
 
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
+    /// <c>replayProfile</c>; the port has no per-launch overrides, so it takes none.
+    /// </summary>
+    public Func<JsonObject?>? ReplayProfile { get; init; }
+
     /// <summary>Initializes a worker.</summary>
     public Func<EngineInitInfo, Task>? Init { get; init; }
 
@@ -372,6 +379,9 @@ public sealed class EngineHandle
     public Func<EngineFinishInfo, Task>? Finish => Spec.Finish;
 
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor => Spec.Doctor;
+
+    /// <summary>Effective non-secret settings that distinguish replays; null for the default profile. Upstream's <c>replayProfile</c>.</summary>
+    public Func<JsonObject?>? ReplayProfile => Spec.ReplayProfile;
 
     public Func<EngineInitInfo, Task>? Init => Spec.Init;
 

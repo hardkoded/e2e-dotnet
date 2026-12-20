@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
+
 namespace E2E.Engine;
 
 /// <summary>
@@ -28,4 +30,7 @@ public interface IEngineDefinition
 
     /// <summary>Read-only checks of this machine for <c>e2e doctor</c>.</summary>
     Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; }
+
+    /// <summary>Effective non-secret settings that distinguish replays; null for the default profile. Upstream's <c>replayProfile</c>.</summary>
+    Func<JsonObject?>? ReplayProfile { get; }
 }

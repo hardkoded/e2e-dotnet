@@ -66,6 +66,31 @@ internal static class Sessions
     }
 
     /// <summary>
+    /// The identity replay cache entries key on (upstream's <c>replayIdentity</c>): <see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/>
+    /// with the engine's replay profile, the non-secret settings that change what the agent sees, folded into the app identity. A profile partitions
+    /// recordings only: a login can still move between profiles on the same app. The port has no per-launch overrides, so the profile is the
+    /// engine's own.
+    /// </summary>
+    public static SessionIdentity ReplayIdentity(string targetName, string platform, IEngine engine, ResolvedApp app) =>
+        WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile());
+
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp)"/> for an engine handle.</summary>
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        EngineHandle engine,
+        ResolvedApp app
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke());
+
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp)"/> for a v2 engine.</summary>
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        IEngineDefinition engine,
+        ResolvedApp app
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke());
+
+    /// <summary>
     /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string
     /// (<c>storageIdentity</c> of upstream's <c>run/storage-blob.ts</c>). A target's name is left out, so another
     /// program's target over the same app restores it.
@@ -74,6 +99,16 @@ internal static class Sessions
         JsonSerializer.Serialize(
             new[] { identity.EngineName, identity.EngineVersion, identity.Platform, identity.AppIdentity }
         );
+
+    private static SessionIdentity WithProfile(SessionIdentity identity, JsonObject? profile) =>
+        profile is null || profile.Count == 0
+            ? identity
+            : identity with
+            {
+                AppIdentity = Ids.CanonicalDigest(
+                    new JsonObject { ["app"] = identity.AppIdentity, ["profile"] = profile.DeepClone() }
+                ),
+            };
 
     private static SessionIdentity TargetIdentity(
         string targetName,
