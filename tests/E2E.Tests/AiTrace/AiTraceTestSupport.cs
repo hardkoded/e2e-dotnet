@@ -139,6 +139,8 @@ internal static class AiTraceTestSupport
     /// <summary>What a driven generation does, in the SDK's terms.</summary>
     public sealed class Turn
     {
+        public List<string> Thrown { get; } = [];
+
         public string CallId { get; init; } = Guid.NewGuid().ToString("n");
 
         public string? FunctionId { get; init; }
@@ -220,9 +222,10 @@ internal static class AiTraceTestSupport
                 {
                     await recorder.ExecuteTool(callId, run.Id, run.Name, run.Input, run.Run, result => result);
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException ex)
                 {
-                    // Recorded on the tool's span.
+                    // Recorded on the tool's span; the turn keeps it for a test to read.
+                    turn.Thrown.Add(ex.Message);
                 }
             })
         );
