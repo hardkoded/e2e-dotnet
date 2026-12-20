@@ -391,12 +391,14 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.Screen.NavigateAsync("/classes");
-                await session.Web().WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
+                await session
+                    .Screen.Members<WebScreenMembers>()
+                    .WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
             })
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(
-            "^context\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
+            "^screen\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
             error.Message
         );
     }

@@ -203,11 +203,12 @@ public sealed partial class WebEngine
             OperationContext operation,
             Func<Task<T>> work,
             bool openPage = false,
-            CancellationToken cancellationToken = default
+            CancellationToken cancellationToken = default,
+            bool requireOpenTab = false
         )
         {
             var outer = _request.Value;
-            _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout);
+            _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout, requireOpenTab);
             try
             {
                 return await work().ConfigureAwait(false);
@@ -225,6 +226,11 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken
         )
         {
+            if (request.RequireOpenTab && !_tabs.AnyOpen)
+            {
+                throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
+            }
+
             var target = await ReadyTargetAsync(
                     request.Screen,
                     request.OpenPage,
@@ -257,7 +263,8 @@ public sealed partial class WebEngine
             OperationContext operation,
             Func<Task> work,
             bool openPage = false,
-            CancellationToken cancellationToken = default
+            CancellationToken cancellationToken = default,
+            bool requireOpenTab = false
         ) =>
             await OnTabAsync(
                     operation,
@@ -267,7 +274,8 @@ public sealed partial class WebEngine
                         return true;
                     },
                     openPage,
-                    cancellationToken
+                    cancellationToken,
+                    requireOpenTab
                 )
                 .ConfigureAwait(false);
 
@@ -1339,7 +1347,7 @@ public sealed partial class WebEngine
 public sealed partial class WebEngine
 {
     /// <summary>The tab an operation names, taken by the first guard it enters, which sets <see cref="Target"/> once it has resolved it.</summary>
-    private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout)
+    private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout, bool requireOpenTab = false)
     {
         private int _taken;
 
@@ -1348,6 +1356,8 @@ public sealed partial class WebEngine
         public bool OpenPage { get; } = openPage;
 
         public TimeSpan? Timeout { get; } = timeout;
+
+        public bool RequireOpenTab { get; } = requireOpenTab;
 
         public TabTarget? Target { get; set; }
 

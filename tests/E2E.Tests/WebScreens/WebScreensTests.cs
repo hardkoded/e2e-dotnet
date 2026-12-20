@@ -771,8 +771,18 @@ public sealed class WebScreensTests : IAsyncLifetime
                 ).Code
             );
 
-            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab).
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab), and a caller cancel still surfaces as CANCELLED first.
             await opened.Handle.CloseAppAsync(At(), None);
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (
+                    await Assert.ThrowsAsync<EngineException>(() =>
+                        opened.Members.GetUrlAsync(At(popup.Id), cancelled.Token)
+                    )
+                ).Code
+            );
             Assert.Equal(
                 "APP_NOT_OPEN",
                 (await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync("/popup"))).Code
