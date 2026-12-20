@@ -963,38 +963,30 @@ internal sealed partial class AppProcess
         await Budgets.AnswerWithinAsync(main.EvaluateAsync(KeepDrawing, null), within).ConfigureAwait(false);
 
     /// <summary>
-    /// Counts the navigations of the page's frames that run in renderers of their own (a frame of another site), which the page's session
-    /// never reports: each such frame is attached on a session of its own as it appears, and so are the frames of other sites inside it.
-    /// Upstream's <c>followOtherRenderers</c>.
+    /// Whether the app stays open as one of its windows closes, as its main process says: <c>app.quit()</c> destroys every window's target
+    /// before the process exits. An app that cannot say, as one that opened no inspector, already quit, or whose quit is not watched, is taken
+    /// to be quitting. Upstream's <c>staysOpen</c>.
     /// </summary>
-    private static void FollowOtherRenderers(PageTarget page, CdpSession parent, Connection browser)
+    private static async Task<bool> StaysOpenAsync(RunningApp app)
     {
-        parent.On("Target.attachedToTarget", @event =>
+        var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
+        if (main is null)
         {
-            if (@event.GetProperty("targetInfo").GetProperty("type").GetString() != "iframe")
-            {
-                return;
-            }
+            return false;
+        }
 
-            var frame = browser.Session(@event.GetProperty("sessionId").GetString()!);
-            frame.On("Page.frameNavigated", _ => page.NavigatedInChildFrame());
-            frame.On("Page.navigatedWithinDocument", _ => page.NavigatedInChildFrame());
-            FollowOtherRenderers(page, frame, browser);
-            Ignore(frame.SendAsync("Page.enable"));
-        });
-        Ignore(
-            parent.SendAsync(
-                "Target.setAutoAttach",
-                new
-                {
-                    autoAttach = true,
-                    waitForDebuggerOnStart = false,
-                    flatten = true,
-                    filter = new[] { new { type = "iframe" } },
-                }
+        var open = await Budgets
+            .AnswerWithinAsync(
+                main.EvaluateAsync("() => Reflect.get(globalThis, Symbol.for('e2e.quitting')) === false", null),
+                AnswerTime
             )
-        );
+            .ConfigureAwait(false);
+        return open is JsonElement { ValueKind: JsonValueKind.True };
     }
+
+    /// <summary>Tracks a quit until exit, or until the app or one of its windows vetoes it. Upstream's <c>watchQuit</c>.</summary>
+    private static async Task WatchQuitAsync(MainProcess main, TimeSpan within) =>
+        await Budgets.AnswerWithinAsync(main.EvaluateAsync(WatchQuit, null), within).ConfigureAwait(false);
 
     [GeneratedRegex(@"Missing X server|Unable to open X display|cannot open display", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex NoDisplay();
@@ -1075,6 +1067,7 @@ internal sealed partial class AppProcess
         else
         {
             await PlaceDownloadsAsync(main, downloads, Min(left(), DownloadsSetupTime)).ConfigureAwait(false);
+            await WatchQuitAsync(main, Min(left(), AnswerTime)).ConfigureAwait(false);
             await KeepWindowsDrawingAsync(main, Min(left(), AnswerTime)).ConfigureAwait(false);
         }
 
@@ -1108,6 +1101,11 @@ internal sealed partial class AppProcess
         List<string> args =
         [
             $"--user-data-dir={setup.UserDataDir}",
+            // The app makes its first window in its ready handler, maybe before the browser reads the engine's first command:
+            // that window may not be held, and its first document can start before it emulates a touchscreen. Every renderer
+            // reads this switch as it starts, so every document has touch events from its first script. The switch alone
+            // leaves `navigator.maxTouchPoints` at 0 and the pointer media queries on a mouse, which only emulation changes.
+            .. (_options.Touchscreen ? new[] { "--touch-events=enabled" } : Array.Empty<string>()),
             .. appPath is null ? [] : new[] { Path.GetFullPath(appPath, setup.ProjectRoot) },
             .. setup.App.LaunchArguments ?? [],
             .. setup.Extra?.Args ?? [],
@@ -1318,7 +1316,14 @@ internal sealed partial class AppProcess
                 app.Pages.TryGetValue(openerId.GetString()!, out opener);
             }
 
-            var page = new PageTarget(targetId, session, info.GetProperty("url").GetString() ?? "", opener, app.Held);
+            var page = new PageTarget(
+                targetId,
+                session,
+                info.GetProperty("url").GetString() ?? "",
+                opener,
+                app.Held,
+                _options.Touchscreen
+            );
             app.Pages[targetId] = page;
             // A window that has loaded nothing has no renderer and never answers: it becomes a window once it does.
             session.On("Page.domContentEventFired", _ => app.WakeLaunch?.Invoke());
@@ -1365,7 +1370,7 @@ internal sealed partial class AppProcess
             var targetId = @event.GetProperty("targetId").GetString()!;
             if (app.Pages.TryRemove(targetId, out var page))
             {
-                page.Emit(PageEvent.Close);
+                page.Destroyed(() => StaysOpenAsync(app));
             }
         });
         Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
@@ -1531,10 +1536,11 @@ internal sealed partial class AppProcess
 
             mainFrame = frame.GetProperty("id").GetString();
             var fragment = frame.TryGetProperty("urlFragment", out var f) ? f.GetString() : null;
-            // The address first: a read that sees the new generation sees the new address too, so a tree is never checked against the
+            page.DocumentChanged();
+            page.NavigatedToDocument();
+            // The address next: a read that sees the new generation sees the new address too, so a tree is never checked against the
             // address of the document before it.
             NavigatedTo((frame.GetProperty("url").GetString() ?? "") + fragment);
-            page.DocumentChanged();
         });
         session.On("Page.navigatedWithinDocument", @event =>
         {
@@ -1551,7 +1557,44 @@ internal sealed partial class AppProcess
             page.NavigatedWithinDocument();
             NavigatedTo(@event.GetProperty("url").GetString() ?? "");
         });
-        FollowOtherRenderers(page, session, browser);
+        var touchscreen = _options.Touchscreen;
+        void RecordTouchFailure(TouchEmulationScope scope, Exception cause)
+        {
+            if (ElectronErrors.ClosedWindow(cause) || page.IsClosed())
+            {
+                return;
+            }
+
+            var error = DevTools.TouchEmulationError(scope, cause);
+            report.Log(page, new AppLogEntry(AppLogSource.System, AppLogLevel.Error, error.Message));
+            page.FailTouchEmulation(scope, error);
+        }
+
+        DevTools.FollowOtherRenderers(page, session, browser, touchscreen, (cause, scope) =>
+            RecordTouchFailure(scope, cause)
+        );
+        // Sent before the window is let go, so the first document of a window the engine held already reads as one on a touchscreen.
+        // A live window or frame that rejects touchscreen emulation records the failure so the steps in it fail closed.
+        Task? touch = touchscreen
+            ? DevTools
+                .EmulateTouchAsync(session)
+                .ContinueWith(
+                    task =>
+                    {
+                        if (task.IsFaulted)
+                        {
+                            RecordTouchFailure(
+                                TouchEmulationScope.Window,
+                                task.Exception?.GetBaseException()
+                                    ?? new InvalidOperationException("touch emulation failed")
+                            );
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                )
+            : null;
         // The window was held for the scripts (`Watch`).
         DevTools.StartWithReaderScripts(session);
         var enabled = session.SendAsync("Page.enable");
@@ -1576,7 +1619,14 @@ internal sealed partial class AppProcess
         Ignore(session.SendAsync("Log.enable"));
         // A hidden or background window still takes focus, as the window a user works in does.
         Ignore(session.SendAsync("Emulation.setFocusEmulationEnabled", new { enabled = true }));
-        await enabled.ConfigureAwait(false);
+        if (touch is not null)
+        {
+            await Task.WhenAll(enabled, touch).ConfigureAwait(false);
+        }
+        else
+        {
+            await enabled.ConfigureAwait(false);
+        }
     }
 
     /// <summary>One launched app. Upstream's <c>RunningApp</c>.</summary>

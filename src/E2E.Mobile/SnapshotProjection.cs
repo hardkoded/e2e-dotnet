@@ -184,6 +184,18 @@ public static partial class SnapshotProjection
         ["card-view"] = "group",
     };
 
+    /// <summary>
+    /// The roles of .NET MAUI controls whose iOS platform class names them. MAUI reports its <c>CheckBox</c> as a
+    /// <c>MauiCheckBox</c> (a <c>UIButton</c> subclass XCTest calls a button) and its <c>RadioButton</c> as a
+    /// <c>SemanticSwitchContentView</c> (a switch); without this map a role query finds neither as what the app made
+    /// them, where Android maps their material classes. Keyed by the normalized class name.
+    /// </summary>
+    private static readonly Dictionary<string, string> MauiIosRoleMap = new(StringComparer.Ordinal)
+    {
+        ["microsoft-maui-platform-maui-check-box"] = "checkbox",
+        ["microsoft-maui-platform-semantic-switch-content-view"] = "radio",
+    };
+
     /// <summary>Identifier suffixes of the view that carries an Android screen's title.</summary>
     private static readonly string[] AndroidTitleIds = [":id/collapsing_toolbar", ":id/action_bar", ":id/toolbar"];
 
@@ -321,6 +333,7 @@ public static partial class SnapshotProjection
             var role = EditableRole(
                 spelled?.Role
                     ?? DescribedRole(source, echoedTexts.Contains(position))
+                    ?? MauiIosRole(source, android)
                     ?? RoleOf(kind, android, ContainerKind(parent)),
                 source.Editable
             );
@@ -701,11 +714,18 @@ public static partial class SnapshotProjection
     /// The visible screen's title. On iOS, the navigation bar's identifier when a text inside the bar shows
     /// it: UIKit and SwiftUI put the title in both, while the bar's label is the back button on a pushed
     /// screen and an untitled screen's identifier is a class name with no such text. On Android, the
-    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. Null
-    /// when the screen has no title bar, which is the honest answer for a launch screen, a full-screen
+    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. An iOS tree read
+    /// through the accessibility service (IDB, as Revyl's simulators report it) has no navigation bar: there the title is
+    /// its first heading (<see cref="TitleHeading"/>), an element XCTest never reports. The snapshot's viewport is the
+    /// screen its frames are measured against; a caller passes none when the frames are not screen positions, and then no
+    /// heading is read. Null when the screen has no title, which is the honest answer for a launch screen, a full-screen
     /// sheet, or Android's Settings home.
     /// </summary>
-    public static string? ScreenTitle(ProjectedSnapshot snapshot)
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform) =>
+        ScreenTitle(snapshot, platform, snapshot.Viewport);
+
+    /// <summary><see cref="ScreenTitle(ProjectedSnapshot, MobilePlatform)"/> with the screen its frames are measured against named by the caller, null where they are not screen positions (upstream's <c>{ ...projected, viewport }</c>).</summary>
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform, ViewportSize? viewport)
     {
         var bar = snapshot.Index.FirstOrDefault(entry => entry.Kind == "navigation-bar")
             ?? snapshot.Index.FirstOrDefault(entry =>
@@ -713,7 +733,7 @@ public static partial class SnapshotProjection
             );
         if (bar is null)
         {
-            return null;
+            return platform == MobilePlatform.Ios ? TitleHeading(snapshot, viewport)?.Raw.Label : null;
         }
 
         // Whitespace is not a title. Trimming stays here: the name of every node is read without it.
@@ -741,6 +761,50 @@ public static partial class SnapshotProjection
                 entry.Node.Role == "text" && TextOf(entry.Raw.Label) is not null && IsWithin(entry, bar)
             )
             ?.Raw.Label;
+    }
+
+    /// <summary>
+    /// The heading that titles an iOS screen with no navigation bar: the first drawn heading in tree order, when it starts in the top
+    /// third of the screen. The first, not the first in that band: once a scroll moves the title above the screen, the subtitle heading
+    /// under it is no title, so the screen is untitled until the title comes back. A heading hidden from the user, without a frame, or
+    /// beside the screen (a carousel's other page) is not drawn on it, a web page's headings are its content, and an Android node whose
+    /// class happens to end in <c>Heading</c> is not one at all. Upstream's <c>titleHeading</c>.
+    /// </summary>
+    private static ProjectedNode? TitleHeading(ProjectedSnapshot snapshot, ViewportSize? screen)
+    {
+        if (screen is not { } viewport)
+        {
+            return null;
+        }
+
+        var first = snapshot.Index.FirstOrDefault(entry =>
+            entry.Kind == "heading"
+            && !IsAndroidClass(entry.Raw.Type)
+            && entry.Raw.Label is { } label
+            && label.Trim().Length > 0
+            && entry.Node.States?.Hidden != true
+            && entry.Raw.Rect is { } rect
+            && rect.Width > 0
+            && rect.Height > 0
+            && rect.X < viewport.Width
+            && rect.X + rect.Width > 0
+            && !InsideWebView(entry)
+        );
+        return first?.Raw.Rect is { } box && box.Y >= 0 && box.Y < viewport.Height / 3 ? first : null;
+    }
+
+    /// <summary>True when <paramref name="entry"/> sits inside a web view, whose headings belong to the page.</summary>
+    private static bool InsideWebView(ProjectedNode entry)
+    {
+        for (var current = entry.Parent; current is not null; current = current.Parent)
+        {
+            if (current.Kind == "web-view")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>True when <paramref name="entry"/> is a strict descendant of <paramref name="ancestor"/>.</summary>
@@ -922,6 +986,10 @@ public static partial class SnapshotProjection
 
         return node?.Kind;
     }
+
+    /// <summary>The role a .NET MAUI control's iOS platform class names, or null for any other node.</summary>
+    private static string? MauiIosRole(RawNode source, bool android) =>
+        android || source.Role is null ? null : MauiIosRoleMap.GetValueOrDefault(NormalizeKind(source.Role));
 
     /// <summary>
     /// Contract role for one platform element type. XCTest reports the items of a tab bar or segmented

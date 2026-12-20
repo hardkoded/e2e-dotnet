@@ -66,7 +66,7 @@ public abstract record SessionEvent
     public sealed record Navigation(string Line) : SessionEvent;
 
     /// <summary>
-    /// A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's <c>{ type: 'error', error }</c>.
+    /// A failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine. If the error is still pending at <see cref="Context.CloseAsync"/>, closing fails. Upstream's <c>{ type: 'error', error }</c>.
     /// </summary>
     /// <param name="Cause">The failure as a program hears it: its code, and its message with the host's secrets redacted. Its inner exception is dropped.</param>
     public sealed record Failure(Exception Cause) : SessionEvent;

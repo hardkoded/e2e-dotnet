@@ -157,6 +157,7 @@ internal sealed partial class MobileSurface
         && (
             DeviceErrors.IsAppNotRunning(error)
             || DeviceErrors.IsUnreadableCapture(error)
+            || DeviceErrors.IsIncompleteAndroidCapture(error)
             || DeviceErrors.IsSnapshotPresentationFailure(error)
         );
 
@@ -285,7 +286,84 @@ internal sealed partial class MobileSurface
             throw DeviceErrors.AppNotInstalled(error, app, _where);
         }
 
+        RememberApp(app, Text(result?["appBundleId"]), Text(result?["appName"]));
         Launched(Text(result?["appBundleId"]) ?? Text(result?["appName"]) ?? app);
+    }
+
+    /// <summary>Associates the launch argument and display name with the canonical bundle id (upstream's <c>rememberApp</c>).</summary>
+    private void RememberApp(string? target, string? bundle, string? name)
+    {
+        var id = bundle ?? (target is null ? null : _launchedIds.GetValueOrDefault(target) ?? target);
+        if (id is null || target is null)
+        {
+            return;
+        }
+
+        if (target == PinnedApp)
+        {
+            _pinnedId = id;
+        }
+
+        _launchedIds[id] = id;
+        _launchedIds[target] = id;
+        if (name is not null)
+        {
+            _launchedIds[name] = id;
+        }
+    }
+
+    /// <summary>Observations and traces use the same title rules, even when the capture lacks screen coordinates. Upstream's <c>locationFor</c>.</summary>
+    private string? LocationFor(RawSnapshot raw, ProjectedSnapshot projected, ViewportSize viewport)
+    {
+        var title = SnapshotProjection.ScreenTitle(
+            projected,
+            Options.Platform,
+            projected.OriginUnknown ? null : viewport
+        );
+        return DeviceSupport.ScreenLocation(LocationApp(raw), title);
+    }
+
+    /// <summary>
+    /// The app a capture's location names. The pinned app goes by the target's declared <c>app.identity</c>: a recording anchors on the
+    /// location, and the bundle id of a build flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache
+    /// key already matched. Any other app in the foreground keeps its own id, so a step never replays there. The identity loses its colons,
+    /// which would let the location parse as a URL. Upstream's <c>locationApp</c>.
+    /// </summary>
+    private string? LocationApp(RawSnapshot raw)
+    {
+        var foreground = raw.AppBundleId ?? raw.AppName ?? _appIdentity;
+        var identity = _app.Identity;
+        var pinned = PinnedApp;
+        if (identity is null || foreground is null || pinned is null)
+        {
+            return foreground;
+        }
+
+        // Squashed as the location will be, so a foreign app cannot differ from the identity by spacing alone.
+        static string Squash(string text) =>
+            string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        string Canonical(string app) => _launchedIds.GetValueOrDefault(app) ?? app;
+
+        var named = Squash(identity.Replace(':', ' '));
+
+        // An identity of colons alone names nothing; the app keeps its own id.
+        if (named.Length == 0)
+        {
+            return foreground;
+        }
+
+        var pinnedId = _pinnedId ?? Canonical(pinned);
+
+        // A reported bundle id is already an id: read through the aliases, another app whose id is the target's display name would pass.
+        var isPinned = raw.AppBundleId is null ? Canonical(foreground) == pinnedId : raw.AppBundleId == pinnedId;
+        if (isPinned)
+        {
+            return named;
+        }
+
+        // Another app whose own id is the declared identity (the store build next to a `.pr123` flavor) must not read as the target.
+        return Squash(foreground) == named ? $"{foreground} (another app)" : foreground;
     }
 
     /// <summary>
@@ -549,6 +627,8 @@ internal sealed partial class MobileSurface
 
             throw new EngineException(cause.Code, message, cause.Retryable);
         }
+
+        RememberApp(target, Text(result?["appBundleId"]), Text(result?["appName"]));
         Launched(Text(result?["appBundleId"]) ?? (target is null ? null : Text(result?["appName"]) ?? target));
     }
 
@@ -649,7 +729,14 @@ internal sealed partial class MobileSurface
         // The engine's own build, installed: without an app, this is what app.open() launches from here on.
         if (engineBuild)
         {
+            var pinned = PinnedApp;
             InstalledApp = installed.App;
+
+            // A build under another id is now the pinned app, so the old launch no longer says which app that is.
+            if (PinnedApp != pinned)
+            {
+                _pinnedId = null;
+            }
         }
 
         return installed;
@@ -677,6 +764,21 @@ internal sealed partial class MobileSurface
 
         // The identity may be a display name no id comparison matches, so it always goes: the next snapshot fills it again.
         _appIdentity = null;
+        string? CanonicalOf(string? name) => name is null ? null : _launchedIds.GetValueOrDefault(name) ?? name;
+        var gone = new HashSet<string?> { CanonicalOf(target), CanonicalOf(removed) };
+        if (_pinnedId is not null && gone.Contains(_pinnedId))
+        {
+            _pinnedId = null;
+        }
+
+        foreach (var (alias, id) in _launchedIds.ToList())
+        {
+            if (gone.Contains(id))
+            {
+                _launchedIds.Remove(alias);
+            }
+        }
+
         _launching = false;
         ScreenReplaced();
         if (target == InstalledApp || removed == InstalledApp)

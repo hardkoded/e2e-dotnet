@@ -165,7 +165,8 @@ public Task ClickAsync(ActionOptions? options = null, CancellationToken cancella
 ```
 
 
-Alias of `TapAsync`.
+Alias of `TapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse click for it. Upstream's `click()`.
 
 **Parameters**
 
@@ -186,7 +187,8 @@ public Task ClickAsync(ClickOptions? options, CancellationToken cancellationToke
 ```
 
 
-Alias of `TapAsync`.
+Alias of `TapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse click for it.
 
 **Parameters**
 
@@ -250,7 +252,8 @@ public Task DblClickAsync(ActionOptions? options = null, CancellationToken cance
 ```
 
 
-Alias of `DoubleTapAsync`.
+Alias of `DoubleTapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse double-click for it. Upstream's `dblclick()`.
 
 **Parameters**
 
@@ -271,7 +274,8 @@ public Task DblClickAsync(ClickOptions? options, CancellationToken cancellationT
 ```
 
 
-Alias of `DoubleTapAsync`.
+Alias of `DoubleTapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse double-click for it.
 
 **Parameters**
 

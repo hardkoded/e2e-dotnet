@@ -407,6 +407,33 @@ public sealed class DeviceProviderRecordingTests : IDisposable
     }
 
     [Fact]
+    public async Task Removes_the_file_a_retained_recording_writes_when_worker_disposal_finally_stops_it_after_its_handle_closed()
+    {
+        var failures = 2;
+        var cloud = new RecordingCloud(stop: context =>
+        {
+            if (failures-- > 0)
+            {
+                return Task.FromException<ProviderRecordingResult>(new InvalidOperationException("replay not ready"));
+            }
+
+            File.WriteAllText(Path.Combine(context.Dir, "replay.mp4"), "mp4 bytes");
+            return Task.FromResult(new ProviderRecordingResult { File = "replay.mp4" });
+        });
+        var (worker, session) = await LeasedWorker(cloud);
+        await session.StartVideoAsync(CancellationToken.None);
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(CancellationToken.None));
+        Assert.Contains("replay not ready", failure.Message, StringComparison.Ordinal);
+        await session.DisposeAsync();
+        var dir = cloud.Stopped[0].Dir;
+        Assert.False(Directory.Exists(dir));
+        using var reuse = new CancellationTokenSource();
+        await worker.Engine.DisposeAsync(Budget, reuse.Token, CancellationToken.None);
+        Assert.Equal(3, cloud.Stopped.Count);
+        Assert.False(Directory.Exists(dir));
+    }
+
+    [Fact]
     public async Task Finishes_a_retained_provider_recording_before_the_next_attempt_records_in_the_same_worker()
     {
         var stopped = new TaskCompletionSource<ProviderRecordingResult>();
@@ -483,7 +510,8 @@ public sealed class DeviceProviderRecordingTests : IDisposable
 
         unavailable = false;
         var next = await worker.Boot("ios", 0, _workerEnv, nextDir, attemptId: "a2");
-        AssertOneRecordingDir(Dirs(cloud), 4);
+        var retainedDir = AssertOneRecordingDir(Dirs(cloud), 4);
+        Assert.False(Directory.Exists(retainedDir));
         await next.StartVideoAsync(CancellationToken.None);
         await next.StopVideoAsync(CancellationToken.None);
         Assert.Equal(["a1", "a2"], cloud.Recorded.Select(recorded => recorded.Context.AttemptId));

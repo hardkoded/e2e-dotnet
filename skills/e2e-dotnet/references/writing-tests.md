@@ -423,7 +423,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
   `visible`, `content-visibility: hidden`, a closed `details` body, and
-  everything inside a hidden `<iframe>`. An `aria-hidden` node that paints is
+  everything inside a hidden `<iframe>`. A `display: contents` element around a
+  `<slot>` is visible when an element assigned to the slot is, where Playwright
+  calls it hidden. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
   agent never see it. On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see
@@ -451,7 +453,14 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
 enabled, visible match. `UncheckAsync` on a checked native radio fails with
-`ACTION_FAILED`.
+`ACTION_FAILED`. `ClickAsync` and `DblClickAsync` mark the action with
+`TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
+them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen
+emulation on a web or Electron target, `TapAsync()`, `DoubleTapAsync()`,
+`CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`,
+`SwipeAsync()`, and point touch actions send touch input; `DragToAsync()` and
+`SwipeAsync()` wait for the element to stop moving, split long swipes into
+drags of at most `0.65` of the target, and each drag takes `SwipeOptions.Duration`.
 
 More: docs/reference/test-behavior.mdx, "Actions details".
 
@@ -503,7 +512,9 @@ child still showing (topic `mobile`).
 In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
 string; a bare `Regex` there expects a `Regex` with the same pattern and
 options. You can reuse an `Expect.StringMatching(...)` across fields and
-`Expect.Poll` reads: each comparison starts at the beginning.
+`Expect.Poll` reads: each comparison starts at the beginning. `ToEqual`
+compares a dictionary (`Map`) or set (`Set`) entry by entry: each entry needs
+its own match in the other collection, in any order.
 
 More: docs/reference/test-behavior.mdx, "Expect details".
 

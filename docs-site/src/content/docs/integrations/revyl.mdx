@@ -98,6 +98,14 @@ An invalid option fails at construction with `INVALID_CONFIG`.
 - These `Device` methods fail with `UNSUPPORTED_CAPABILITY`: `SetNetwork`, `SetAirplaneMode`, `SetLocation` on Android, `ClearLocation`, `SetBiometrics`, `EnrollBiometrics`, `Clipboard`, and `SetClipboard`. `ForegroundApp` fails on Android, and `Back` fails on iOS.
 - Not checked against a live Revyl account: the daemon, plugin, and lease follow upstream, but no `REVYL_API_KEY` was available.
 
+## Replay cache on Revyl
+
+The replay cache works on Revyl's browsers, iOS simulators, and Android emulators as it does locally. Entries stay on the runner, in `.e2e/cache` unless you set another directory, and are keyed by the target and its engine, not by the Revyl session or device. A run on a fresh device replays the `Agent.ActAsync` steps an earlier run recorded, with no model calls, when each step starts where it was recorded; a step that doesn't hands off to the model. `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync` always call the model.
+
+- End each test with an assertion. In `read-write` mode, e2e saves a step only after a check passes.
+- For a website deployed to preview URLs, set `App.Identity` so recordings replay across deploys.
+- On a device, a step replays only on the screen it was recorded on, named by the app and its screen title. Revyl's iOS simulators are read through IDB, which has no navigation bar, so the title is the first drawn heading when it starts in the top third of the screen. Screens of one app that have no title share a name, so the start check doesn't tell them apart. An older iOS recording on Revyl misses once with `wrong-context` and is recorded again in `read-write` mode, or fails with `REPLAY_STALE` under `--strict-cache`.
+
 ## Run web targets in browsers
 
 `RevylBrowsers` starts a Revyl web session for each test attempt and attaches the web engine to its Chrome over CDP, so web tests use the same `App`, `Screen`, `Browser`, and `Expect` APIs as on a local browser. Install `E2E.NUnit` (or `E2E.XUnit.V3`, `E2E.TUnit`) beside `E2E.Revyl`.

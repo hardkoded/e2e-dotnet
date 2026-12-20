@@ -40,6 +40,17 @@ internal static partial class ElectronErrors
     )]
     public static partial Regex Gone();
 
+    /// <summary>Protocol failures that mean the document's context went away, as when its window closes or it navigates. Upstream's <c>TORN_DOWN</c>.</summary>
+    [GeneratedRegex(
+        "Cannot find context with specified id|Execution context was destroyed|frame was detached",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        2000
+    )]
+    private static partial Regex TornDownPattern();
+
+    /// <summary>Whether a failure means the document's context went away, which its window closing and its navigating both do. Upstream's <c>tornDown</c>.</summary>
+    public static bool TornDown(Exception cause) => TornDownPattern().IsMatch(cause.Message);
+
     /// <summary>Failures that mean the window, or the whole app, closed. Upstream's <c>CLOSED</c>.</summary>
     [GeneratedRegex(
         "session detached|connection closed|Target closed|No target with given id|Session with given id not found|No session with given id",

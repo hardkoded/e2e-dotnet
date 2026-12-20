@@ -283,6 +283,32 @@ what `Date` and `Intl` resolve local time against. Defaults to the machine's.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_WebEngineOptions_Touchscreen_"></a>
+<a id="E2E_Engine_WebEngineOptions_Touchscreen"></a>
+
+### Touchscreen
+
+
+```csharp
+public bool? Touchscreen { get; init; }
+```
+
+
+Emulates a touchscreen in every attempt's context. Defaults to false.
+
+&lt;p&gt;
+Touch operations (`tap()`, `doubleTap()`, `check()`, `uncheck()`, `longPress()`, `dragTo()`, `swipe()`,
+`screen.tapAt()`, `screen.doubleTapAt()`, `screen.swipe()`, and file-chooser taps) dispatch touch input. `click()`,
+`dblclick()`, `hover()`, `secondaryTap()`, and `screen.mouse` stay mouse input.
+&lt;/p&gt;
+&lt;p&gt;
+Chromium only: on Firefox or WebKit the config fails to load with `UNSUPPORTED_CAPABILITY`. true throws
+`INVALID_CONFIG` on a persistent context ([ReconnectEndpoint](/api/E2E.Engine/WebConnectOptions/#E2E_Engine_WebConnectOptions_ReconnectEndpoint), or a provider with
+[Attempt](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Attempt)). Upstream's `touchscreen`.
+&lt;/p&gt;
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_WebEngineOptions_UserAgent_"></a>
 <a id="E2E_Engine_WebEngineOptions_UserAgent"></a>
 

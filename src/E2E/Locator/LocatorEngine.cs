@@ -4,6 +4,8 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -221,6 +223,12 @@ internal sealed class LocatorEngine
     /// bounds every prefix resolve, so a multi-step chain cannot cost more than one short budget; the real bound is the budget plus one read.
     /// </summary>
     private static readonly TimeSpan StepCountBudget = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Quotes a suggested name as <c>JSON.stringify</c> does: non-ASCII text stays as written.</summary>
+    private static readonly JsonSerializerOptions QuoteOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>The end of the attempt's test timeout, which no read may outlast (upstream's <c>budget.deadline</c>); null outside a session or with no test timeout.</summary>
     internal Deadline? BudgetDeadline
@@ -616,14 +624,14 @@ internal sealed class LocatorEngine
         {
             if (action is LocatorAction.SetInputFilePayloads)
             {
-                throw new EngineException(
+                throw new ConfigurationException(
                     EngineErrorCodes.UnsupportedCapability,
                     "in-memory files for setInputFiles are not available on this target; update its engine"
                         + (declared.Contains("setInputFiles") ? " or pass a file path" : string.Empty)
                 );
             }
 
-            throw new EngineException(
+            throw new ConfigurationException(
                 EngineErrorCodes.UnsupportedCapability,
                 $"the \"{kind}\" action is not available on this target: its engine declares {(declared.Count == 0 ? "no actions" : string.Join(", ", declared))}"
             );
@@ -1290,34 +1298,71 @@ internal sealed class LocatorEngine
             }
         }
 
-        if (deadline.Expired(Clock.GetUtcNow()))
+        for (; ; )
         {
-            var late = LateAction("scrollTo", "the screen", token);
-            Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
-            throw late;
-        }
-
-        try
-        {
-            await AppNotOpen
-                .GuardAsync(() =>
-                    scroll(action.Edge, OperationWithin(deadline), token == default ? _options.Cancellation() : token)
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
-            Record(
-                token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
-                ErrorSerializer.Classify(failure).Code
-            );
-            if (ReferenceEquals(failure, ex))
+            if (deadline.Expired(Clock.GetUtcNow()))
             {
-                throw;
+                var late = LateAction("scrollTo", "the screen", token);
+                Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
+                throw late;
             }
 
-            throw failure;
+            try
+            {
+                await AppNotOpen
+                    .GuardAsync(() =>
+                        scroll(
+                            action.Edge,
+                            OperationWithin(deadline),
+                            token == default ? _options.Cancellation() : token
+                        )
+                    )
+                    .ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex)
+            {
+                // A remembered root that went stale, as after a navigation, a reload, or a reconnect, is observed again to name the
+                // current one; any other failure, or one after the deadline, fails as before.
+                if (
+                    ex is not EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true }
+                    || token.IsCancellationRequested
+                    || deadline.Expired(Clock.GetUtcNow())
+                )
+                {
+                    var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
+                    Record(
+                        token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                        ErrorSerializer.Classify(failure).Code
+                    );
+                    if (ReferenceEquals(failure, ex))
+                    {
+                        throw;
+                    }
+
+                    throw failure;
+                }
+            }
+
+            // The remembered root no longer binds, as after a navigation, a reload, or a reconnect: observe to name the current one.
+            try
+            {
+                await ObserveAsync(OperationWithin(deadline).Timeout!.Value, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var failure = token.IsCancellationRequested ? ex : TranslateLocatorError(ex);
+                Record(
+                    token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                    ErrorSerializer.Classify(failure).Code
+                );
+                if (ReferenceEquals(failure, ex))
+                {
+                    throw;
+                }
+
+                throw failure;
+            }
         }
 
         Record(StepEventStatus.Passed, null);
@@ -1562,7 +1607,7 @@ internal sealed class LocatorEngine
     /// </summary>
     internal async Task<TestException> AmbiguousAsync(LocatorExpression expression, int count, CancellationToken token)
     {
-        var lines = await CandidateCountsAsync(expression, token).ConfigureAwait(false);
+        var lines = await CandidateCountsAsync(expression, missing: false, token).ConfigureAwait(false);
         return new(
             "LOCATOR_AMBIGUOUS",
             expression.Describe() + " matched " + count.ToString(CultureInfo.InvariantCulture) + " nodes." + lines
@@ -1586,7 +1631,7 @@ internal sealed class LocatorEngine
         var message = TextRules.WithHint(
             expression.Describe()
                 + " matched 0 nodes."
-                + await CandidateCountsAsync(expression, token).ConfigureAwait(false),
+                + await CandidateCountsAsync(expression, missing: true, token).ConfigureAwait(false),
             await MissHintAsync(token).ConfigureAwait(false)
         );
         var details = LocatorDetails(expression, waited);
@@ -1602,13 +1647,19 @@ internal sealed class LocatorEngine
     /// nothing when a read failed outright. The counts are read after the failure, so a page that changed since can disagree with the failing
     /// attempt, and the message says so.
     /// </summary>
-    private async Task<string> CandidateCountsAsync(LocatorExpression expression, CancellationToken token)
+    private async Task<string> CandidateCountsAsync(LocatorExpression expression, bool missing, CancellationToken token)
     {
         var spine = expression.FilterSpine();
-        if (spine.Count == 0)
+        var baseExpression = spine.Count > 0 ? spine[0] : expression;
+        var named = missing && baseExpression is { Kind: "role", Value.Text: not null } ? baseExpression : null;
+        if (named is null && spine.Count == 0)
         {
             return "";
         }
+
+        var baseMissing = spine.Count == 0;
+        IReadOnlyList<SemanticNode> previous = [];
+        var hint = "";
 
         var deadline = Deadline.Min(
             new Deadline(StepCountBudget, Clock),
@@ -1627,19 +1678,48 @@ internal sealed class LocatorEngine
 
                 // Diagnostic: a failure an engine reported stays for the step's next read or the settle, not swallowed with a count.
                 var nodes = await ReadAllNowAsync(prefix, token, reads, diagnostic: true).ConfigureAwait(false);
+                if (prefix == baseExpression)
+                {
+                    baseMissing = nodes.Count == 0;
+                }
+
                 lines.Add(prefix.Describe() + ": " + nodes.Count.ToString(CultureInfo.InvariantCulture));
+                var droppedAll = previous.Count > 0 && nodes.Count == 0;
+                if (
+                    missing
+                    && droppedAll
+                    && prefix
+                        is { Kind: "filter", HasText.Text: { } hasText, HasNotText: null, Has: null, HasNot: null }
+                )
+                {
+                    // A combined filter's count can't tell us which predicate rejected the candidates.
+                    hint = NearMisses(previous, hasText);
+                }
+
+                previous = nodes;
+            }
+
+            // A plain role query has no filter spine. Relax only its name, keeping scope and state.
+            if (named is not null && baseMissing && !deadline.Expired(Clock.GetUtcNow()))
+            {
+                var relaxed = await ReadAllNowAsync(named with { Value = null }, token, reads, diagnostic: true)
+                    .ConfigureAwait(false);
+                hint = NearMisses(relaxed, named.Value!.Text!);
             }
         }
         catch (Exception)
         {
             // A diagnostic read failure must not fail the failure: partial counts must not read as a completed walk, so return nothing.
             token.ThrowIfCancellationRequested();
-            return "";
+            if (lines.Count != spine.Count)
+            {
+                return "";
+            }
         }
 
         if (lines.Count == 0)
         {
-            return "";
+            return hint;
         }
 
         var stopped =
@@ -1653,6 +1733,49 @@ internal sealed class LocatorEngine
         return "\ncandidates left after each filter step"
             + stopped
             + ", counted after the failure:\n"
-            + string.Join('\n', lines);
+            + string.Join('\n', lines)
+            + hint;
+    }
+
+    /// <summary>Up to three names close to <paramref name="requested"/>, as a message tail (upstream's <c>nearMisses</c>). Compares only safe names, before shortening them for the error.</summary>
+    private string NearMisses(IReadOnlyList<SemanticNode> nodes, string requested)
+    {
+        var wanted = TextRules.Collapse(requested);
+        var needle = wanted.ToLowerInvariant();
+        if (needle.Length == 0)
+        {
+            return "";
+        }
+
+        string RedactDiagnostic(string text) => ErrorRedaction.Redact(Redact(text));
+        HashSet<string> names = [];
+        foreach (var node in nodes)
+        {
+            if (node.States?.Secure == true || string.IsNullOrEmpty(node.Name))
+            {
+                continue;
+            }
+
+            var name = RedactDiagnostic(TextRules.Collapse(RedactDiagnostic(node.Name)));
+            if (
+                name.Length == 0
+                || name == wanted
+                || (
+                    !name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    && (needle.Length > 80 || !Suggestions.IsTypoOf(needle, name))
+                )
+            )
+            {
+                continue;
+            }
+
+            names.Add(JsonSerializer.Serialize(TextRules.Bound(name, 60), QuoteOptions));
+            if (names.Count == 3)
+            {
+                break;
+            }
+        }
+
+        return names.Count == 0 ? "" : "; did you mean " + string.Join(", ", names) + "?";
     }
 }

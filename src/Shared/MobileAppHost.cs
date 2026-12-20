@@ -91,6 +91,7 @@ internal static class MobileAppHost
                 LaunchArgumentValues = config.Target.App.LaunchArgumentValues,
                 Permissions = MobileTargetEngine.DevicePermissionsOf(config.Target.Name, config.Target.App.Permissions),
                 AllPermissions = config.Target.App.AllPermissions,
+                Identity = config.Target.App.Identity,
             },
         };
 

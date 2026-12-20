@@ -169,6 +169,36 @@ public sealed class AgentDeviceRpcClientTests
         }
     }
 
+    /// <summary>
+    /// A daemon error's declared details reach the engine as plain values: the refusal reason, whether anything was
+    /// dispatched, and the hint, so the error translation can classify the failure.
+    /// </summary>
+    [Fact]
+    public async Task Reads_error_details_as_plain_values_from_a_json_rpc_response()
+    {
+        const string response = """
+            {"jsonrpc":"2.0","id":1,"result":{"ok":false,"error":{"code":"COMMAND_FAILED","message":"Ref @e10 is behind the visible keyboard and cannot be tapped safely","hint":"End editing first.","details":{"reason":"tap_keyboard_occludes_target","dispatched":"no","ref":"@e10"}}}}
+            """;
+        var daemon = new FakeDaemon(response);
+        using var http = new HttpClient(daemon);
+        var client = new AgentDeviceRpcClient(
+            "e2e-ios-0",
+            new JsonObject(),
+            _ => Task.FromResult(new DaemonEndpoint(new Uri("http://127.0.0.1:1/"), null)),
+            http
+        );
+
+        var error = await Assert.ThrowsAsync<AgentDeviceError>(() =>
+            client.CallAsync(DeviceMethods.InteractionsPress, new JsonObject(), CancellationToken.None)
+        );
+
+        Assert.Equal("COMMAND_FAILED", error.Code);
+        Assert.Equal("tap_keyboard_occludes_target", Assert.IsType<string>(error.Details!["reason"]));
+        Assert.Equal("no", Assert.IsType<string>(error.Details!["dispatched"]));
+        Assert.Equal("End editing first.", Assert.IsType<string>(error.Details!["hint"]));
+        Assert.Equal("@e10", Assert.IsType<string>(error.Details!["ref"]));
+    }
+
     // .NET-only: the port's client expands the daemon's `all` on iOS, because the pinned 0.21.36 daemon hands `all` to simctl in one
     // call that current runtimes leave without some privacy services (microphone among them). agent-device 0.22 expands it per service
     // in the daemon; the client reproduces that result, skipping a service the runtime refuses as the daemon does.

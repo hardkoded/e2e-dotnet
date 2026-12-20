@@ -78,7 +78,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
             }
         );
 
-        var failure = await StepFailureAsync(executor, log);
+        var failure = await StepFailureAsync(executor);
 
         Assert.Contains("the agent exited (code 3)", failure, StringComparison.Ordinal);
         Assert.Contains("<secret:codex.access-token> rejected", failure, StringComparison.Ordinal);
@@ -159,7 +159,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         var executor = InProject(directory, () => AcpExecutor.Codex(new AcpAgentOptions { Env = env }));
         Assert.Equal(key, ProviderKeys.RedactSecrets(key));
 
-        Assert.Contains("the agent is not signed in", await StepFailureAsync(executor, log), StringComparison.Ordinal);
+        Assert.Contains("the agent is not signed in", await StepFailureAsync(executor), StringComparison.Ordinal);
 
         Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(key));
     }
@@ -269,6 +269,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         {
             Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(before));
             File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = during }));
+            return Task.CompletedTask;
         };
 
         await session.Agent.ActAsync("add a todo");

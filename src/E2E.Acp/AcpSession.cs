@@ -16,6 +16,7 @@ namespace E2E.Acp;
 /// <param name="Args">Its arguments, passed one by one: nothing goes through a shell.</param>
 /// <param name="Env">Variables added to the agent's environment, on top of this process's.</param>
 /// <param name="Model">A value of the session's <c>model</c> config option.</param>
+/// <param name="Effort">A value of the session's reasoning effort config option (category <c>thought_level</c>).</param>
 /// <param name="Mode">A session mode id to select.</param>
 /// <param name="SessionMeta"><c>_meta</c> for <c>session/new</c>.</param>
 /// <param name="SignIn">How the user signs the agent in, for a session it refuses until they do.</param>
@@ -27,6 +28,7 @@ internal sealed record AgentLaunch(
     IReadOnlyList<string> Args,
     IReadOnlyDictionary<string, string>? Env = null,
     string? Model = null,
+    string? Effort = null,
     string? Mode = null,
     IReadOnlyDictionary<string, object?>? SessionMeta = null,
     string? SignIn = null,
@@ -485,27 +487,17 @@ internal sealed partial class AcpSession
         _sessionId = Text(session, "sessionId")
             ?? throw new InvalidOperationException("the agent answered session/new without a session id");
 
-        var options =
-            session.TryGetProperty("configOptions", out var configOptions)
-            && configOptions.ValueKind == JsonValueKind.Array
-                ? configOptions.EnumerateArray().ToList()
+        var configOptions =
+            session.TryGetProperty("configOptions", out var options) && options.ValueKind == JsonValueKind.Array
+                ? options.EnumerateArray().ToList()
                 : [];
-        JsonElement? modelOption = options
+        JsonElement? modelOption = configOptions
             .Where(option => Text(option, "category") == "model" || Text(option, "id") == "model")
             .Select(option => (JsonElement?)option)
             .FirstOrDefault();
         if (_launch.Model is { } model)
         {
-            var offered = modelOption is { } choice ? SelectValues(choice) : [];
-            if (modelOption is null || !offered.Contains(model))
-            {
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
-                    $"the agent does not offer model {model}{(offered.Count == 0 ? "" : $"; it offers {string.Join(", ", offered)}")}"
-                );
-            }
-
-            await SetConfigOptionAsync(Text(modelOption.Value, "id")!, model, token).ConfigureAwait(false);
+            configOptions = await SetSelectOptionAsync(modelOption, "model", model, token).ConfigureAwait(false);
             ModelId = model;
         }
         else if (
@@ -518,20 +510,66 @@ internal sealed partial class AcpSession
             ModelId = DisplayOf(value);
         }
 
+        if (_launch.Effort is { } effort)
+        {
+            JsonElement? effortOption = configOptions
+                .Where(option => Text(option, "category") == "thought_level")
+                .Select(option => (JsonElement?)option)
+                .FirstOrDefault();
+            configOptions = await SetSelectOptionAsync(effortOption, "reasoning effort", effort, token)
+                .ConfigureAwait(false);
+        }
+
         if (_launch.Mode is { } mode)
         {
-            await SelectModeAsync(session, options, mode, token).ConfigureAwait(false);
+            await SelectModeAsync(session, configOptions, mode, token).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Selects <paramref name="value"/> for one ACP select config option and returns the agent's updated config options. Upstream's <c>setSelectOption</c>.</summary>
+    private async Task<List<JsonElement>> SetSelectOptionAsync(
+        JsonElement? option,
+        string label,
+        string value,
+        CancellationToken token
+    )
+    {
+        var offered = option is { } choice ? SelectValues(choice) : [];
+        if (option is null || !offered.Contains(value))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"the agent does not offer {label} {value}{(offered.Count == 0 ? "" : $"; it offers {string.Join(", ", offered)}")}"
+            );
+        }
+
+        var updated = await RequestAsync(
+                "session/set_config_option",
+                new JsonObject
+                {
+                    ["sessionId"] = _sessionId,
+                    ["configId"] = Text(option.Value, "id")!,
+                    ["value"] = value,
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        return
+            updated.ValueKind == JsonValueKind.Object
+            && updated.TryGetProperty("configOptions", out var configOptions)
+            && configOptions.ValueKind == JsonValueKind.Array
+            ? configOptions.EnumerateArray().ToList()
+            : [];
     }
 
     private async Task SelectModeAsync(
         JsonElement session,
-        List<JsonElement> options,
+        IReadOnlyList<JsonElement> configOptions,
         string mode,
         CancellationToken token
     )
     {
-        JsonElement? option = options
+        JsonElement? option = configOptions
             .Where(entry => Text(entry, "category") == "mode")
             .Select(entry => (JsonElement?)entry)
             .FirstOrDefault();

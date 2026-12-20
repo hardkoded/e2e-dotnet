@@ -302,28 +302,28 @@ internal sealed class InputBudget(
 
     /// <summary>
     /// Sends one input with what is left of the budget. With none left it sends nothing: <c>OPERATION_TIMEOUT</c>, or
-    /// <c>ACTION_MAY_HAVE_COMMITTED</c> once an earlier input of this operation went out. A gesture that holds
-    /// (<paramref name="hold"/>) at least as long as the budget left could only be cut off mid-gesture, so it is refused
+    /// <c>ACTION_MAY_HAVE_COMMITTED</c> once an earlier input of this operation went out. An input whose hold or typing
+    /// delays (<paramref name="minimum"/>) consume the remaining budget would be cut off mid-action, so it is refused
     /// unsent. An input that does not answer in time may have landed, so it is <c>ACTION_MAY_HAVE_COMMITTED</c> and the
     /// runner never repeats it.
     /// </summary>
     public Task<T> SendAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null
-    ) => SendCoreAsync(dispatch, cancellationToken, hold, "input");
+        TimeSpan? minimum = null
+    ) => SendCoreAsync(dispatch, cancellationToken, minimum, "input");
 
     /// <summary>One swipe command, including a timed pan or a batch of drags toward an edge. Upstream's <c>swipe</c>.</summary>
     public Task<T> SwipeAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null
-    ) => SendCoreAsync(dispatch, cancellationToken, hold, "swipe");
+        TimeSpan? minimum = null
+    ) => SendCoreAsync(dispatch, cancellationToken, minimum, "swipe");
 
     private async Task<T> SendCoreAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold,
+        TimeSpan? minimum,
         string kind
     )
     {
@@ -334,10 +334,10 @@ internal sealed class InputBudget(
             throw Spent();
         }
 
-        if (hold is { } held && held >= remaining)
+        if (minimum is { } held && held >= remaining)
         {
             var left =
-                $"holds for {(long)held.TotalMilliseconds} ms, but only {Math.Floor(remaining.TotalMilliseconds)} ms of its timeout are left";
+                $"needs more than {(long)held.TotalMilliseconds} ms, but only {Math.Floor(remaining.TotalMilliseconds)} ms of its timeout are left";
             throw _sent
                 ? new EngineException(
                     EngineErrorCodes.ActionMayHaveCommitted,
@@ -347,7 +347,7 @@ internal sealed class InputBudget(
                 )
                 : new EngineException(
                     EngineErrorCodes.NotActionable,
-                    $"{label} {left}; raise the timeout or shorten the hold",
+                    $"{label} {left}. Raise the timeout.",
                     retryable: false
                 );
         }

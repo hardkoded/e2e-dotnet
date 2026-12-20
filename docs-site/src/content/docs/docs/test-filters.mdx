@@ -114,12 +114,32 @@ public sealed class AppCommands : E2ERunFixture
 
 Any decision model that answers `boolean` questions works. Pass `ProviderOptions` for gateway settings like `{ "gateway": { "zeroDataRetention": true } }`. A model that cannot answer `boolean` questions, or `ProviderOptions` that are not provider names mapped to option objects, fail `DecisionFilter` with `INVALID_CONFIG`.
 
+By default, diffs over 60 kB run every test. Enabling Jev's long context raises the diff limit to 450 kB and the combined limit for the diff and test files per call from 80 kB to 600 kB. TypeSafe says this mode is slower and less accurate.
+
+```csharp
+using System.Text.Json;
+using E2E.Decision;
+using E2E.Decision.Sdk.TypeSafeAi;
+
+var model = new TypeSafeAiProvider().DecisionModel("jev-latest");
+Filter.DecisionFilter(
+    new DecisionFilterOptions
+    {
+        Model = model,
+        ProviderOptions = new Dictionary<string, JsonElement>
+        {
+            ["typesafe"] = JsonDocument.Parse("""{"longContext":true}""").RootElement,
+        },
+    }
+);
+```
+
 The model reads the diff of what the commits since the base change, the test files, and the setup files that save their sessions, with secrets redacted. It gets a file only the working tree changes, uncommitted or untracked, by name alone, never its contents. A test is left out when the model rates both the test and its setup under 20% likely affected.
 
 The filter runs every test, with a note that says why, when:
 
 - the config the run loaded changed, whatever its name, or a file named `e2e.config.ts` (`.mts`, `.js`, `.mjs`), Gradle's `libs.versions.toml`, or a lockfile such as `pnpm-lock.yaml`, `Podfile.lock`, `go.sum`, or `Cargo.lock` changed in the project's directory, inside it, or in a directory above it. A sibling project's file goes to the model;
-- the diff is over 60 kB, or git prints none.
+- the diff is over the limit (60 kB, or 450 kB with Jev's long context on), or git prints none.
 
 A test whose test file, setup file, or stored screenshots changed runs without asking. A test the model could not judge runs too, because its file is too large to send with the diff or its call failed; after 3 failed calls no more are made. When every call fails, as without a key, or git or a file read fails, the filter throws a `TestFilterException`: the run warns and runs every test. The exception's `Relevance` carries the scores the change alone gives.
 

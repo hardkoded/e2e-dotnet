@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.Versioning;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.Engine;
@@ -196,6 +197,43 @@ public sealed class ElectronTests
         finally
         {
             root.Delete(true);
+        }
+    }
+
+    // Partial: the port has no runtime that opens handles, so there is no `released` callback to check.
+    [FactSkipOnWindowsOrRoot]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Partial_Still_removes_its_scratch_directory_when_its_data_directory_cannot_be_removed()
+    {
+        var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
+        await surface.StartAttemptAsync(
+            new EngineAttemptContext
+            {
+                AttemptId = "a1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        var scratch = surface.Scratch();
+        // Stands in for a file a Chromium helper still holds open past the retries.
+        var stuck = Path.Combine(surface.DataDirectory(), "Default");
+        Directory.CreateDirectory(stuck);
+        File.WriteAllText(Path.Combine(stuck, "Cookies"), "");
+        File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                surface.DisposeAsync(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) })
+            );
+            Assert.False(Directory.Exists(scratch));
+        }
+        finally
+        {
+            File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(Path.GetDirectoryName(stuck)!, true);
         }
     }
 }

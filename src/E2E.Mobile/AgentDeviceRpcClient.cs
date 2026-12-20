@@ -401,26 +401,21 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
     /// <summary>A JSON value as the plain object a details bag holds: strings, numbers, booleans stay, anything nested stays a node.</summary>
     private static object? Plain(JsonNode? node)
     {
-        // Not a switch expression: its arms (string, bool, double, JsonNode) would all unify on JsonNode's implicit
-        // conversions and wrap each primitive back into a JsonValue, leaving `reason` and `dispatched` unreadable.
-        if (node is JsonValue value)
+        if (node is not JsonValue value)
         {
-            if (value.TryGetValue<string>(out var text))
-            {
-                return text;
-            }
-
-            if (value.TryGetValue<bool>(out var flag))
-            {
-                return flag;
-            }
-
-            if (value.TryGetValue<double>(out var number))
-            {
-                return number;
-            }
+            return node;
         }
 
-        return node;
+        // Each return is written out: a switch expression here would infer JsonNode's common type and box strings through its
+        // implicit JsonValue conversion, leaving the details as JSON nodes.
+        return value.GetValueKind() switch
+        {
+            JsonValueKind.String => (object)value.GetValue<string>(),
+            JsonValueKind.Number => value.GetValue<double>(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Null => null,
+            _ => value,
+        };
     }
 }

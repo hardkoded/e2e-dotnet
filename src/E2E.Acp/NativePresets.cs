@@ -24,6 +24,7 @@ internal static partial class NativePresets
                 .. options.Model is null ? Array.Empty<string>() : ["--model", options.Model],
             ],
             options.Env,
+            Effort: options.Effort,
             SignIn: "run `devin auth login` or set WINDSURF_API_KEY",
             IsSignInError: error => DevinSignIn().IsMatch(error.Message),
             ToolIdentity: DevinToolIdentity
@@ -36,6 +37,7 @@ internal static partial class NativePresets
             [.. options.Args ?? [], "acp"],
             options.Env,
             options.Model,
+            options.Effort,
             SignIn: "run `agy acp --login`",
             ToolIdentity: AntigravityToolIdentity
         );

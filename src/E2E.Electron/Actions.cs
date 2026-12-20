@@ -15,9 +15,22 @@ namespace E2E.Electron;
 
 /// <summary>
 /// What every action reads beside its window. <paramref name="Screen"/> is the window the operation names (<see cref="OperationContext.Screen"/>), which a
-/// ref the action carries is bound in. Upstream's <c>ActionContext</c>.
+/// ref the action carries is bound in. <paramref name="Touchscreen"/> is whether taps and gestures are a finger's (<c>electron({
+/// touchscreen: true })</c>). Upstream's <c>ActionContext</c>.
 /// </summary>
-internal sealed record ActionContext(DevTools DevTools, Windows Windows, string ProjectRoot, string? Screen = null);
+internal sealed record ActionContext(
+    DevTools DevTools,
+    Windows Windows,
+    string ProjectRoot,
+    string? Screen = null,
+    bool Touchscreen = false
+);
+
+/// <summary>Where a finger goes down and where it lifts. Upstream's <c>SwipePath</c>.</summary>
+internal sealed record SwipePath(Point From, Point To);
+
+/// <summary>Puts one finger down at a point, runs <paramref name="held"/> while it is down with a <c>going</c> guard, and lifts it. Upstream's <c>Touch</c>.</summary>
+internal delegate Task Touch(Point at, Func<Action, Task>? held = null);
 
 /// <summary>A size in CSS pixels, as <c>viewportSize</c> answers it.</summary>
 internal sealed record Size
@@ -53,6 +66,42 @@ internal static class Actions
     /// <summary>The time between two moves of a paced drag: one frame at 60 Hz.</summary>
     private const double FrameMs = 16;
 
+    /// <summary>How long an input whose window closed under it waits for the browser to confirm that window's target was destroyed. Upstream's <c>CLOSE_CONFIRM_MS</c>.</summary>
+    private static readonly TimeSpan CloseConfirm = TimeSpan.FromMilliseconds(1_000);
+
+    /// <summary>How long a pre-input open check waits on the renderer before assuming a busy window is still open and sending the input. Upstream's <c>OPEN_CHECK_MS</c>.</summary>
+    private static readonly TimeSpan OpenCheck = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How far a finger moves before Chromium starts to scroll the content under it, in window pixels; the content never makes it up. Upstream's <c>TOUCH_SLOP_PX</c>.</summary>
+    private const double TouchSlopPx = 15;
+
+    /// <summary>How long a touch drag holds its finger on the source before it moves, as the mobile engine's iOS drag does. Upstream's <c>DRAG_HOLD_MS</c>.</summary>
+    private static readonly TimeSpan DragHold = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>How many moves an unpaced touch drag makes: enough for Chromium to read a pan rather than a jump. Upstream's <c>TOUCH_STEPS</c>.</summary>
+    private const int TouchSteps = 8;
+
+    /// <summary>The shortest swipe Chromium reads as a pan rather than a tap, in window pixels. Upstream's <c>MIN_TOUCH_SWIPE_PX</c>.</summary>
+    private const double MinTouchSwipePx = 16;
+
+    /// <summary>How long a finger rests for Chromium to take it to have stopped: past the 40ms after which it does. Upstream's <c>TOUCH_REST_MS</c>.</summary>
+    private static readonly TimeSpan TouchRest = TimeSpan.FromMilliseconds(60);
+
+    /// <summary>The most of its box one drag of a touch swipe scrolls, as the mobile engine's drags do: a longer swipe is several equal drags. Upstream's <c>MAX_DRAG_SHARE</c>.</summary>
+    private const double MaxDragShare = 0.65;
+
+    /// <summary>How long a swipe whose frame read failed waits for its window to count a new document, or to close. Upstream's <c>NEW_DOCUMENT_MS</c>.</summary>
+    private static readonly TimeSpan NewDocumentWait = TimeSpan.FromMilliseconds(1_000);
+
+    /// <summary>The binding every check reports through, with the id of its own watch: a binding stays in the page's world once added. Upstream's <c>CHECKED_BINDING</c>.</summary>
+    private const string CheckedBinding = "__e2e_checked";
+
+    /// <summary>The key, as <c>Symbol.for</c> takes it, of the map in the engine's world that keeps each in-page watch's stop by its id. Upstream's <c>CHECKED_WATCHES</c>.</summary>
+    private const string CheckedWatches = "e2e.checkedWatches";
+
+    /// <summary>How many checks this process watched: each reports with an id of its own. Upstream's <c>watches</c>.</summary>
+    private static int s_watches;
+
     /// <summary>Performs a locator action on a node of the shown window. Upstream's <c>performOnNode</c>.</summary>
     public static async Task PerformOnNodeAsync(
         ActionContext context,
@@ -69,16 +118,17 @@ internal static class Actions
         switch (action)
         {
             case LocatorAction.Tap tap:
-                await TapAsync(step, 1, false, tap.Modifiers).ConfigureAwait(false);
+                await TapAsync(step, 1, false, tap.Modifiers, tap.Pointer).ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap doubleTap:
-                await TapAsync(step, 2, false, doubleTap.Modifiers).ConfigureAwait(false);
+                await TapAsync(step, 2, false, doubleTap.Modifiers, doubleTap.Pointer).ConfigureAwait(false);
                 break;
             case LocatorAction.SecondaryTap secondaryTap:
-                await TapAsync(step, 1, true, secondaryTap.Modifiers).ConfigureAwait(false);
+                await TapAsync(step, 1, true, secondaryTap.Modifiers, null).ConfigureAwait(false);
                 break;
             case LocatorAction.MultiTap multiTap:
-                await TapAsync(step, (int)multiTap.Count, false, multiTap.Modifiers).ConfigureAwait(false);
+                await TapAsync(step, (int)multiTap.Count, false, multiTap.Modifiers, multiTap.Pointer)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.Hover:
                 await HoverAsync(
@@ -89,6 +139,18 @@ internal static class Actions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.LongPress longPress:
+                if (context.Touchscreen)
+                {
+                    await TouchLongPressAsync(
+                            budget,
+                            window,
+                            () => Actionability.ActionablePointAsync(step, true, stable: true),
+                            longPress.Duration
+                        )
+                        .ConfigureAwait(false);
+                    break;
+                }
+
                 await LongPressAsync(
                         budget,
                         window,
@@ -162,13 +224,30 @@ internal static class Actions
     {
         ArgumentNullException.ThrowIfNull(action);
         var at = Actionability.Whole(point);
+        var touch = context.Touchscreen;
         switch (action)
         {
-            case PointerAction.Tap:
-                await ClickAsync(budget, window, at).ConfigureAwait(false);
+            case PointerAction.Tap tap:
+                if (touch && tap.Pointer != TapPointer.Mouse)
+                {
+                    await TouchTapAsync(budget, window, () => Task.FromResult(at), 1, []).ConfigureAwait(false);
+                }
+                else
+                {
+                    await ClickAsync(budget, window, at).ConfigureAwait(false);
+                }
+
                 break;
             case PointerAction.DoubleTap:
-                await ClickAsync(budget, window, at, clickCount: 2).ConfigureAwait(false);
+                if (touch)
+                {
+                    await TouchTapAsync(budget, window, () => Task.FromResult(at), 2, []).ConfigureAwait(false);
+                }
+                else
+                {
+                    await ClickAsync(budget, window, at, clickCount: 2).ConfigureAwait(false);
+                }
+
                 break;
             case PointerAction.SecondaryTap:
                 await ClickAsync(budget, window, at, MouseButton.Right).ConfigureAwait(false);
@@ -177,23 +256,68 @@ internal static class Actions
                 await HoverAsync(budget, window, at).ConfigureAwait(false);
                 break;
             case PointerAction.LongPress longPress:
-                await LongPressAsync(budget, window, at, longPress.Duration).ConfigureAwait(false);
+                if (touch)
+                {
+                    await TouchLongPressAsync(budget, window, () => Task.FromResult(at), longPress.Duration)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    await LongPressAsync(budget, window, at, longPress.Duration).ConfigureAwait(false);
+                }
+
                 break;
             case PointerAction.DragTo dragTo:
-                await DragAsync(budget, window, at, () => Task.FromResult(Actionability.Whole(dragTo.Target)))
-                    .ConfigureAwait(false);
-                break;
-            case PointerAction.SwipeTo swipeTo:
-                await DragAsync(
+                if (!touch)
+                {
+                    await DragAsync(budget, window, at, () => Task.FromResult(Actionability.Whole(dragTo.Target)))
+                        .ConfigureAwait(false);
+                    break;
+                }
+
+                await TouchDragAsync(
                         budget,
                         window,
-                        at,
-                        () => Task.FromResult(Actionability.Whole(swipeTo.Target)),
-                        swipeTo.Duration ?? SwipeToDuration
+                        new SwipePath(at, Actionability.Whole(dragTo.Target)),
+                        holdMs: DragHold
                     )
                     .ConfigureAwait(false);
                 break;
+            case PointerAction.SwipeTo swipeTo:
+            {
+                var to = Actionability.Whole(swipeTo.Target);
+                if (!touch)
+                {
+                    await DragAsync(budget, window, at, () => Task.FromResult(to), swipeTo.Duration ?? SwipeToDuration)
+                        .ConfigureAwait(false);
+                    break;
+                }
+
+                var zoom = await ZoomOfAsync(window).ConfigureAwait(false);
+                if (Hypot(to.X - at.X, to.Y - at.Y) < MinTouchSwipePx / zoom)
+                {
+                    throw ElectronErrors.NotActionable(
+                        "the requested touch swipe path is too short for Chromium to read as a pan"
+                    );
+                }
+
+                await TouchDragAsync(
+                        budget,
+                        window,
+                        new SwipePath(at, to),
+                        durationMs: swipeTo.Duration ?? SwipeToDuration
+                    )
+                    .ConfigureAwait(false);
+                break;
+            }
             case PointerAction.Swipe swipe:
+                if (touch)
+                {
+                    await TouchSwipeWindowAsync(budget, window, swipe.Direction, swipe.Distance, swipe.Duration, at)
+                        .ConfigureAwait(false);
+                    break;
+                }
+
                 await SwipeAsync(
                         budget,
                         window,
@@ -215,8 +339,16 @@ internal static class Actions
         Budget budget
     )
     {
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(action);
+        if (context.Touchscreen)
+        {
+            await TouchSwipeWindowAsync(budget, window, action.Direction, action.Distance, action.Duration)
+                .ConfigureAwait(false);
+            return;
+        }
+
         var size = (await window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!;
         await SwipeAsync(
                 budget,
@@ -249,7 +381,9 @@ internal static class Actions
 
         if (replace)
         {
-            await WithModifiersAsync(budget, window, ["ControlOrMeta"], () => keyboard.PressAsync("A"))
+            await WithModifiersAsync(budget, window, ["ControlOrMeta"], () =>
+                    budget.SendAsync(() => keyboard.PressAsync("A"))
+                )
                 .ConfigureAwait(false);
             await budget.SendAsync(() => keyboard.PressAsync("Delete")).ConfigureAwait(false);
         }
@@ -283,32 +417,97 @@ internal static class Actions
     {
         ArgumentNullException.ThrowIfNull(window);
         var chord = KeyChordOf(key);
-        await WithModifiersAsync(budget, window, chord.Modifiers, () => window.Page.Keyboard.PressAsync(chord.Key))
+        await ClosingOwnWindowAsync(budget, window, () =>
+                WithModifiersAsync(budget, window, chord.Modifiers, () =>
+                    budget.SendAsync(() => window.Page.Keyboard.PressAsync(chord.Key))
+                )
+            )
             .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Sends <paramref name="input"/> with <paramref name="modifiers"/> held. Each press passes the budget's check on its own: a modifier the
-    /// app was slow to take is not followed by the key once the caller stopped waiting. Every modifier that went down comes up, whatever
-    /// happens. Upstream's <c>withModifiers</c>.
+    /// Runs <paramref name="input"/> with <paramref name="modifiers"/> held. Each press passes the budget's check on its own: a modifier the
+    /// app was slow to take is not followed by the key once the caller stopped waiting. <paramref name="input"/> sends through the budget
+    /// itself, so a gesture that reads its point first counts as sent only once it sends. Every modifier that went down comes up, whatever
+    /// happens, once: at the end, or earlier through the <c>release</c> that <paramref name="arm"/> is given before the first modifier goes
+    /// down, so a keydown the window never answers can still be undone. No modifier goes down once released. <paramref name="arm"/> returns
+    /// what disarms it once <paramref name="input"/> settles, before the release at the end. A release sends every keyup at once, so a window
+    /// that answers none of them holds none of its modifiers for the next gesture, and one keyup that fails fails the action, unless the input
+    /// failed first. Upstream's <c>withModifiers</c>.
     /// </summary>
     public static async Task WithModifiersAsync(
         Budget budget,
         AppWindow window,
         IReadOnlyList<string> modifiers,
-        Func<Task> input
+        Func<Task> input,
+        Func<Func<Task>, Action>? arm = null
     )
     {
         ArgumentNullException.ThrowIfNull(budget);
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(modifiers);
+        ArgumentNullException.ThrowIfNull(input);
         var keyboard = window.Page.Keyboard;
         List<string> held = [];
         List<string> pinned = [];
+        Task? released = null;
+        var releaseGate = new object();
+        Task ReleaseAll()
+        {
+            foreach (var modifier in pinned)
+            {
+                keyboard.UnpinModifier(modifier);
+            }
+
+            return Task.WhenAll(
+                Enumerable.Range(0, held.Count).Reverse().Select(index => keyboard.UpAsync(held[index], local: true))
+            );
+        }
+
+        Task Release()
+        {
+            lock (releaseGate)
+            {
+                if (released is not null)
+                {
+                    return released;
+                }
+
+                // Completed through a task of its own: a synchronous continuation inside the key-up send can re-enter
+                // Release before ReleaseAll returns, as a single-threaded event loop never does.
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                released = gate.Task;
+                _ = CompleteReleaseAsync(gate);
+                return gate.Task;
+            }
+        }
+
+        async Task CompleteReleaseAsync(TaskCompletionSource gate)
+        {
+            try
+            {
+                await ReleaseAll().ConfigureAwait(false);
+                gate.TrySetResult();
+            }
+#pragma warning disable CA1031 // The release's failure reaches the caller through the returned task.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                gate.TrySetException(cause);
+            }
+        }
+
+        Exception? failed = null;
+        var disarm = arm?.Invoke(Release);
         try
         {
             foreach (var modifier in modifiers)
             {
+                if (released is not null)
+                {
+                    break;
+                }
+
                 // One the test already holds (context.keyboard.down('Shift')) stays the test's to release, and is pinned here in case another window closes.
                 if (keyboard.Holds(modifier))
                 {
@@ -326,19 +525,29 @@ internal static class Actions
                     .ConfigureAwait(false);
             }
 
-            await budget.SendAsync(input).ConfigureAwait(false);
+            budget.Check();
+            await input().ConfigureAwait(false);
         }
-        finally
+        catch (Exception cause)
         {
-            foreach (var modifier in pinned)
-            {
-                keyboard.UnpinModifier(modifier);
-            }
+            failed = cause;
+        }
 
-            for (var at = held.Count - 1; at >= 0; at--)
-            {
-                await keyboard.UpAsync(held[at], local: true).ConfigureAwait(false);
-            }
+        disarm?.Invoke();
+        try
+        {
+            await Release().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's release failure is kept for the failure after the input, unless one came first.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            failed ??= cause;
+        }
+
+        if (failed is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
         }
     }
 
@@ -364,19 +573,45 @@ internal static class Actions
 
     // --- node actions ---
 
-    private static async Task TapAsync(Step step, int clickCount, bool secondary, IReadOnlyList<KeyModifier>? modifiers)
+    private static async Task TapAsync(
+        Step step,
+        int clickCount,
+        bool secondary,
+        IReadOnlyList<KeyModifier>? modifiers,
+        TapPointer? pointer
+    )
     {
-        var point = await Actionability.ActionablePointAsync(step, true).ConfigureAwait(false);
+        var count = clickCount;
+        var names = (modifiers ?? []).Select(modifier => modifier.ToString()).ToArray();
+        if (step.Context.Touchscreen && !secondary && pointer != TapPointer.Mouse)
+        {
+            await TouchTapAsync(
+                    step.Budget,
+                    step.Window,
+                    () => Actionability.ActionablePointAsync(step, true, stable: true),
+                    count,
+                    names
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
         await ClickAsync(
                 step.Budget,
                 step.Window,
-                point,
+                await Actionability.ActionablePointAsync(step, true).ConfigureAwait(false),
                 secondary ? MouseButton.Right : MouseButton.Left,
-                clickCount,
-                [.. (modifiers ?? []).Select(modifier => modifier.ToString())]
+                count,
+                names
             )
             .ConfigureAwait(false);
     }
+
+    /// <summary>The tap a check or a file chooser makes on the step's node: a finger's on a touchscreen, else a left click. Upstream's <c>primaryTap</c>.</summary>
+    private static Task PrimaryTapAsync(Step step, Point at) =>
+        step.Context.Touchscreen
+            ? TouchTapAsync(step.Budget, step.Window, () => Task.FromResult(at), 1, [])
+            : step.Budget.SendAsync(() => step.Window.Page.Mouse.ClickAsync(at.X, at.Y, MouseButton.Left, 1));
 
     private static async Task FocusAsync(Step step)
     {
@@ -535,7 +770,7 @@ internal static class Actions
                 .DevTools.CallOnAsync<bool?>(control.Window.Page, control.BackendNodeId, NodeOps.ReadCheckedAsLeft)
                 .ConfigureAwait(false);
         }
-        catch (Exception cause) when (IsGone(cause))
+        catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
         {
             return null;
         }
@@ -565,10 +800,71 @@ internal static class Actions
 
             return await ReadCheckedAsync(step with { BackendNodeId = backendNodeId }).ConfigureAwait(false);
         }
-        catch (Exception cause) when (IsGone(cause))
+        catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
         {
             return null;
         }
+    }
+
+    /// <summary>A watch on a native box for its checked state to become the wanted one, until <see cref="CheckedWatch.Stop"/> runs. Upstream's <c>CheckedWatch</c>.</summary>
+    private sealed record CheckedWatch(Func<bool> Reported, Action Stop);
+
+    /// <summary>
+    /// Watches the native box <paramref name="control"/> for its checked state to become <paramref name="want"/> until <c>stop</c>: the page
+    /// reports it through a binding only the engine's world has. A report sent before the change closes the window arrives before the browser
+    /// destroys the window's target. A control that is no native checkbox or radio never reports. Upstream's <c>watchChecked</c>.
+    /// </summary>
+    private static async Task<CheckedWatch> WatchCheckedAsync(Step control, bool want)
+    {
+        var page = control.Window.Page;
+        var generation = page.Generation;
+        var id = Interlocked.Increment(ref s_watches).ToString(CultureInfo.InvariantCulture);
+        var reported = 0;
+        var installed = false;
+        var off = page.Session.On("Runtime.bindingCalled", @event =>
+        {
+            if (
+                @event.GetProperty("name").GetString() == CheckedBinding
+                && @event.GetProperty("payload").GetString() == id
+            )
+            {
+                Volatile.Write(ref reported, 1);
+            }
+        });
+        // A watch that reported has stopped itself in the page.
+        void Stop()
+        {
+            off.Dispose();
+            if (installed && Volatile.Read(ref reported) == 0)
+            {
+                control.DevTools.UnwatchChecked(page, CheckedWatches, id, generation);
+            }
+        }
+
+        try
+        {
+            await page.EnsureBindingAsync(CheckedBinding).ConfigureAwait(false);
+            var remaining = control.Deadline.Remaining(control.Clock.GetUtcNow());
+            installed = await control
+                .DevTools.CallOnAsync<bool>(
+                    page,
+                    control.BackendNodeId,
+                    NodeOps.WatchChecked,
+                    CheckedBinding,
+                    CheckedWatches,
+                    id,
+                    want,
+                    remaining.TotalMilliseconds
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            Stop();
+            throw;
+        }
+
+        return new CheckedWatch(() => Volatile.Read(ref reported) == 1, Stop);
     }
 
     private static async Task SetCheckedAsync(Step step, bool want)
@@ -615,77 +911,178 @@ internal static class Actions
             await Actionability.WaitReadyAsync(control, NodeOps.CheckControlEnabled).ConfigureAwait(false);
         }
 
-        await ClickAsync(
-                step.Budget,
-                window,
-                await Actionability.ActionablePointAsync(step, true).ConfigureAwait(false)
-            )
-            .ConfigureAwait(false);
-        // A custom widget can set its state in a later task: the state is polled until the deadline, as the checks before the click are.
+        var watch = await WatchCheckedAsync(control, want).ConfigureAwait(false);
+        var navigations = window.Page.DocumentNavigations;
         var read = false;
-        await Time.PollConditionAsync(
-                new PollConditionOptions
+        // A window that closed once the click went out can be read no more: the click is done only if its box reported the
+        // wanted state and no read found it unchanged first, since a click that went out can have changed nothing, as one a
+        // handler cancels. The app quitting or its connection dropping closes the window too, and says nothing of the box.
+        // A window that closes tears its document down a moment before the browser reports its target destroyed: a failure
+        // that says the document went away waits for that report, or for the window to go to another document, which tears
+        // its document down too. Null when the window did not close, or the caller stopped waiting.
+        async Task<bool?> ClosedAfterAsync(Exception cause)
+        {
+            if (step.Budget.Call.Signal.IsCancellationRequested || cause is EngineException)
+            {
+                return null;
+            }
+
+            var mayHaveClosed =
+                window.Page.IsClosed() || ElectronErrors.ClosedWindow(cause) || ElectronErrors.TornDown(cause);
+            if (!mayHaveClosed)
+            {
+                return null;
+            }
+
+            if (await ClosedAloneAsync(window.Page, step.Budget, navigations).ConfigureAwait(false))
+            {
+                if (watch.Reported() && !read)
                 {
-                    Deadline = step.Deadline,
-                    Clock = step.Clock,
-                    Token = step.Operation.Signal,
-                    Negated = false,
-                    Evaluate = async () =>
+                    return true;
+                }
+
+                throw ElectronErrors.NotActionable($"clicking the element did not {kind} it before its window closed");
+            }
+
+            if (window.Page.IsClosed() || ElectronErrors.ClosedWindow(cause))
+            {
+                throw cause;
+            }
+
+            return null;
+        }
+
+        try
+        {
+            var at = await Actionability
+                .ActionablePointAsync(
+                    step,
+                    true,
+                    stable: step.Context.Touchscreen,
+                    control: step.Context.Touchscreen && control.BackendNodeId != step.BackendNodeId
+                        ? control.BackendNodeId
+                        : null
+                )
+                .ConfigureAwait(false);
+            // An app can update the control while the stability wait settles; don't toggle it back if it already matches `want`.
+            if (step.Context.Touchscreen && await ReadCheckedAsync(control).ConfigureAwait(false) == want)
+            {
+                return;
+            }
+
+            try
+            {
+                await PrimaryTapAsync(step, at).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                if (await ClosedAfterAsync(cause).ConfigureAwait(false) == true)
+                {
+                    return;
+                }
+
+                throw;
+            }
+
+            // A custom widget can set its state in a later task: the state is polled until the deadline, as the checks before the click are.
+            await Time.PollConditionAsync(
+                    new PollConditionOptions
                     {
-                        bool? state;
-                        try
+                        Deadline = step.Deadline,
+                        Clock = step.Clock,
+                        Token = step.Operation.Signal,
+                        Negated = false,
+                        Evaluate = async () =>
                         {
-                            state = await ReadCheckedAsync(control).ConfigureAwait(false);
-                        }
-                        catch (Exception cause)
-                        {
-                            // The control left the page before its state was read. A label that stays and names a new control now, as an
-                            // app that renders the box again does, is followed again and that control read, as Playwright reads the
-                            // label's control after the click. Otherwise leaving says nothing either way: a todo list removes a row once
-                            // its box is checked, and an app can answer the click with a "Saved" in the box's place, but it can also
-                            // cancel the click and render an unchecked copy along with its label. A native box is read as it left the
-                            // page; a custom control, whose state no detached node keeps, is taken to have done its work. One that goes
-                            // away after it was read unchanged did not take the click.
-                            if (!IsGone(cause))
+                            bool? state;
+                            try
                             {
+                                state = await ReadCheckedAsync(control).ConfigureAwait(false);
+                            }
+                            catch (Exception cause)
+                            {
+                                var closed = await ClosedAfterAsync(cause).ConfigureAwait(false);
+                                if (closed is not null)
+                                {
+                                    return closed;
+                                }
+
+                                // The control left the page before its state was read. A label that stays and names a new control now, as an
+                                // app that renders the box again does, is followed again and that control read, as Playwright reads the
+                                // label's control after the click. Otherwise leaving says nothing either way: a todo list removes a row once
+                                // its box is checked, and an app can answer the click with a "Saved" in the box's place, but it can also
+                                // cancel the click and render an unchecked copy along with its label. A native box is read as it left the
+                                // page; a custom control, whose state no detached node keeps, is taken to have done its work. One that goes
+                                // away after it was read unchanged did not take the click.
+                                if (!IsGone(cause))
+                                {
+                                    throw;
+                                }
+
+                                // A window that navigated rather than closed leaves its nodes behind, as one that removed them does.
+                                bool? renamed = null;
+                                bool? left = null;
+                                try
+                                {
+                                    renamed = await CheckedNamedNowAsync(step, control).ConfigureAwait(false);
+                                    if (renamed is null && !read)
+                                    {
+                                        left = await LeftCheckedAsync(control).ConfigureAwait(false);
+                                    }
+                                }
+                                catch (Exception later)
+                                {
+                                    var closedLater = await ClosedAfterAsync(later).ConfigureAwait(false);
+                                    if (closedLater is not null)
+                                    {
+                                        return closedLater;
+                                    }
+
+                                    if (!IsGone(later))
+                                    {
+                                        throw;
+                                    }
+                                }
+
+                                if (renamed is not null)
+                                {
+                                    if (renamed == want)
+                                    {
+                                        return true;
+                                    }
+
+                                    throw ElectronErrors.NotActionable(
+                                        $"clicking the element did not {kind} it: the control its label names now is {(want ? "unchecked" : "checked")}"
+                                    );
+                                }
+
+                                if (!read)
+                                {
+                                    if (left != !want)
+                                    {
+                                        return true;
+                                    }
+
+                                    throw ElectronErrors.NotActionable(
+                                        $"clicking the element did not {kind} it: {(control.BackendNodeId == step.BackendNodeId ? "it" : "the control its label names")} left the page {(want ? "unchecked" : "checked")}"
+                                    );
+                                }
+
                                 throw;
                             }
 
-                            var renamed = await CheckedNamedNowAsync(step, control).ConfigureAwait(false);
-                            if (renamed is not null)
-                            {
-                                if (renamed == want)
-                                {
-                                    return true;
-                                }
-
-                                throw ElectronErrors.NotActionable(
-                                    $"clicking the element did not {kind} it: the control its label names now is {(want ? "unchecked" : "checked")}"
-                                );
-                            }
-
-                            if (!read)
-                            {
-                                if (await LeftCheckedAsync(control).ConfigureAwait(false) != !want)
-                                {
-                                    return true;
-                                }
-
-                                throw ElectronErrors.NotActionable(
-                                    $"clicking the element did not {kind} it: {(control.BackendNodeId == step.BackendNodeId ? "it" : "the control its label names")} left the page {(want ? "unchecked" : "checked")}"
-                                );
-                            }
-
-                            throw;
-                        }
-
-                        read = true;
-                        return state == want;
-                    },
-                    OnTimeout = _ => ElectronErrors.NotActionable($"clicking the element did not {kind} it"),
-                }
-            )
-            .ConfigureAwait(false);
+                            read = true;
+                            return state == want;
+                        },
+                        OnTimeout = _ => ElectronErrors.NotActionable($"clicking the element did not {kind} it"),
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            watch.Stop();
+        }
     }
 
     private static async Task PressAsync(Step step, LocatorAction.Press action)
@@ -694,13 +1091,25 @@ internal static class Actions
         var chord = KeyChordOf(action.Key);
         await Actionability.WaitReadyAsync(step, NodeOps.CheckConnected).ConfigureAwait(false);
         // The key goes to what holds focus after the node is focused, as on the web: a node that cannot take focus (a plain div) leaves it where it was.
-        await step
+        // A focus handler can close the window, which takes effect a moment later: the key would reach a window on its way out.
+        var focused = await step
             .Budget.SendAsync(() =>
                 step.DevTools.CallOnAsync<string>(step.Window.Page, step.BackendNodeId, NodeOps.Focus)
             )
             .ConfigureAwait(false);
-        await WithModifiersAsync(step.Budget, step.Window, chord.Modifiers, () =>
-                step.Window.Page.Keyboard.PressAsync(chord.Key)
+        if (focused == "closed")
+        {
+            throw new EngineException(
+                "ACTION_MAY_HAVE_COMMITTED",
+                "focusing the element closed its window before the key was sent",
+                retryable: false
+            );
+        }
+
+        await ClosingOwnWindowAsync(step.Budget, step.Window, () =>
+                WithModifiersAsync(step.Budget, step.Window, chord.Modifiers, () =>
+                    step.Budget.SendAsync(() => step.Window.Page.Keyboard.PressAsync(chord.Key))
+                )
             )
             .ConfigureAwait(false);
     }
@@ -929,10 +1338,11 @@ internal static class Actions
         await session.SendAsync("Page.setInterceptFileChooserDialog", new { enabled = true }).ConfigureAwait(false);
         try
         {
-            await ClickAsync(
-                    step.Budget,
-                    step.Window,
-                    await Actionability.ActionablePointAsync(step, true).ConfigureAwait(false)
+            await PrimaryTapAsync(
+                    step,
+                    await Actionability
+                        .ActionablePointAsync(step, true, stable: step.Context.Touchscreen)
+                        .ConfigureAwait(false)
                 )
                 .ConfigureAwait(false);
             var left = step.Deadline.Remaining(step.Clock.GetUtcNow());
@@ -1011,6 +1421,12 @@ internal static class Actions
                 step.Context.Windows.Bind(action.Target, step.Context.Screen).Node
             )
             .ConfigureAwait(false);
+        if (step.Context.Touchscreen)
+        {
+            await TouchDragToAsync(step, target).ConfigureAwait(false);
+            return;
+        }
+
         // The source is pressed where it is now; only then does the target scroll into view, under the held pointer. It is
         // waited for as the source was: in view, and the topmost element at the point the drop lands on.
         await DragAsync(
@@ -1044,6 +1460,12 @@ internal static class Actions
 
     private static async Task SwipeNodeAsync(Step step, LocatorAction.Swipe action)
     {
+        if (step.Context.Touchscreen)
+        {
+            await TouchSwipeNodeAsync(step, action).ConfigureAwait(false);
+            return;
+        }
+
         var point = await Actionability.ActionablePointAsync(step, false).ConfigureAwait(false);
         // The layout can change after the wait for actionability read the box.
         var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false)
@@ -1059,6 +1481,1405 @@ internal static class Actions
             .ConfigureAwait(false);
     }
 
+    // --- touch gestures and window-closing handling ---
+
+    /// <summary>
+    /// Runs a click or a key press, which reads nothing before it sends: one that fails because its window closed, as a button that closes its
+    /// window on mousedown or on a modifier's keydown does before the rest of the input lands, succeeded once the browser confirms it destroyed
+    /// that window's target while the app stays open. The app quitting or its connection dropping closes the window too, and the input fails as
+    /// one that may have committed. A window that closed before the input started took none of it. Upstream's <c>closingOwnWindow</c>.
+    /// </summary>
+    private static async Task ClosingOwnWindowAsync(Budget budget, AppWindow window, Func<Task> input)
+    {
+        var page = window.Page;
+        var navigations = page.DocumentNavigations;
+        await CheckOpenAsync(budget, page).ConfigureAwait(false);
+        try
+        {
+            await input().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // A call the caller stopped waiting for, or one the budget refused before its input went out, is not done.
+            if (budget.Call.Signal.IsCancellationRequested || cause is EngineException)
+            {
+                throw;
+            }
+
+            var closed = page.IsClosed() || ElectronErrors.ClosedWindow(cause);
+            if (closed && await ClosedAloneAsync(page, budget, navigations).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Fails with <c>INVALID_STATE</c> before an input starts in a window that closed. Upstream's <c>checkOpen</c>.</summary>
+    private static async Task CheckOpenAsync(Budget budget, PageTarget page)
+    {
+        if (page.IsClosed() || page.Session.IsDetached)
+        {
+            throw ElectronErrors.InvalidState("the window closed before the input was sent");
+        }
+
+        // The browser destroys the target of a window that closed a moment after the window's document says it closed, as
+        // one the step before closes does: an input sent in between fails as the window closes, and would read as done.
+        // A busy renderer cannot answer a script probe before the action's input goes out, so bound the probe tightly and
+        // treat no answer in time as open so the input still sends within its budget.
+        var remaining = budget.Deadline.Remaining(budget.Clock.GetUtcNow());
+        var probeMs =
+            remaining.TotalMilliseconds < OpenCheck.TotalMilliseconds * 4
+                ? TimeSpan.FromMilliseconds(Math.Floor(remaining.TotalMilliseconds / 4))
+                : OpenCheck;
+        bool? open = null;
+        if (probeMs > TimeSpan.Zero)
+        {
+            async Task<bool?> EvaluateAsync()
+            {
+                try
+                {
+                    var answer = await page
+                        .Session.SendAsync(
+                            "Runtime.evaluate",
+                            new { expression = "!window.closed", returnByValue = true }
+                        )
+                        .ConfigureAwait(false);
+                    return answer.GetProperty("result").TryGetProperty("value", out var value)
+                        && value.ValueKind == JsonValueKind.True;
+                }
+                catch (Exception cause) when (ElectronErrors.ClosedWindow(cause))
+                {
+                    return false;
+                }
+            }
+
+            open = await Budgets.AnswerWithinAsync(EvaluateAsync(), probeMs, budget.Clock).ConfigureAwait(false);
+        }
+
+        if (open == false || page.IsClosed() || page.Session.IsDetached)
+        {
+            throw ElectronErrors.InvalidState("the window closed before the input was sent");
+        }
+    }
+
+    /// <summary>
+    /// Whether the window closed while its app stays open: the browser destroyed the window's own target, which it reports a moment after a send
+    /// to the closing window fails, waited for up to <c>CLOSE_CONFIRM_MS</c>, and the app's main process says it is not quitting. Never past the
+    /// operation's end. A window whose main frame went to another document since it had <paramref name="navigations"/> of them navigated rather
+    /// than closed, and one the caller stopped waiting for is not taken as closed. Upstream's <c>closedAlone</c>.
+    /// </summary>
+    private static async Task<bool> ClosedAloneAsync(PageTarget page, Budget budget, int navigations)
+    {
+        var signal = budget.Call.Signal;
+        if (signal.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        if (!page.IsClosed() && page.DocumentNavigations == navigations)
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var close = page.On(PageEvent.Close, () => done.TrySetResult());
+            using var navigate = page.On(PageEvent.Navigate, () => done.TrySetResult());
+            using var abort = signal.Register(() => done.TrySetResult());
+            var wait = Min(CloseConfirm, budget.Deadline.Remaining(budget.Clock.GetUtcNow()));
+            await AnswerWithinAsync(done.Task, wait, budget.Clock).ConfigureAwait(false);
+        }
+
+        if (signal.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        return await Budgets
+            .AnswerWithinAsync(
+                page.ClosedAloneAsync(),
+                budget.Deadline.Remaining(budget.Clock.GetUtcNow()),
+                budget.Clock
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Calls <paramref name="stop"/> when the call is cancelled, or <c>RELEASE_MARGIN_MS</c> before its deadline (a quarter of the time left now
+    /// if less), until the returned disarm runs. A call with little time left keeps a share of it, so a tap that takes a moment is not cancelled
+    /// at once. Upstream's <c>stopBeforeEnd</c>.
+    /// </summary>
+    private static Action StopBeforeEnd(Budget budget, Action stop)
+    {
+        var signal = budget.Call.Signal;
+        var registration = signal.IsCancellationRequested
+            ? (CancellationTokenRegistration?)null
+            : signal.Register(stop);
+        var leftMs = budget.Deadline.Remaining(budget.Clock.GetUtcNow()).TotalMilliseconds;
+        var delay = Math.Max(0, leftMs - Math.Min(ReleaseMargin.TotalMilliseconds, leftMs / 4));
+        CancellationTokenSource? timer = null;
+        if (double.IsFinite(delay) && delay <= PageTarget.MaxTimerMs)
+        {
+            timer = new CancellationTokenSource();
+            var token = timer.Token;
+            _ = Task.Delay(TimeSpan.FromMilliseconds(delay), budget.Clock, token)
+                .ContinueWith(
+                    finished =>
+                    {
+                        if (!finished.IsCanceled)
+                        {
+                            stop();
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+        }
+
+        return () =>
+        {
+            timer?.Cancel();
+            timer?.Dispose();
+            registration?.Dispose();
+        };
+    }
+
+    /// <summary>
+    /// Runs one touch gesture with <paramref name="modifiers"/> held from before it reads where to touch until its finger lifts, so a page that
+    /// changes as a modifier goes down is read as the touch finds it. The gesture puts its finger down with <c>touch</c>, which counts the finger
+    /// as down once its touchStart is sent, since a send that failed may still have reached the window: any failure from then on, the call's
+    /// cancellation, and <c>RELEASE_MARGIN_MS</c> before its deadline (or a quarter of the time left when the touch starts if less) cancel the
+    /// touch so the app never reads the failed gesture as a tap. A cancellation also releases the modifiers the gesture pressed, as a touchStart
+    /// the window never answers keeps the gesture from ending before the next one starts. Nothing the finger does after the cancel goes out, the
+    /// finger lifts once, and only while no later touch started, so a late reply cannot cancel a later gesture. A window that closes once a
+    /// modifier or a finger went down closed because of the gesture, which is done, once the browser confirms that window's target was destroyed
+    /// while the app stays open. A window that closed before took no input. Then, unless <paramref name="waitFrame"/> is false, it waits for the
+    /// window's next frame until <c>RELEASE_MARGIN_MS</c> before the operation's end. Given the <paramref name="generation"/> of the document an
+    /// earlier gesture of the step touched, it sends nothing and answers false when the window closed or left that document before the finger
+    /// goes down, which the earlier gesture can have caused; otherwise it answers true. Upstream's <c>touchGesture</c>.
+    /// </summary>
+    [SlopwatchSuppress("SW003", "A failed cancel never replaces the gesture failure, as upstream catches and ignores")]
+    private static async Task<bool> TouchGestureAsync(
+        Budget budget,
+        AppWindow window,
+        IReadOnlyList<string> modifiers,
+        Func<Touch, Task> gesture,
+        bool waitFrame = true,
+        int? generation = null
+    )
+    {
+        var page = window.Page;
+        if (page.TouchEmulationError is { } touchFailure)
+        {
+            throw touchFailure;
+        }
+
+        var navigations = page.DocumentNavigations;
+        if (generation is null)
+        {
+            await CheckOpenAsync(budget, page).ConfigureAwait(false);
+        }
+        else
+        {
+            var open = await CheckOpenAsync(budget, page)
+                .ContinueWith(
+                    task =>
+                    {
+                        if (task.IsFaulted)
+                        {
+                            var cause = task.Exception?.GetBaseException();
+                            if (cause is EngineException { Code: EngineErrorCodes.InvalidState })
+                            {
+                                return false;
+                            }
+
+                            throw cause ?? new InvalidOperationException("the open check failed");
+                        }
+
+                        return true;
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                )
+                .ConfigureAwait(false);
+            // The open check waits on the renderer, which can take the window to another document meanwhile: a touch then would
+            // land on the new one.
+            if (!open || page.IsClosed() || page.IsCrashed() || page.Generation != generation)
+            {
+                return false;
+            }
+        }
+
+        EngineException Cut() =>
+            new(
+                EngineErrorCodes.OperationTimeout,
+                "the touch was cancelled before it ended: the step timed out",
+                false
+            );
+        Func<Task> releaseModifiers = () => Task.CompletedTask;
+        var inTouch = false;
+        var gestureStopped = false;
+        Touch touch = async (at, held) =>
+        {
+            budget.Check();
+            if (gestureStopped)
+            {
+                throw Cut();
+            }
+
+            if (page.IsClosed())
+            {
+                // A modifier's keydown goes down before the finger, so the window may have taken input before the first touch too.
+                if (budget.Sent)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        "the window closed after the gesture had sent input, before its next touch",
+                        false
+                    );
+                }
+
+                throw ElectronErrors.InvalidState("the window closed before the finger went down");
+            }
+
+            // A window can refuse to emulate a touchscreen while the gesture waited for its point.
+            if (page.TouchEmulationError is { } refused)
+            {
+                throw refused;
+            }
+
+            inTouch = true;
+            // Which touch of the page this one is, once its touchStart is sent.
+            int? started = null;
+            var stopped = false;
+            Task? lifting = null;
+            bool OwnsTouch() => started.HasValue && started.Value == page.Touchscreen.Started;
+            // A cancel or lift after a later touch started would end that touch instead.
+            Task CancelAsync() => OwnsTouch() ? page.Touchscreen.CancelAsync() : Task.CompletedTask;
+            async Task LiftEndAsync()
+            {
+                try
+                {
+                    // A lift the browser refused can leave the touch active, and the next gesture would start inside it.
+                    if (OwnsTouch())
+                    {
+                        await page.Touchscreen.EndAsync().ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                    try
+                    {
+                        await CancelAsync().ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: the original failure is what it reports.
+                    catch (Exception)
+#pragma warning restore CA1031
+                    {
+                        // The cancel failure does not replace the lift's own.
+                    }
+
+                    throw;
+                }
+            }
+
+            var liftedGate = new object();
+            Task LiftAsync(bool cancelling)
+            {
+                lock (liftedGate)
+                {
+                    if (lifting is null && started.HasValue)
+                    {
+                        lifting = cancelling ? CancelAsync() : LiftEndAsync();
+                    }
+
+                    return lifting ?? Task.CompletedTask;
+                }
+            }
+
+            void Stop()
+            {
+                stopped = true;
+                gestureStopped = true;
+                Ignore(LiftAsync(true));
+                Ignore(releaseModifiers());
+            }
+
+            // Fails what the finger does next once the call ended, the touch was cancelled, or a later touch replaced it. The
+            // budget goes first, so a call its caller cancelled fails as cancelled, not as timed out.
+            Action Going = () =>
+            {
+                budget.Check();
+                if (stopped || (started.HasValue && !OwnsTouch()))
+                {
+                    throw Cut();
+                }
+            };
+            var disarm = StopBeforeEnd(budget, Stop);
+            try
+            {
+                await budget
+                    .SendAsync(async () =>
+                    {
+                        var sent = page.Touchscreen.StartAsync(at.X, at.Y);
+                        started = page.Touchscreen.Started;
+                        await sent.ConfigureAwait(false);
+                    })
+                    .ConfigureAwait(false);
+                Going();
+                if (held is not null)
+                {
+                    await held(Going).ConfigureAwait(false);
+                }
+
+                Going();
+                await LiftAsync(false).ConfigureAwait(false);
+            }
+            catch
+            {
+                try
+                {
+                    await LiftAsync(true).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: the gesture's own failure is what it reports.
+                catch (Exception)
+#pragma warning restore CA1031
+                {
+                    // A cancel failure does not replace the gesture's own.
+                }
+
+                throw;
+            }
+            finally
+            {
+                inTouch = false;
+                disarm();
+            }
+        };
+        void StopBeforeTouch()
+        {
+            if (!inTouch)
+            {
+                gestureStopped = true;
+                Ignore(releaseModifiers());
+            }
+        }
+
+        // Unless a modifier goes down, nothing is sent before the point is read, so a node that goes stale meanwhile is still one to retry.
+        try
+        {
+            await WithModifiersAsync(
+                    budget,
+                    window,
+                    modifiers,
+                    async () =>
+                    {
+                        if (gestureStopped)
+                        {
+                            throw Cut();
+                        }
+
+                        await gesture(touch).ConfigureAwait(false);
+                    },
+                    // Armed before the first keydown, so a modifier the window is slow to take still comes up before the step ends.
+                    release =>
+                    {
+                        releaseModifiers = release;
+                        return modifiers.Count > 0 ? StopBeforeEnd(budget, StopBeforeTouch) : () => { };
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // A call the caller stopped waiting for is not done, and neither is one that sent nothing before its window closed.
+            var windowGone = page.IsClosed() || ElectronErrors.ClosedWindow(cause);
+            if (
+                budget.Sent
+                && !budget.Call.Signal.IsCancellationRequested
+                && windowGone
+                && await ClosedAloneAsync(page, budget, navigations).ConfigureAwait(false)
+            )
+            {
+                return true;
+            }
+
+            throw;
+        }
+
+        // FIXME: Chromium on Linux can answer the lift of a touch no listener can cancel before the page runs its touchend
+        // handlers, so a step that returned then would let the next read see the page as it was before the lift. The page
+        // handles the input it was sent before its next frame runs. The gesture is done either way, so a window that closed,
+        // left its document, or drew no frame in time, such as one a dialog its handler opened holds, ends the wait and not the
+        // step. The wait ends before the operation does, since the operation fails at its end.
+        if (waitFrame)
+        {
+            await Budgets
+                .AnswerWithinAsync(
+                    page.EvaluateAsync<JsonElement>(NodeOps.NextFrame),
+                    budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin,
+                    budget.Clock
+                )
+                .ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Waits <paramref name="duration"/> with a finger down, never past <c>RELEASE_MARGIN_MS</c> before the operation's end, so the cancel lands
+    /// before the step fails: a wait the operation cuts short, or one that starts with no time left before then, fails with
+    /// <c>OPERATION_TIMEOUT</c>. Upstream's <c>holdFinger</c>.
+    /// </summary>
+    private static async Task HoldFingerAsync(Budget budget, TimeSpan duration)
+    {
+        var left = budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin;
+        if (left <= TimeSpan.Zero)
+        {
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                "the touch was cancelled: the step's timeout ran out",
+                false
+            );
+        }
+
+        var held = Min(duration, left);
+        await Time.Sleep(held, budget.Clock, budget.Call.Signal).ConfigureAwait(false);
+        if (held < duration)
+        {
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"the touch was cancelled after {Ms(held.TotalMilliseconds)}ms of {Ms(duration.TotalMilliseconds)}ms: the step's timeout ran out",
+                false
+            );
+        }
+    }
+
+    /// <summary><paramref name="count"/> taps of one finger at the point <paramref name="point"/> answers once <paramref name="modifiers"/> are held. Upstream's <c>touchTap</c>.</summary>
+    private static async Task TouchTapAsync(
+        Budget budget,
+        AppWindow window,
+        Func<Task<Point>> point,
+        int count,
+        IReadOnlyList<string> modifiers
+    ) =>
+        await TouchGestureAsync(budget, window, modifiers, async touch =>
+            {
+                var at = await point().ConfigureAwait(false);
+                for (var sent = 0; sent < count; sent += 1)
+                {
+                    await touch(at).ConfigureAwait(false);
+                }
+            })
+            .ConfigureAwait(false);
+
+    /// <summary>Holds a finger at the point <paramref name="point"/> answers for <paramref name="duration"/>, never past the operation's end. Upstream's <c>touchLongPress</c>.</summary>
+    private static async Task TouchLongPressAsync(
+        Budget budget,
+        AppWindow window,
+        Func<Task<Point>> point,
+        TimeSpan? duration
+    )
+    {
+        var wanted = duration ?? LongPressDuration;
+        await TouchGestureAsync(budget, window, [], async touch =>
+            {
+                var at = await point().ConfigureAwait(false);
+                await touch(at, _ => HoldFingerAsync(budget, wanted)).ConfigureAwait(false);
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Puts a finger down at <paramref name="route"/>'s start, holds it there for <paramref name="holdMs"/> when given, moves it to the route's
+    /// end, or to where <paramref name="target"/> answers after the hold when given, and lifts it; paced over <paramref name="durationMs"/> when
+    /// given. Every wait is bound by the operation's end, and the lift goes out only once every move was answered, so a move that failed is
+    /// followed by a cancel instead. <paramref name="waitFrame"/> and <paramref name="generation"/> go to <see cref="TouchGestureAsync"/>,
+    /// whose answer it gives. Upstream's <c>touchDrag</c>.
+    /// </summary>
+    private static async Task<bool> TouchDragAsync(
+        Budget budget,
+        AppWindow window,
+        SwipePath route,
+        TimeSpan? holdMs = null,
+        TimeSpan? durationMs = null,
+        bool waitFrame = true,
+        int? generation = null,
+        Func<Task<Point>>? target = null
+    )
+    {
+        var touchscreen = window.Page.Touchscreen;
+        var from = route.From;
+        var steps = durationMs is null
+            ? TouchSteps
+            : Math.Max(2, (int)Floor((durationMs.Value.TotalMilliseconds / FrameMs) + 0.5));
+        return await TouchGestureAsync(budget, window, [], touch => touch(from, async going =>
+                    {
+                        Task MoveAsync(Point point)
+                        {
+                            going();
+                            return budget.SendAsync(() => touchscreen.MoveAsync(point.X, point.Y));
+                        }
+
+                        // FIXME: a move that scrolls is answered with the page's next frame, about a second away in a `show: false` window on
+                        // Linux: one after another, a swipe's moves outlast the step's timeout. So moves go out without waiting for their answers,
+                        // which are all awaited before the finger lifts. A paced move that failed stops the ones after it.
+                        List<Task> replies = [];
+                        Exception? failed = null;
+                        var failedGate = new object();
+                        void Send(Point point)
+                        {
+                            var reply = MoveAsync(point);
+                            _ = reply.ContinueWith(
+                                finished =>
+                                {
+                                    if (finished.IsFaulted)
+                                    {
+                                        lock (failedGate)
+                                        {
+                                            failed ??= finished.Exception?.GetBaseException();
+                                        }
+                                    }
+                                },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            );
+                            replies.Add(reply);
+                        }
+
+                        if (holdMs is not null)
+                        {
+                            await HoldFingerAsync(budget, holdMs.Value).ConfigureAwait(false);
+                        }
+
+                        var to = target is null ? route.To : Actionability.Whole(await target().ConfigureAwait(false));
+                        var moves = Enumerable
+                            .Range(0, steps - 1)
+                            .Select(index =>
+                                Actionability.Whole(
+                                    new Point(
+                                        from.X + ((to.X - from.X) * (index + 1)) / steps,
+                                        from.Y + ((to.Y - from.Y) * (index + 1)) / steps
+                                    )
+                                )
+                            )
+                            .ToList();
+                        if (durationMs is null)
+                        {
+                            // FIXME: Chromium reads moves sent together as a jump, and a fling from a jump can run backwards, so the finger then
+                            // rests until Chromium takes it to have stopped, and makes its last two moves after the rest.
+                            var last = moves.Count > 0 ? moves[^1] : (Point?)null;
+                            if (moves.Count > 0)
+                            {
+                                moves.RemoveAt(moves.Count - 1);
+                            }
+
+                            foreach (var point in moves)
+                            {
+                                Send(point);
+                            }
+
+                            await Task.WhenAll(replies).ConfigureAwait(false);
+                            await HoldFingerAsync(budget, TouchRest).ConfigureAwait(false);
+                            if (last is { } lastPoint)
+                            {
+                                await MoveAsync(lastPoint).ConfigureAwait(false);
+                            }
+
+                            await MoveAsync(to).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                            var paced = new List<Point>(moves) { to };
+                            for (var index = 0; index < paced.Count; index += 1)
+                            {
+                                var due =
+                                    (durationMs.Value.TotalMilliseconds * (index + 1) / steps)
+                                    - System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                                await HoldFingerAsync(budget, TimeSpan.FromMilliseconds(Math.Max(0, due)))
+                                    .ConfigureAwait(false);
+                                if (failed is not null)
+                                {
+                                    throw failed;
+                                }
+
+                                lock (failedGate)
+                                {
+                                    if (failed is not null)
+                                    {
+                                        throw failed;
+                                    }
+                                }
+
+                                Send(paced[index]);
+                            }
+
+                            await Task.WhenAll(replies).ConfigureAwait(false);
+                        }
+                    }), waitFrame, generation)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The page's zoom: how many window pixels one CSS pixel spans. Chromium's touch thresholds are in window pixels, so a page zoomed out to 75%
+    /// takes a third more CSS pixels to pass them. Upstream's <c>zoomOf</c>.
+    /// </summary>
+    private static async Task<double> ZoomOfAsync(AppWindow window)
+    {
+        var metrics = await window.Page.Session.SendAsync("Page.getLayoutMetrics").ConfigureAwait(false);
+        var viewport = metrics.GetProperty("cssVisualViewport");
+        return viewport.TryGetProperty("zoom", out var zoom) && zoom.ValueKind == JsonValueKind.Number
+            ? zoom.GetDouble()
+            : 1;
+    }
+
+    /// <summary>
+    /// The path of one finger that drags the content under it <paramref name="scroll"/> pixels in <paramref name="direction"/>: the finger moves
+    /// the other way, that far and the slop Chromium takes before it scrolls, at the page's <paramref name="zoom"/>. From <paramref name="at"/>
+    /// when given, else centred on <paramref name="area"/>, a pixel inside it; it ends where it gets to inside the window. Null when the path is
+    /// too short for Chromium to read as a pan. Upstream's <c>touchSwipePath</c>.
+    /// </summary>
+    private static SwipePath? TouchSwipePath(
+        Box? area,
+        double scroll,
+        ScrollDirection direction,
+        Size viewport,
+        double zoom,
+        Point? at = null
+    )
+    {
+        var travel = Math.Max(1, Round(scroll)) + (TouchSlopPx / zoom);
+        // Content scrolls down as the finger moves up.
+        var vertical = direction is ScrollDirection.Up or ScrollDirection.Down;
+        double sign = direction is ScrollDirection.Down or ScrollDirection.Right ? -1 : 1;
+        var (dx, dy) = vertical ? (0d, sign) : (sign, 0d);
+        double Inside(double value, double start, double extent) =>
+            Math.Min(start + extent - 1, Math.Max(start + 1, value));
+        var box = area ?? new Box(0, 0, viewport.Width, viewport.Height);
+        var from = at
+            ?? Actionability.Whole(
+                new Point(
+                    Inside(box.X + (box.Width / 2) - (dx * travel / 2), box.X, box.Width),
+                    Inside(box.Y + (box.Height / 2) - (dy * travel / 2), box.Y, box.Height)
+                )
+            );
+        var to = Actionability.Whole(
+            new Point(
+                Math.Min(viewport.Width - 1, Math.Max(1, from.X + (dx * travel))),
+                Math.Min(viewport.Height - 1, Math.Max(1, from.Y + (dy * travel)))
+            )
+        );
+        return Hypot(to.X - from.X, to.Y - from.Y) < MinTouchSwipePx / zoom ? null : new SwipePath(from, to);
+    }
+
+    /// <summary>
+    /// The drags of a touch swipe that scrolls <paramref name="total"/> pixels, <paramref name="drags"/> of them at least, from
+    /// <paramref name="planned"/>, the path of the first. When the window's edge cut <paramref name="planned"/> short of its share, there are as
+    /// many more as cover <paramref name="total"/>, on the equal shorter path <paramref name="pathOf"/> answers for each one's share. Null when
+    /// the edge leaves less than a pan's room, which would take dozens of drags. Upstream's <c>touchSwipeDrags</c>.
+    /// </summary>
+    private static (SwipePath Route, int Drags)? TouchSwipeDrags(
+        SwipePath planned,
+        double total,
+        int drags,
+        double zoom,
+        Func<double, SwipePath?> pathOf
+    )
+    {
+        var reach = Hypot(planned.To.X - planned.From.X, planned.To.Y - planned.From.Y) - (TouchSlopPx / zoom);
+        // A path in whole pixels can fall a pixel short of its share with no edge in the way.
+        if (reach >= Round(total / drags) - 1)
+        {
+            return (planned, drags);
+        }
+
+        if (reach < MinTouchSwipePx / zoom)
+        {
+            return null;
+        }
+
+        var more = Math.Max(drags, (int)Math.Ceiling(total / reach));
+        var route = pathOf(total / more);
+        return route is null ? null : (route, more);
+    }
+
+    /// <summary>
+    /// A touch swipe in the window for <paramref name="distance"/> of the scroll container under <paramref name="at"/>, or under the window's
+    /// centre, as <c>SwipeAction</c> sizes a swipe of the screen: from <paramref name="at"/> when given, else centred on the part of that container
+    /// the window shows, or on the window when no container scrolls there, so the finger goes down on what was measured. A start over another
+    /// container, or over a <c>touch-action</c> that stops the pan, moves back toward the centre, and so does the start of each later drag. A
+    /// path too short for a pan fails before the finger goes down, and one the window's edge cuts short is split into more equal drags. A later
+    /// drag with no room left ends the swipe as done. Upstream's <c>touchSwipeWindow</c>.
+    /// </summary>
+    private static async Task TouchSwipeWindowAsync(
+        Budget budget,
+        AppWindow window,
+        ScrollDirection direction,
+        double distance,
+        TimeSpan duration,
+        Point? at = null
+    )
+    {
+        var page = window.Page;
+        var viewport = (await page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!;
+        var anchor = at ?? Actionability.Whole(new Point(viewport.Width / 2, viewport.Height / 2));
+        var planned = (int)Math.Ceiling(distance / MaxDragShare);
+        var zoom = await ZoomOfAsync(window).ConfigureAwait(false);
+        var directionName = direction switch
+        {
+            ScrollDirection.Up => "up",
+            ScrollDirection.Down => "down",
+            ScrollDirection.Left => "left",
+            _ => "right",
+        };
+        var startArg = at is null ? (object)new { share = distance / planned, slop = TouchSlopPx / zoom } : null!;
+        var target = (
+            await page.EvaluateAsync<ScrollTargetResult>(
+                    NodeOps.ScrollTarget,
+                    directionName,
+                    new { x = anchor.X, y = anchor.Y },
+                    startArg
+                )
+                .ConfigureAwait(false)
+        )!;
+        var total = target.Extent * distance;
+        SwipePath? PathFrom(Point from, double scroll) => TouchSwipePath(null, scroll, direction, viewport, zoom, from);
+        var initialStart = target.Start;
+        Point? startPoint = initialStart is null ? null : ToPoint(initialStart);
+        var first = startPoint is null ? null : PathFrom(startPoint.Value, total / planned);
+        var split =
+            first is null || startPoint is null
+                ? null
+                : TouchSwipeDrags(first, total, planned, zoom, scroll => PathFrom(startPoint.Value, scroll));
+        if (split is null)
+        {
+            throw ElectronErrors.NotActionable($"there is no room on screen to swipe {directionName} from there");
+        }
+
+        var drags = split.Value.Drags;
+        var pageOnly = !target.HasContainer && !target.InFrame;
+        await TouchSwipeAsync(budget, window, split.Value.Route, drags, duration, async last =>
+            {
+                if (at is not null)
+                {
+                    return last;
+                }
+
+                var again = await page.EvaluateAsync<ScrollTargetResult>(
+                        NodeOps.ScrollTarget,
+                        directionName,
+                        new { x = anchor.X, y = anchor.Y },
+                        new { x = last.From.X, y = last.From.Y },
+                        pageOnly,
+                        target.Blocked
+                    )
+                    .ConfigureAwait(false);
+                if (again is null)
+                {
+                    return null;
+                }
+
+                if (target.HasContainer && !again.HasContainer)
+                {
+                    return null;
+                }
+
+                if (target.InFrame && !again.InFrame)
+                {
+                    return null;
+                }
+
+                return again.Start is null ? null : PathFrom(ToPoint(again.Start), total / drags);
+            })
+            .ConfigureAwait(false);
+    }
+
+    private static Point ToPoint(LabelPointResult point) => new(point.X, point.Y);
+
+    /// <summary>
+    /// A touch swipe on the node for <paramref name="action"/>'s distance of its box, from the part of its box its overflow-clipping ancestors
+    /// and the window leave in view. The box and the point the swipe starts at are read again until the node is there to take it, has stopped
+    /// moving, with room for a pan, and nothing covers the start: an overlay that passes is waited out, a node a sticky bar covers is scrolled to
+    /// the window's centre, and a layout that moves the node moves the path with it. A path the window's edge cuts short is split into more equal
+    /// drags. Before each later drag, the path is read again from the part in view, and its start hit-tested: a swipe whose node is gone, has no
+    /// room on screen, or is covered at the start then ends as done. Upstream's <c>touchSwipeNode</c>.
+    /// </summary>
+    private static async Task TouchSwipeNodeAsync(Step step, LocatorAction.Swipe action)
+    {
+        var (devtools, window, backendNodeId) = (step.DevTools, step.Window, step.BackendNodeId);
+        var vertical = action.Direction is ScrollDirection.Up or ScrollDirection.Down;
+        var planned = (int)Math.Ceiling(action.Distance / MaxDragShare);
+        string? reason = null;
+        (SwipePath Route, int Drags)? split = null;
+        var covered = false;
+        // What each drag's path is read against.
+        Size viewport = new();
+        double zoom = 1;
+        double TotalOf(Box box) => (vertical ? box.Height : box.Width) * action.Distance;
+        await Time.PollConditionAsync(
+                new PollConditionOptions
+                {
+                    Deadline = step.Deadline,
+                    Clock = step.Clock,
+                    Token = step.Operation.Signal,
+                    Negated = false,
+                    Evaluate = async () =>
+                    {
+                        var state = await devtools
+                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, false)
+                            .ConfigureAwait(false);
+                        if (!state!.Ok)
+                        {
+                            reason = state.Reason ?? "";
+                            return false;
+                        }
+
+                        // After a read where something covered the start, the node is scrolled to the window's centre, clear of sticky chrome at an edge.
+                        if (covered)
+                        {
+                            await devtools
+                                .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoView)
+                                .ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            try
+                            {
+                                await window
+                                    .Page.Session.SendAsync("DOM.scrollIntoViewIfNeeded", new { backendNodeId })
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception)
+                            {
+                                await devtools
+                                    .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoView)
+                                    .ConfigureAwait(false);
+                            }
+                        }
+
+                        var still = await Actionability.CheckStableAsync(step, reason).ConfigureAwait(false);
+                        if (!still.Ok)
+                        {
+                            reason = still.Reason ?? "";
+                            return false;
+                        }
+
+                        var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false);
+                        var shown = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
+                        if (box is null || shown is null)
+                        {
+                            reason = "it has no box on screen to swipe";
+                            return false;
+                        }
+
+                        viewport = (await window.Page.EvaluateAsync<Size>(NodeOps.ViewportSize).ConfigureAwait(false))!;
+                        zoom = await ZoomOfAsync(window).ConfigureAwait(false);
+                        var total = TotalOf(box.Value);
+                        SwipePath? PathOf(double scroll) =>
+                            TouchSwipePath(shown, scroll, action.Direction, viewport, zoom);
+                        var first = PathOf(total / planned);
+                        split = first is null ? null : TouchSwipeDrags(first, total, planned, zoom, PathOf);
+                        if (split is null)
+                        {
+                            reason = $"it has too little room on screen to swipe {DirectionName(action.Direction)}";
+                            return false;
+                        }
+
+                        var hit = await devtools
+                            .CallOnAsync<InPage.Readiness>(
+                                window.Page,
+                                backendNodeId,
+                                NodeOps.HitTest,
+                                split.Value.Route.From.X,
+                                split.Value.Route.From.Y
+                            )
+                            .ConfigureAwait(false);
+                        covered = !hit!.Ok;
+                        if (!hit.Ok)
+                        {
+                            reason = $"the swipe cannot start on it: {hit.Reason ?? ""}";
+                        }
+
+                        return hit.Ok;
+                    },
+                    OnTimeout = _ =>
+                        ElectronErrors.NotActionable(
+                            $"the element cannot take the swipe: {reason ?? "it never became actionable"}"
+                        ),
+                }
+            )
+            .ConfigureAwait(false);
+        if (split is null)
+        {
+            throw ElectronErrors.NotActionable(
+                $"the element cannot take the swipe: {reason ?? "it never became actionable"}"
+            );
+        }
+
+        var drags = split.Value.Drags;
+        // A drag can close the drawer the node is in, scroll it away, or open an overlay over it: the next drag would land on what is there now.
+        await TouchSwipeAsync(step.Budget, window, split.Value.Route, drags, action.Duration, async _ =>
+            {
+                try
+                {
+                    var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false);
+                    var shown = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
+                    var next =
+                        box is null || shown is null
+                            ? null
+                            : TouchSwipePath(shown, TotalOf(box.Value) / drags, action.Direction, viewport, zoom);
+                    if (next is null)
+                    {
+                        return null;
+                    }
+
+                    return (
+                        await devtools
+                            .CallOnAsync<InPage.Readiness>(
+                                window.Page,
+                                backendNodeId,
+                                NodeOps.HitTest,
+                                next.From.X,
+                                next.From.Y
+                            )
+                            .ConfigureAwait(false)
+                    )!.Ok
+                        ? next
+                        : null;
+                }
+                catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
+                {
+                    return null;
+                }
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Drags the node onto <paramref name="target"/> with a finger, as XCUITest's <c>press(forDuration:thenDragTo:)</c> does: the source is
+    /// scrolled into view and waited on, then the target is waited on where it is, since a finger that holds the source cannot scroll to it. Both
+    /// must be on screen and the topmost element at their points before the finger goes down; it then holds <c>DRAG_HOLD_MS</c>, finds the target
+    /// again where the hold left it, moves there, and lifts. A source that moved or turned disabled while the target was waited on, or a source or
+    /// target covered by then, is waited on again until the step's deadline. A target the hold left unable to take the drop fails as input that may
+    /// have reached the app. Upstream's <c>touchDragTo</c>.
+    /// </summary>
+    private static async Task TouchDragToAsync(Step step, int target)
+    {
+        var (devtools, window, backendNodeId) = (step.DevTools, step.Window, step.BackendNodeId);
+        async Task<Point> DropPointAsync()
+        {
+            try
+            {
+                return await Actionability
+                    .ActionablePointAsync(step with { BackendNodeId = target }, false, scroll: false, stable: true)
+                    .ConfigureAwait(false);
+            }
+            catch (EngineException cause) when (cause.Code == EngineErrorCodes.NotActionable)
+            {
+                var reason = $"the drop target {CauseReason(cause.Message)}";
+                if (step.Budget.Sent)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        $"{reason}, and the source was already pressed",
+                        false,
+                        cause
+                    );
+                }
+
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    $"{reason}; a touch dragTo does not scroll to its target, so bring the target into view first",
+                    false,
+                    cause
+                );
+            }
+        }
+
+        string? reason = null;
+        SwipePath? route = null;
+        await Time.PollConditionAsync(
+                new PollConditionOptions
+                {
+                    Deadline = step.Deadline,
+                    Clock = step.Clock,
+                    Token = step.Operation.Signal,
+                    Negated = false,
+                    Evaluate = async () =>
+                    {
+                        var from = await Actionability
+                            .ActionablePointAsync(step, true, stable: true)
+                            .ConfigureAwait(false);
+                        var to = await DropPointAsync().ConfigureAwait(false);
+                        // The wait for the target can outlast a layout that moved the source or set it moving, or an app that disabled it: the
+                        // finger must land where the source was checked, on a source at rest that still takes it, and lift on the target
+                        // where it was checked. Both are hit-tested once the source rests, so an overlay drawn while it settled is seen.
+                        var settled = await Actionability.CheckStableAsync(step, reason).ConfigureAwait(false);
+                        if (!settled.Ok)
+                        {
+                            reason =
+                                settled.Reason == reason
+                                    ? reason
+                                    : $"the source moved while its target was waited on: {settled.Reason}";
+                            return false;
+                        }
+
+                        var dropped = await devtools
+                            .CallOnAsync<InPage.Readiness>(window.Page, target, NodeOps.HitTest, to.X, to.Y)
+                            .ConfigureAwait(false);
+                        if (!dropped!.Ok)
+                        {
+                            reason = $"the target is covered: {dropped.Reason ?? ""}";
+                            return false;
+                        }
+
+                        var still = await devtools
+                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.HitTest, from.X, from.Y)
+                            .ConfigureAwait(false);
+                        if (!still!.Ok)
+                        {
+                            reason =
+                                $"the source is covered or moved while its target was waited on: {still.Reason ?? ""}";
+                            return false;
+                        }
+
+                        var enabled = await devtools
+                            .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, true)
+                            .ConfigureAwait(false);
+                        if (!enabled!.Ok)
+                        {
+                            reason = $"the source cannot take the drag: {enabled.Reason ?? ""}";
+                            return false;
+                        }
+
+                        route = new SwipePath(from, to);
+                        return true;
+                    },
+                    OnTimeout = _ =>
+                        ElectronErrors.NotActionable(
+                            $"the element cannot take the drag: {reason ?? "it never became actionable"}"
+                        ),
+                }
+            )
+            .ConfigureAwait(false);
+        if (route is null)
+        {
+            throw ElectronErrors.NotActionable(
+                $"the element cannot take the drag: {reason ?? "it never became actionable"}"
+            );
+        }
+
+        var before = route.To;
+        await TouchDragAsync(
+                step.Budget,
+                window,
+                route,
+                holdMs: DragHold,
+                // A page can rearrange itself as the finger goes down, so the target is found again once the hold ends.
+                target: async () =>
+                {
+                    try
+                    {
+                        return await DropPointAsync().ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // A window the touch closed has no target to find: the move that follows reports the window closing as the drag's doing.
+                        if (window.Page.IsClosed())
+                        {
+                            return before;
+                        }
+
+                        throw;
+                    }
+                }
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Swipes one finger along <paramref name="route"/> <paramref name="drags"/> times, as the mobile engine does: each drag takes
+    /// <paramref name="durationMs"/> and lifts while the finger moves, so the content coasts on, further after a shorter drag. Then it waits a
+    /// frame for the app to render the scroll. Drags that cannot fit in the time left fail with <c>OPERATION_TIMEOUT</c> before the finger goes
+    /// down, with an <c>OPERATION_TIMEOUT</c> cause. Before each later drag, <paramref name="next"/> reads the path again from the last one, since
+    /// a drag can scroll a sticky bar or a nested scroller under where the next starts; when it answers no path, the swipe ends as done after the
+    /// frame. A later drag that no longer fits is not started, and one cut short once a drag went out fails too, both as input that may have
+    /// reached the app. A window the swipe took to another document is done with, no further drag and no frame, and so is one the swipe closed,
+    /// once the browser confirms it destroyed that window's target while the app stays open, even when that shows only as the next drag's finger
+    /// goes down. One whose app quits between drags, whose renderer crashes, or whose connection drops after the finger lifted, may have scrolled,
+    /// and the swipe fails as one that may have committed. Upstream's <c>touchSwipe</c>.
+    /// </summary>
+    private static async Task TouchSwipeAsync(
+        Budget budget,
+        AppWindow window,
+        SwipePath route,
+        int drags,
+        TimeSpan durationMs,
+        Func<SwipePath, Task<SwipePath?>> next
+    )
+    {
+        var page = window.Page;
+        var generation = page.Generation;
+        var needed = drags * durationMs.TotalMilliseconds;
+        var left = (budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin).TotalMilliseconds;
+        if (needed >= left)
+        {
+            var shortError = new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"the swipe's drags take {Ms(needed)} ms, but only {Ms(Math.Max(0, Math.Floor(left)))} ms of its timeout remain",
+                false
+            );
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"{shortError.Message}. Nothing was sent.",
+                false,
+                shortError
+            );
+        }
+
+        var navigations = page.DocumentNavigations;
+        bool Navigated() => !page.IsClosed() && !page.IsCrashed() && page.Generation != generation;
+        // Whether the swipe is done with its window: one it took to another document, or closed while its app stays open.
+        async Task<bool> FinishedAsync(int sent)
+        {
+            if (
+                page.IsClosed()
+                && !page.IsCrashed()
+                && await ClosedAloneAsync(page, budget, navigations).ConfigureAwait(false)
+            )
+            {
+                return true;
+            }
+
+            if (page.IsClosed() || page.IsCrashed())
+            {
+                throw new EngineException(
+                    EngineErrorCodes.ActionMayHaveCommitted,
+                    $"the window {(page.IsCrashed() ? "crashed" : "closed")} after the swipe sent {sent} of its {drags} drags",
+                    false
+                );
+            }
+
+            return Navigated();
+        }
+
+        async Task WaitForDocumentOrEndAsync()
+        {
+            if (page.IsClosed() || page.IsCrashed() || page.Generation != generation)
+            {
+                return;
+            }
+
+            var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var document = page.On(PageEvent.Document, () => settled.TrySetResult());
+            using var close = page.On(PageEvent.Close, () => settled.TrySetResult());
+            using var crash = page.On(PageEvent.Crash, () => settled.TrySetResult());
+            var wait = Min(NewDocumentWait, budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin);
+            await AnswerWithinAsync(settled.Task, wait, budget.Clock).ConfigureAwait(false);
+        }
+
+        var current = route;
+        var sent = 0;
+        while (sent < drags)
+        {
+            if (sent > 0)
+            {
+                if (await FinishedAsync(sent).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                SwipePath? again;
+                try
+                {
+                    again = await next(current).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Revalidation can fail as the previous drag navigates the window, before the page counts the new document.
+                    await WaitForDocumentOrEndAsync().ConfigureAwait(false);
+                    if (await FinishedAsync(sent).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+
+                    throw;
+                }
+
+                // The window can navigate, close, or crash while `next` reads the page for the next drag.
+                if (await FinishedAsync(sent).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (again is null)
+                {
+                    break;
+                }
+
+                current = again;
+                var remaining = (budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin).TotalMilliseconds;
+                if (durationMs.TotalMilliseconds >= remaining)
+                {
+                    var shortText =
+                        $"the next takes {Ms(durationMs.TotalMilliseconds)} ms, but only {Ms(Math.Max(0, Math.Floor(remaining)))} ms of its timeout remain";
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        $"the swipe sent {sent} of its {drags} drags, and {shortText}. Raise the timeout.",
+                        false,
+                        new EngineException(EngineErrorCodes.OperationTimeout, $"the swipe's {shortText}", false)
+                    );
+                }
+            }
+
+            // The swipe waits for a frame after its last drag instead. A later drag hands back a window that closed or left the
+            // swipe's document before its finger went down.
+            if (
+                !await TouchDragAsync(
+                        budget,
+                        window,
+                        current,
+                        durationMs: durationMs,
+                        waitFrame: false,
+                        generation: sent > 0 ? generation : null
+                    )
+                    .ConfigureAwait(false)
+            )
+            {
+                // The open check can see the window closed a moment before the page counts it closed.
+                await WaitForDocumentOrEndAsync().ConfigureAwait(false);
+                if (await FinishedAsync(sent).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                throw new EngineException(
+                    EngineErrorCodes.ActionMayHaveCommitted,
+                    $"the swipe sent {sent} of its {drags} drags, and its window closed before the next",
+                    false
+                );
+            }
+
+            sent++;
+        }
+
+        if (await FinishedAsync(sent).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var frameWait = new Exception("no frame in time");
+        var pageEnded = new Exception("the window ended during the post-swipe frame wait");
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var crashWait = page.On(PageEvent.Crash, () => ended.TrySetException(pageEnded));
+        using var closeWait = page.On(PageEvent.Close, () => ended.TrySetException(pageEnded));
+        _ = ended.Task.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+        async Task<bool> RaceAsync()
+        {
+            var frame = page.EvaluateAsync<JsonElement>(NodeOps.NextFrame);
+            var first = await Task.WhenAny(frame, ended.Task).ConfigureAwait(false);
+            if (ReferenceEquals(first, frame))
+            {
+                await frame.ConfigureAwait(false);
+                return true;
+            }
+
+            await ended.Task.ConfigureAwait(false);
+            return true;
+        }
+
+        try
+        {
+            await Time.WithTimeout(
+                    RaceAsync(),
+                    Max(
+                        TimeSpan.FromMilliseconds(1),
+                        budget.Deadline.Remaining(budget.Clock.GetUtcNow()) - ReleaseMargin
+                    ),
+                    () => frameWait
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            if (await FinishedAsync(sent).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            // The swipe already landed: a blocking dialog or a hidden window slow to draw ends the frame wait, not the step.
+            if (ReferenceEquals(cause, frameWait))
+            {
+                return;
+            }
+
+            // The read fails as the swipe takes the window to another document, a moment before the page counts the new one.
+            await WaitForDocumentOrEndAsync().ConfigureAwait(false);
+            if (await FinishedAsync(sent).ConfigureAwait(false))
+            {
+                return;
+            }
+
+            throw new EngineException(
+                EngineErrorCodes.ActionMayHaveCommitted,
+                "the swipe went out, and its window did not render the frame after it",
+                false,
+                cause
+            );
+        }
+    }
+
+    private static string DirectionName(ScrollDirection direction) =>
+        direction switch
+        {
+            ScrollDirection.Up => "up",
+            ScrollDirection.Down => "down",
+            ScrollDirection.Left => "left",
+            _ => "right",
+        };
+
+    private static string CauseReason(string message) =>
+        message.StartsWith("the element ", StringComparison.Ordinal) ? message["the element ".Length..] : message;
+
+    private static double Round(double value) => Math.Floor(value + 0.5);
+
+    private static double Hypot(double x, double y) => Math.Sqrt((x * x) + (y * y));
+
+    private static Task<bool?> AnswerTaskAsync(Task task)
+    {
+        return WaitAsync(task);
+        static async Task<bool?> WaitAsync(Task task)
+        {
+            await task.ConfigureAwait(false);
+            return true;
+        }
+    }
+
+    private static async Task AnswerWithinAsync(Task task, TimeSpan timeout, TimeProvider clock) =>
+        await Budgets.AnswerWithinAsync(AnswerTaskAsync(task), timeout, clock).ConfigureAwait(false);
+
+    private static double Floor(double value) => Math.Floor(value);
+
+    private static string Ms(double ms) =>
+        ms == Math.Floor(ms)
+            ? ((long)ms).ToString(CultureInfo.InvariantCulture)
+            : ms.ToString("0.####", CultureInfo.InvariantCulture);
+
+    private static void Ignore(Task task) =>
+        _ = task.ContinueWith(
+            static finished => _ = finished.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+
     // --- pointer gestures at a point, which node and point actions share ---
 
     private static Task ClickAsync(
@@ -1069,8 +2890,10 @@ internal static class Actions
         int clickCount = 1,
         IReadOnlyList<string>? modifiers = null
     ) =>
-        WithModifiersAsync(budget, window, modifiers ?? [], () =>
-            window.Page.Mouse.ClickAsync(at.X, at.Y, button, clickCount)
+        ClosingOwnWindowAsync(budget, window, () =>
+            WithModifiersAsync(budget, window, modifiers ?? [], () =>
+                budget.SendAsync(() => window.Page.Mouse.ClickAsync(at.X, at.Y, button, clickCount))
+            )
         );
 
     private static Task HoverAsync(Budget budget, AppWindow window, Point at) =>
@@ -1190,6 +3013,8 @@ internal static class Actions
     }
 
     private static TimeSpan Min(TimeSpan first, TimeSpan second) => first <= second ? first : second;
+
+    private static TimeSpan Max(TimeSpan first, TimeSpan second) => first >= second ? first : second;
 
     private enum PathKind
     {

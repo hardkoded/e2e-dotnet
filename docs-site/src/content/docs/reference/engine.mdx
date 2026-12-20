@@ -417,9 +417,9 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 
 | Kind | `LocatorAction` | `ActionKinds` | `PointerActionKinds` |
 | --- | --- | --- | --- |
-| `tap` | `Tap(Modifiers?)` | yes | yes |
-| `doubleTap` | `DoubleTap(Modifiers?)` | yes | yes |
-| `multiTap` | `MultiTap(Count, Modifiers?)`; `TapAsync(new TapOptions { Count = 3 })` | yes | - |
+| `tap` | `Tap(Modifiers?, Pointer?)`: `Pointer` is `TapPointer.Mouse` from `ClickAsync()` | yes | yes, `Tap(Pointer?)` |
+| `doubleTap` | `DoubleTap(Modifiers?, Pointer?)`: `Pointer` is `TapPointer.Mouse` from `DblClickAsync()` or `ClickAsync(new TapOptions { Count = 2 })` | yes | yes |
+| `multiTap` | `MultiTap(Count, Modifiers?, Pointer?)`; `TapAsync(new TapOptions { Count = 3 })`; `Pointer` is `TapPointer.Mouse` from `ClickAsync(new TapOptions { Count = 3 })` | yes | - |
 | `secondaryTap` | `SecondaryTap(Modifiers?)` | yes | yes |
 | `longPress` | `LongPress(Duration?)` | yes | yes |
 | `fill` | `Fill(Value, Sensitive)` | yes | - |
@@ -439,6 +439,8 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |
 
 The grammar is closed. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor. `Swipe.Distance` is above 0 and at most 1; `Swipe.Duration` is a whole number of milliseconds from 16 through 10000.
+
+`ClickAsync()`, `DblClickAsync()`, and `ClickAsync(new TapOptions { Count = 3 })` send `Pointer = TapPointer.Mouse` on `Tap`, `DoubleTap`, and `MultiTap`, while `TapAsync()`, `DoubleTapAsync()`, and `TapAsync(new TapOptions { Count = 3 })` leave it `null`. An engine that emulates a touchscreen sends a mouse click for `TapPointer.Mouse`; any other engine can ignore the field. `ClickAsync(new TapOptions { Position = ... })` sends `PointerAction.Tap(Pointer: TapPointer.Mouse)`, while `TapAsync(new TapOptions { Position = ... })` and `Screen.TapAtAsync()` leave it `null`.
 
 #### Locator actions
 
@@ -463,7 +465,7 @@ The viewport swipe is `SwipeAsync`, not `PerformAsync(root, swipe)` as upstream 
 
 #### Pointer actions
 
-Pointer actions use viewport coordinates when no semantic node is available. `DragTo` ends at another point. `Swipe` starts a scroll gesture at the given point. `SwipeTo` is the one kind with no node form: the finger's path from the point to its target, a touch swipe on a device and a pointer drag on a document platform. It differs from `DragTo`, where a platform holds before it drags. The point is in the same logical unit as `SemanticNode.Rect`. Dispatch the pointer at the point as given; the harness has clamped an agent's point to the viewport and validated a test's. Throw `UNSUPPORTED_CAPABILITY` for a declared kind the surface cannot deliver at this point.
+Pointer actions use viewport coordinates when no semantic node is available. `DragTo` ends at another point. `ClickAsync(new TapOptions { Position = ... })` sends `PointerAction.Tap(Pointer: TapPointer.Mouse)`, while `TapAsync(new TapOptions { Position = ... })` and `Screen.TapAtAsync()` leave it `null`; an engine that emulates a touchscreen sends a mouse click for it, and any other engine can ignore the field. `Swipe` starts a scroll gesture at the given point. `SwipeTo` is the one kind with no node form: the finger's path from the point to its target, a touch swipe on a device and a pointer drag on a document platform. It differs from `DragTo`, where a platform holds before it drags. The point is in the same logical unit as `SemanticNode.Rect`. Dispatch the pointer at the point as given; the harness has clamped an agent's point to the viewport and validated a test's. Throw `UNSUPPORTED_CAPABILITY` for a declared kind the surface cannot deliver at this point.
 
 #### Keys
 

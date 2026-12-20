@@ -80,3 +80,17 @@ Load = 2
 The current document fired its load event.
 
 **Value:** [PageEvent](./)
+
+<a id="E2E_Electron_PageEvent_Navigate"></a>
+
+### Navigate
+
+
+```csharp
+Navigate = 4
+```
+
+
+The page's main frame went to another document. Upstream's `navigate`.
+
+**Value:** [PageEvent](./)

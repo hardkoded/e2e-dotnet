@@ -128,7 +128,7 @@ public sealed class CapturedDeviceSnapshotsTests
         Assert.True(IosTitles.ContainsKey(scenario), $"add {scenario} to IosTitles");
         Assert.Equal(
             IosTitles[scenario],
-            SnapshotProjection.ScreenTitle(Project(Path.Combine(Root, "ios", capture)).Projected)
+            SnapshotProjection.ScreenTitle(Project(Path.Combine(Root, "ios", capture)).Projected, MobilePlatform.Ios)
         );
     }
 

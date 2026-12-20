@@ -35,7 +35,10 @@ public sealed class LocatorActionOptionsTapCountTests
         await screen.GetByLabel("Agree").TapAsync(new TapOptions { Count = 1 });
         await screen.GetByLabel("Agree").ClickAsync(new TapOptions { Count = 1 });
 
-        Assert.Equal<LocatorAction>([new LocatorAction.Tap(), new LocatorAction.Tap()], received);
+        Assert.Equal<LocatorAction>(
+            [new LocatorAction.Tap(), new LocatorAction.Tap(Pointer: TapPointer.Mouse)],
+            received
+        );
         Assert.Equal(["getByLabel(\"Agree\")", "getByLabel(\"Agree\")"], screen.Steps!.All().Select(s => s.Label));
     }
 
@@ -69,7 +72,10 @@ public sealed class LocatorActionOptionsTapCountTests
 
         await (verb == "tap" ? box.TapAsync(options) : box.ClickAsync(options));
 
-        Assert.Equal<LocatorAction>([new LocatorAction.MultiTap(3)], received);
+        Assert.Equal<LocatorAction>(
+            [new LocatorAction.MultiTap(3, Pointer: verb == "click" ? TapPointer.Mouse : null)],
+            received
+        );
         var step = Assert.Single(screen.Steps!.All());
         Assert.Equal(
             ($"locator.{verb}", "getByLabel(\"Agree\") 3 times", StepStatus.Passed),
@@ -101,7 +107,7 @@ public sealed class LocatorActionOptionsTapCountTests
     {
         var (screen, received, locates) = CountScreen(SpiV1Kinds);
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             screen.GetByLabel("Missing").TapAsync(new TapOptions { Count = 3 })
         );
 

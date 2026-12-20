@@ -154,6 +154,18 @@ public sealed class SessionTestLinesTests
     }
 
     [Fact]
+    public async Task Describes_an_unnamed_control_as_unique_only_in_its_frame()
+    {
+        var button = new Fake("n3", "button", Y: 80, FramePath: ["[name=\"panel:nth-child(1)\"]"]);
+        var session = new TestLineHarness([Save, button], resolve: _ => [button.ToNode()]);
+        Assert.Contains(
+            ".GetByRole(\"button\").TapAsync(); // the only button in this frame",
+            NoteOf(await session.RunAsync("tap", """{ "target": "n3" }""")),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Skips_the_line_when_a_sibling_takes_the_frame_position_during_the_probe()
     {
         var button = Save with { FramePath = ["iframe:nth-child(1)"] };
@@ -313,6 +325,23 @@ public sealed class SessionTestLinesTests
         Assert.Equal(
             "Test line: await Screen.GetByTestId(\"star\").TapAsync();",
             NoteOf(await session.RunAsync("tap", """{ "target": "n4" }"""))
+        );
+    }
+
+    [Fact]
+    public async Task Finds_a_control_nothing_names_by_its_role_alone_and_says_when_a_node_has_nothing_to_find_it_by()
+    {
+        var quantity = new Fake("n40", "spinbutton", Y: 80);
+        var only = new TestLineHarness([quantity, Save]);
+        Assert.Equal(
+            "Test line: await Screen.GetByRole(\"spinbutton\").FillAsync(\"10\"); // the only spinbutton on the screen, found by its role alone; a name or test id holds up better",
+            NoteOf(await only.RunAsync("type", """{ "target": "n40", "text": "10" }"""))
+        );
+        // A node with no role GetByRole takes still has nothing to find it by.
+        var bare = new TestLineHarness([new Fake("n46", Y: 200)]);
+        Assert.Equal(
+            "No test line: the node has no name, text, placeholder, or test id to find it by.",
+            NoteOf(await bare.RunAsync("tap", """{ "target": "n46" }"""))
         );
     }
 
@@ -727,5 +756,19 @@ public sealed class SessionTestLinesTests
         var description = session.Lines.Tool().Description;
         Assert.Contains("Use these lines to continue the existing test", description, StringComparison.Ordinal);
         Assert.DoesNotContain("split the draft into tests", description, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Refers_to_a_screen_rather_than_a_tab_when_the_observation_has_no_tabs()
+    {
+        var session = new TestLineHarness([Save], isPrimary: () => Task.FromResult<bool?>(false));
+
+        var note = (await session.RunAsync("tap", """{ "target": "n2" }""")).Split('\n')[1];
+
+        Assert.Equal(
+            "No test line: it ran on another screen, not the test's pinned screen. Find the screen with context.screens().",
+            note
+        );
+        Assert.DoesNotContain("tab", note, StringComparison.Ordinal);
     }
 }

@@ -135,6 +135,28 @@ public sealed class ScrollingTests
     }
 
     [Fact]
+    public async Task ScrollTo_scrolls_a_page_opened_after_an_earlier_scrollTo()
+    {
+        using var site = await TinySite.StartAsync(ScrollPage);
+        var session = await WebEngineTests.StartAsync(
+            site,
+            new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
+            cache: null
+        );
+        await WebEngineTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var screen = session.Screen;
+            var position = screen.GetByRole("status", "Scroll position");
+            await screen.ScrollToAsync(ScrollEdge.Bottom);
+            // No read in between: a read of the new page would name its root before the scroll does. A new URL, so the browser restores no scroll position.
+            await screen.NavigateAsync("/scroll?again");
+            await screen.ScrollToAsync(ScrollEdge.Bottom);
+            await Expect.That(position).Not.ToHaveTextAsync("0");
+        });
+    }
+
+    [Fact]
     public async Task ScrollTo_on_a_node_scrolls_that_node_to_its_end_and_leaves_the_page_where_it_was()
     {
         using var site = await TinySite.StartAsync(ScrollPage);

@@ -616,7 +616,7 @@ internal sealed partial class DesktopSurface
             }
 
             surface.Forget();
-            surface._appProcess.Drop();
+            surface._appProcess.Exited();
             return true;
         }
 

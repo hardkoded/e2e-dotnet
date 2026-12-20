@@ -10,6 +10,32 @@ description: Reference for the web engine, WebEngine and the web context, the if
 
 ### Options
 
+#### Touchscreen
+
+`WebEngineOptions.Touchscreen` emulates a touchscreen in every attempt's context so pages see a touch device, with `navigator.maxTouchPoints > 0`, `'ontouchstart' in window`, and media queries matching `(pointer: coarse)` and `(hover: none)`. This turns on touch only; it doesn't emulate a phone's viewport, user agent, or scale factor.
+
+```csharp
+new WebEngine(new WebEngineOptions { Touchscreen = true }); // default: false
+```
+
+- Chromium only (including Chromium-based CDP providers). Setting `Touchscreen = true` with `BrowserName = BrowserName.Firefox` or `BrowserName.Webkit` fails when the engine is built with `UNSUPPORTED_CAPABILITY`.
+- `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, `Screen.TapAtAsync()`, `Screen.DoubleTapAtAsync()`, `Screen.SwipeAsync()`, file-chooser button taps in `SetInputFilesAsync()`, and agent or MCP taps, long presses, drags, and scrolls send touch input.
+- `ClickAsync()`, `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and `WebContext.Mouse` stay mouse input, so one test can mix both.
+- A menu shown only under `@media (hover: hover)` stays hidden, even though `HoverAsync()` still moves the mouse.
+- Touch events include any modifier keys held with `WebContext.Keyboard.DownAsync()`. Passing `Modifiers` on a tap temporarily replaces any other held modifiers for that tap and restores them afterward, matching a click with modifiers.
+- Touch actions on an element, including `TapAsync()`, `DoubleTapAsync()`, `LongPressAsync()`, `CheckAsync()`, `UncheckAsync()`, `DragToAsync()`, and `SwipeAsync()`, wait for the element and any containing frame to stop moving on screen, and fail if another element covers the target or its frame. `TapAsync(new TapOptions { Position })` still waits for its element to appear and scrolls it into view, but `Position`, `Screen.TapAtAsync()`, and `Screen.DoubleTapAtAsync()` don't wait for movement to stop or check for covering elements.
+- Touch taps and a click with `TapOptions.Position` both wait for a navigation they start.
+- For a touch `SwipeAsync()`, each drag covers at most `0.65` of the element (or of the scroll container under the screen's center, or the viewport if none is there), so larger `SwipeOptions.Distance` values split into equal drags. An element taller than the viewport takes more drags, as each drag stops at the viewport's edge. Each drag takes `SwipeOptions.Duration`, content can coast past `Distance`, and a shorter `Duration` scrolls further. If the remaining timeout can't fit every drag, the swipe fails before touching the screen. If a drag removes, moves, or covers the swiped element, or the page leaves no clear point to start the next drag, the swipe ends there without the remaining drags.
+- A touch `DragToAsync()` sends touch events and doesn't trigger HTML drag-and-drop on `draggable="true"` elements.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | `Touchscreen = true` on a persistent context such as `Connect.ReconnectEndpoint` or a provider with `Scope = BrowserProviderScope.Attempt`. |
+| `UNSUPPORTED_CAPABILITY` | `Touchscreen = true` with `BrowserName.Firefox` or `BrowserName.Webkit`, when the engine is built. |
+| `ACTION_FAILED` | A touch swipe is too short to pan, lacks visible room, or, for a swipe on an element, starts under another element. A swipe between two points checks distance only. |
+| `ACTION_FAILED` | A touch `DragToAsync()` whose target is off screen or covered once the source is in view, since `DragToAsync()` doesn't scroll to the target. |
+| `ACTION_FAILED` | A tap, long press, drag, or swipe cut short by the action's `Timeout`. The active touch is cancelled before the action fails. |
+
 #### Recovering a CDP transport
 
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.
@@ -33,7 +59,7 @@ Either resolver can return a `CdpTarget` (`new CdpTarget { Endpoint = ..., Heade
 
 A recovery after the attempt used [`WebContext.Clock`](#clock) fails the attempt with `ENGINE_FAILURE`: the open pages keep their clock, but the reconnected browser cannot restore it.
 
-Persistent recovery does not support `Headers`, `BasicAuth`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so `context.CreateAsync()` while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
+Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). With `ReconnectEndpoint` the engine drives one persistent browser per worker, so `context.CreateAsync()` while a handle is open fails with `UNSUPPORTED_CAPABILITY`; a provider with `Scope = BrowserProviderScope.Attempt` leases a fresh browser for each context instead. `App.RestartAsync` remains available. `ColorScheme` and `ReducedMotion` work in this mode: the engine sets them on each page it opens, and `Touchscreen = false` is accepted. Omit `ReconnectEndpoint` to keep a new, isolated context per attempt.
 
 ### The web context
 
@@ -179,7 +205,7 @@ An error thrown from `AcquireAsync` is reported with one of these codes, whether
 
 `BrowserProviderScope.Worker`, the default, leases one browser per worker slot when the run starts, all slots at once, and each worker attaches to its own for every attempt it runs. A runner calls `WebEngine.PrepareAsync` once per target before any worker starts, `Init` in each worker, and `FinishAsync` after the last worker ended. Every lease granted is held, so a slot that fails to lease ends the run before any test and the leases that succeeded are released first, within 30 seconds; the error names each lease that could not be released. `FinishAsync` stops waiting for the releases once its cleanup budget ends, and the error names each lease still pending; it then skips the sweep, which is only a backstop. When a worker's browser drops, the worker leases a replacement itself at its next attempt and releases it when the worker is disposed (`DisposeAsync`); the dead lease stays with the runner, which releases it in `FinishAsync`. A worker that dies cannot release what it acquired. Implement `SweepAsync` to have `FinishAsync` release those too: it runs once per target after the leases the runner holds were released, finds every lease tagged with the run id and the target at the service, releases it, and returns the ids, which are logged. A sweep that fails is logged and fails nothing.
 
-`BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), and no `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.
+`BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), and no `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.
 
 `Downloads` and `RecordAsync` are the two hooks for a service that holds the browser's files and screen. `Downloads` names a directory `Dir` on the browser's machine (an absolute POSIX or Windows path) and a `ReadAsync(lease, file, context, ct)` (the context carries `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`) that returns the bytes of a finished file under it, so a download on a browser the runner cannot reach can be read back. `RecordAsync` starts the service's own recording of the leased browser and returns a `ProviderRecording`: its `StartedAt`, and `StopAsync`, which either writes a file into the directory it is given and returns `new ProviderRecordingResult { File = "replay.mp4" }`, or returns `{ Url, MediaType }` for a recording the service keeps. `ProviderRecording`, `ProviderRecordContext`, `ProviderRecordingResult`, `ProviderRecordingStopContext`, and `ProviderRecordings` are the web engine's own types, in `E2E.Engine` of the `E2E` package, not part of the engine seam. `ProviderRecordings.StopProviderRecordingAsync` ends a recording and checks it into a `VideoFile` (`video/<file>`) or a `VideoLink`, refusing a file that was not written, a non-`http(s)` URL, and a link without a media type. A provider that cannot record a browser returns null, and the engine records the screencast of the page instead. An attempt that records video calls `RecordAsync` once its page is open and stops the recording when the attempt ends. `WebContext.WaitForDownloadAsync` calls `Downloads`: the browser saves each download under `Dir`, and the engine reads the finished file back through `ReadAsync` into a file of the test's own. Without `Downloads`, a download on a browser on another machine fails with `ENGINE_FAILURE`, naming the provider.
 
@@ -324,12 +350,34 @@ None of these calls was checked against a live account.
 
 The agent doesn't see inert content, so it never aims at a control that takes no input:
 
-- An element with the `inert` attribute, and everything under it.
+- An element with the `inert` attribute, and everything under it, except a modal `<dialog>` open inside it, which the browser keeps interactive.
 - Everything outside a modal `<dialog>`, opened with `showModal()` or a `show-modal` command. With several open, only the one shown last stays. When e2e can't tell which one that is, it leaves out nothing.
 
 Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Playwright.
 
 ## WebEngine options
+
+| Option | Type | Default |
+| --- | --- | --- |
+| [`BrowserName`](#webengine-options) | `BrowserName` | `Chromium` |
+| [`Browser`](#hosted-browsers) | `IBrowserProvider?` | none |
+| [`Viewport`](#webengine-options) | `WebViewport?` | 1280 by 720 |
+| [`DeviceScaleFactor`](#webengine-options) | `double?` | `1` |
+| [`Touchscreen`](#touchscreen) | `bool?` | `false` |
+| [`Headless`](#webengine-options) | `bool?` | on unless `E2E_HEADLESS=0` |
+| [`ChromiumSandbox`](#webengine-options) | `bool?` | on, off on Linux |
+| [`Screencast`](#webengine-options) | `WebScreencastOptions?` | the viewport's size |
+| [`Connect`](#recovering-a-cdp-transport) | `WebConnectOptions?` | launches locally |
+| [`Headers`](#webengine-options) | `IReadOnlyDictionary<string, string>?` | none |
+| [`CredentialOrigins`](#webengine-options) | `IReadOnlyList<string>?` | none |
+| [`TestIdAttribute`](#webengine-options) | `string` | `data-testid` |
+| [`UserAgent`](#webengine-options) | `string?` | the browser's own |
+| [`Locale`](#webengine-options) | `string?` | the browser's own |
+| [`TimezoneId`](#webengine-options) | `string?` | the machine's |
+| [`ColorScheme`](#webengine-options) | `WebColorScheme?` | the browser's own |
+| [`ReducedMotion`](#webengine-options) | `WebReducedMotion?` | the browser's own |
+| [`InitScripts`](#webengine-options) | `IReadOnlyList<WebInitScript>?` | none |
+| [`WebMcp`](#webmcp) | `bool` | `false` |
 
 - `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
   Two browsers on one app are two targets, each with its own `WebEngine`.
@@ -344,13 +392,18 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   model reads and an observation's pixels stay in CSS pixels. The factor
   outlives a state reset and a session restore. A value that is not a number
   above 0, or one beside `Viewport = null`, is `INVALID_CONFIG`.
+- `Touchscreen` (default `false`) emulates a touchscreen on Chromium: touch
+  actions and agent touches use touch input while `ClickAsync()`,
+  `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and
+  `WebContext.Mouse` stay mouse input. See [Touchscreen](#touchscreen).
 - `Headers` go only to requests that start at the app's origin or one in
   `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
   a `401` from the same origins. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`.
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
-  take `Headers`, `BasicAuth`, `UserAgent`, `Locale`, `TimezoneId`, or
-  `DeviceScaleFactor` (`INVALID_CONFIG`), or `Context.Storage.ClearAsync`. `Context.CreateAsync` is
+  take `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`,
+  `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or
+  `Context.Storage.ClearAsync`. `Context.CreateAsync` is
   `UNSUPPORTED_CAPABILITY` with `ReconnectEndpoint`. After a reconnect, observe
   again before acting on an observed node: a stale ref is a retryable
   `NODE_STALE`.

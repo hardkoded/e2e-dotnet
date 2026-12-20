@@ -16,13 +16,12 @@ public sealed class RefusalsTests : BenchmarkTest
         Func<Task>[] attempts =
         [
             () => row.SelectOptionAsync("Small"),
-            () => row.ScrollIntoViewAsync(),
             () => row.SecondaryTapAsync(),
             () => row.SetInputFilesAsync("assets/icon.png"),
         ];
         foreach (var attempt in attempts)
         {
-            var refused = await Assert.ThrowsAsync<TestException>(async () => await attempt());
+            var refused = await Assert.ThrowsAsync<ConfigurationException>(async () => await attempt());
             Assert.That(refused?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
             Assert.That(refused?.Message, Does.Contain("is not available on this target"));
         }
@@ -33,13 +32,13 @@ public sealed class RefusalsTests : BenchmarkTest
     {
         var row = Screen.GetByTestId("Login Form");
         await Expect.That(row).ToBeVisibleAsync();
-        var modifier = await Assert.ThrowsAsync<TestException>(async () => await row.PressAsync("Control+a"));
+        var modifier = await Assert.ThrowsAsync<ConfigurationException>(async () => await row.PressAsync("Control+a"));
         Assert.That(modifier?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
         Assert.That(modifier?.Message, Does.Contain("cannot hold Control"));
-        var named = await Assert.ThrowsAsync<TestException>(async () => await row.PressAsync("Escape"));
+        var named = await Assert.ThrowsAsync<ConfigurationException>(async () => await row.PressAsync("Escape"));
         Assert.That(named?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
         Assert.That(named?.Message, Does.Contain("cannot press Escape"));
-        var tab = await Assert.ThrowsAsync<TestException>(async () => await row.PressAsync("Tab"));
+        var tab = await Assert.ThrowsAsync<ConfigurationException>(async () => await row.PressAsync("Tab"));
         Assert.That(tab?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
         Assert.That(tab?.Message, Does.Contain("cannot press Tab"));
     }
