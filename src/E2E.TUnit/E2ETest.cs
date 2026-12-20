@@ -179,7 +179,14 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             {
                 AdoptSession(open);
                 HandOverAttempt();
-                open.StartSerialMember(CacheTitle(context), details.MethodName);
+                var memberMethod = TestMethodOf(details);
+                open.StartSerialMember(
+                    CacheTitle(context),
+                    details.MethodName,
+                    FailsOnAppError(memberMethod),
+                    FailOnAppErrorOption(memberMethod) == true
+                );
+                RequireAppErrorsForMember(memberMethod, CacheTitle(context));
                 context.AddAsyncLocalValues();
                 return;
             }
@@ -216,6 +223,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         try
         {
             await started.ConfigureAwait(false);
+            await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
@@ -322,6 +330,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             Group = IsSerial ? Serial.GroupOf(GetType(), () => 0) : null,
             Title = CacheTitle(context),
             Method = context.Metadata.TestDetails.MethodName,
+            TestMethod = TestMethodOf(context.Metadata.TestDetails),
         };
         pending.Outcome = LooksBeforeTeardownExecutor.OutcomeOf(context);
         pending.Soft = pending.Outcome?.Soft ?? session.CloseSoftFailures();
@@ -336,21 +345,6 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
 #pragma warning restore CA1031
         {
             pending.Late = ex;
-        }
-
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (pending.Late is null && pending.Outcome is { Failure: null, Skipped: null } && pending.Soft is null)
-        {
-            try
-            {
-                await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Reported below, after the session is released.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                pending.Late = ex;
-            }
         }
 
         if (pending.Soft is not null)
@@ -385,23 +379,54 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     public async ValueTask OnTestEnd(TUnitContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        await FinishPendingAsync(context.Execution.Result).ConfigureAwait(false);
+        var completed = await FinishPendingAsync(context.Execution.Result, context).ConfigureAwait(false);
+        // An uncaught app error (or a setup session that could not be saved) the test passed with fails it here, where TUnit's result is set.
+        if (
+            completed is TestException { Code: "APP_ERROR" } appError
+            && context.Execution.Result?.State is null or TestState.Passed
+        )
+        {
+            context.Execution.OverrideResult(TestState.Failed, $"{appError.Code}: {appError.Message}");
+        }
+        else if (
+            completed is not null and not SkipException
+            && context.Execution.Result?.State is null or TestState.Passed
+        )
+        {
+            context.Execution.OverrideResult(
+                TestState.Failed,
+                completed is E2EException error ? $"{error.Code}: {error.Message}" : completed.Message
+            );
+        }
     }
 
-    private async Task FinishPendingAsync(TestResult? result)
+    private async Task<Exception?> FinishPendingAsync(TestResult? result, TUnitContext context)
     {
         var pending = Interlocked.Exchange(ref _pending, null);
         if (pending is null)
         {
-            return;
+            return null;
         }
 
         if (pending.Group is { } group)
         {
             // A member of a serial group settles its own attempt and leaves the session open for the next member; the first failure of the group
             // is the verdict, and the class hook ends the group.
-            CompletedWith = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
+            var memberError = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
                 ?? pending.Late;
+            if (memberError is null)
+            {
+                if (
+                    await AppErrorsAfterTeardownAsync(pending.Session, pending.TestMethod).ConfigureAwait(false) is
+                    { } appErrors
+                )
+                {
+                    pending.Session.FailurePhase = pending.Session.AppErrorAtBody ? "body" : "afterEach";
+                    memberError = appErrors;
+                }
+            }
+
+            CompletedWith = memberError;
             pending.Session.FinishSerialMember(
                 pending.Title,
                 pending.Method,
@@ -418,18 +443,64 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                 }
             }
 
-            return;
+            return CompletedWith;
         }
 
         try
         {
-            CompletedWith = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
+            var finalError = ErrorForCache(pending.Outcome, pending.Soft, result, pending.Session.RuntimeSkip)
                 ?? pending.Late;
+            if (finalError is null)
+            {
+                if (
+                    await AppErrorsAfterTeardownAsync(pending.Session, pending.TestMethod).ConfigureAwait(false) is
+                    { } appErrors
+                )
+                {
+                    pending.Session.FailurePhase = pending.Session.AppErrorAtBody ? "body" : "afterEach";
+                    finalError = appErrors;
+                }
+            }
+
+            // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it.
+            if (finalError is null && pending.Outcome is { Failure: null, Skipped: null } && pending.Soft is null)
+            {
+                try
+                {
+                    await pending.Session.FinishSetupAsync(true, pending.CancellationToken).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Reported below, after the session is released.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    finalError = ex;
+                }
+            }
+
+            CompletedWith = finalError;
             pending.Session.Complete(CompletedWith, pending.CancellationToken);
+            return CompletedWith;
         }
         finally
         {
             await pending.Session.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Snapshots what the app threw while the test body ran, before a derived <c>[After(Test)]</c> hook moves it: the evidence of the failure is
+    /// captured now, and the failure stays pending until the teardown is over (upstream's body check before <c>enter('afterEach')</c>).
+    /// </summary>
+    internal async Task NoteAppErrorsAfterBodyAsync(MethodBase? method)
+    {
+        try
+        {
+            await AppErrorsAfterBodyAsync(method).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // Capturing the screen is a courtesy; the final check still reports the app error.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
         }
     }
 
@@ -455,10 +526,12 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         public string Title { get; init; } = "";
 
         public string? Method { get; init; }
+
+        public MethodBase? TestMethod { get; init; }
     }
 
     // TUnit hands out its own method metadata, so the reflection method is found by name and parameter types.
-    private static System.Reflection.MethodBase? TestMethodOf(TestDetails details)
+    internal static MethodBase? TestMethodOf(TestDetails details)
     {
         var types = details.MethodMetadata.Parameters.Select(parameter => parameter.Type).ToArray();
         for (var type = details.ClassType; type is not null; type = type.BaseType)

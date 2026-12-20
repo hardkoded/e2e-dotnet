@@ -209,6 +209,24 @@ The `credentials` entries by name, each with its password as the secret `<name>.
 
 **Value:** [IReadOnlyDictionary&lt;string, ResolvedCredential&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_E2EConfig_FailOnAppError_"></a>
+<a id="E2E_E2EConfig_FailOnAppError"></a>
+
+### FailOnAppError
+
+
+```csharp
+public bool FailOnAppError { get; }
+```
+
+
+Upstream `failOnAppError`: fails a test with `APP_ERROR` when the app threw an error nothing caught during it and the test passed
+otherwise; false by default. A target's `failOnAppError` wins over it, and a test's or a group's own over both. It stays out of
+`ComputeConfigDigest`; the `--since-last-run` record mixes in which targets have it on, so turning it on or
+off runs the tests again.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EConfig_FailOnSkippedFailure_"></a>
 <a id="E2E_E2EConfig_FailOnSkippedFailure"></a>
 

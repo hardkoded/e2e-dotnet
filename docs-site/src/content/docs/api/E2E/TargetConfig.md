@@ -75,6 +75,22 @@ target, whose engine its platform chooses. `WithTarget` sets it. The runner,
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
+<a id="E2E_TargetConfig_FailOnAppError_"></a>
+<a id="E2E_TargetConfig_FailOnAppError"></a>
+
+### FailOnAppError
+
+
+```csharp
+public bool FailOnAppError { get; init; }
+```
+
+
+Whether a test on this target fails when the app threw an error nothing caught (upstream's `failOnAppError` resolved): the target's
+own, else the config's, else false. A test's or group's own wins over it.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_TargetConfig_Name_"></a>
 <a id="E2E_TargetConfig_Name"></a>
 

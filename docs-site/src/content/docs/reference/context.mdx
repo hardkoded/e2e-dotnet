@@ -76,13 +76,14 @@ public async Task Two_users()
 - A check that passes on the context confirms what every context of the test did before it, as one of the test's own checks does.
 - The context's agent is the test's, with its own replay cache: a step `Agent.ActAsync` runs on the context is recorded and replayed under the context's key (its name, and `<name>~2` for the second context of the name), apart from the test's own steps and from another context given the same instruction. Each recording counts its own repeats. It is written when a check on any context of the test confirmed it, by the order the steps began in the test's record, and left unconfirmed when nothing did. `--no-cache` and `cache.strict` apply to it as to the test's own steps.
 - It closes with the test, or earlier with [`CloseAsync`](#closeasync). A test that never awaits `CreateAsync` fails with `STEP_NOT_AWAITED`, and the opening is cancelled. An opening that rejects while the test still runs, and that nobody awaited, fails the test with the opening's own error instead; a caller that awaits `CreateAsync` and catches that error passes, as upstream's retry does.
+- When the test has [`failOnAppError`](/reference/config/#failing-on-app-errors) on and the target's engine reports no uncaught errors, `CreateAsync` refuses the context with `UNSUPPORTED_CAPABILITY` once the handle opens, naming the context, the target, and the engine. Turn `failOnAppError` off for the test, or create the context on a target whose engine reports errors.
 
 | Throws | When |
 | --- | --- |
 | `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that an open context has, no options, a `Session` that is not a name, or both `Storage` and `Session`. |
 | `CANCELLED` | `Signal` is already cancelled when the context is created. |
 | `INVALID_CONFIG` | `Session` names a session the test lists in neither `[E2ESession]` nor `[E2ESessions]`. |
-| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. |
+| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. Also when `failOnAppError` is on for the test and the target's engine reports no errors. |
 
 ### CloseAsync
 
@@ -212,8 +213,8 @@ Assert.That(warnings, Is.Empty);
 - Entries arrive asynchronously. Wait for the expected UI change, or poll, before `SnapshotAsync()`.
 - Each attempt, retry, serial group member, and [`CreateAsync`](#createasync) context starts with an empty stream.
 - When an attempt that keeps its [trace](/features/debugging/#traces) ends, e2e writes what `Logs` and `Errors` kept to [a file per context](/reference/config/#app-log-files).
-- An uncaught error does not fail a test on its own. Assert that `App.Errors.SnapshotAsync()` is empty to fail on one.
-- An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web and Electron engines declare both; see [Console logs and errors](/reference/web/#console-logs-and-errors) and, on Electron, [Console logs and errors](/reference/electron/#console-logs-and-errors).
+- An uncaught error does not fail a test on its own unless [`failOnAppError`](/reference/config/#failing-on-app-errors) is on. With it on, a test that passed otherwise fails with `APP_ERROR` quoting the first three errors, redacted; to fail one test on them pass `[FailOnAppError]`, or to fail only on some, filter `await App.Errors.SnapshotAsync()` and assert on what remains.
+- An engine that does not declare `EngineCapabilities.Logs` or `Errors` fails `App.Logs` and `App.Errors` with `UNSUPPORTED_CAPABILITY`. The web and Electron engines declare both; see [Console logs and errors](/reference/web/#console-logs-and-errors) and, on Electron, [Console logs and errors](/reference/electron/#console-logs-and-errors). A test with `failOnAppError` on for such a target fails with `UNSUPPORTED_CAPABILITY` as its session opens.
 
 ## Not in the port yet
 

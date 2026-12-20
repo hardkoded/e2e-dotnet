@@ -59,6 +59,9 @@ internal sealed record ResolvedTarget(
     /// Null for a target that holds no v2 engine.
     /// </summary>
     public IEngineDefinition? EngineDefinition { get; init; }
+
+    /// <summary>Whether a test on this target fails when the app threw an error nothing caught (upstream's <c>failOnAppError</c>).</summary>
+    public bool FailOnAppError { get; init; }
 }
 
 /// <summary>
@@ -116,6 +119,7 @@ internal sealed record ResolvedConfig
         // How two images compare never changes what a step records.
         "expect",
         "failOnSkippedFailure",
+        "failOnAppError",
         "ignoreSnapshots",
         "maxDuration",
         "filters",
@@ -566,6 +570,7 @@ internal sealed record ResolvedConfig
             {
                 AppIdentity = appIdentity,
                 EngineDefinition = engine,
+                FailOnAppError = target.FailOnAppError,
             };
         }
 
@@ -587,10 +592,14 @@ internal sealed record ResolvedConfig
             )
             {
                 AppIdentity = appIdentity,
+                FailOnAppError = target.FailOnAppError,
             };
         }
 
-        return new ResolvedTarget(target.Name, target.Platform, target.App, null);
+        return new ResolvedTarget(target.Name, target.Platform, target.App, null)
+        {
+            FailOnAppError = target.FailOnAppError,
+        };
     }
 
     /// <summary>The capability set of an engine definition: a v2 definition declares no capabilities; they are known from the handles its engine opens.</summary>

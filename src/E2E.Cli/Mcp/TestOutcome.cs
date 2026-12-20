@@ -150,6 +150,7 @@ internal static class TestOutcome
         {
             RunPhase.BeforeAll => " in beforeAll",
             RunPhase.BeforeEach => " in beforeEach",
+            RunPhase.AfterEach => " in afterEach",
             _ => string.Empty,
         };
 

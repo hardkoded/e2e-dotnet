@@ -147,6 +147,31 @@ public sealed class TestOutcomeTests
     }
 
     [Fact]
+    public void Tells_a_teardown_app_error_under_a_mark_as_failed_not_as_expected()
+    {
+        var failure = new TestException("APP_ERROR", "the app threw an error nothing caught");
+
+        var lines = TestOutcome
+            .Describe(
+                "A.B.C",
+                failure,
+                TimeSpan.FromMilliseconds(40),
+                [],
+                null,
+                text => text,
+                Root,
+                RunPhase.AfterEach,
+                null,
+                "planted bug"
+            )
+            .Split('\n');
+
+        Assert.Equal("Test \"A.B.C\" failed after 40ms; 0 steps ran.", lines[0]);
+        Assert.Equal("Expected to fail: planted bug", lines[1]);
+        Assert.Equal("APP_ERROR in afterEach: the app threw an error nothing caught", lines[2]);
+    }
+
+    [Fact]
     public void Tells_a_test_that_passed_though_marked_as_expected_to_fail()
     {
         var failure = new TestException(

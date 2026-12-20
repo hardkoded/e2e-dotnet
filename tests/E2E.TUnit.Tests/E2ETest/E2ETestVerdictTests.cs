@@ -96,6 +96,26 @@ public sealed class SoftEvidenceFixture : SessionFixtureBase
     public void RecordLooks() => Console.WriteLine("looks before teardown: " + Engine.Observed);
 }
 
+/// <summary>.NET-only: a body that passed while the app threw an uncaught error is failed by <see cref="E2E.FailOnAppErrorAttribute"/>.</summary>
+public sealed class AppErrorFixture : BrowserTest
+{
+    [Test, Explicit, FailOnAppError]
+    public async Task Throws()
+    {
+        await Screen.NavigateAsync(
+            "/content?html="
+                + Convert
+                    .ToBase64String(
+                        System.Text.Encoding.UTF8.GetBytes("<script>throw new Error('failed /boom');</script>")
+                    )
+                    .TrimEnd('=')
+                    .Replace('+', '-')
+                    .Replace('/', '_')
+        );
+        await Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+    }
+}
+
 /// <summary>
 /// .NET-only: the verdict the TUnit adapter gives the replay cache when the failure is not the test body's. A nested run starts each fixture,
 /// because the verdict of one test cannot be read from inside it. The fixtures are explicit, so only these tests run them.
@@ -116,6 +136,16 @@ public sealed class E2ETestVerdictTests
         var (results, _) = await NestedSessionRun.RunAsync(typeof(CancelledSettleFixture));
         var result = results[nameof(CancelledSettleFixture.Passes_while_the_run_is_cancelled)];
         await Assert.That(result.Result).IsEqualTo("Passed").Because(result.Message);
+    }
+
+    [Test]
+    public async Task A_body_that_passed_while_the_app_threw_is_failed_with_APP_ERROR()
+    {
+        var (results, _) = await NestedSessionRun.RunAsync(typeof(AppErrorFixture));
+        var result = results[nameof(AppErrorFixture.Throws)];
+        await Assert.That(result.Result).IsEqualTo("Failed");
+        await Assert.That(result.Message).Contains("APP_ERROR");
+        await Assert.That(result.Message).Contains("failed /boom");
     }
 
     [Test]
