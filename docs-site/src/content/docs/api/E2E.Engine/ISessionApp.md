@@ -23,6 +23,23 @@ Upstream's `SessionApp`: the app's session hooks, each failing with `UNSUPPORTED
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Surface.cs)
 
+## Properties
+
+<a id="E2E_Engine_ISessionApp_HasOpen_"></a>
+<a id="E2E_Engine_ISessionApp_HasOpen"></a>
+
+### HasOpen
+
+
+```csharp
+bool HasOpen { get; }
+```
+
+
+Whether the handle can launch or foreground an app through `OpenAppAsync` (upstream's `session.app.hasOpen`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 ## Methods
 
 <a id="E2E_Engine_ISessionApp_BackAsync_"></a>
@@ -100,7 +117,7 @@ Task OpenAppAsync(OperationContext operation, object? options = null)
 ```
 
 
-Opens the pinned app for `App.OpenAsync(options)`: `options` is the test's options object, or null.
+Launches or foregrounds the app for `App.OpenAsync(options)`: `options` is the test's options object, or null.
 
 **Parameters**
 

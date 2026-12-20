@@ -34,13 +34,24 @@ internal static partial class SessionNames
     )]
     private static partial Regex OwnedTail();
 
-    /// <summary><c>-h&lt;host&gt;-p&lt;pid&gt;-boot-&lt;id&gt;</c>: the session <c>identify</c> boots a device under to learn its id.</summary>
+    /// <summary>
+    /// <c>-h&lt;host&gt;-p&lt;pid&gt;-boot-&lt;id&gt;</c>: the session <c>identify</c> boots a device under to learn its id; <c>-ctx-&lt;id&gt;</c> in place of
+    /// <c>-boot-&lt;id&gt;</c>: a context opened beside a session e2e did not name. Upstream's <c>SCRATCH_TAIL</c>.
+    /// </summary>
     [GeneratedRegex(
-        @"^-h([0-9a-f]{6})-p([1-9][0-9]*)-boot-[0-9a-f]{8}\z",
+        @"^-h([0-9a-f]{6})-p([1-9][0-9]*)-(?:boot|ctx)-[0-9a-f]{8}\z",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
-    private static partial Regex BootTail();
+    private static partial Regex ScratchTail();
+
+    /// <summary>Any session named in the shape an e2e run uses, under any non-empty prefix. Upstream's <c>ANY_OWNED</c>.</summary>
+    [GeneratedRegex(
+        @"^.+-h[0-9a-f]{6}-p[1-9][0-9]*(?:-[A-Za-z0-9._]+-t[0-9a-f]{8}-[0-9]+(?:-ctx-[0-9a-f]{8})?|-(?:boot|ctx)-[0-9a-f]{8})\z",
+        RegexOptions.Singleline,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex AnyOwned();
 
     [GeneratedRegex(@"[^A-Za-z0-9._]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex RunIdCharacters();
@@ -64,6 +75,13 @@ internal static partial class SessionNames
             ? new OwnedSessionName(match.Groups[1].Value, pid, match.Groups[3].Value)
             : null;
     }
+
+    /// <summary>Whether <paramref name="session"/> is named the way an e2e run names its own sessions, under any prefix. Upstream's <c>isOwnedShape</c>.</summary>
+    internal static bool IsOwnedShape(string session) => AnyOwned().IsMatch(session);
+
+    /// <summary>Whether a session holding a device is one a user opened, which a run could attach to: neither e2e's own nor a short-lived command's claim. Upstream's <c>isUserSession</c>.</summary>
+    internal static bool IsUserSession(string session) =>
+        !IsOwnedShape(session) && !session.StartsWith("transient:", StringComparison.Ordinal);
 
     /// <summary>Whether a client without a connection of its own reaches this machine's daemon: agent-device takes a remote one from <c>AGENT_DEVICE_DAEMON_BASE_URL</c>.</summary>
     internal static bool AmbientDaemonIsLocal() =>
@@ -111,7 +129,7 @@ internal static partial class SessionNames
             return null;
         }
 
-        var boot = BootTail().Match(session[prefix.Length..]);
+        var boot = ScratchTail().Match(session[prefix.Length..]);
         return
             boot.Success
             && int.TryParse(boot.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid)

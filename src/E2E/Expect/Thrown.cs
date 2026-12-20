@@ -75,9 +75,8 @@ internal static class Thrown
             case AsymmetricMatcher matcher:
                 return " a value matching " + ValueFormat.Of(matcher);
             case Exception error:
-                var cause = error.InnerException is null
-                    ? ""
-                    : " and the cause " + ValueFormat.Of(error.InnerException);
+                var reason = ErrorSerializer.ReportedCause(error);
+                var cause = reason is null ? "" : " and the cause " + ValueFormat.Of(reason);
                 return " an error with the message " + ValueFormat.Of(error.Message) + cause;
         }
 

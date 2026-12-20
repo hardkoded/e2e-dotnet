@@ -200,7 +200,7 @@ Func<IEngineSession, object?, OperationContext, Task>? OpenApp { get; }
 ```
 
 
-Launches or foregrounds the pinned app for `App.OpenAsync(options)` ([OpenApp](/api/E2E.Engine/EngineSessionSpec/#E2E_Engine_EngineSessionSpec_OpenApp)), given the started session as
+Launches or foregrounds the app for `App.OpenAsync(options)` ([OpenApp](/api/E2E.Engine/EngineSessionSpec/#E2E_Engine_EngineSessionSpec_OpenApp)), given the started session as
 the in-tree adapter knows it only then. .NET-only and transitional, removed with [IEngine](./) (#2341). The default adds none.
 
 **Value:** [Func&lt;IEngineSession, object, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)

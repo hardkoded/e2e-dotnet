@@ -95,8 +95,13 @@ internal interface ILocalSource
 /// <c>launch()</c>'s, or a sibling handle's. <c>prepare</c> moves that slot to the next free device, or drops it when none is free
 /// and other slots remain. Upstream's <c>TakenDevice</c> (<c>pool.ts</c>).
 /// </summary>
-internal sealed class TakenDevice(string deviceId, string holder, Exception refusal, bool passing)
-    : Exception($"device {deviceId} is held by {holder}", refusal)
+internal sealed class TakenDevice(
+    string deviceId,
+    string holder,
+    Exception refusal,
+    bool passing,
+    string? holderSession = null
+) : Exception($"device {deviceId} is held by {holder}", refusal)
 {
     public string DeviceId { get; } = deviceId;
 
@@ -106,6 +111,9 @@ internal sealed class TakenDevice(string deviceId, string holder, Exception refu
 
     /// <summary>Refused at the runner start or the open by a short-lived command: the slot may keep its device when none is free.</summary>
     public bool Passing { get; } = passing;
+
+    /// <summary>The agent-device session that holds the device, when another session does.</summary>
+    public string? HolderSession { get; } = holderSession;
 
     /// <summary>Set when a slot that keeps its device when none other is free (<see cref="Passing"/>) holds its warmed session meanwhile.</summary>
     public bool Kept { get; set; }
@@ -202,6 +210,9 @@ public sealed partial class DevicePool
     /// </summary>
     public bool SelectsDevice => _leases is null;
 
+    /// <summary>Whether the target's devices are on this machine's own daemon, as opposed to a provider's leases. Upstream's <c>drivesLocalDevices</c>.</summary>
+    public bool DrivesLocalDevices => _leases is null;
+
     /// <summary>The provider that leased the target's devices, whose service may record them. Null for a device the pool did not lease.</summary>
     internal IDeviceProvider? Recorder => _leases?.Recorder;
 
@@ -225,16 +236,20 @@ public sealed partial class DevicePool
     /// <summary>
     /// The session a context opened beside worker session <paramref name="session"/> drives: the worker's name with a <c>-ctx-&lt;id&gt;</c>
     /// suffix, owned by this process, so a worker that dies while the run's process lives (<c>--watch</c>, <c>e2e mcp</c>) leaves a session
-    /// the next run reclaims. Upstream's <c>contextSessionFor</c>.
+    /// the next run reclaims. Beside a session e2e did not name (an attached one), it is <c>&lt;prefix&gt;-h&lt;host&gt;-p&lt;pid&gt;-ctx-&lt;id&gt;</c>: still
+    /// this process's, never the user's. Upstream's <c>contextSessionFor</c>.
     /// </summary>
     internal string ContextSessionFor(string session)
     {
         var owned = SessionNames.OwnedSession(session, Prefix);
         var context = $"-ctx-{Guid.NewGuid().ToString("N")[..8]}";
-        return owned is null ? $"{session}{context}" : $"{Prefix}-{SessionNames.Owner}{owned.Tail}{context}";
+        return $"{Prefix}-{SessionNames.Owner}{owned?.Tail ?? ""}{context}";
     }
 
-    private string Prefix => _options.Session ?? "e2e";
+    /// <summary>How the held-device errors point at attaching, for a device a session the user opened holds. Upstream's <c>ATTACH_HINT</c>.</summary>
+    internal const string AttachHint = "run inside a holding session with `AGENT_DEVICE_SESSION=<name>`";
+
+    private string Prefix => string.IsNullOrWhiteSpace(_options.Session) ? "e2e" : _options.Session.Trim();
 
     /// <summary>
     /// What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else what
@@ -744,9 +759,13 @@ public sealed partial class DevicePool
                 }
                 else
                 {
+                    var ways =
+                        cause.HolderSession is { } holderSession && SessionNames.IsUserSession(holderSession)
+                            ? $"boot another one, name a free device, or {AttachHint}"
+                            : "boot another one, or name a free device";
                     throw new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        $"{cause.Refusal.Message.TrimEnd('.')}; no other {_options.Platform.WireName()} device in the pool is free for worker slot {slot}: boot another one, or name a free device",
+                        $"{cause.Refusal.Message.TrimEnd('.')}; no other {_options.Platform.WireName()} device in the pool is free for worker slot {slot}: {ways}",
                         retryable: false,
                         cause.Refusal
                     );
@@ -1235,9 +1254,20 @@ internal sealed class BootedDevices(
         );
         if (free.Count == 0 && held.Count > 0)
         {
+            var ways = new List<string>
+            {
+                "boot another one",
+                "close a holding session",
+                "name the device in the target's `device` option",
+            };
+            if (held.Any(device => SessionNames.IsUserSession(device.ClaimedBy!)))
+            {
+                ways.Add(DevicePool.AttachHint);
+            }
+
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
-                $"every booted {platform.WireName()} device is held by another agent-device session ({heldBy}); boot another one, close a holding session, or name the device in the target's `device` option",
+                $"every booted {platform.WireName()} device is held by another agent-device session ({heldBy}); {string.Join(", ", ways.Take(ways.Count - 1))}, or {ways[^1]}",
                 retryable: false
             );
         }

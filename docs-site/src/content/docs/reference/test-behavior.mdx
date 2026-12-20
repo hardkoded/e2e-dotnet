@@ -121,7 +121,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 
 ## URL patterns, screenshots, and recordings
 
-- URL patterns (`WebContext.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
+- URL patterns (`WebScreenMembers.WaitForURLAsync`, `WebContext.WaitForURLAsync`, `RouteAsync`, `UnrouteAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`) use
   Playwright's URL glob grammar: `*` within one path segment, `**` across `/`, `{a,b}` for either, `\` to escape. `?` is a literal,
   so a query string reads as written, and a string with no wildcard matches that URL exactly. A relative glob resolves against
   `app.url`, and a glob matches a character the browser percent-encodes (non-ASCII text, a space, `"`, `<`, `>`, `` ` ``, `^`, `'`,
@@ -135,7 +135,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   started, across all clients in the test, so they can be recorded and
   replayed without model calls (await concurrent actions before the final
   check), and so do `locator.WaitForAsync`,
-  `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
+  `WebScreenMembers.WaitForURLAsync`, `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
   `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
   "The replay cache").
 - `Screen.ScreenshotAsync(label)` keeps a redacted evidence screenshot under the
@@ -459,7 +459,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   (see [Targets and platforms](/testing-frameworks/#targets-and-platforms)).
 - **Navigation:** `GotoAsync(url, new GotoOptions { WaitUntil, Timeout })`,
   `ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
-  `WaitForURLAsync`, `SetViewportAsync`. `EvaluateAsync<T>` returns plain JSON
+  `WaitForURLAsync`, `SetViewportAsync`, and `WebScreenMembers.WaitForURLAsync` on
+  each screen. `EvaluateAsync<T>` returns plain JSON
   only: a class instance (a `DOMRect`, an element) is `INVALID_ARGUMENT`, so
   return `rect.toJSON()` or the fields you need. It fails with `EVALUATE_FAILED`
   when the code threw.

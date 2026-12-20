@@ -458,6 +458,14 @@ public static partial class DeviceErrors
             : details.GetValueOrDefault("session") as string;
     }
 
+    /// <summary>Whether agent-device refused a command because no compatible daemon is running to attach to. Upstream's <c>isDaemonUnavailable</c>.</summary>
+    internal static bool IsDaemonUnavailable(Exception? error)
+    {
+        var cause = error?.InnerException is { } inner ? inner : error;
+        return cause is not null
+            && Details(cause).GetValueOrDefault("reason") is "daemon-not-running" or "daemon-incompatible";
+    }
+
     /// <summary>
     /// True when <see cref="DeviceHolder"/> reads a short-lived command's claim: agent-device writes <c>transient:&lt;command&gt;</c>
     /// only as a claim refusal's <c>owner.session</c>, and the claim ends with the command. A session of the same daemon or a
@@ -478,6 +486,28 @@ public static partial class DeviceErrors
                 : null,
             _ => null,
         };
+
+    /// <summary>
+    /// True when an iOS simulator refused a privacy change because the runtime does not let <c>simctl privacy</c> set that
+    /// service (notifications, on current runtimes). agent-device 0.22.6 skips such a service while setting every permission
+    /// (<c>all</c>); the pinned 0.21.36 daemon hands <c>all</c> to simctl in one call, which leaves some services unchanged, so the
+    /// port's RPC client sets them one by one and skips the same refusal.
+    /// </summary>
+    internal static bool IsIosSimulatorPrivacyRefusal(Exception? error)
+    {
+        var cause = error as AgentDeviceError ?? error?.InnerException as AgentDeviceError;
+        if (
+            cause is null
+            || cause.Code != "COMMAND_FAILED"
+            || Details(cause).GetValueOrDefault("stderr") is not string stderr
+        )
+        {
+            return false;
+        }
+
+        var text = stderr.ToLowerInvariant();
+        return PrivacyRefusal().IsMatch(text) && text.Contains("operation not permitted", StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// True for a translated failure agent-device refused as <c>APP_NOT_INSTALLED</c> (an <c>open</c>, or the <c>settings.update</c> of a
@@ -797,6 +827,13 @@ public static partial class DeviceErrors
     /// <summary>agent-device's generic hint (<c>Check command arguments and run --help</c>) is CLI advice.</summary>
     [GeneratedRegex(@"--help|command arguments", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CliAdvice();
+
+    /// <summary>The stderr lines <c>simctl privacy</c> writes when the runtime refuses a service, matching agent-device 0.22's check.</summary>
+    [GeneratedRegex(
+        @"failed to ((set|grant|revoke|reset) access|create tcc authorization record)",
+        RegexOptions.CultureInvariant
+    )]
+    private static partial Regex PrivacyRefusal();
 
     private sealed record RunnerStateText(string Headline, string FirstMove);
 }

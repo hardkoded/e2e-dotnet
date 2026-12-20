@@ -1512,6 +1512,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
         (session, context) => new PageMembers(PageMembersOrThrow(session), context, "context");
 
+    /// <summary>Upstream's web surface <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart.</summary>
+    Func<IEngineSession, object?, OperationContext, Task>? IEngine.OpenApp =>
+        (session, options, operation) =>
+            ((WebSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
+
     /// <summary>
     /// What this engine adds over an attempt: each screen's <c>screen.Keyboard</c> as a <see cref="WebKeyboard"/>, whose
     /// <c>TypeAsync</c> takes <see cref="WebTypeOptions.Delay"/> and types paced on the test's budget. Upstream's <c>extend.keyboard</c>.
@@ -2218,32 +2223,36 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
-                                await NavigatingAsync(async () =>
-                                    {
-                                        await EnsurePageAsync(first: false, cancellationToken: cancellationToken)
-                                            .ConfigureAwait(false);
+                                await NavigatingAsync(
+                                        async () =>
+                                        {
+                                            await EnsurePageAsync(first: false, cancellationToken: cancellationToken)
+                                                .ConfigureAwait(false);
 
-                                        // The budget is the navigation's: opening the first page does not spend it.
-                                        var budget = Budget(
-                                            "navigate to " + resolved,
-                                            cancellationToken,
-                                            operation.Timeout
-                                        );
-                                        await SettlePendingErrorAsync(Page, budget, cancellationToken)
-                                            .ConfigureAwait(false);
-                                        await budget
-                                            .WithinAsync(
-                                                Page.GotoAsync(
-                                                    resolved,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.PlaywrightTimeout,
-                                                    }
+                                            // The budget is the navigation's: opening the first page does not spend it.
+                                            var budget = Budget(
+                                                "navigate to " + resolved,
+                                                cancellationToken,
+                                                operation.Timeout
+                                            );
+                                            await SettlePendingErrorAsync(Page, budget, cancellationToken)
+                                                .ConfigureAwait(false);
+                                            await budget
+                                                .WithinAsync(
+                                                    Page.GotoAsync(
+                                                        resolved,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.PlaywrightTimeout,
+                                                        }
+                                                    )
                                                 )
-                                            )
-                                            .ConfigureAwait(false);
-                                    })
+                                                .ConfigureAwait(false);
+                                        },
+                                        openPage: true,
+                                        cancellationToken: cancellationToken
+                                    )
                                     .ConfigureAwait(false);
                             }
                             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -2262,6 +2271,56 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         })),
                 openPage: true,
                 cancellationToken: cancellationToken
+            );
+
+        /// <summary>
+        /// Upstream's web <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart. A running
+        /// app keeps its page and brings its first tab forward.
+        /// </summary>
+        public Task OpenAppAsync(object? options, OperationContext operation, CancellationToken cancellationToken) =>
+            MutateAsync("app.open", operation, cancellationToken, (current, signal) =>
+                GuardMutationAsync("app.open", signal, async () =>
+                {
+                    Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
+                    var restart = options is AppOpenOptions { Restart: true };
+                    var first = OpenTabs().FirstOrDefault(tab => IsFirst(tab) && IsOpen(tab));
+                    if (!restart && first is { NeedsNavigation: false })
+                    {
+                        if (!ReferenceEquals(first, ShownTab()))
+                        {
+                            await GuardMutationAsync("tab", signal, () => ShowTabAsync(first)).ConfigureAwait(false);
+                        }
+
+                        return;
+                    }
+
+                    var url = AppBase?.Href ?? Urls.ResolveNavigationUrl("", AppBase);
+                    var deadline = new OperationBudget(
+                        current.Timeout ?? _actionTimeout,
+                        "app.open",
+                        signal,
+                        _seams.Clock
+                    );
+                    if (restart)
+                    {
+                        await GuardMutationAsync("close", signal, () => CloseTabsAsync(signal)).ConfigureAwait(false);
+                    }
+                    else if (first is { NeedsNavigation: true })
+                    {
+                        await GuardMutationAsync("tab", signal, () => CloseTabAsync(first)).ConfigureAwait(false);
+                    }
+
+                    await OpenOnTabAsync(
+                            url,
+                            current with
+                            {
+                                Screen = OperationContext.FirstScreen,
+                                Timeout = deadline.Left,
+                            },
+                            signal
+                        )
+                        .ConfigureAwait(false);
+                })
             );
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -3947,27 +4006,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    await NavigatingAsync(async () =>
-                        {
-                            await EnsurePageAsync().ConfigureAwait(false);
-
-                            var budget = Budget("goto " + url, cancellationToken, timeout);
-                            var until = waitUntil switch
+                    await NavigatingAsync(
+                            async () =>
                             {
-                                GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
-                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
-                                _ => WaitUntilState.Load,
-                            };
-                            await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
-                            await budget
-                                .WithinAsync(
-                                    Page.GotoAsync(
-                                        url,
-                                        new PageGotoOptions { WaitUntil = until, Timeout = budget.PlaywrightTimeout }
+                                await EnsurePageAsync().ConfigureAwait(false);
+
+                                var budget = Budget("goto " + url, cancellationToken, timeout);
+                                var until = waitUntil switch
+                                {
+                                    GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
+                                    GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
+                                    _ => WaitUntilState.Load,
+                                };
+                                await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
+                                await budget
+                                    .WithinAsync(
+                                        Page.GotoAsync(
+                                            url,
+                                            new PageGotoOptions
+                                            {
+                                                WaitUntil = until,
+                                                Timeout = budget.PlaywrightTimeout,
+                                            }
+                                        )
                                     )
-                                )
-                                .ConfigureAwait(false);
-                        })
+                                    .ConfigureAwait(false);
+                            },
+                            openPage: true,
+                            cancellationToken: cancellationToken
+                        )
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -4119,24 +4186,29 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The close keeps its lifecycle turn through video finalization even when its caller times out.
         public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
             MutateAsync("close", operation, cancellationToken, (_, signal) =>
-                GuardMutationAsync("close", signal, async () =>
-                {
-                    var context = RequireContext();
-                    Invalidate();
-                    lock (_pageLock)
-                    {
-                        _page = null;
-                        _pendingPage = null;
-                        ForgetTabs();
-                    }
-
-                    await VideoPageClosingAsync().ConfigureAwait(false);
-                    foreach (var page in context.Pages.ToList())
-                    {
-                        await page.CloseAsync().ConfigureAwait(false);
-                    }
-                })
+                GuardMutationAsync("close", signal, () => CloseTabsAsync(signal))
             );
+
+        /// <summary>Closes every tab while retaining the context's storage; the next page the attempt opens is the first (upstream's <c>closeTabs</c>).</summary>
+        private async Task CloseTabsAsync(CancellationToken cancellationToken)
+        {
+            var context = RequireContext();
+            Invalidate();
+            lock (_pageLock)
+            {
+                _page = null;
+                _pendingPage = null;
+                ForgetTabs();
+            }
+
+            await VideoPageClosingAsync().ConfigureAwait(false);
+            foreach (var page in context.Pages.ToList())
+            {
+                await page.CloseAsync().ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
             ClearStateAsync(OperationContext.Test, cancellationToken);
@@ -4551,7 +4623,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="GetUrlAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>url</c> of <c>page-members.ts</c>).</summary>
         public Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken) =>
-            OnTabAsync(context, () => GetUrlOnTabAsync(cancellationToken), cancellationToken: cancellationToken);
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab).
+            OnTabAsync(
+                context,
+                () => GetUrlOnTabAsync(cancellationToken),
+                cancellationToken: cancellationToken,
+                requireOpenTab: true
+            );
 
         private Task<string> GetUrlOnTabAsync(CancellationToken cancellationToken) =>
             GuardAsync("url", cancellationToken, () =>
@@ -6898,7 +6976,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// Opens the active page once; concurrent callers share it. With <paramref name="first"/>, a missing first tab is replaced while other tabs
         /// are open, and the call stops at <paramref name="cancellationToken"/> (upstream's <c>ensurePage(first, signal)</c>).
         /// </summary>
-        internal Task<IPage> EnsurePageAsync(bool first = false, CancellationToken cancellationToken = default)
+        internal Task<IPage> EnsurePageAsync(
+            bool first = false,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
             lock (_pageLock)
             {
@@ -6914,14 +6996,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 return _pendingPage is { IsCompleted: false } pending
                     ? pending
-                    : _pendingPage = NewPageAsync(RequireContext(), cancellationToken);
+                    : _pendingPage = NewPageAsync(RequireContext(), cancellationToken, needsNavigation);
             }
         }
 
         private async Task<IPage> OpenReplacementFirstTabAsync(CancellationToken cancellationToken) =>
             (await OpenFirstTabAsync(cancellationToken).ConfigureAwait(false)).Page;
 
-        private async Task<IPage> NewPageAsync(IBrowserContext context, CancellationToken cancellationToken = default)
+        private async Task<IPage> NewPageAsync(
+            IBrowserContext context,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
             Invalidate();
             var generation = Token();
@@ -6965,7 +7051,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (!replaced && !superseded)
                     {
                         _page = page;
-                        Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
+                        var tab = Adopt(page, null, _target, TabOrigin.Attempt);
+                        tab.NeedsNavigation = needsNavigation;
+                        tab.ShownAt = Interlocked.Increment(ref _shownCount);
                     }
                 }
 

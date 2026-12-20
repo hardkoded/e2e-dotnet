@@ -47,6 +47,7 @@
         BackgroundColor="#111111"
         TextColor="White"
         HorizontalOptions="Center"
+        Padding="24,12"
         Clicked="OnRequest"
       />
       <Button

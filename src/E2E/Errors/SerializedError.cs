@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using E2E.Internal;
 
 namespace E2E;
@@ -265,7 +266,7 @@ internal static class ErrorSerializer
     // The failure's own frames first, then those of the causes it wraps, innermost last.
     private static SourceLocation? LocateIn(Exception cause, string? projectRoot)
     {
-        for (var current = cause; current is not null; current = current.InnerException)
+        for (var current = cause; current is not null; current = ReportedCause(current))
         {
             var stack = AbandonedWork.RelocatedStack(current) ?? new StackTrace(current, fNeedFileInfo: true);
             if (Source.Locate(stack, projectRoot) is { } found)
@@ -332,7 +333,7 @@ internal static class ErrorSerializer
     internal static string MessageWithCauses(Exception error)
     {
         var parts = new List<string> { error.Message };
-        var current = error.InnerException;
+        var current = ReportedCause(error);
         for (var depth = 0; current is not null && depth < MaxCauseDepth; depth++)
         {
             var text = DescribeCause(current);
@@ -343,11 +344,41 @@ internal static class ErrorSerializer
 
             // An AggregateException's InnerException is only its first member, which DescribeCause already listed; an
             // AggregateError upstream has no cause of its own.
-            current = current is AggregateException ? null : current.InnerException;
+            current = current is AggregateException ? null : ReportedCause(current);
         }
 
         return string.Join(": ", parts);
     }
+
+    // Errors whose InnerException is the caller's own reason, kept off reports and assertion text (upstream's e2e.caller-cause symbol).
+    private static readonly ConditionalWeakTable<Exception, object> CallerCauses = new();
+    private static readonly object CallerCauseMark = new();
+
+    /// <summary>
+    /// Records that <paramref name="error"/>'s <see cref="Exception.InnerException"/> belongs to the caller alone: assertion matchers may
+    /// compare it, but reports and failure text leave it out (upstream's <c>withCallerCause</c>, <c>internal/errors.ts</c>). .NET sets the
+    /// inner exception when the error is created, so <paramref name="reason"/> must already be its <see cref="Exception.InnerException"/>.
+    /// </summary>
+    internal static T WithCallerCause<T>(T error, Exception reason)
+        where T : Exception
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(reason);
+        if (!ReferenceEquals(error.InnerException, reason))
+        {
+            throw new InvalidOperationException("The caller cause must be the error's inner exception.");
+        }
+
+        CallerCauses.AddOrUpdate(error, CallerCauseMark);
+        return error;
+    }
+
+    /// <summary>Whether the error's cause belongs to the caller alone, even when a matcher reads through it.</summary>
+    internal static bool HasCallerCause(Exception? error) =>
+        error is not null && CallerCauses.TryGetValue(error, out _);
+
+    /// <summary>The cause to follow for reporting or redaction: null when the error's cause is the caller's alone.</summary>
+    internal static Exception? ReportedCause(Exception error) => HasCallerCause(error) ? null : error.InnerException;
 
     private static string DescribeCause(Exception cause)
     {

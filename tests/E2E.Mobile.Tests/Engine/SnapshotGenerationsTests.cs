@@ -22,7 +22,11 @@ public sealed partial class SnapshotGenerationsTests
     /// agent-device's ref admission: every capture starts a new generation, and a ref pinned with <c>~s&lt;generation&gt;</c>
     /// is refused unless it names the newest.
     /// </summary>
-    private static void Generations(Harness h, Func<IEnumerable<RawNode>>? nodes = null)
+    private static void Generations(
+        Harness h,
+        Func<IEnumerable<RawNode>>? nodes = null,
+        Action<JsonObject?>? pressed = null
+    )
     {
         var generation = 6;
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
@@ -51,6 +55,7 @@ public sealed partial class SnapshotGenerationsTests
         h.Fake.Respond(DeviceMethods.InteractionsPress, options =>
         {
             Admit((string)options!["ref"]!);
+            pressed?.Invoke(options);
             return new JsonObject();
         });
         h.Fake.Respond(DeviceMethods.InteractionsDrag, options =>
@@ -66,7 +71,8 @@ public sealed partial class SnapshotGenerationsTests
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Generations(h);
+        var airplane = Toggling(SettingsNodes, new Dictionary<string, int[]> { ["@e6"] = [6] });
+        Generations(h, airplane.Nodes, options => airplane.Press(options));
         var root = await RootOf(session);
         var (about, toggle, back) = (Named(root, "About"), Named(root, "Airplane Mode"), Named(root, "Back"));
         var before = h.Fake.Calls.Count;
@@ -78,7 +84,9 @@ public sealed partial class SnapshotGenerationsTests
             before,
             ("interactions.press", """{"ref":"@e4~s7","settle":true,"settleQuietMs":150}"""),
             ("interactions.press", """{"ref":"@e6~s7","settle":true,"settleQuietMs":150}"""),
-            ("interactions.drag", """{"source":"@e4~s7","destination":"@e3~s7"}""")
+            // The read that confirms the check is a capture of its own, so the drag's nodes are found again in it and pinned to its generation.
+            ("capture.snapshot", """{"interactiveOnly":false}"""),
+            ("interactions.drag", """{"source":"@e4~s8","destination":"@e3~s8"}""")
         );
     }
 

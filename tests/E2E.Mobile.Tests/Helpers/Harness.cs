@@ -21,20 +21,24 @@ internal sealed class Harness
         MobileEngineAdapter engine,
         FakeDeviceClient fake,
         List<string> sessions,
+        List<string> clientSessions,
         List<DeviceConnection?> connections,
         List<TimeSpan> delays,
         MobileAppDeclaration app,
         FakeClock clock,
         DelayHook hook,
-        string root
+        string root,
+        Dictionary<string, string?> environment
     )
     {
+        Environment = environment;
         Root = root;
         Clock = clock;
         Waits = hook;
         Engine = engine;
         Fake = fake;
         Sessions = sessions;
+        ClientSessions = clientSessions;
         Connections = connections;
         Delays = delays;
         App = app;
@@ -44,6 +48,13 @@ internal sealed class Harness
     public static string SessionFor(string target, int slot, string runId = "run-1", string prefix = "e2e") =>
         $"{prefix}-{SessionNames.Owner}{SessionNames.OwnedTail(runId, slot, target)}";
 
+    /// <summary>
+    /// The environment variables the engine reads (<c>AGENT_DEVICE_SESSION</c>, <c>E2E_DEVICE</c>, the daemon's own), scripted per harness: upstream's
+    /// <c>vi.stubEnv</c> changes the process, which test classes running in parallel here must not share. Each harness gets a state directory of
+    /// its own, so the claims on attached sessions of two harnesses never meet.
+    /// </summary>
+    public Dictionary<string, string?> Environment { get; }
+
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
@@ -52,6 +63,9 @@ internal sealed class Harness
     public FakeDeviceClient Fake { get; }
 
     public List<string> Sessions { get; }
+
+    /// <summary>The session of every client the engine made, the inventory's <c>e2e-inventory</c> included, which <see cref="Sessions"/> leaves out. Upstream's <c>h.sessions</c>.</summary>
+    public List<string> ClientSessions { get; }
 
     /// <summary>The connection each client was minted with. Null is the local daemon with defaults.</summary>
     public List<DeviceConnection?> Connections { get; }
@@ -93,6 +107,7 @@ internal sealed class Harness
             ["logicalHeight"] = 844,
         });
         var sessions = new List<string>();
+        var clientSessions = new List<string>();
         var connections = new List<DeviceConnection?>();
         var delays = new List<TimeSpan>();
         var clock = new FakeClock();
@@ -107,6 +122,7 @@ internal sealed class Harness
         options = configure?.Invoke(options) ?? options;
         var engine = new MobileEngineAdapter(options, (session, connection) =>
         {
+            clientSessions.Add(session);
             if (session != "e2e-inventory")
             {
                 sessions.Add(session);
@@ -131,16 +147,23 @@ internal sealed class Harness
             },
             Clock = clock,
         };
+        var environment = new Dictionary<string, string?>
+        {
+            ["AGENT_DEVICE_STATE_DIR"] = Path.Combine(Path.GetTempPath(), $"e2e-state-{Guid.NewGuid():n}"),
+        };
+        engine.Runtime.ReadEnvironment = name => environment.GetValueOrDefault(name);
         return new Harness(
             engine,
             fake,
             sessions,
+            clientSessions,
             connections,
             delays,
             options.App,
             clock,
             hook,
-            projectRoot ?? ProjectRoot
+            projectRoot ?? ProjectRoot,
+            environment
         );
     }
 

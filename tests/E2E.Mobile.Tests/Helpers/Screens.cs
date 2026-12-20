@@ -2,13 +2,18 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile.Tests;
 
 /// <summary>The steps most surface tests share: open an attempt, look at the screen, find a node by its name.</summary>
-internal static class Screens
+internal static partial class Screens
 {
+    [GeneratedRegex(@"~s\d+\z")]
+    private static partial Regex PinnedSuffix();
+
     /// <summary>Boots a worker and launches the pinned app the way a test's <c>app.open()</c> does.</summary>
     public static async Task<DeviceSession> OpenAttempt(
         Harness h,
@@ -70,4 +75,55 @@ internal static class Screens
             identifier: identifier,
             rect: new Rect(0, y, 390, 44)
         );
+
+    /// <summary>
+    /// A screen whose toggles flip when pressed, as a device's do, so a check or uncheck reads its new state back. <paramref name="flips"/>
+    /// maps a pressed ref to the indexes of the nodes whose <c>0</c>/<c>1</c> value it flips. Upstream's <c>toggling</c>.
+    /// </summary>
+    public static ToggledScreen Toggling(IReadOnlyList<RawNode> baseNodes, IReadOnlyDictionary<string, int[]> flips) =>
+        new(baseNodes, flips);
+
+    /// <summary>
+    /// .NET-only: makes every wait the engine asks for take its time off the clock an input budget counts on. Upstream's tests wait in real
+    /// time (or under fake timers) so a budget runs out by itself; the port's budget moves only when a test spends time on it.
+    /// </summary>
+    public static void SpendOnWaits(this Harness h) =>
+        h.Waits.Wait = (span, token) =>
+        {
+            h.Clock.Spend(span);
+            return token.IsCancellationRequested ? Task.FromCanceled(token) : Task.CompletedTask;
+        };
+
+    internal sealed class ToggledScreen(IReadOnlyList<RawNode> baseNodes, IReadOnlyDictionary<string, int[]> flips)
+    {
+        private readonly HashSet<int> _flipped = [];
+
+        public RawNode[] Nodes() =>
+            [
+                .. baseNodes.Select(node =>
+                    node.Index is { } index && _flipped.Contains(index)
+                        ? node with
+                        {
+                            Value = node.Value == "1" ? "0" : "1",
+                        }
+                        : node
+                ),
+            ];
+
+        public JsonObject Snapshot() => FakeDeviceClient.SnapshotOf(Nodes());
+
+        public JsonNode? Press(JsonObject? options)
+        {
+            var reference = PinnedSuffix().Replace((string)options!["ref"]!, "");
+            foreach (var index in flips.GetValueOrDefault(reference) ?? [])
+            {
+                if (!_flipped.Remove(index))
+                {
+                    _flipped.Add(index);
+                }
+            }
+
+            return new JsonObject();
+        }
+    }
 }

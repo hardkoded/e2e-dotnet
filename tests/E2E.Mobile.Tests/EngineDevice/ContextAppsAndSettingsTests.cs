@@ -714,7 +714,7 @@ public sealed class ContextAppsAndSettingsTests
         var before = h.Fake.Calls.Count;
         await ((IEngineSession)session).OpenLinkAsync(
             "e2e-benchmark://orders/42",
-            OperationContext.Test,
+            OperationContext.Agent,
             CancellationToken.None
         );
         JsonAssert.Calls(
@@ -725,7 +725,7 @@ public sealed class ContextAppsAndSettingsTests
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             ((IEngineSession)session).OpenLinkAsync(
                 "javascript:alert(1)",
-                OperationContext.Test,
+                OperationContext.Agent,
                 CancellationToken.None
             )
         );
@@ -764,22 +764,40 @@ public sealed class ContextAppsAndSettingsTests
     }
 
     [Fact]
-    public async Task Navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
+    public async Task Screen_navigate_without_app_linkBase_opens_a_custom_deep_link_as_given()
+    {
+        var h = Harness.Create();
+        var session = (IEngineSession)await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["session"] = "s",
+            ["appName"] = "Benchmark",
+            ["appBundleId"] = "dev.e2e.benchmark",
+        });
+        await session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None);
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""",
+            h.Fake.LastArgs("apps.open")
+        );
+    }
+
+    [Fact]
+    public async Task Agent_navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
     {
         var h = Harness.Create();
         var session = (IEngineSession)await OpenAttempt(h);
         var before = h.Fake.Calls.Count;
         var path = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.OpenLinkAsync("/orders/42", OperationContext.Test, CancellationToken.None)
+            session.OpenLinkAsync("/orders/42", OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("APP_URL_REQUIRED", path.Code);
         Assert.Contains("app.linkBase", path.Message, StringComparison.Ordinal);
         var custom = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None)
+            session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("POLICY_DENIED", custom.Code);
         Assert.Equal(before, h.Fake.Calls.Count);
-        await session.OpenLinkAsync("https://example.com/verify", OperationContext.Test, CancellationToken.None);
+        await session.OpenLinkAsync("https://example.com/verify", OperationContext.Agent, CancellationToken.None);
         JsonAssert.Args(
             """{"snapshot":false,"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
             h.Fake.LastArgs("apps.open")

@@ -191,7 +191,7 @@ await Agent.ActAsync("open settings and turn on dark mode", new ActOptions
 });
 ```
 
-Exploring an app and the package map stay on [the guide](/guide/). The repository sample is [`samples/E2E.Sample`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample).
+Exploring an app is covered in [Explore and bug bash](/docs/explore/), and the package map stays on [the guide](/guide/#packages). The repository sample is [`samples/E2E.Sample`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample).
 
 ## Agentic or deterministic
 

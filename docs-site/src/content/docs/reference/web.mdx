@@ -185,6 +185,21 @@ await WebContext.SetNetworkAsync(WebNetworkState.Online);
 | `INVALID_ARGUMENT` | A `WebNetworkState` value outside the enum (a cast number). |
 | `ACTION_FAILED` | A navigation fails while the browser is offline. |
 
+#### `WaitForURLAsync`
+
+`screen.Members<WebScreenMembers>().WaitForURLAsync(pattern, timeout)` waits until the screen's own tab URL matches, whichever tab is active, as upstream's `screen.waitForURL`:
+
+```csharp
+var screen = ((WindowScreen)Screen).Members<WebScreenMembers>();
+await screen.WaitForURLAsync("**/checkout");
+await screen.WaitForURLAsync(new Regex(@"/orders/\d+$"), TimeSpan.FromSeconds(15));
+```
+
+- A string is a URL glob, as in Playwright: `*` matches within one path segment, `**` crosses `/`, `{a,b}` matches either, `\` escapes the next character, and `?` is a literal. A relative glob resolves against `app.url`; a string with no wildcard matches the resolved URL exactly. A `Regex` is tested against the complete URL as the browser serializes it.
+- The wait is a `screen.waitForURL` step that verifies the previous `act`, and fails with `ASSERTION_FAILED`: `screen.waitForURL failed`, then `expected: URL <pattern>` and `observed: URL <url>`, redacted with the attempt's secrets.
+- Its timeout defaults to the test timeout, or the action timeout in a session with no deadline; `TimeSpan.Zero` waits for the test deadline, and a negative `TimeSpan` is `INVALID_ARGUMENT`.
+- `WebContext.WaitForURLAsync` remains for the active tab, with the assertion timeout as its default.
+
 #### `Clock`
 
 `WebContext.Clock` sets the time the page reads and runs its timers on your command, as Playwright's `Page.Clock` does. Install it before the page opens, then pause it:
