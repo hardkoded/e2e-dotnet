@@ -46,6 +46,7 @@ internal sealed class StepRecorder : IStepReport
     private Exception? _timedOutWith;
     private IPhaseTimeout? _phaseTimeout;
     private readonly AiTraceScope? _aiTrace;
+    private readonly Dictionary<string, AiTraceActiveScope> _attemptTraces = new(StringComparer.Ordinal);
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
     private readonly Func<bool>? _testFailed;
@@ -1075,6 +1076,35 @@ internal sealed class StepRecorder : IStepReport
             options
         );
 
+    // One attempt scope per agent the attempt runs as: its steps are the children of one attempt span, not of one span per step.
+    private AiTraceActiveScope AttemptTrace(AiTraceScope attempt, string? agent)
+    {
+        var name = agent ?? attempt.Agent;
+        lock (_gate)
+        {
+            if (!_attemptTraces.TryGetValue(name, out var active))
+            {
+                active = new AiTraceActiveScope(attempt with { Agent = name }) { EndsWithSession = true };
+                _attemptTraces[name] = active;
+            }
+
+            return active;
+        }
+    }
+
+    // The step recorder fills in the status after the body settles, including cancellation.
+    private static AiTraceVerdict AiTraceVerdictOf(StepRecord record) =>
+        new(
+            record.Status switch
+            {
+                StepStatus.Passed => "passed",
+                StepStatus.Failed => "failed",
+                StepStatus.Blocked => "blocked",
+                StepStatus.TimedOut => "timedOut",
+                _ => "cancelled",
+            }
+        );
+
     private async Task<T> ExecuteAsync<T>(
         StepRecord record,
         Func<Task<T>> body,
@@ -1090,8 +1120,8 @@ internal sealed class StepRecorder : IStepReport
             _scope.Value = record;
             // Model calls made inside the body are attributed to this step.
             var work = _aiTrace is { } attempt
-                ? AiTraceScopes.WithAiTraceScope(attempt with { Agent = options.Agent ?? attempt.Agent }, () =>
-                    AiTraceScopes.WithAiTraceStep(record.Api, record.Label, body)
+                ? AiTraceScopes.WithAiTraceScope(AttemptTrace(attempt, options.Agent), () =>
+                    AiTraceScopes.WithAiTraceStep(record.Api, record.Label, body, () => AiTraceVerdictOf(record))
                 )
                 : body();
             var result = await CutAsync(work, record, signal).ConfigureAwait(false);

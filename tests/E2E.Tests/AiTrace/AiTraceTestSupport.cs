@@ -11,6 +11,8 @@ namespace E2E.Tests.AiTrace;
 /// <summary>The helpers of upstream's <c>ai-trace.test.ts</c> and <c>ai-trace-media.test.ts</c>, with the SDK values written as plain objects.</summary>
 internal static class AiTraceTestSupport
 {
+    public const string Model = "google/gemini-3-flash";
+
     public static readonly AiTraceScope Scope = new()
     {
         Test = "todos › adds one",
@@ -34,99 +36,213 @@ internal static class AiTraceTestSupport
 
     public static List<object?> A(params object?[] items) => [.. items];
 
-    /// <summary>The JSON value as the trace writes it, to compare with a parsed column.</summary>
+    /// <summary>The JSON value as the trace writes it, to compare with a parsed attribute.</summary>
     public static JsonNode? Json(object? value) => JsonNode.Parse(Internal.AiTrace.Stringify(value));
 
-    public static JsonNode Parse(string? json) => JsonNode.Parse(json!)!;
+    /// <summary>Every span of a trace document or of a drained snapshot (upstream's <c>spansOf</c>).</summary>
+    public static List<JsonObject> SpansOf(AiTraceDocument document) =>
+        [
+            .. document
+                .ResourceSpans.SelectMany(resource => resource!["scopeSpans"]!.AsArray())
+                .SelectMany(scope => scope!["spans"]!.AsArray())
+                .Select(span => span!.AsObject()),
+        ];
+
+    /// <summary>A span's OTLP attributes as a plain object (upstream's <c>attributesOf</c>).</summary>
+    public static Dictionary<string, object?> AttributesOf(JsonNode span) =>
+        span["attributes"]!
+            .AsArray()
+            .ToDictionary(
+                attribute => (string)attribute!["key"]!,
+                object? (attribute) =>
+                {
+                    var value = attribute!["value"]!.AsObject();
+                    if (value.TryGetPropertyValue("stringValue", out var text))
+                    {
+                        return (string?)text;
+                    }
+
+                    if (value.TryGetPropertyValue("intValue", out var whole))
+                    {
+                        return (long)whole!;
+                    }
+
+                    if (value.TryGetPropertyValue("doubleValue", out var fractional))
+                    {
+                        return (double)fractional!;
+                    }
+
+                    if (value.TryGetPropertyValue("boolValue", out var flag))
+                    {
+                        return (bool)flag!;
+                    }
+
+                    return value["arrayValue"]!["values"]!
+                        .AsArray()
+                        .Select(item => (string?)item!["stringValue"])
+                        .ToList();
+                },
+                StringComparer.Ordinal
+            );
+
+    /// <summary>A content attribute, which a span carries as a JSON string, parsed (upstream's <c>jsonAttribute</c>).</summary>
+    public static JsonNode? JsonAttribute(JsonNode span, string key) =>
+        JsonNode.Parse(
+            AttributesOf(span).GetValueOrDefault(key) as string
+                ?? throw new InvalidOperationException($"span {span["name"]} has no {key}")
+        );
+
+    public static string Name(JsonNode span) => (string)span["name"]!;
+
+    public static List<JsonObject> Chats(IEnumerable<JsonObject> spans) =>
+        [.. spans.Where(span => Name(span).StartsWith("chat ", StringComparison.Ordinal))];
+
+    public static JsonObject Named(IEnumerable<JsonObject> spans, string name) =>
+        spans.First(span => string.Equals(Name(span), name, StringComparison.Ordinal));
+
+    public static JsonObject ParentOf(IEnumerable<JsonObject> spans, JsonNode span) =>
+        spans.First(candidate => (string?)candidate["spanId"] == (string?)span["parentSpanId"]);
+
+    public static JsonNode Status(JsonNode span) => span["status"]!;
 
     public static bool Same(object? expected, string? actual) =>
         JsonNode.DeepEquals(Json(expected), JsonNode.Parse(actual!));
 
-    public static Task<int> Step(string api, string label, Func<Task> work) =>
-        AiTraceScopes.WithAiTraceStep(api, label, async () =>
-        {
-            await work();
-            return 0;
-        });
+    public static bool Same(object? expected, JsonNode? actual) => JsonNode.DeepEquals(Json(expected), actual);
 
-    public static Task<int> InScope(AiTraceScope scope, Func<Task> work) =>
-        AiTraceScopes.WithAiTraceScope(scope, async () =>
-        {
-            await work();
-            return 0;
-        });
+    public static Task<int> Step(string api, string label, Func<Task> work, Func<AiTraceVerdict?>? verdict = null) =>
+        AiTraceScopes.WithAiTraceStep(
+            api,
+            label,
+            async () =>
+            {
+                await work();
+                return 0;
+            },
+            verdict
+        );
 
-    /// <summary>Drives one two-step generation through the recorder the way the SDK does.</summary>
-    public static Task Generation(AiTraceRecorder recorder, string callId, Exception? fail = null)
+    public static Task<int> InScope(AiTraceScope scope, Func<Task> work, AiTraceVerdict? verdict = null) =>
+        AiTraceScopes.WithAiTraceScope(
+            scope,
+            async () =>
+            {
+                await work();
+                return 0;
+            },
+            _ => verdict
+        );
+
+    /// <summary>One tool call of a scripted turn, with what the tool does when it runs.</summary>
+    public sealed record ToolRun(string Name, object? Input, Func<Task<string>> Run, string Id = "c1");
+
+    /// <summary>What a driven generation does, in the SDK's terms.</summary>
+    public sealed class Turn
     {
-        recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText"));
+        public string CallId { get; init; } = Guid.NewGuid().ToString("n");
+
+        public string? FunctionId { get; init; }
+
+        public object? Key { get; init; }
+
+        public string Text { get; init; } = "done";
+
+        public Exception? Fail { get; init; }
+
+        public IReadOnlyList<ToolRun> Tools { get; init; } = [];
+
+        public IReadOnlyList<object?>? Messages { get; init; }
+
+        public string ModelId { get; init; } = Model;
+
+        public object? ProviderMetadata { get; init; } = O(("gateway", O(("cost", "0.0001"))));
+
+        public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Tools_ { get; init; }
+    }
+
+    /// <summary>Drives one generation through the recorder the way the SDK does: one model call, its tools, then the end.</summary>
+    public static async Task Generate(AiTraceRecorder recorder, Turn? turn = null)
+    {
+        turn ??= new Turn();
+        var callId = turn.CallId;
+        var messages = turn.Messages ?? [O(("role", "user"), ("content", "Execute this test step: add a todo"))];
+        recorder.OnStart(new AiTraceStartEvent(callId, "ai.generateText", turn.FunctionId, turn.Key));
         recorder.OnStepStart(
-            new AiTraceStepStartEvent(
-                callId,
-                0,
-                "gateway",
-                "google/gemini-3-flash",
-                "You are a testing agent.",
-                [O(("role", "user"), ("content", "Execute this test step: add a todo"))]
-            )
+            new AiTraceStepStartEvent(callId, 0, "gateway", turn.ModelId, "You are a testing agent.", messages)
         );
         recorder.OnLanguageModelCallStart(
             new AiTraceModelCallStartEvent(
                 callId,
                 "You are a testing agent.",
-                [O(("role", "user"), ("content", "Execute this test step: add a todo (compacted)"))],
-                [
-                    O(
-                        ("type", "function"),
-                        ("name", "tap"),
-                        ("description", "Tap or click one node."),
-                        ("inputSchema", O(("type", "object"), ("properties", O(("target", O(("type", "string")))))))
-                    ),
-                ],
+                messages,
+                turn.Tools_
+                    ??
+                    [
+                        O(
+                            ("name", "tap"),
+                            ("description", "Tap or click one node."),
+                            (
+                                "inputSchema",
+                                O(
+                                    ("type", "object"),
+                                    ("properties", O(("target", O(("type", "string"))))),
+                                    ("required", A("target"))
+                                )
+                            )
+                        ),
+                    ],
                 O(("type", "required"))
             )
         );
-        recorder.OnLanguageModelCallEnd(new AiTraceModelCallEndEvent(callId, 321));
-        if (fail is not null)
+        if (turn.Fail is not null)
         {
-            recorder.OnError(new AiTraceErrorEvent(callId, fail));
-            return Task.CompletedTask;
+            recorder.OnError(new AiTraceErrorEvent(callId, turn.Fail, ErrorType: turn.Fail.GetType().Name));
+            return;
         }
 
-        var call = O(("type", "tool-call"), ("toolCallId", "c1"), ("toolName", "tap"), ("input", O(("target", "n1"))));
+        recorder.OnLanguageModelCallEnd(new AiTraceModelCallEndEvent(callId, 321));
+        var content = new List<object?>();
+        if (turn.Tools.Count == 0)
+        {
+            content.Add(O(("type", "text"), ("text", turn.Text)));
+        }
+
+        foreach (var run in turn.Tools)
+        {
+            content.Add(O(("type", "tool-call"), ("toolCallId", run.Id), ("toolName", run.Name), ("input", run.Input)));
+        }
+
+        // The SDK catches what a tool throws and goes on.
+        await Task.WhenAll(
+            turn.Tools.Select(async run =>
+            {
+                try
+                {
+                    await recorder.ExecuteTool(callId, run.Id, run.Name, run.Input, run.Run, result => result);
+                }
+                catch (InvalidOperationException)
+                {
+                    // Recorded on the tool's span.
+                }
+            })
+        );
         recorder.OnStepEnd(
             new AiTraceStepEndEvent(
                 callId,
                 0,
-                A(call),
-                "tool-calls",
-                O(("inputTokens", 100), ("outputTokens", 20), ("inputTokenDetails", O(("cacheReadTokens", 40)))),
-                new AiTraceResponse(
-                    "r1",
-                    "google/gemini-3-flash",
-                    DateTimeOffset.UnixEpoch,
-                    [
-                        O(("role", "assistant"), ("content", A(call))),
-                        O(
-                            ("role", "tool"),
-                            (
-                                "content",
-                                A(
-                                    O(
-                                        ("type", "tool-result"),
-                                        ("toolCallId", "c1"),
-                                        ("toolName", "tap"),
-                                        ("output", O(("type", "text"), ("value", "Tapped #n1.")))
-                                    )
-                                )
-                            )
-                        ),
-                    ]
+                content,
+                turn.Tools.Count > 0 ? "tool-calls" : "stop",
+                O(
+                    ("inputTokens", 100),
+                    ("outputTokens", 20),
+                    ("inputTokenDetails", O(("cacheReadTokens", 40), ("cacheWriteTokens", 5), ("noCacheTokens", 55)))
                 ),
-                O(("gateway", O(("cost", "0.0001"))))
+                new AiTraceResponse("r1", turn.ModelId, DateTimeOffset.UnixEpoch),
+                turn.ProviderMetadata
             )
         );
         recorder.OnEnd(new AiTraceEndEvent(callId));
-        return Task.CompletedTask;
     }
+
+    public static JsonElement Element(object value) => JsonSerializer.SerializeToElement(value);
 }

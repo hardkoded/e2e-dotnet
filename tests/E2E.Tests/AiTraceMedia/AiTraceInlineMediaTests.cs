@@ -2,42 +2,123 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Internal;
+using E2E.Tests.AiTrace;
 using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
 namespace E2E.Tests.AiTraceMedia;
 
+// Not ported, because each needs the AI SDK: the decision file tests ("distinguishes decision file bytes from text even with the same MIME
+// type" and "omits percent-encoded file bytes even when the SDK rejects the decision input"), "keeps citations separate from the model text
+// and omits inline source bytes" (the port's models return no citations), and "omits tool history bytes and serializes transformed object
+// results" (the port has no object generation).
 /// <summary>Upstream's <c>AI trace inline media</c> describe.</summary>
 public sealed class AiTraceInlineMediaTests
 {
-    /// <summary>Records message parts at both telemetry boundaries without making a model call.</summary>
-    private static (AiTraceDocument Document, AiTraceStep Step, JsonNode Input, JsonNode Output) RecordMessages(
+    /// <summary>Records one model call over <paramref name="messages"/> that answers with <paramref name="content"/>.</summary>
+    private static (JsonObject Chat, JsonObject? Tool, JsonNode Input, JsonNode Output) Record(
         List<object?> messages,
-        object? rawOutput = null
+        List<object?>? content = null,
+        string? rawOutput = null
     )
     {
         var recorder = new AiTraceRecorder();
         recorder.OnStart(new AiTraceStartEvent("media", "ai.generateText"));
         recorder.OnStepStart(new AiTraceStepStartEvent("media", 0, "test", "media", null, messages));
         recorder.OnLanguageModelCallStart(new AiTraceModelCallStartEvent("media", Messages: messages));
+        recorder.OnLanguageModelCallEnd(new AiTraceModelCallEndEvent("media", 1));
+        if (rawOutput is not null)
+        {
+            recorder
+                .ExecuteTool(
+                    "media",
+                    "c0",
+                    "inspect",
+                    JsonNode.Parse(rawOutput),
+                    () => Task.FromResult(rawOutput),
+                    text => text
+                )
+                .GetAwaiter()
+                .GetResult();
+        }
+
         recorder.OnStepEnd(
             new AiTraceStepEndEvent(
                 "media",
                 0,
-                A(O(("type", "tool-result"), ("toolName", "inspect"), ("output", rawOutput))),
+                content ?? A(O(("type", "text"), ("text", "ok"))),
                 "stop",
                 O(("inputTokens", 1), ("outputTokens", 1)),
-                new AiTraceResponse(Messages: messages),
-                O(("test", rawOutput))
+                new AiTraceResponse()
             )
         );
         recorder.OnEnd(new AiTraceEndEvent("media"));
-        var document = recorder.Drain();
-        recorder.Dispose();
-        var step = document.Steps[0];
-        return (document, step, Parse(step.Input), Parse(step.Output));
+        var spans = SpansOf(recorder.Drain(all: true));
+        var chat = Named(spans, "chat media");
+        return (
+            chat,
+            spans.FirstOrDefault(span => Name(span) == "execute_tool inspect"),
+            JsonAttribute(chat, "gen_ai.input.messages")!,
+            JsonAttribute(chat, "gen_ai.output.messages")!
+        );
+    }
+
+    private static string Base64(int size)
+    {
+        var bytes = new byte[size];
+        Array.Fill(bytes, (byte)165);
+        return Convert.ToBase64String(bytes);
+    }
+
+    [Fact]
+    public void Omits_a_file_the_model_generated()
+    {
+        var recorded = Record(
+            A(O(("role", "user"), ("content", "draw"))),
+            A(O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", Base64(3_000))))))
+        );
+
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "assistant"),
+                        (
+                            "parts",
+                            A(
+                                O(
+                                    ("type", "blob"),
+                                    ("mime_type", "image/png"),
+                                    ("modality", "image"),
+                                    ("content", "[binary 3000 bytes omitted]")
+                                )
+                            )
+                        ),
+                        ("finish_reason", "stop")
+                    )
+                ),
+                recorded.Output
+            )
+        );
+    }
+
+    [Fact]
+    public void Omits_a_base64_data_URL_the_prompt_or_the_model_gives_as_a_file_URL()
+    {
+        var encoded = Base64(3_000);
+        var data = O(("type", "url"), ("url", new Uri($"data:image/png;base64,{encoded}")));
+        var file = O(("type", "file"), ("mediaType", "image/png"), ("data", data));
+
+        var recorded = Record(A(O(("role", "user"), ("content", A(file)))), A(file));
+
+        const string note = "[binary 3000 bytes omitted]";
+        var input = recorded.Input[0]!["parts"]![0]!;
+        Assert.Equal("uri", (string?)input["type"]);
+        Assert.Equal("image/png", (string?)input["mime_type"]);
+        Assert.Equal(note, (string?)input["uri"]);
+        Assert.Equal(note, (string?)recorded.Output[0]!["parts"]![0]!["uri"]);
+        Assert.DoesNotContain(encoded, recorded.Chat.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -46,78 +127,136 @@ public sealed class AiTraceInlineMediaTests
     [InlineData(102_400)]
     public void Records_the_decoded_byte_count_for_N_bytes_in_SDK_content_parts(int size)
     {
-        var bytes = new byte[size];
-        Array.Fill(bytes, (byte)165);
-        var encoded = Convert.ToBase64String(bytes);
+        var encoded = Base64(size);
         var note = $"[binary {size} bytes omitted]";
-        var media = new List<object?>
-        {
+        var messages = A(
             O(
-                ("type", "file"),
-                ("mediaType", "image/png"),
-                ("filename", "capture.png"),
-                ("data", O(("type", "data"), ("data", encoded)))
+                ("role", "user"),
+                (
+                    "content",
+                    A(
+                        O(
+                            ("type", "file"),
+                            ("mediaType", "image/png"),
+                            ("filename", "capture.png"),
+                            ("data", O(("type", "data"), ("data", encoded)))
+                        ),
+                        O(("type", "file"), ("mediaType", "application/pdf"), ("data", encoded)),
+                        O(("type", "file"), ("mediaType", "image/png"), ("data", new byte[size]))
+                    )
+                )
             ),
-            O(("type", "file"), ("mediaType", "application/pdf"), ("data", encoded)),
-            O(("type", "image"), ("image", encoded)),
-            O(("type", "reasoning-file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", encoded)))),
-            O(("type", "image-data"), ("mediaType", "image/png"), ("data", encoded)),
-            O(("type", "file-data"), ("mediaType", "application/pdf"), ("data", encoded)),
-        };
-        var expectedMedia = new List<object?>
-        {
             O(
-                ("type", "file"),
-                ("mediaType", "image/png"),
-                ("filename", "capture.png"),
-                ("data", O(("type", "data"), ("data", note)))
+                ("role", "assistant"),
+                (
+                    "content",
+                    A(O(("type", "tool-call"), ("toolCallId", "capture"), ("toolName", "inspect"), ("input", O())))
+                )
             ),
-            O(("type", "file"), ("mediaType", "application/pdf"), ("data", note)),
-            O(("type", "image"), ("image", note)),
-            O(("type", "reasoning-file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", note)))),
-            O(("type", "image-data"), ("mediaType", "image/png"), ("data", note)),
-            O(("type", "file-data"), ("mediaType", "application/pdf"), ("data", note)),
-        };
-        static List<object?> Messages(List<object?> parts) =>
-            [
-                O(("role", "user"), ("content", parts.GetRange(0, 3))),
-                O(("role", "assistant"), ("content", A(parts[3]))),
+            O(
+                ("role", "tool"),
+                (
+                    "content",
+                    A(
+                        O(
+                            ("type", "tool-result"),
+                            ("toolCallId", "capture"),
+                            ("toolName", "inspect"),
+                            (
+                                "output",
+                                O(
+                                    ("type", "content"),
+                                    (
+                                        "value",
+                                        A(
+                                            O(("type", "file-data"), ("mediaType", "image/png"), ("data", encoded)),
+                                            O(
+                                                ("type", "file-data"),
+                                                ("mediaType", "application/pdf"),
+                                                ("data", encoded)
+                                            ),
+                                            O(("type", "text"), ("text", "kept"))
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
+            )
+        );
+        var before = Internal.AiTrace.Stringify(messages);
+
+        var recorded = Record(messages);
+
+        var png = O(("type", "blob"), ("mime_type", "image/png"), ("modality", "image"), ("content", note));
+        var parts = recorded.Input[0]!["parts"]!;
+        Assert.True(Same(png, parts[0]));
+        Assert.True(Same(O(("type", "blob"), ("mime_type", "application/pdf"), ("content", note)), parts[1]));
+        Assert.True(Same(png, parts[2]));
+        var response = recorded.Input[2]!["parts"]![0]!["response"]!;
+        Assert.True(
+            Same(
+                O(
+                    ("type", "content"),
+                    (
+                        "value",
+                        A(
+                            O(("type", "file-data"), ("mediaType", "image/png"), ("data", note)),
+                            O(("type", "file-data"), ("mediaType", "application/pdf"), ("data", note)),
+                            O(("type", "text"), ("text", "kept"))
+                        )
+                    )
+                ),
+                response
+            )
+        );
+        Assert.Equal(before, Internal.AiTrace.Stringify(messages));
+        Assert.True(recorded.Chat.ToJsonString().Length < 4_000);
+        if (size > 3)
+        {
+            Assert.DoesNotContain(encoded, recorded.Chat.ToJsonString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Omits_inline_bytes_from_every_media_shape_a_tool_result_carries()
+    {
+        var encoded = Base64(3_000);
+        const string note = "[binary 3000 bytes omitted]";
+        static List<object?> Shapes(string data, bool omitted) =>
+            A(
+                O(("type", "image-data"), ("mediaType", "image/png"), ("data", data)),
+                O(("type", "image-url"), ("url", omitted ? data : $"data:image/png;base64,{data}")),
+                O(("type", "image"), ("image", data)),
+                O(("type", "image"), ("image", omitted ? data : new Uri($"data:image/png;base64,{data}"))),
+                O(("type", "reasoning-file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", data))))
+            );
+        var output = O(("type", "content"), ("value", Shapes(encoded, false)));
+
+        var recorded = Record(
+            A(
+                O(("role", "user"), ("content", "look")),
+                O(
+                    ("role", "assistant"),
+                    (
+                        "content",
+                        A(O(("type", "tool-call"), ("toolCallId", "t"), ("toolName", "inspect"), ("input", O())))
+                    )
+                ),
                 O(
                     ("role", "tool"),
                     (
                         "content",
-                        A(
-                            O(
-                                ("type", "tool-result"),
-                                ("toolCallId", "capture"),
-                                ("toolName", "inspect"),
-                                ("output", O(("type", "content"), ("value", parts)))
-                            )
-                        )
+                        A(O(("type", "tool-result"), ("toolCallId", "t"), ("toolName", "inspect"), ("output", output)))
                     )
-                ),
-            ];
-        var messages = Messages(media);
-        var before = Internal.AiTrace.Stringify(messages);
+                )
+            )
+        );
 
-        var recorded = RecordMessages(messages);
-
-        var expected = Json(Messages(expectedMedia));
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Input["prompt"]));
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Output["response"]!["messages"]));
-        Assert.Equal(before, Internal.AiTrace.Stringify(messages));
-        Assert.True(Encoding.UTF8.GetByteCount(recorded.Step.Input) < 2_000);
-        Assert.True(Encoding.UTF8.GetByteCount(recorded.Step.Output!) < 2_000);
-        var run = Assert.Single(recorded.Document.Runs);
-        Assert.Equal(run.Id, recorded.Step.RunId);
-        Assert.Equal("generate", recorded.Step.Type);
-        Assert.Equal(1, recorded.Step.StepNumber);
-        Assert.True(Same(O(("inputTokens", 1), ("outputTokens", 1)), recorded.Step.Usage));
-        if (size > 3)
-        {
-            Assert.DoesNotContain(encoded, recorded.Step.Input, StringComparison.Ordinal);
-            Assert.DoesNotContain(encoded, recorded.Step.Output, StringComparison.Ordinal);
-        }
+        var expected = O(("type", "content"), ("value", Shapes(note, true)));
+        Assert.True(Same(expected, recorded.Input[2]!["parts"]![0]!["response"]));
+        Assert.DoesNotContain(encoded, recorded.Chat.ToJsonString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -125,41 +264,98 @@ public sealed class AiTraceInlineMediaTests
     {
         const string dataUrl = "data:image/png;base64,Zg==";
         const string note = "[binary 1 bytes omitted]";
-        object?[] files = ["Zg", " Z g==\n", new byte[] { 102 }, new byte[] { 102 }, new byte[1], dataUrl];
-        var content = new List<object?>();
-        content.AddRange(
-            files.Select(data =>
-                O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", data))))
+        object?[] files = ["Zg", " Z g==\n", new byte[] { 102 }, new byte[] { 102 }, new byte[1]];
+
+        var recorded = Record(
+            A(
+                O(
+                    ("role", "user"),
+                    (
+                        "content",
+                        files
+                            .Select(data =>
+                                (object?)O(
+                                    ("type", "file"),
+                                    ("mediaType", "image/png"),
+                                    ("data", O(("type", "data"), ("data", data)))
+                                )
+                            )
+                            .ToList()
+                    )
+                ),
+                O(
+                    ("role", "assistant"),
+                    (
+                        "content",
+                        A(O(("type", "tool-call"), ("toolCallId", "t"), ("toolName", "inspect"), ("input", O())))
+                    )
+                ),
+                O(
+                    ("role", "tool"),
+                    (
+                        "content",
+                        A(
+                            O(
+                                ("type", "tool-result"),
+                                ("toolCallId", "t"),
+                                ("toolName", "inspect"),
+                                (
+                                    "output",
+                                    O(
+                                        ("type", "content"),
+                                        (
+                                            "value",
+                                            A(
+                                                O(("type", "file-url"), ("url", dataUrl), ("mediaType", "image/png")),
+                                                O(
+                                                    ("type", "file-url"),
+                                                    ("url", "https://example.com/image.png"),
+                                                    ("mediaType", "image/png")
+                                                )
+                                            )
+                                        )
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
             )
         );
-        content.Add(O(("type", "image"), ("image", new Uri(dataUrl))));
-        content.Add(
-            O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "url"), ("url", new Uri(dataUrl)))))
-        );
-        content.Add(O(("type", "image-url"), ("url", dataUrl)));
-        content.Add(O(("type", "file-url"), ("url", dataUrl), ("mediaType", "image/png")));
 
-        var recorded = RecordMessages([O(("role", "user"), ("content", content))]);
-
-        var expectedContent = new List<object?>();
-        expectedContent.AddRange(
-            files.Select(_ =>
-                O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "data"), ("data", note))))
+        Assert.True(
+            Same(
+                files
+                    .Select(_ =>
+                        O(("type", "blob"), ("mime_type", "image/png"), ("modality", "image"), ("content", note))
+                    )
+                    .ToList(),
+                recorded.Input[0]!["parts"]
             )
         );
-        expectedContent.Add(O(("type", "image"), ("image", note)));
-        expectedContent.Add(
-            O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "url"), ("url", note))))
+        Assert.True(
+            Same(
+                O(
+                    ("type", "content"),
+                    (
+                        "value",
+                        A(
+                            O(("type", "file-url"), ("url", note), ("mediaType", "image/png")),
+                            O(
+                                ("type", "file-url"),
+                                ("url", "https://example.com/image.png"),
+                                ("mediaType", "image/png")
+                            )
+                        )
+                    )
+                ),
+                recorded.Input[2]!["parts"]![0]!["response"]
+            )
         );
-        expectedContent.Add(O(("type", "image-url"), ("url", note)));
-        expectedContent.Add(O(("type", "file-url"), ("url", note), ("mediaType", "image/png")));
-        var expected = Json(A(O(("role", "user"), ("content", expectedContent))));
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Input["prompt"]));
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Output["response"]!["messages"]));
     }
 
     [Fact]
-    public void Preserves_text_URLs_references_raw_tool_JSON_and_lookalike_objects_in_tool_arguments()
+    public void Preserves_text_URLs_raw_tool_JSON_and_lookalike_objects_in_tool_arguments_and_results()
     {
         const string encoded = "ZmlsZSBjb250ZW50";
         var lookalike = O(
@@ -170,72 +366,114 @@ public sealed class AiTraceInlineMediaTests
         var rawOutput = O(
             ("png", encoded),
             ("nested", lookalike),
+            ("parts", A(O(("type", "blob"), ("content", encoded)))),
             ("messages", A(O(("role", "user"), ("content", A(lookalike)))))
         );
         var url = new Uri("https://example.com/image.png");
-        var reference = O(("provider", "uploaded-file-id"));
-        var messages = new List<object?>
-        {
-            O(
-                ("role", "user"),
-                (
-                    "content",
-                    A(
-                        O(("type", "text"), ("text", encoded)),
-                        O(
-                            ("type", "file"),
-                            ("mediaType", "text/plain"),
-                            ("data", O(("type", "text"), ("text", encoded)))
-                        ),
-                        O(("type", "image"), ("image", url)),
-                        O(("type", "image"), ("image", reference)),
-                        O(("type", "file"), ("mediaType", "image/png"), ("data", url)),
-                        O(("type", "file"), ("mediaType", "image/png"), ("data", url.AbsoluteUri)),
-                        O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "url"), ("url", url)))),
-                        O(
-                            ("type", "file"),
-                            ("mediaType", "image/png"),
-                            ("data", O(("type", "reference"), ("reference", reference)))
-                        ),
-                        O(("type", "file"), ("mediaType", "text/plain"), ("data", "data:text/plain,hello"))
+
+        var recorded = Record(
+            A(
+                O(
+                    ("role", "user"),
+                    (
+                        "content",
+                        A(
+                            O(("type", "text"), ("text", encoded)),
+                            O(
+                                ("type", "file"),
+                                ("mediaType", "text/plain"),
+                                ("data", O(("type", "text"), ("text", encoded)))
+                            ),
+                            O(
+                                ("type", "file"),
+                                ("mediaType", "image/png"),
+                                ("data", O(("type", "reference"), ("reference", O(("test", "file-id")))))
+                            ),
+                            O(("type", "file"), ("mediaType", "image/png"), ("data", url)),
+                            O(("type", "file"), ("mediaType", "image/png"), ("data", O(("type", "url"), ("url", url))))
+                        )
                     )
-                )
-            ),
-            O(
-                ("role", "assistant"),
-                ("content", A(O(("type", "tool-call"), ("toolName", "inspect"), ("input", rawOutput))))
-            ),
-            O(
-                ("role", "tool"),
-                (
-                    "content",
-                    A(
-                        O(
-                            ("type", "tool-result"),
-                            ("toolName", "inspect"),
-                            ("output", O(("type", "json"), ("value", rawOutput)))
-                        ),
-                        O(
-                            ("type", "tool-result"),
-                            ("toolName", "inspect"),
-                            ("output", O(("type", "error-json"), ("value", rawOutput)))
-                        ),
-                        O(
-                            ("type", "tool-result"),
-                            ("toolName", "inspect"),
-                            ("output", O(("type", "text"), ("value", encoded)))
+                ),
+                O(
+                    ("role", "assistant"),
+                    (
+                        "content",
+                        A(O(("type", "tool-call"), ("toolCallId", "c0"), ("toolName", "inspect"), ("input", rawOutput)))
+                    )
+                ),
+                O(
+                    ("role", "tool"),
+                    (
+                        "content",
+                        A(
+                            O(
+                                ("type", "tool-result"),
+                                ("toolCallId", "c0"),
+                                ("toolName", "inspect"),
+                                ("output", O(("type", "json"), ("value", A(lookalike, rawOutput))))
+                            )
                         )
                     )
                 )
             ),
-        };
+            A(O(("type", "tool-call"), ("toolCallId", "c1"), ("toolName", "inspect"), ("input", rawOutput))),
+            Internal.AiTrace.Stringify(rawOutput)
+        );
 
-        var recorded = RecordMessages(messages, rawOutput);
-
-        var expected = Json(messages);
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Input["prompt"]));
-        Assert.True(JsonNode.DeepEquals(expected, recorded.Output["response"]!["messages"]));
-        Assert.True(JsonNode.DeepEquals(Json(rawOutput), recorded.Output["content"]![0]!["output"]));
-        Assert.True(JsonNode.DeepEquals(Json(rawOutput), recorded.Output["providerMetadata"]!["test"]));
+        var uri = O(("type", "uri"), ("mime_type", "image/png"), ("modality", "image"), ("uri", url.AbsoluteUri));
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "user"),
+                        (
+                            "parts",
+                            A(
+                                O(("type", "text"), ("content", encoded)),
+                                O(("type", "text"), ("content", encoded)),
+                                O(("type", "text"), ("content", "test: file-id")),
+                                uri,
+                                uri
+                            )
+                        )
+                    ),
+                    O(
+                        ("role", "assistant"),
+                        (
+                            "parts",
+                            A(O(("type", "tool_call"), ("id", "c0"), ("name", "inspect"), ("arguments", rawOutput)))
+                        )
+                    ),
+                    O(
+                        ("role", "tool"),
+                        (
+                            "parts",
+                            A(O(("type", "tool_call_response"), ("id", "c0"), ("response", A(lookalike, rawOutput))))
+                        )
+                    )
+                ),
+                recorded.Input
+            )
+        );
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "assistant"),
+                        (
+                            "parts",
+                            A(O(("type", "tool_call"), ("id", "c1"), ("name", "inspect"), ("arguments", rawOutput)))
+                        ),
+                        ("finish_reason", "stop")
+                    )
+                ),
+                recorded.Output
+            )
+        );
+        Assert.True(Same(rawOutput, JsonAttribute(recorded.Tool!, "gen_ai.tool.call.arguments")));
+        Assert.Equal(
+            Internal.AiTrace.Stringify(rawOutput),
+            (string?)JsonAttribute(recorded.Tool!, "gen_ai.tool.call.result")
+        );
     }
 }

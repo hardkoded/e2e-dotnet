@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using E2E.Tests.AiTrace;
 using static E2E.Tests.ProviderHints.HintedBodies;
 
 namespace E2E.Tests.ModelRequestToolChoice;
@@ -202,9 +203,9 @@ public sealed class ModelRequestToolChoiceTests
             await AiTraceModel.BeginAsync(recorder, model, With(ModelToolChoice.Tool("done")), CancellationToken.None)
         ) { }
 
-        var choices = recorder
-            .Drain()
-            .Steps.Select(step => JsonNode.Parse(step.Input)!["toolChoice"]!.ToJsonString())
+        var choices = AiTraceTestSupport
+            .Chats(AiTraceTestSupport.SpansOf(recorder.Drain(all: true)))
+            .Select(chat => (string)AiTraceTestSupport.AttributesOf(chat)["ai.prompt.toolChoice"]!)
             .ToList();
         Assert.Equal(["""{"type":"required"}""", """{"type":"tool","toolName":"done"}"""], choices);
     }
