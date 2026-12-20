@@ -29,6 +29,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-services-mcp-").FullName;
     private readonly List<SessionHost> _hosts = [];
+    private readonly object _logGate = new();
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -547,7 +548,14 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         }
     }
 
-    private void Log(string line) => File.AppendAllText(Path.Combine(_dir, "events.log"), line + "\n");
+    // Services on different threads log at the same moment, so the append is serialized.
+    private void Log(string line)
+    {
+        lock (_logGate)
+        {
+            File.AppendAllText(Path.Combine(_dir, "events.log"), line + "\n");
+        }
+    }
 
     private sealed record Alpha(string Url, Func<string, int> Record);
 

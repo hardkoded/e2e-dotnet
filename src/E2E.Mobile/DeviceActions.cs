@@ -239,7 +239,7 @@ internal sealed class DeviceActions : IDeviceActions
                         {
                             target =
                                 context.Origin == OperationOrigin.Test
-                                    ? await session.SettledAsync(entry, input, token).ConfigureAwait(false)
+                                    ? await session.SettledAsync(entry, input, token, action).ConfigureAwait(false)
                                     : entry;
                             if (context.Origin == OperationOrigin.Test)
                             {
@@ -289,8 +289,8 @@ internal sealed class DeviceActions : IDeviceActions
             return;
         }
 
-        // Skip `markAction` when `scrollIntoView` sent no drag, so the next control doesn't wait on a no-op.
-        if (action is not LocatorAction.ScrollIntoView || input.Sent)
+        // Keeping focus or finding the control already in view sends no input, so the next control doesn't wait on a no-op.
+        if (action is not (LocatorAction.Focus or LocatorAction.ScrollIntoView) || input.Sent)
         {
             session.MarkAction(before);
         }
@@ -321,16 +321,9 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
-                // A touch surface focuses by tapping, and a tap on anything but an editable field activates it. Focus is
-                // offered for fields only.
-                if (target.Node.Role != "textbox")
-                {
-                    throw DeviceSupport.Unsupported(
-                        $"agent-device can only focus editable fields; node {target.Id} is {target.Node.Role ?? "unknown"}"
-                    );
-                }
-
-                await PressAsync(session, client, target, settle, [], input, cancellationToken).ConfigureAwait(false);
+                await session
+                    .FocusFieldAsync(client, target, context, settle, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
                 await PressAsync(
@@ -931,7 +924,7 @@ internal sealed class DeviceActions : IDeviceActions
     /// Taps a node, falling back to its centre point when the iOS runner refuses a UIKit button whose own title label
     /// (<c>UIButtonLabel</c>) it counts as an interactive descendant of the button.
     /// </summary>
-    private static async Task PressAsync(
+    internal static async Task PressAsync(
         MobileSurface session,
         IDeviceClient client,
         NodeBinding target,

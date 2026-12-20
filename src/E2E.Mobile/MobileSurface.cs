@@ -1143,6 +1143,7 @@ internal sealed partial class MobileSurface
             AssertHandleOpen(held);
             cancellationToken.ThrowIfCancellationRequested();
             var startedAt = _runtime.Clock.GetTimestamp();
+            var startedAtUtc = _runtime.Clock.GetUtcNow();
             try
             {
                 last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
@@ -1168,7 +1169,19 @@ internal sealed partial class MobileSurface
 
             if (!last.Sparse)
             {
-                return last;
+                // A slow capture may return pre-transition focus even after the field has blurred.
+                if (Options.Platform != MobilePlatform.Ios || interactiveOnly)
+                {
+                    return last;
+                }
+
+                return last with
+                {
+                    FocusRead =
+                        startedAtUtc - _lastActionAt < TimeSpan.FromMilliseconds(Options.TransitionMilliseconds)
+                            ? FocusRead.Transition
+                            : FocusRead.Settled,
+                };
             }
         }
 
@@ -1395,7 +1408,22 @@ internal sealed partial class MobileSurface
             ? element.GetDouble()
             : null;
 
-    /// <summary>The snapshot fields this engine reads off agent-device's response.</summary>
+    /// <summary>When an unfiltered iOS capture started relative to the last action: during its transition or after it. Upstream's <c>focusRead</c>.</summary>
+    internal enum FocusRead
+    {
+        Transition,
+        Settled,
+    }
+
+    /// <summary>What the latest capture says about a field's focus. Upstream's <c>'pending' | 'confirmed' | undefined</c>.</summary>
+    internal enum FieldFocusState
+    {
+        Unknown,
+        Pending,
+        Confirmed,
+    }
+
+    /// <summary>The snapshot fields this engine reads off agent-device's response. An unfiltered iOS capture can confirm focus once the last transition ends.</summary>
     internal sealed record RawSnapshot(
         IReadOnlyList<RawNode> Nodes,
         bool Truncated,
@@ -1409,7 +1437,8 @@ internal sealed partial class MobileSurface
         bool? KeyboardProbeVisible = null,
         IReadOnlyList<string>? Warnings = null,
         string? KeyboardReason = null,
-        CoordinateLabel? Coordinates = null
+        CoordinateLabel? Coordinates = null,
+        FocusRead? FocusRead = null
     )
     {
         public static RawSnapshot Empty { get; } = new([], false, null, null, false);
