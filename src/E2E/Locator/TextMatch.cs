@@ -138,7 +138,8 @@ public class TextMatchOptions
     /// <c>visible</c>, and content under <c>content-visibility: hidden</c> or a
     /// closed <c>details</c> body (all but its first <c>summary</c>), shadow and slotted content included; a child that sets
     /// <c>visibility: visible</c> under a hidden parent is visible, and an
-    /// <c>aria-hidden</c> node that paints is visible. A closed <c>details</c> body
+    /// <c>aria-hidden</c> node that paints is visible. A <c>display: contents</c> element around a
+    /// <c>&lt;slot&gt;</c> is visible when an element assigned to the slot is, where Playwright calls it hidden. A closed <c>details</c> body
     /// the page's CSS shows through <c>::details-content</c> is not hidden, and neither
     /// is content under <c>content-visibility: hidden</c> set on an element whose box
     /// skips nothing (<c>display: contents</c>, an inline element, a table, a table row,

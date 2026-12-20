@@ -23,6 +23,15 @@ internal static partial class UrlGlob
     /// <summary>Schemes whose URLs Playwright never resolves against a base, so a glob that starts with one stays as written.</summary>
     private static readonly string[] UnresolvedGlobSchemes = ["about:", "data:", "chrome:", "edge:", "file:"];
 
+    private static readonly Dictionary<string, int> DefaultPorts = new(StringComparer.Ordinal)
+    {
+        ["http:"] = 80,
+        ["ws:"] = 80,
+        ["https:"] = 443,
+        ["wss:"] = 443,
+        ["ftp:"] = 21,
+    };
+
     // A glob alternative can cross a delimiter. Check the actual URL component
     // only after seeing the corresponding percent-encoded bytes.
     private const string UrlPath = @"[a-z][a-z0-9+.-]*:(?:\/\/[^/?#]*\/|\/(?!\/))[^?#]*";
@@ -73,9 +82,56 @@ internal static partial class UrlGlob
             return new UrlPattern(url => Serialized(url) == exact, exact);
         }
 
-        var glob = ResolveUrlGlob(value, baseOf);
-        var pattern = new Regex(UrlGlobSource(glob), RegexOptions.CultureInvariant);
+        var (glob, pattern) = ResolveUrlPattern(value, baseOf);
+        var authority = SchemeAndPort().Match(value);
+        if (authority.Success && IsSchemePattern(authority.Groups[1].Value))
+        {
+            var schemePattern = new Regex(
+                UrlGlobSource(authority.Groups[1].Value.ToLowerInvariant()),
+                RegexOptions.CultureInvariant
+            );
+            var defaults = new Dictionary<string, Regex>(StringComparer.Ordinal);
+            var port = long.TryParse(authority.Groups[3].Value, CultureInfo.InvariantCulture, out var parsedPort)
+                ? parsedPort
+                : -1;
+            foreach (var (protocol, defaultPort) in DefaultPorts)
+            {
+                if (port == defaultPort && schemePattern.IsMatch(protocol))
+                {
+                    var concrete = protocol + authority.Groups[2].Value + value[authority.Length..];
+                    defaults[protocol] = ResolveUrlPattern(concrete, baseOf).Pattern;
+                }
+            }
+
+            return new UrlPattern(
+                url =>
+                {
+                    var href = Serialized(url);
+                    var protocol = href[..(href.IndexOf(':') + 1)];
+                    return (defaults.TryGetValue(protocol, out var defaultPattern) ? defaultPattern : pattern).IsMatch(
+                        href
+                    );
+                },
+                glob
+            );
+        }
+
         return new UrlPattern(url => pattern.IsMatch(Serialized(url)), glob);
+    }
+
+    /// <summary>Keeps valid alternatives when URL normalization splits a brace group (upstream's <c>resolveUrlPattern</c>).</summary>
+    private static (string Glob, Regex Pattern) ResolveUrlPattern(string input, Func<string> baseOf)
+    {
+        var glob = ResolveUrlGlob(input, baseOf);
+        try
+        {
+            return (glob, new Regex(UrlGlobSource(glob), RegexOptions.CultureInvariant));
+        }
+        catch (TestException)
+        {
+            var preserved = ResolveUrlGlob(input, baseOf, true);
+            return (preserved, new Regex(UrlGlobSource(preserved), RegexOptions.CultureInvariant));
+        }
     }
 
     /// <summary>
@@ -202,7 +258,7 @@ internal static partial class UrlGlob
     /// lets a <c>..</c> after it eat a path segment, a fragment is held behind its <c>#</c> like a query. A glob that starts with <c>*</c>
     /// matches any origin and stays as written; so does one that starts with an unresolved scheme, or does not parse against the base.
     /// </summary>
-    private static string ResolveUrlGlob(string glob, Func<string> baseOf)
+    private static string ResolveUrlGlob(string glob, Func<string> baseOf, bool preserveDotSegments = false)
     {
         if (glob.StartsWith('*'))
         {
@@ -215,12 +271,20 @@ internal static partial class UrlGlob
             return glob;
         }
 
-        var segments = glob.Split('/');
+        // Match the URL parser's input preprocessing before placeholders hide literal whitespace.
+        var segments = TabsAndNewlines().Replace(StartAndEndControls().Replace(glob, ""), "").Split('/');
         var first = segments[0];
         var schemeGlob = InSchemePlace(first) && IsSchemePattern(first) ? first.ToLowerInvariant() : null;
         if (schemeGlob is not null)
         {
-            segments[0] = "http:";
+            // The placeholder scheme must keep the explicit port for non-default matches.
+            var explicitPort = SchemeAndPort().Match(glob);
+            segments[0] =
+                explicitPort.Success
+                && long.TryParse(explicitPort.Groups[3].Value, CultureInfo.InvariantCulture, out var port)
+                && port == DefaultPorts["http:"]
+                    ? "https:"
+                    : "http:";
         }
 
         // The URL parser can create marker text, for example by decoding a hostname.
@@ -256,39 +320,36 @@ internal static partial class UrlGlob
             segments.Select(
                 (segment, index) =>
                 {
-                    if (segment is "." or ".." or "")
-                    {
-                        return segment;
-                    }
-
                     if (index == 0 && InSchemePlace(segment))
                     {
                         return segment;
                     }
 
-                    if (segment.IndexOfAny(['*', '?', '{', '}', '\\']) < 0)
-                    {
-                        if (index == authority)
-                        {
-                            return segment;
-                        }
-
-                        // A delimiter in an earlier alternative does not determine the actual
-                        // component of a literal in this segment. Preserve its spelling.
-                        return string.Concat(
-                            segment.Select(c => ComponentPunctuation.Contains(c) ? Hold(c.ToString()) : c.ToString())
-                        );
-                    }
-
-                    // The query or fragment is held behind its own `?` or `#`, so the URL parser still sees where the path ends
-                    // and a later `..` stays in the query or fragment instead of eating a path segment.
+                    // Leave a literal host or dot segment visible to the URL parser even
+                    // when the query or fragment that follows it contains a wildcard.
                     var end = segment.IndexOfAny(['?', '#']);
-                    if (end == -1)
+                    var prefix = end == -1 ? segment : segment[..end];
+                    var suffix = end == -1 ? "" : segment[end] + Hold(segment[(end + 1)..]);
+                    if (prefix.IndexOfAny(['*', '{', '}', '\\']) >= 0)
                     {
-                        return Hold(segment);
+                        return Hold(prefix) + suffix;
                     }
 
-                    return Hold(segment[..end]) + segment[end] + Hold(segment[(end + 1)..]);
+                    if (preserveDotSegments && DotSegment().IsMatch(prefix))
+                    {
+                        return Hold(prefix) + suffix;
+                    }
+
+                    if (index == authority)
+                    {
+                        return prefix + suffix;
+                    }
+
+                    // A delimiter in an earlier alternative does not determine the actual
+                    // component of a literal in this segment. Preserve its spelling.
+                    return string.Concat(
+                            prefix.Select(c => ComponentPunctuation.Contains(c) ? Hold(c.ToString()) : c.ToString())
+                        ) + suffix;
                 }
             )
         );
@@ -298,8 +359,13 @@ internal static partial class UrlGlob
             return glob;
         }
 
+        // Glob syntax from the input is held in markers. Escape syntax introduced by host normalization.
+        var href = SchemeAndHost()
+            .Replace(url.Href, match =>
+                match.Groups[1].Value + HostGlobSyntax().Replace(match.Groups[2].Value, m => "\\" + m.Value)
+            );
         var resolved = Regex.Replace(
-            url.Href,
+            href,
             Regex.Escape(tag) + "[0-9]+z",
             match =>
             {
@@ -426,6 +492,29 @@ internal static partial class UrlGlob
     // The URL parser strips these characters at the start of its input.
     [GeneratedRegex("^[\\x00-\\x20]+", RegexOptions.CultureInvariant)]
     private static partial Regex StartControls();
+
+    // The URL parser strips these characters at the start and end of its input.
+    [GeneratedRegex("^[\\x00-\\x20]+|[\\x00-\\x20]+\\z", RegexOptions.CultureInvariant)]
+    private static partial Regex StartAndEndControls();
+
+    // A scheme (a glob alternative passes as a pattern), an authority, and an explicit port before the path or end.
+    [GeneratedRegex(
+        "^((?:[a-z0-9+.*-]|\\{[a-z0-9+.*,-]*\\})+:)(//[^/?#]*?):(\\d+)(?=[/?#]|\\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
+    private static partial Regex SchemeAndPort();
+
+    // The scheme and authority of a serialized URL, as host normalization writes them.
+    [GeneratedRegex("^(\\w[\\w+.-]*://)([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SchemeAndHost();
+
+    // Glob syntax that host normalization introduces, not held in a marker.
+    [GeneratedRegex("[*{}]", RegexOptions.CultureInvariant)]
+    private static partial Regex HostGlobSyntax();
+
+    // A literal dot segment, including percent-encoded spells, as the URL parser resolves it.
+    [GeneratedRegex("^(?:\\.|%2e){1,2}\\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DotSegment();
 
     [GeneratedRegex("[\\t\\n\\r]", RegexOptions.CultureInvariant)]
     private static partial Regex TabsAndNewlines();

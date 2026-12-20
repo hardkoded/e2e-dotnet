@@ -151,7 +151,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   provider, so use test credentials. With `Connect` and `ReconnectEndpoint` the engine registers
   its selector engines in the browser's default context on every connect and
   reconnect, so the mask also covers secure fields inside closed shadow roots.
-- Inert content: the agent doesn't see an element with the `inert` attribute and everything under it, nor everything outside a modal `<dialog>` opened with `showModal()` or a `show-modal` command (with several open, only the one shown last stays; when e2e can't tell which one that is, it leaves out nothing). Locators still find inert content, and `ToBeVisibleAsync` still passes.
+- Inert content: the agent doesn't see an element with the `inert` attribute and everything under it (except a modal `<dialog>` open inside it, which the browser keeps interactive), nor everything outside a modal `<dialog>` opened with `showModal()` or a `show-modal` command (with several open, only the one shown last stays; when e2e can't tell which one that is, it leaves out nothing). Locators still find inert content, and `ToBeVisibleAsync` still passes.
 - The `e2e mcp` `screenshot` tool takes an optional `path`: a `.png` inside the
   project, relative to its root. It saves the same masked capture there and
   returns the absolute path. A path outside the project, a hidden file, or one
@@ -223,7 +223,9 @@ A task the test body starts and never awaits fails the test when it faults, as u
   reads its value attribute, not its state.
 - Text reads (`ToHaveTextAsync`, `ToContainTextAsync`, `TextContentAsync`,
   `AllTextContentsAsync`) read the node's rendered text, whitespace
-  collapsed: on the web what `innerText` reads, not the label. An icon-only
+  collapsed: on the web what `innerText` reads, not the label. Text an open
+  shadow root renders is included, after the host's own children, as
+  Playwright's `ToHaveText` reads it; a closed root's text is not. An icon-only
   button reads `""`. Check a label with `ToHaveAccessibleNameAsync`.
 - `ToHaveRoleAsync(role)` compares the role `Screen.TreeAsync()` shows, so a
   `switch` is not a `checkbox`.
@@ -473,7 +475,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   and closed roots attached with `attachShadow`, not declarative closed roots.
   The agent doesn't see content that takes no input (an `inert` subtree,
   everything outside a modal `<dialog>` opened with `showModal()`), so it never
-  aims at it; locators still find it.
+  aims at it; locators still find it. A modal `<dialog>` open inside an `inert`
+  ancestor is interactive and stays.
 - **Network:** `WaitForResponseAsync(pattern | predicate, timeout?)` returns a
   `PageResponse` (`Url`, `Status`, `Ok`, `StatusText`, `Headers`, `BodyAsync()`,
   `TextAsync()`, `JsonAsync<T>()`). `Ok` is true for a 2xx status, and `StatusText`

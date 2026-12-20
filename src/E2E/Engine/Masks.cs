@@ -48,13 +48,21 @@ internal static class Masks
           // Every element, not only fields and editing hosts: a document in design mode has a caret anywhere. The second
           // rule carries the weight of three ids it never has to match, so the app's own `!important` caret colour loses to
           // it; a browser with no `:is()` drops that rule alone and keeps the first.
-          caret.replaceSync('* { caret-color: transparent !important; } :is(*, #e2e#e2e#e2e) { caret-color: transparent !important; }');
+          // The same sheet takes away the backdrop of the masks' own popover, which their inline style cannot reach: an app
+          // rule for every popover's backdrop would dim the whole capture.
+          caret.replaceSync([
+            '* { caret-color: transparent !important; } :is(*, #e2e#e2e#e2e) { caret-color: transparent !important; }',
+            '[data-e2e-mask]::backdrop { display: none !important; } [data-e2e-mask]:is(*, #e2e#e2e#e2e)::backdrop { display: none !important; }',
+          ].join(' '));
+          const rawShadowRoot = Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot')?.get;
+          const rawRect = Element.prototype.getBoundingClientRect;
+          const shadowOf = (el) => (rawShadowRoot !== undefined ? rawShadowRoot.call(el) : el.shadowRoot) ?? closed?.get(el) ?? null;
           const adopted = [];
           const visit = (root) => {
             adopted.push(root);
             elements.push(...root.querySelectorAll(selector));
             for (const element of root.querySelectorAll('*')) {
-              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              const shadow = shadowOf(element);
               if (shadow !== null) visit(shadow);
             }
           };
@@ -104,8 +112,12 @@ internal static class Masks
             // an inline one that is.
             // A popover is in the top layer, above a modal dialog and anything else the app put there before it. An Electron
             // older than 25 has none: the layer is then the topmost of the page's own, and anything in the top layer is over it.
-            const popover = typeof layer.showPopover === 'function';
-            if (popover) layer.popover = 'manual';
+            // It is opened only over something to cover: an open popover matches the app's own `:popover-open` rules.
+            const popover = elements.length > 0 && typeof layer.showPopover === 'function';
+            if (popover) {
+              layer.popover = 'manual';
+              layer.setAttribute('data-e2e-mask', '');
+            }
             layer.style.cssText = important([
               'all: initial',
               'display: block',
@@ -127,7 +139,7 @@ internal static class Masks
             let covered = true;
             if (popover) {
               layer.showPopover();
-            } else {
+            } else if (elements.length > 0) {
               // What the app holds in the top layer would paint over the masks: there is no telling pixels under one are covered.
               try {
                 covered = document.querySelector('dialog:modal, :fullscreen') === null;
@@ -139,7 +151,7 @@ internal static class Masks
             const zoom = layer.currentCSSZoom ?? 1;
             const boxes = [];
             for (const element of elements) {
-              const { x, y, width, height } = element.getBoundingClientRect();
+              const { x, y, width, height } = rawRect.call(element);
               boxes.push([x, y, width, height].map(Math.round).join(','));
               const box = document.createElement('div');
               box.style.cssText = important(['all: initial', 'display: block', 'position: fixed', `left: ${x / zoom}px`, `top: ${y / zoom}px`, `width: ${width / zoom}px`, `height: ${height / zoom}px`, 'background: #000000', 'opacity: 1', 'visibility: visible']);
@@ -174,13 +186,16 @@ internal static class Masks
           const placed = typeof remove === 'function' && remove() === true;
           const boxes = [];
           const closed = Reflect.get(globalThis, Symbol.for('e2e.closedShadowRoots'));
+          const rawShadowRoot = Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot')?.get;
+          const rawRect = Element.prototype.getBoundingClientRect;
+          const shadowOf = (el) => (rawShadowRoot !== undefined ? rawShadowRoot.call(el) : el.shadowRoot) ?? closed?.get(el) ?? null;
           const visit = (root) => {
             for (const element of root.querySelectorAll(selector)) {
-              const { x, y, width, height } = element.getBoundingClientRect();
+              const { x, y, width, height } = rawRect.call(element);
               boxes.push([x, y, width, height].map(Math.round).join(','));
             }
             for (const element of root.querySelectorAll('*')) {
-              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              const shadow = shadowOf(element);
               if (shadow !== null) visit(shadow);
             }
           };
