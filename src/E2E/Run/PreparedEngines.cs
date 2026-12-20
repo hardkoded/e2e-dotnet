@@ -372,7 +372,7 @@ internal sealed class PreparedEngines
 
     // The ids a prepare is told: the caller's own plus what earlier prepares of the engine reserved.
     private IReadOnlyList<string> ReservedResourcesOf(string engineName, IReadOnlyList<string>? held) =>
-        [.. (held ?? []), .. ReservedResources(engineName)];
+        [.. (held ?? []).Concat(ReservedResources(engineName)).Distinct(StringComparer.Ordinal)];
 
     // Validates what a prepare reserved and keeps it for the engine's next prepare. A reservation the engine already holds is a configuration error.
     private void RecordReserved(
@@ -493,7 +493,7 @@ internal sealed class PreparedEngines
             engine,
             engine.Platform,
             targetName,
-            token => PrepareOneAsync(engine, engine.Platform, null, preparable, targetName, slots, scope, null, token),
+            token => PrepareOneAsync(engine, engine.Name, null, preparable, targetName, slots, scope, null, token),
             shared,
             cancellationToken
         );
@@ -543,7 +543,7 @@ internal sealed class PreparedEngines
             engine,
             engine.Platform,
             targetName,
-            token => PrepareOneAsync(engine, engine.Platform, engine, null, targetName, slots, scope, app, token),
+            token => PrepareOneAsync(engine, engine.Name, engine, null, targetName, slots, scope, app, token),
             shared,
             cancellationToken
         );
@@ -874,7 +874,7 @@ internal sealed class PreparedEngines
                         Headed = scope.Headed,
                         OnNotice = log,
                         Signal = hookToken,
-                        ReservedResources = ReservedResourcesOf(engine.Platform, scope.ReservedResources),
+                        ReservedResources = ReservedResourcesOf(engine.Name, scope.ReservedResources),
                     }
                 )
                 .ConfigureAwait(false);
@@ -889,7 +889,7 @@ internal sealed class PreparedEngines
             _finishers[engine] = result.Dispose;
         }
 
-        RecordReserved(engine.Platform, targetName, scope.ReservedResources, result.ReservedResources);
+        RecordReserved(engine.Name, targetName, scope.ReservedResources, result.ReservedResources);
         if (result.Workers is null)
         {
             return result;
@@ -929,11 +929,6 @@ internal sealed class PreparedEngines
         // The workers are captured before the targets are dropped, so the finish disposes them (upstream's EngineSessions.dispose).
         var workers = new Dictionary<object, EngineSessions>(ReferenceEqualityComparer.Instance);
         var finishers = new Dictionary<object, Func<EngineDisposeOptions, Task>?>(ReferenceEqualityComparer.Instance);
-        lock (_reservedByEngine)
-        {
-            _reservedByEngine.Clear();
-        }
-
         lock (_targets)
         {
             targets = [.. _targets];
@@ -975,6 +970,10 @@ internal sealed class PreparedEngines
                 )
             )
             .ConfigureAwait(false);
+        lock (_reservedByEngine)
+        {
+            _reservedByEngine.Clear();
+        }
     }
 
     /// <summary>
