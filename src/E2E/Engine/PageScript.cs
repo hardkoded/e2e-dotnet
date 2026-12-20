@@ -56,8 +56,8 @@ internal static class PageScript
           const focused = focusedElementOf();
           // An option paints inside its select, so it is on screen when the select is.
           const inView = (el) => {
-            const box = el.tagName === "OPTION" ? (el.closest("select") ?? el) : el;
-            const r = box.getBoundingClientRect();
+            const box = tagOf(el) === "OPTION" ? (elClosest(el, "select") ?? el) : el;
+            const r = boundingRectOf(box);
             return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
           };
           // Elements whose content is not text in a line: a form control's
@@ -70,22 +70,18 @@ internal static class PageScript
           const invisible = (el, style) => {
             if (hidden(el)) return true;
             if (style.display === "contents") return false;
-            const box = el.getBoundingClientRect();
+            const box = boundingRectOf(el);
             return !(box.width > 0 && box.height > 0);
           };
-          // True for a box laid out in its parent's line, or for display:
-          // contents, which lays out none of its own.
-          const isInlineLevel = (style) =>
-            style.display.startsWith("inline") || style.display.startsWith("ruby") || style.display === "contents";
           // True when an element's text flows in its parent's line: a visible
           // inline-level box. A slot has no box and shows the nodes assigned to
           // it, so only its visibility counts: a hidden one hides the text they
           // inherit it with, and a child that shows itself again is listed on
           // its own.
           const flowsInLine = memoized((el) => {
-            if (lineBreaking.has(el.tagName.toUpperCase()) || isEditingHost(el)) return false;
+            if (lineBreaking.has(tagOf(el).toUpperCase()) || isEditingHost(el)) return false;
             const style = styleOf(el);
-            if (ariaHidden(el) || isInert(el) || hidesSubtree(el, style)) return false;
+            if (ariaHidden(el) || hidesSubtree(el, style)) return false;
             if (el instanceof HTMLSlotElement ? style.visibility !== "visible" : invisible(el, style)) return false;
             return isInlineLevel(style);
           });
@@ -102,8 +98,8 @@ internal static class PageScript
                 continue;
               }
               const style = styleOf(child);
-              if (ariaHidden(child) || isInert(child) || hidesSubtree(child, style)) continue;
-              if (lineBreaking.has(child.tagName.toUpperCase()) || !isInlineLevel(style) || !invisible(child, style)) out += " ";
+              if (ariaHidden(child) || hidesSubtree(child, style)) continue;
+              if (lineBreaking.has(tagOf(child).toUpperCase()) || !isInlineLevel(style) || !invisible(child, style)) out += " ";
             }
             return out;
           };
@@ -114,9 +110,9 @@ internal static class PageScript
           // id to act on. A handler added with addEventListener leaves nothing
           // the page can read.
           const offersAction = memoized((el) => {
-            const tabindex = el.getAttribute("tabindex");
+            const tabindex = getAttr(el, "tabindex");
             if (tabindex !== null && /^\s*[-+]?\d/.test(tabindex)) return true;
-            if (el.tagName === "A" || hasAttribute.call(el, "onclick")) return true;
+            if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
             return el instanceof HTMLElement && el.onclick !== null;
           });
           // True when an element reads its own line: it has text of its own,
@@ -134,7 +130,7 @@ internal static class PageScript
           // than the text bound is cut, so its inline descendants stay listed
           // and nothing past the cut is lost.
           const isReadInLine = memoized((el) => {
-            const parent = el.assignedSlot ?? parentOrHostOf(el);
+            const parent = assignedSlotOf(el) ?? parentOrHostOf(el);
             if (parent === null || !flowsInLine(el)) return false;
             if (!ownsLine(parent)) return isReadInLine(parent);
             return lineTextOf(parent).length <= textLimit && !invisible(parent, styleOf(parent));
@@ -161,10 +157,10 @@ internal static class PageScript
           };
           // An iframe is a boundary node whatever its role: upstream emits it before any role check,
           // so <iframe role="none"> stays listed, with the role none.
-          const listed = (el, role) => el.tagName === "IFRAME" || hasRole(role) || !!el.getAttribute(testIdAttribute) || ownsText(el);
+          const listed = (el, role) => tagOf(el) === "IFRAME" || hasRole(role) || !!getAttr(el, testIdAttribute) || ownsText(el);
           // A node listed for its text alone. It draws on its own allowance, so
           // a page full of text cannot push controls out of the snapshot.
-          const textOnly = (el, role) => el.tagName !== "IFRAME" && !hasRole(role) && !el.getAttribute(testIdAttribute);
+          const textOnly = (el, role) => tagOf(el) !== "IFRAME" && !hasRole(role) && !getAttr(el, testIdAttribute);
           // The inline elements read in the element's line that have no node of
           // their own, as bare nodes of text under it, so a text query still
           // finds a word the line carries, as Playwright's text engine does.
@@ -175,28 +171,18 @@ internal static class PageScript
             for (const child of renderedChildrenOf(parent)) {
               if (child.nodeType !== 1 || !flowsInLine(child) || listed(child, roleOf(child))) continue;
               const text = cut(lineRunOf(child), Infinity);
-              if (text) out.push({ ref: stamp(child), text, domText: domTextOf(child, textLimit), hidden: isHidden, attributes: attributesOf(child, false, testIdAttribute), rect: rectOf(child), children: inlineNodesOf(child, isHidden) });
+              if (text) out.push({ ref: stamp(child), text, domText: domTextOf(child, textLimit), hidden: isHidden, attributes: projectedAttributesOf(child, false, testIdAttribute), rect: rectOf(child), children: inlineNodesOf(child, isHidden) });
             }
             return out;
           };
           // How many nodes the walk would list, or only those on screen. Text-only nodes are not counted.
-          // Chrome drops an inert subtree from its accessibility tree, and so does the walk. A slotted
-          // element is inert when a shadow ancestor of its slot is, which a closed root hides from assignedSlot.
-          const isInert = (el) => {
-            if (el.inert || styleOf(el).getPropertyValue("interactivity") === "inert") return true;
-            const shadow = el.parentElement && shadowOf(el.parentElement);
-            const name = el.getAttribute("slot");
-            const slot = shadow?.querySelector(name ? `slot[name="${CSS.escape(name)}"]` : "slot:not([name])");
-            for (let node = slot; node && node !== shadow; node = node.parentNode) if (node.inert) return true;
-            return false;
-          };
           // Upstream's modalOrder: the order the context's init script (ModalOrderInitScript) saw each modal dialog shown in.
           const modalOrder = globalThis[Symbol.for("e2e.modalDialogOrder")];
           // Upstream's isOpenModalDialog: dialog:modal, not :modal, which a fullscreen element matches too.
           const isOpenModalDialog = (el) => {
-            if (el.localName !== "dialog") return false;
+            if (localOf(el) !== "dialog") return false;
             try {
-              return el.matches("dialog:modal");
+              return elMatches(el, "dialog:modal");
             } catch {
               return false;
             }
@@ -248,32 +234,32 @@ internal static class PageScript
           const modal = modalScopeOf(document);
           // A closed select has no option boxes; explicit exclusions still remove choices it does not offer.
           const isOfferedOption = (option) => {
-            for (let current = option; current && current.tagName !== "SELECT"; current = parentOrHostOf(current)) {
-              const style = styleOf(current);
-              if (ariaHidden(current) || isInert(current) || hidesSubtree(current, style)) return false;
+            for (let current = option; current && tagOf(current) !== "SELECT"; current = parentOrHostOf(current)) {
+              if (ariaHidden(current) || hidesSubtree(current, styleOf(current))) return false;
             }
             return true;
           };
           // parentHidden is the verdict walk carries down: a hidden node is not listed, so it is not counted.
           const tally = (el, visible, parentHidden) => {
             // A datalist is display: none, so upstream's tree drops it with its options; Chrome has no node for them either.
-            if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el)) return 0;
-            const slotPath = slotPathOf(el);
-            if (slotPath.dropped || slotPath.ariaHidden) return 0;
+            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el)) return 0;
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return 0;
-            if (el.tagName === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
-            let n = 0;
             const style = getComputedStyle(el);
+            const slotPath = slotPathOf(el, modal);
+            if (slotPath.dropped || slotPath.ariaHidden) return 0;
+            if (place !== "ancestor" && isInert(el, style)) return 0;
+            if (tagOf(el) === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
+            let n = 0;
             const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             // Upstream returns at a hidden select, so its options are neither listed nor counted.
-            if (isHidden && el.tagName === "SELECT") return 0;
-            const childrenHidden = !!parentHidden || hidesSubtree(el, style);
+            if (isHidden && tagOf(el) === "SELECT") return 0;
+            const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
             if (place !== "ancestor" && listed(el, role) && !textOnly(el, role) && !isBoxlessUndrawn(el) && (!isHidden || isDrawnBoxless(el))) {
               const counted = !visible || inView(el);
               if (counted) n++;
-              if (el.tagName === "SELECT") {
+              if (tagOf(el) === "SELECT") {
                 if (!counted) return n;
                 let offered = 0;
                 for (const option of el.options) {
@@ -298,23 +284,25 @@ internal static class PageScript
           // parentHidden is that ancestor's verdict, not its own visibility.
           const walk = (el, into, parentHidden, offered) => {
             // aria-hidden removes the node and everything under it from the tree, as upstream's walk does.
-            if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el) || full) return;
-            // A control a slot draws under an element that drops or hides its subtree is off the tree with it.
-            const slotPath = slotPathOf(el);
-            if (slotPath.dropped || slotPath.ariaHidden) return;
-            // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it and list nothing.
+            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el) || full) return;
+            // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it, inert ones
+            // too, and list nothing of their own.
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return;
             const style = getComputedStyle(el);
+            // A control a slot draws under an element that drops or hides its subtree is off the tree with it.
+            const slotPath = slotPathOf(el, modal);
+            if (slotPath.dropped || slotPath.ariaHidden) return;
+            if (place !== "ancestor" && isInert(el, style)) return;
             const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
-            const childrenHidden = !!parentHidden || hidesSubtree(el, style);
+            const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
-            const isFrame = el.tagName === "IFRAME";
+            const isFrame = tagOf(el) === "IFRAME";
             // A frame the page hides is no boundary of the tree.
             if (isFrame && isHidden) return;
             if (isBoxlessUndrawn(el)) return;
             // Upstream returns at a hidden iframe or select (the frame case is above).
-            if (isHidden && el.tagName === "SELECT") return;
+            if (isHidden && tagOf(el) === "SELECT") return;
             // Upstream's walk lists a node only when it is not hidden; a select's offered options are listed on purpose, so not "hidden".
             if (isHidden && !isFrame && !offered && !isDrawnBoxless(el)) { walkChildren(el, into, childrenHidden); return; }
             if (place !== "ancestor" && listed(el, role)) {
@@ -330,7 +318,7 @@ internal static class PageScript
               }
               if (!textNode && offBudget < max && !inView(el)) {
                 if (offCount >= offBudget) {
-                  if (el.tagName === "SELECT") return;
+                  if (tagOf(el) === "SELECT") return;
                   walkChildren(el, into, childrenHidden);
                   return;
                 }
@@ -338,10 +326,10 @@ internal static class PageScript
               }
               if (textNode) textCount++;
               else count++;
+              const ownsChildren = !isLeaf(el, role) && tagOf(el) !== "SELECT" && !isFrame;
               // What the element reports on its own is the reader's, shared with node mode; the walk adds its own fields.
-              const fields = fieldsOf(el, role, { isHidden, focused, testIdAttribute, textLimit });
+              const fields = fieldsOf(el, role, { isHidden, focused, testIdAttribute, textLimit, skipText: ownsChildren });
               const secure = fields.secure;
-              const ownsChildren = !isLeaf(el, role) && el.tagName !== "SELECT" && !isFrame;
               const node = {
                 ref: stamp(el),
                 ...fields,
@@ -349,11 +337,11 @@ internal static class PageScript
                 // text it owns, read as a line: its inline words stay in place.
                 ownText: secure || !ownsChildren ? null : cut(lineTextOf(el), textLimit),
                 // A leaf lists no children, but a text query still finds the words it holds in an inline element.
-                inline: secure || isFrame || el.tagName === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
+                inline: secure || isFrame || tagOf(el) === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
                 children: []
               };
               into.push(node);
-              if (el.tagName === "SELECT") {
+              if (tagOf(el) === "SELECT") {
                 // A closed select paints none of its options; they are what it offers.
                 let offered = 0;
                 for (const option of el.options) {
@@ -393,7 +381,8 @@ internal static class PageScript
           let truncated;
           try {
             // Every child of the document element, as upstream's walk reads them: a script can append one beside the body.
-            const tops = document.documentElement.inert ? [] : childrenOf(document.documentElement).filter((top) => top.tagName !== "HEAD");
+            const rootInert = modal === undefined && isInert(document.documentElement, styleOf(document.documentElement));
+            const tops = rootInert ? [] : childrenOf(document.documentElement).filter((top) => tagOf(top) !== "HEAD");
             truncated = tops.reduce((count, top) => count + tally(top, false), 0) > max;
             if (truncated) offBudget = Math.max(0, max - tops.reduce((count, top) => count + tally(top, true), 0));
             for (const top of tops) walk(top, roots, false, false);

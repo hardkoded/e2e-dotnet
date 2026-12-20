@@ -246,6 +246,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     [InlineData("**/api/{quote,flags}", "/api/flags", true)]
     [InlineData("**/api/{quote,flags}", "/api/other", false)]
     [InlineData("**/api/quote?id=*", "/api/quote?id=7", true)]
+    [InlineData("/api/archive/..?page=*", "/api/?page=2", true)]
     [InlineData("**/api/quote?id=?", "/api/quote?id=7", false)]
     [InlineData("**/api/q?ote", "/api/quote", false)]
     [InlineData("**/api/my file*", "/api/my%20file.txt", true)]
