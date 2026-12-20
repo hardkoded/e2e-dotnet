@@ -312,25 +312,8 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
-                // A touch surface focuses by tapping, and a tap on anything but an editable field activates it. Focus is
-                // offered for fields only.
-                if (target.Node.Role != "textbox")
-                {
-                    throw DeviceSupport.Unsupported(
-                        $"agent-device can only focus editable fields; node {target.Id} is {target.Node.Role ?? "unknown"}"
-                    );
-                }
-
-                // Tapping a focused field a second time can select the last word before typing.
-                if (
-                    context.Origin == OperationOrigin.Test
-                    && session.FieldFocus(target) == MobileSurface.FieldFocusState.Confirmed
-                )
-                {
-                    break;
-                }
-
-                await PressAsync(session, client, target, settle, [], input, cancellationToken).ConfigureAwait(false);
+                await FocusFieldAsync(session, client, target, context, settle, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
                 await PressAsync(
@@ -906,6 +889,36 @@ internal sealed class DeviceActions : IDeviceActions
         }
 
         return args;
+    }
+
+    /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
+    private static async Task FocusFieldAsync(
+        MobileSurface session,
+        IDeviceClient client,
+        NodeBinding field,
+        OperationContext context,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A touch surface focuses by tapping, and a tap on anything but an editable field activates it.
+        if (field.Node.Role != "textbox")
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device can only focus editable fields; node {field.Id} is {field.Node.Role ?? "unknown"}"
+            );
+        }
+
+        if (
+            context.Origin == OperationOrigin.Test
+            && session.FieldFocus(field) == MobileSurface.FieldFocusState.Confirmed
+        )
+        {
+            return;
+        }
+
+        await PressAsync(session, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

@@ -739,7 +739,7 @@ public sealed class DeterministicActionsTests
                 .. Row(9, 280 + offset),
             ])
         );
-        Task<IReadOnlyList<SemanticNode>> quantity() =>
+        Task<IReadOnlyList<SemanticNode>> Quantity() =>
             Located(
                 session,
                 LocatorExpression.ForRole("textbox", null, new RoleOptions()) with
@@ -749,12 +749,12 @@ public sealed class DeterministicActionsTests
             );
         var before = await Observed(session, "About");
         await Tap(session, before);
-        var target = (await quantity())[0];
+        var target = (await Quantity())[0];
         offset = 60;
         var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, target));
         Assert.Equal("NODE_STALE", stale.Code);
         Assert.True(stale.Retryable);
-        var next = (await quantity())[0];
+        var next = (await Quantity())[0];
         await Focus(session, next);
         Assert.Equal(1, Presses(h));
     }
