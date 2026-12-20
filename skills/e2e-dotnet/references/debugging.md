@@ -204,7 +204,7 @@ Full reference: docs/features/video.md.
 | `CI=1 dotnet test` | Reproduce CI-only behavior (`read-only` cache) |
 | `WebContext.WaitForResponseAsync`, `WebContext.WaitForRequestAsync` | Check what the app's API answered, or what the page sent |
 | `E2E_DEBUG=1 dotnet test` | Phase timings, including mobile waits, snapshots and swipes, plus agent step durations, model calls, cost and transcripts |
-| `E2E_AI_TRACE=1 dotnet test`, then `npx unbox-ai runs .e2e/ai-trace-<pid>.json` | What the model saw and called |
+| `E2E_AI_TRACE=1 dotnet test`, then query `.e2e/ai-trace-<pid>.json` with `jq` | What the model saw and called (OTLP spans) |
 
 Full reference: docs/reference/environment.mdx.
 
@@ -213,9 +213,14 @@ Full reference: docs/reference/environment.mdx.
 `E2E_DEBUG=1` prints phase timings and an agent step table to stderr and keeps
 each agent step's transcript (an ACP agent's transcript is saved as a `log`
 artifact of the step; `E2E_TRACE=on` keeps the trace). `E2E_AI_TRACE=1` writes every model round trip to
-`ai-trace-<pid>.json` next to the results directory; read it with
-`npx unbox-ai runs .e2e/ai-trace-<pid>.json`, never raw in your context. Add
-`.e2e/ai-trace-*.json` to `.gitignore`.
+`ai-trace-<pid>.json` next to the results directory as one line of OTLP JSON: an
+attempt span, a span per step (`agent.act "<label>"`), and under it
+`invoke_agent`, `step <n>`, `chat <model>`, and `execute_tool <tool>` spans.
+Query it with `jq` (list `.resourceSpans[].scopeSpans[].spans[]` by name and
+`.status.code`, then read one `chat` span's `gen_ai.output.messages`), never raw
+in your context. Post it to an OTLP/HTTP receiver such as Jaeger
+(`http://localhost:4318/v1/traces`) to browse it. Add `.e2e/ai-trace-*.json` to
+`.gitignore`.
 
 Full reference: docs/features/debugging.md.
 
