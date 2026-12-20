@@ -17,6 +17,7 @@ public abstract partial class E2ETest
     /// Runs the test's NUnit <c>[TearDown]</c> methods and the final <c>failOnAppError</c> check at <c>close_session</c>, as upstream's
     /// standalone test does, and returns the failures as cleanup errors whose phase is <c>afterEach</c>.
     /// </summary>
+    [E2E.SlopwatchSuppress("SW003", "When NUnit has no current context to restore, the deferred teardown still runs")]
     internal async Task<IReadOnlyList<Exception>> RunDeferredTeardownAsync(
         E2ESession session,
         MethodInfo? method,

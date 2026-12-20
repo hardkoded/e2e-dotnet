@@ -80,6 +80,7 @@ internal sealed record SessionTestOutcome(
 ) : IAsyncDisposable
 {
     /// <summary>Closes what the test left: ends its run, then disposes its session. A host that reports the close's failures does both itself.</summary>
+    [SlopwatchSuppress("SW003", "A host disposing without a close has nowhere to report the deferred teardown failure")]
     public async ValueTask DisposeAsync()
     {
         if (Teardown is { } teardown)
