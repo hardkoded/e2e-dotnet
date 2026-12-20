@@ -155,6 +155,20 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
     )
     {
         var expected = ExpectedFailure(result, name);
+        if (request.Outcome is null)
+        {
+            if (
+                FindResult(result, name)
+                    ?.Test.Properties[E2ETest.SetupFailureProperty]
+                    .OfType<ConfigurationException>()
+                    .FirstOrDefault() is
+                { } refused
+            )
+            {
+                throw refused;
+            }
+        }
+
         if (request.Outcome is { } handed)
         {
             // A test marked as expected to fail that passes is a failure of its own (upstream's UNEXPECTED_PASS).

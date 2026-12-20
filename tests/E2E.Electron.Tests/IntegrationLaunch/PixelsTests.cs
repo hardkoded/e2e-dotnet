@@ -5,6 +5,7 @@
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
+using ElectronCapture = E2E.Electron.Capture;
 using ElectronLocate = E2E.Electron.Locate;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
@@ -54,7 +55,7 @@ public sealed class PixelsTests : IAsyncLifetime
     )
     {
         var devtools = new DevTools();
-        var result = await Capture.WithPixelsAsync(
+        var result = await ElectronCapture.WithPixelsAsync(
             devtools,
             await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             snapshot ?? Reading.WindowSnapshot,
@@ -74,7 +75,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var devtools = new DevTools();
-        var result = await Capture.WithPixelsAsync(
+        var result = await ElectronCapture.WithPixelsAsync(
             devtools,
             await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             Reading.WindowSnapshot
@@ -98,7 +99,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var devtools = new DevTools();
-        var result = await Capture.WithPixelsAsync(
+        var result = await ElectronCapture.WithPixelsAsync(
             devtools,
             await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window)),
             Reading.WindowSnapshot
@@ -153,7 +154,7 @@ public sealed class PixelsTests : IAsyncLifetime
             await launched.LaunchAsync();
             try
             {
-                await Capture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () => null);
+                await ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () => null);
                 return "taken";
             }
             catch (Exception error)
@@ -185,7 +186,7 @@ public sealed class PixelsTests : IAsyncLifetime
         // In the app when the screenshot is asked for, gone from it once the capture is done.
         var answers = new Queue<string?>([null, "the window left the app"]);
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () =>
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), launched.Windows.Require(), () =>
                 answers.Count > 0 ? answers.Dequeue() : null
             )
         );
@@ -204,7 +205,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         // In the app at both checks, with another document loaded in between, as two navigations would leave it.
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotBytesAsync(new DevTools(), window, () =>
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () =>
             {
                 _ = Task.Run(async () =>
                 {
@@ -229,7 +230,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var devtools = new DevTools();
         var raw = await ElectronLocate.ReadWindowAsync(devtools, window, ReadMode.Tree, Reading.Context(window));
         var captures = await Task.WhenAll(
-            Enumerable.Range(1, 3).Select(_ => Capture.WithPixelsAsync(devtools, raw, Reading.WindowSnapshot))
+            Enumerable.Range(1, 3).Select(_ => ElectronCapture.WithPixelsAsync(devtools, raw, Reading.WindowSnapshot))
         );
         foreach (var capture in captures)
         {
@@ -328,7 +329,7 @@ public sealed class PixelsTests : IAsyncLifetime
         // One image pixel per CSS pixel, so the field's place in the page is its place in the file.
         var launched = PageApp(page, 300, 200, 1);
         await launched.LaunchAsync();
-        var png = await Capture.ScreenshotBytesAsync(
+        var png = await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             launched.Windows.Require(),
             () => null,
@@ -352,7 +353,7 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         await window.Page.EvaluateAsync<object>("() => scrollTo(0, 500)");
-        var png = await Capture.ScreenshotBytesAsync(
+        var png = await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             window,
             () => null,
@@ -379,12 +380,17 @@ public sealed class PixelsTests : IAsyncLifetime
         var window = launched.Windows.Require();
         await Reading.PollAsync(() => window.Page.EvaluateAsync<double>("() => devicePixelRatio"), 1.5);
         var whole = Inspect(
-            await Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
+            await ElectronCapture.ScreenshotBytesAsync(
+                new DevTools(),
+                window,
+                () => null,
+                new EngineScreenshotOptions(true)
+            )
         );
         // 200 CSS pixels wide and 1580 tall, at 1.5 image pixels each.
         Assert.Equal((300, 2370, 0), (whole.Width, whole.Height, whole.Red));
         var clipped = Inspect(
-            await Capture.ScreenshotBytesAsync(
+            await ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
                 () => null,
@@ -405,12 +411,12 @@ public sealed class PixelsTests : IAsyncLifetime
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
+            ElectronCapture.ScreenshotBytesAsync(new DevTools(), window, () => null, new EngineScreenshotOptions(true))
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("past the 16384 pixels", refused.Message);
         var clipped = Inspect(
-            await Capture.ScreenshotBytesAsync(
+            await ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
                 () => null,
@@ -428,7 +434,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var launched = PageApp(page, 300, 200, 1);
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
-        var png = await Capture.ScreenshotBytesAsync(
+        var png = await ElectronCapture.ScreenshotBytesAsync(
             new DevTools(),
             window,
             () => null,
@@ -438,7 +444,7 @@ public sealed class PixelsTests : IAsyncLifetime
         Assert.Equal((50, 40), (image.Width, image.Height));
         Assert.Equal([0, 128, 0], image.At(0, 0));
         var outside = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            Capture.ScreenshotBytesAsync(
+            ElectronCapture.ScreenshotBytesAsync(
                 new DevTools(),
                 window,
                 () => null,

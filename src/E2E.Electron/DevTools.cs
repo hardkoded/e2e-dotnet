@@ -144,8 +144,12 @@ internal class DevTools
     /// JSON result: <c>default</c> (kind <see cref="JsonValueKind.Undefined"/>) when it answers nothing. The node is resolved fresh from its
     /// backend id, so a node the document dropped fails as stale. Upstream's <c>callOn</c>.
     /// </summary>
-    public Task<JsonElement> CallOnAsync(PageTarget page, int backendNodeId, string name, params object?[] args) =>
-        InWorldAsync(page, async (session, executionContextId, objectGroup) =>
+    public virtual Task<JsonElement> CallOnAsync(
+        PageTarget page,
+        int backendNodeId,
+        string name,
+        params object?[] args
+    ) => InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             var objectId = await ResolveAsync(session, backendNodeId, executionContextId, objectGroup)
                 .ConfigureAwait(false);
@@ -178,7 +182,7 @@ internal class DevTools
     /// The backend id of the element a field action on the node works on: the node's own, or, for the text of a label, the control the
     /// label names (<see cref="NodeOps.FollowLabel"/>). Upstream's <c>followLabel</c>.
     /// </summary>
-    public Task<int> FollowLabelAsync(PageTarget page, int backendNodeId) =>
+    public virtual Task<int> FollowLabelAsync(PageTarget page, int backendNodeId) =>
         InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             var objectId = await ResolveAsync(session, backendNodeId, executionContextId, objectGroup)

@@ -427,6 +427,52 @@ public static partial class AgentDeviceDaemon
         }
     }
 
+    /// <summary>
+    /// The agent-device package the port runs: its version and the CLI entry (upstream's <c>agentDevice()</c> in <c>daemon.ts</c>). The
+    /// entry is <see cref="BinaryVariable"/> when set, else the <c>bin</c> the pinned release's <c>package.json</c> declares, found where
+    /// npx installs it. Upstream finds the package next to its own install; the port has none, so it asks npx.
+    /// </summary>
+    internal static async Task<AgentDeviceInstall> AgentDeviceAsync(CancellationToken cancellationToken = default)
+    {
+        if (Environment.GetEnvironmentVariable(BinaryVariable) is { Length: > 0 } binary)
+        {
+            return new AgentDeviceInstall(AgentDeviceVersion.Pinned, binary);
+        }
+
+        const string script =
+            "const fs=require('fs'),path=require('path');"
+            + "for(const dir of (process.env.PATH||'').split(path.delimiter)){"
+            + "const pkg=path.join(dir,'..','agent-device');"
+            + "try{const m=JSON.parse(fs.readFileSync(path.join(pkg,'package.json'),'utf8'));"
+            + "if(m.name==='agent-device'){console.log(JSON.stringify({version:m.version,bin:path.join(fs.realpathSync(pkg),m.bin['agent-device'])}));process.exit(0)}}catch{}}"
+            + "process.exit(1)";
+        var start = new ProcessStartInfo(ResolveProgram(OperatingSystem.IsWindows() ? "npx.cmd" : "npx"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (
+            var argument in new[] { "--yes", "-p", $"agent-device@{AgentDeviceVersion.Pinned}", "node", "-e", script }
+        )
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        var (exitCode, output, error) = await RunAsync(start, TimeSpan.FromMinutes(3), cancellationToken)
+            .ConfigureAwait(false);
+        var manifest = exitCode == 0 ? JsonNode.Parse(output.Trim()) : null;
+        if (Text(manifest?["version"]) is { } version && Text(manifest?["bin"]) is { } bin)
+        {
+            return new AgentDeviceInstall(version, bin);
+        }
+
+        throw new ConfigurationException(
+            "INVALID_CONFIG",
+            $"Cannot find the installed agent-device package: {Excerpt(FailureOutput(output, error), null)}"
+        );
+    }
+
     /// <summary>The command that runs agent-device: the binary <see cref="BinaryVariable"/> names under node, else the pinned release through npx.</summary>
     internal static (string Program, string[] Arguments) Launcher() =>
         Environment.GetEnvironmentVariable(BinaryVariable) is { Length: > 0 } binary
@@ -553,6 +599,9 @@ public static partial class AgentDeviceDaemon
     [GeneratedRegex(@"^v?(\d+)\.(\d+)")]
     private static partial Regex NodeVersion();
 }
+
+/// <summary>The installed agent-device package: its version and CLI entry (upstream's <c>agentDevice()</c> result).</summary>
+internal sealed record AgentDeviceInstall(string Version, string Bin);
 
 /// <summary>What the engine hands to a client: the session, and where and how to reach the daemon.</summary>
 public sealed record DeviceClientConfig

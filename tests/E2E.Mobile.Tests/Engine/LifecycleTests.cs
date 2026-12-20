@@ -274,7 +274,10 @@ public sealed class LifecycleTests
         Assert.Equal([Harness.SessionFor("ios-simulator", 0)], h.Sessions);
         Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
 
         await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal("sessions.close", h.Fake.Methods()[^1]);
@@ -302,12 +305,14 @@ public sealed class LifecycleTests
         // The clear launches nothing: what follows reads a closed app until the test opens it.
         Assert.Single(Methods(h, "apps.open"));
         await session.RestartAsync(CancellationToken.None);
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
     }
 
-    // Partial: the port's navigate opens the link in the pinned app without first launching it fresh (upstream's two `apps.open` calls on the first link, and its `snapshot: false` argument).
     [Fact]
-    public async Task Partial_Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
+    public async Task Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
     {
         var h = Harness.Create();
         var handle = await StartedWorker(h);
@@ -316,13 +321,17 @@ public sealed class LifecycleTests
             handle.Session!.Navigate!(new EngineNavigateOptions(url, options), OperationContext.Test);
 
         await Navigate("myapp://orders/42");
-        Assert.DoesNotContain("capture.snapshot", h.Fake.Methods());
+        Assert.Equal(2, Methods(h, "apps.open").Count);
         JsonAssert.Args(
-            """{"platform":"ios","app":"Settings","url":"myapp://orders/42"}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.Calls.First(call => call.Method == "apps.open").Args
+        );
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42"}""",
             h.Fake.LastArgs("apps.open")
         );
         await Navigate("https://example.com/verify");
-        Assert.Equal(2, Methods(h, "apps.open").Count);
+        Assert.Equal(3, Methods(h, "apps.open").Count);
         foreach (
             var refused in new[]
             {
@@ -375,7 +384,7 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 17"}""", first.Fake.LastArgs("devices.boot"));
         await firstSession.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"app":"Settings","platform":"ios","device":"iPhone 17","relaunch":true}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","device":"iPhone 17","relaunch":true}""",
             first.Fake.LastArgs("apps.open")
         );
 
@@ -504,7 +513,7 @@ public sealed class LifecycleTests
             after[0].Args
         );
         JsonAssert.Args(
-            """{"app":"Settings","platform":"ios","udid":"U-16E","relaunch":true,"launchArgs":["-e2e","YES"]}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","udid":"U-16E","relaunch":true,"launchArgs":["-e2e","YES"]}""",
             after[1].Args
         );
     }
@@ -1260,7 +1269,10 @@ public sealed class LifecycleTests
 
         // From here on the installed bundle is the pinned app: app.open() launches it, reset clears it.
         await session.RestartAsync(CancellationToken.None);
-        JsonAssert.Args("""{"app":"com.example.app","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"com.example.app","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
         await session.ClearStateAsync(CancellationToken.None);
         JsonAssert.Args(
             """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}""",
@@ -1404,7 +1416,7 @@ public sealed class LifecycleTests
         Assert.Equal(new InstalledApp("dev.example.app", "dev.example.app"), await session.Surface.InstallAppAsync());
         await session.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"app":"dev.example.app","platform":"android","relaunch":true}""",
+            """{"snapshot":false,"app":"dev.example.app","platform":"android","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
 
@@ -1462,7 +1474,7 @@ public sealed class LifecycleTests
             h.Fake.LastArgs("apps.install")
         );
         JsonAssert.Args(
-            """{"app":"com.example.app","platform":"android","device":"Pixel 8","relaunch":true}""",
+            """{"snapshot":false,"app":"com.example.app","platform":"android","device":"Pixel 8","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
     }

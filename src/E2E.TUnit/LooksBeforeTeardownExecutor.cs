@@ -104,12 +104,19 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
         }
 
         // Soft failures fail the test when the after-test hook runs. The app is looked at now, before a derived teardown can move it.
-        // The close drains the failures, so the outcome keeps them for the hook.
+        // The close drains the failures, so the outcome keeps them for the hook. A body that passed is checked for an uncaught app
+        // error now, the evidence captured before a derived [After(Test)] hook navigates away; the failure is reported at OnTestEnd.
         var kept = context.Metadata.TestDetails.ClassInstance is E2ETest owner ? owner.CloseSoftFailures() : null;
         Outcomes.AddOrUpdate(context, new TestOutcome(null, null, kept));
         if (kept is not null)
         {
             await LookAsync(context, kept).ConfigureAwait(false);
+        }
+        else if (context.Metadata.TestDetails.ClassInstance is E2ETest fixture)
+        {
+            await fixture
+                .NoteAppErrorsAfterBodyAsync(E2ETest.TestMethodOf(context.Metadata.TestDetails))
+                .ConfigureAwait(false);
         }
     }
 

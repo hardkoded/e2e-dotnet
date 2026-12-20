@@ -46,6 +46,43 @@ public sealed class BrowserFixtureTests : E2ETest
     }
 
     [Test]
+    public async Task A_background_tab_keeps_its_own_screen_logs_and_screen_errors_read_without_showing_it_and_after_it_closes()
+    {
+        var second = await ((WindowContext)Context.Context!).NewScreenAsync();
+        await second.NavigateAsync(
+            Content(
+                "<script>console.warn('second tab'); setTimeout(() => { throw new Error('second tab'); });</script>"
+            )
+        );
+
+        await Expect
+            .Poll(async () => (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList())
+            .ToEqualAsync(new List<string> { "second tab" });
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(await WebContext.Screen.Logs.SnapshotAsync(), Is.Empty);
+        Assert.That(await WebContext.Screen.Errors.SnapshotAsync(), Is.Empty);
+        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+
+        await second.CloseAsync();
+
+        Assert.That(
+            (await second.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+        Assert.That(
+            (await second.Errors.SnapshotAsync()).Select(error => error.Message).ToList(),
+            Is.EqualTo(new List<string> { "second tab" })
+        );
+    }
+
+    [Test]
     public async Task A_negated_matcher_passes_on_the_first_read_that_sees_the_negation()
     {
         // Each save hides the banner and renames the page for 900 ms, then puts both back.
@@ -94,6 +131,26 @@ public sealed class BrowserFixtureTests : E2ETest
         );
         await WebContext.ReloadAsync();
         await Expect.That(Screen.GetByLabel("Random")).ToHaveTextAsync("random: seeded");
+    }
+
+    [Test]
+    [FailOnAppError]
+    public async Task FailOnAppError_passes_a_test_whose_page_threw_nothing()
+    {
+        Assert.That(await App.Errors.SnapshotAsync(), Is.Empty);
+    }
+
+    [Test]
+    [FailOnAppError]
+    [Property("E2E.Fail", "the tab throws on purpose, and failOnAppError fails the test for it")]
+    public async Task FailOnAppError_fails_a_test_whose_closed_tab_threw()
+    {
+        var second = await WebContext.NewScreenAsync();
+        await second.NavigateAsync(
+            Content("<script>setTimeout(() => { throw new Error('thrown on purpose'); });</script>")
+        );
+        await Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+        await second.CloseAsync();
     }
 
     [Test]
@@ -181,5 +238,68 @@ public sealed class BrowserFixtureTests : E2ETest
             Is.EqualTo(new[] { "elsewhere", "everywhere", "scoped" })
         );
         Assert.That(await Names(), Is.EqualTo(new[] { "elsewhere", "encrypted", "everywhere", "scoped", "shared" }));
+    }
+
+    [Test]
+    public async Task App_logs_and_app_errors_read_the_console_and_uncaught_errors_and_watch_and_subscribe_what_arrives_after_it_across_a_restart()
+    {
+        await Screen.NavigateAsync(
+            Content(
+                """
+                <script>
+                console.log('ready');
+                console.warn('slow');
+                console.debug('details');
+                setTimeout(() => { throw new TypeError('thrown'); });
+                </script>
+                """
+            )
+        );
+
+        await Expect
+            .Poll(async () =>
+                (await App.Errors.SnapshotAsync()).Select(error => $"{error.Name}: {error.Message}").ToArray()
+            )
+            .ToMatchAsync(Is.EqualTo(new[] { "TypeError: thrown" }));
+        Assert.That((await App.Errors.SnapshotAsync())[0].Stack, Does.Contain("TypeError: thrown"));
+
+        var snapshot = await App.Logs.SnapshotAsync();
+        Assert.That(
+            snapshot.Select(entry => (entry.Level, entry.Text)).ToArray(),
+            Is.EqualTo(
+                new[]
+                {
+                    (E2E.AppLogLevel.Info, "ready"),
+                    (E2E.AppLogLevel.Warning, "slow"),
+                    (E2E.AppLogLevel.Debug, "details"),
+                }
+            )
+        );
+        Assert.That(snapshot[0].Location, Is.Not.Null);
+        Assert.That(snapshot[0].Location!.Url, Does.Contain("/content?html="));
+        Assert.That(snapshot[0].Location!.Line, Is.EqualTo(2));
+        Assert.That(snapshot[0].Location!.Column, Is.EqualTo(9));
+
+        var later = App.Logs.Watch();
+        var delivered = new List<string>();
+        using var subscription = later.Subscribe(entry => delivered.Add(entry.Text));
+        await App.RestartAsync();
+        await WebContext.EvaluateAsync<object>(
+            """
+            () => {
+              console.log('after restart');
+              return null;
+            }
+            """
+        );
+
+        await Expect
+            .Poll(async () => (await later.SnapshotAsync()).Select(entry => entry.Text).ToArray())
+            .ToMatchAsync(Is.EqualTo(new[] { "after restart" }));
+        Assert.That(delivered, Is.EqualTo(new[] { "after restart" }));
+        Assert.That(
+            (await App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToArray(),
+            Is.EqualTo(new[] { "ready", "slow", "details", "after restart" })
+        );
     }
 }

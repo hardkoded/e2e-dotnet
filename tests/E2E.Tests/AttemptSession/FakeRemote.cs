@@ -83,6 +83,7 @@ internal sealed class FakeRemote
 
         var (browser, browserFake) = Fake<IBrowser>.New();
         Browser = browser;
+        contextFake.Members["get_Browser"] = _ => Browser;
         browserFake.Members["NewBrowserCDPSessionAsync"] = _ => Task.FromResult(session);
         browserFake.Members["get_Contexts"] = _ => (IReadOnlyList<IBrowserContext>)[context];
         browserFake.Members["get_IsConnected"] = _ => _connected;

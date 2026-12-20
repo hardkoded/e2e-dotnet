@@ -42,12 +42,16 @@ internal interface ISessionTestRunner
 /// <summary>A test <see cref="ISessionTestRunner.Select"/> found: its full name, why a session cannot run it alone (null when it can), and its method.</summary>
 internal sealed record SessionTestInfo(string FullName, string? Unsupported, MethodInfo? Method = null);
 
-/// <summary>The phases a standalone run moves through before its teardown (upstream's <c>RunPhase</c>, <c>run/standalone-test.ts</c>).</summary>
+/// <summary>
+/// The phases a standalone run moves through before its teardown (upstream's <c>RunPhase</c>, <c>run/standalone-test.ts</c>); <see cref="AfterEach"/>
+/// is .NET-only, for a test whose app-error verdict landed only in its teardown, which the handoff carries to the host.
+/// </summary>
 internal enum RunPhase
 {
     BeforeAll,
     BeforeEach,
     Body,
+    AfterEach,
 }
 
 /// <summary>
@@ -654,6 +658,7 @@ internal static class SessionHandover
         IEngine? engine,
         EngineHandle? handle,
         Exception? failure,
+        RunPhase phase = RunPhase.Body,
         Engine<object>? definition = null
     )
     {
@@ -681,7 +686,7 @@ internal static class SessionHandover
                     session,
                     engine,
                     failure,
-                    RunPhase.Body,
+                    phase,
                     null,
                     StrayRejections.Keep(testName),
                     Handle: handle,

@@ -11,11 +11,13 @@ namespace E2E.Engine;
 /// <param name="Navigated">Takes one line saying where the page went.</param>
 /// <param name="OwnNavigation">Whether the engine is navigating the tab the page is open in, shown or not: the step that asked for it already tells it.</param>
 /// <param name="TestPage">The tab the attempt shows; every other page is a tab in the background.</param>
+/// <param name="LeftOut">Whether what a page logs is left out: a tab a persistent browser had open beside its own, or its own tab until the attempt takes it.</param>
 /// <param name="WithScreen">Hands <c>deliver</c> the screen of the tab <paramref name="Navigated"/>'s page is or was, which its console message or error of <c>kind</c> names, once known; never for a page that is no part of the attempt.</param>
 internal sealed record NavigationLog(
     Action<string> Navigated,
     Func<IPage, bool> OwnNavigation,
     Func<IPage?> TestPage,
+    Func<IPage, bool> LeftOut,
     Action<IPage, PageLogKind, long, Action<PageScreen?>> WithScreen
 );
 
@@ -589,6 +591,13 @@ internal static class AppLog
         context.WebError += (_, webError) =>
         {
             var page = webError.Page;
+            // Checked now as well as when the error is reported: a persistent tab that leaves its earlier document meanwhile
+            // would let one that waited through it in.
+            if (page is not null && navigation.LeftOut(page))
+            {
+                return;
+            }
+
             var parts = ErrorParts(webError.Error);
             // Playwright splits the text of a thrown value that is no Error, which Chromium tells with no stack, and right after this event tells the
             // value itself to the page's own session: each error with no stack waits for it. One that never comes, as from a frame in another
@@ -794,33 +803,34 @@ internal static class AppLog
             .TakeWhile(static line => !line.TrimStart().StartsWith("at ", StringComparison.Ordinal))
             .Count();
         var stack = frames < lines.Length ? error : "";
-        var header = string.Join('\n', lines.Take(frames));
         if (stack.Length > 0)
         {
-            header = header.TrimEnd();
-        }
-
-        var colon = header.IndexOf(": ", StringComparison.Ordinal);
-        // With no stack the text is Playwright's own `name: message`, whatever the name holds.
-        if (colon >= 0 && (stack.Length == 0 || (colon > 0 && IsErrorName(header.AsSpan(0, colon)))))
-        {
-            return new ErrorParts(header[..colon], header[(colon + 2)..], stack);
-        }
-
-        return new ErrorParts("", header, stack);
-    }
-
-    private static bool IsErrorName(ReadOnlySpan<char> name)
-    {
-        foreach (var character in name)
-        {
-            if (!char.IsLetterOrDigit(character) && character is not ('_' or '$' or '.'))
+            // The stack's first line, read the way Playwright read the error's text; a thrown value that is no Error is given back whole
+            // when Playwright's split dropped the character after its first colon instead of a space.
+            var line = lines[0];
+            var (name, message) = PlaywrightSplit(line);
+            if (
+                name.Length > 0
+                && line.StartsWith(name + ":", StringComparison.Ordinal)
+                && (line.Length <= name.Length + 1 || line[name.Length + 1] != ' ')
+                && (name.Length + 2 > line.Length ? "" : line[(name.Length + 2)..]) == message
+            )
             {
-                return false;
+                return new ErrorParts("", line, stack);
             }
+
+            return new ErrorParts(name, message, stack);
         }
 
-        return !char.IsDigit(name[0]);
+        var header = string.Join('\n', lines.Take(frames)).TrimEnd('\r', '\n');
+        var colon = header.IndexOf(": ", StringComparison.Ordinal);
+        // With no stack the text is Playwright's own `name: message`.
+        if (colon >= 0)
+        {
+            return new ErrorParts(header[..colon], header[(colon + 2)..], "");
+        }
+
+        return new ErrorParts("", header, "");
     }
 
     /// <summary>Where a console message was logged from, 1-based, when the browser says.</summary>

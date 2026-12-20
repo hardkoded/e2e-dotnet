@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Mobile;
 
 namespace E2E.Argent.Mobile.Tests.Shims;
 
@@ -358,7 +359,7 @@ public sealed class ShimsTests : IDisposable
 
     // On a Mac the platform is darwin already.
     [LinuxOnlyFact]
-    public void Partial_TellsAgentDeviceAndTheLeaseDriverTheyRunOnAMacAndNoOtherNodeScript()
+    public async Task Partial_TellsAgentDeviceAndTheLeaseDriverTheyRunOnAMacAndNoOtherNodeScript()
     {
         var host = Shim("agent-device-host.cjs");
         var printer = Path.Combine(_root, "print-platform.cjs");
@@ -367,8 +368,8 @@ public sealed class ShimsTests : IDisposable
         string Platform(string entry) =>
             RunSync(Node(), ["--require", host, "--require", printer, entry]).Stdout.Trim();
 
-        Assert.Equal("darwin", Platform(Path.Combine(_root, "node_modules", "agent-device", "dist", "cli.js")));
-        // The upstream driver is a Node script of argent-cloud; the port runs it in process, so its path shape is checked directly.
+        Assert.Equal("darwin", Platform((await AgentDeviceDaemon.AgentDeviceAsync()).Bin));
+        // The upstream driver is a Node script of argent-cloud; the port runs it in process (still partial: only the path shape is checked).
         Assert.Equal("darwin", Platform(Path.Combine(_root, "argent-cloud", "src", "driver.ts")));
         // Installed from npm, the driver runs from the package's own directory, not the workspace's.
         Assert.Equal(
