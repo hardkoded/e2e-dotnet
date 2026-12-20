@@ -14,6 +14,7 @@ namespace E2E.Electron.Tests.AppLifecycle;
 /// Upstream's <c>describe('opening the app')</c> of <c>integration/app-lifecycle.test.ts</c>: the shapes of app that a launcher which waits on
 /// every window, or on the main process's inspector, cannot start, and how a failed open says why.
 /// </summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class OpeningTheAppTests
 {

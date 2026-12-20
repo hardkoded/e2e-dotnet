@@ -9,6 +9,7 @@ namespace E2E.Electron.Tests.AgentTyping;
 /// tool sends text when it names no field, into whatever holds keyboard focus, when that takes text. A scripted model calls the tool, and the
 /// page shows which keys arrived.
 /// </summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class TheAgentTypingIntoTheFocusedElementTests
 {

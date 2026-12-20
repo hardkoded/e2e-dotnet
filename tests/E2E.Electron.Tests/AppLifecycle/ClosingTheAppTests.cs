@@ -7,6 +7,7 @@ using E2E.Electron.Tests.Support;
 namespace E2E.Electron.Tests.AppLifecycle;
 
 /// <summary>Upstream's <c>describe('closing the app')</c> of <c>integration/app-lifecycle.test.ts</c>: what a quit leaves.</summary>
+[Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class ClosingTheAppTests
 {
