@@ -50,6 +50,9 @@ internal sealed partial class MobileSurface
     /// </summary>
     private const double KeyboardDragRatio = 0.03;
 
+    /// <summary>How long the downward pan that dismisses an interactive keyboard takes. Upstream's <c>KEYBOARD_PAN_MS</c>.</summary>
+    private static readonly TimeSpan KeyboardPan = TimeSpan.FromMilliseconds(300);
+
     /// <summary>
     /// Waits between captures while the keyboard reads as moving (<see cref="KeyboardUnknown.Settling"/>): an iPhone keyboard
     /// slides in or out in about a third of a second, longer on a loaded simulator, and a reading taken mid-slide can say
@@ -93,6 +96,9 @@ internal sealed partial class MobileSurface
 
     /// <summary>When this session last acted on the device (an input or an app launch). The screen may be in transition for a while after.</summary>
     private DateTimeOffset _lastActionAt = DateTimeOffset.MinValue;
+
+    /// <summary>Whether the screen was projected since the last action, so a point placed from it is current (upstream's <c>observedSinceAction</c>).</summary>
+    private bool _observedSinceAction;
 
     /// <summary>When a test's swipe or scroll last went out without agent-device's stabilization wait; <see cref="DateTimeOffset.MinValue"/> when nothing is pending.</summary>
     private DateTimeOffset _skippedStabilizationAt = DateTimeOffset.MinValue;
@@ -151,8 +157,18 @@ internal sealed partial class MobileSurface
     {
         _screenBeforeAction = before;
         _lastActionAt = _runtime.Clock.GetUtcNow();
+        _observedSinceAction = false;
         _unchangedCapture = null;
     }
+
+    /// <summary>
+    /// The transition wait of a test's point action, only for a point placed blind: with nothing read since the last action, the test
+    /// chose the point without seeing what the action did. A point placed from a read after it (a percentage resolved on the viewport, a
+    /// <c>position</c> inside a control's box, a replayed <c>tap_at</c>) is current, and waiting would send it late. Upstream's
+    /// <c>waitOutTransitionAtPoint</c>.
+    /// </summary>
+    private Task WaitOutTransitionAtPointAsync(InputBudget input, CancellationToken cancellationToken) =>
+        _observedSinceAction ? Task.CompletedTask : WaitOutTransitionAsync(input, cancellationToken);
 
     /// <summary>
     /// Forgets the screen after a launch or a close. There is no screen before it worth matching against: every
@@ -254,10 +270,7 @@ internal sealed partial class MobileSurface
             sink(
                 new Observation
                 {
-                    Route = DeviceSupport.ScreenLocation(
-                        raw.AppBundleId ?? raw.AppName ?? _appIdentity,
-                        SnapshotProjection.ScreenTitle(projected)
-                    ) ?? "",
+                    Route = LocationFor(raw, projected, viewport) ?? "",
                     Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
                     Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
                     Truncated = raw.Truncated || raw.Sparse,
@@ -1253,18 +1266,12 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// A keyboard with no dismiss key goes the way a user sends it away: a short drag on the screen, which a
-    /// scroll view turns into a dismissal, each followed by a fresh look at whether the keyboard is still there.
-    /// Horizontal first: on a vertical scroll view it is no scroll, so React Native's scroll view takes it as the touch
-    /// outside the keyboard that dismisses by default, where a vertical drag scrolls the content and dismisses only
-    /// under <c>keyboardDismissMode="on-drag"</c>. Vertical second, for the scroll views that dismiss on a drag alone.
-    /// The simulator's "Speed up your typing" tip, which sits over a keyboard the first time it appears, goes through
-    /// its Continue button first. A drag that starts on a control presses it (a horizontal one is no scroll, so the
-    /// control keeps the touch), so each drag starts where the latest capture shows none, inside a scroll view when
-    /// the screen has one, see <see cref="Keyboard.KeyboardDragStart"/>, and a screen with no such point is refused
-    /// rather than touched. The sequence stops the moment the keyboard is gone, and a keyboard that outlives both
-    /// drags fails naming what does work. Each look is the observation's own capture, sparse-tree retries included: a
-    /// one-node tree has no keys and would pass for a dismissed keyboard.
+    /// React Native scroll views dismiss on a touch outside the keyboard by default, so try a short horizontal drag first to keep the
+    /// content still. SwiftUI's interactive dismissal needs a downward scroll past the top of the keyboard. Only that gesture can start
+    /// on a list row. Recheck the keyboard and the available space after each gesture. A drag that starts on a control presses it, so
+    /// each gesture starts where the latest capture shows none, see <see cref="Keyboard.KeyboardDragStart"/>, and a screen with no such
+    /// point is refused rather than touched. The simulator's "Speed up your typing" tip goes through its Continue button first. Each look
+    /// is the observation's own capture, sparse-tree retries included: a one-node tree has no keys and would pass for a dismissed keyboard.
     /// </summary>
     private async Task DismissKeyboardByGestureAsync(InputBudget input, CancellationToken cancellationToken)
     {
@@ -1279,7 +1286,7 @@ internal sealed partial class MobileSurface
             return;
         }
 
-        foreach (var horizontal in new[] { true, false })
+        foreach (var gesture in new[] { "horizontal", "vertical", "interactive" })
         {
             var raw = reading.Raw;
             var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
@@ -1295,15 +1302,58 @@ internal sealed partial class MobileSurface
                     $"keyboard dismissal failed: agent-device reports the keyboard up without a frame or any keyboard element on screen, so a drag could start on the keyboard. {KeyboardAlternatives}",
                     retryable: false
                 );
-            var from = Keyboard.KeyboardDragStart(projected, viewport, top)
+            var from = Keyboard.KeyboardDragStart(projected, viewport, top, Options.Platform)
                 ?? throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
                     $"keyboard dismissal failed: the keyboard has no dismiss key, and every point above it (in a scroll view, when the screen has one) is on a control, so a drag would press one. {KeyboardAlternatives}",
                     retryable: false
                 );
-            var to = horizontal
-                ? new Point(from.X - (viewport.Width * KeyboardDragRatio), from.Y)
-                : new Point(from.X, from.Y - (viewport.Height * KeyboardDragRatio));
+            var point = from.Point;
+            if (gesture == "interactive" || from.OnRow)
+            {
+                if (Options.Platform != MobilePlatform.Ios || !from.InScrollView)
+                {
+                    break;
+                }
+
+                // agent-device clips swipes at the keyboard. A timed pan can follow it halfway down.
+                var dy = ((top + viewport.Height) / 2) - point.Y;
+                await CommandAsync(
+                        "keyboard.dismiss",
+                        (client, token) =>
+                            SendInputAsync(
+                                input,
+                                () =>
+                                    client.CallAsync(
+                                        DeviceMethods.InteractionsPan,
+                                        DeviceArgs.Of(
+                                            ("x", JsonValue.Create(point.X)),
+                                            ("y", JsonValue.Create(point.Y)),
+                                            ("dx", JsonValue.Create(0)),
+                                            ("dy", JsonValue.Create(dy)),
+                                            ("durationMs", JsonValue.Create(KeyboardPan.TotalMilliseconds))
+                                        ),
+                                        token
+                                    ),
+                                token,
+                                KeyboardPan,
+                                swipe: true
+                            ),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                if (await KeyboardShownAsync(cancellationToken, input).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                return;
+            }
+
+            var to =
+                gesture == "horizontal"
+                    ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
+                    : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
             await CommandAsync(
                     "keyboard.dismiss",
                     (client, token) =>
@@ -1312,7 +1362,7 @@ internal sealed partial class MobileSurface
                             () =>
                                 client.CallAsync(
                                     DeviceMethods.InteractionsSwipe,
-                                    DeviceArgs.Of(("from", PointNode(from)), ("to", PointNode(to))),
+                                    DeviceArgs.Of(("from", PointNode(point)), ("to", PointNode(to))),
                                     token
                                 ),
                             token,
@@ -1330,7 +1380,7 @@ internal sealed partial class MobileSurface
 
         throw new EngineException(
             EngineErrorCodes.UnsupportedCapability,
-            $"keyboard dismissal failed: the keyboard has no dismiss key and stayed up through a horizontal and a vertical drag. {KeyboardAlternatives}",
+            $"keyboard dismissal failed: the keyboard has no dismiss key and stayed up after dragging. {KeyboardAlternatives}",
             retryable: false
         );
     }

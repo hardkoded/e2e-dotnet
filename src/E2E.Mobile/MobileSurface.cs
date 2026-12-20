@@ -55,6 +55,12 @@ internal sealed partial class MobileSurface
     /// <summary>Screenshots the attempt kept, which number their files (upstream's <c>attempt.screenshots</c>).</summary>
     private string? _appIdentity;
 
+    /// <summary>Each name and id the driver reported maps to the same running app (upstream's <c>handle.launched</c>).</summary>
+    private readonly Dictionary<string, string> _launchedIds = new(StringComparer.Ordinal);
+
+    /// <summary>The id the pinned app's own launch resolved to. Another app sharing its display name moves the alias, not this (upstream's <c>handle.pinnedId</c>).</summary>
+    private string? _pinnedId;
+
     /// <summary>True from a launch until a snapshot succeeds: an app iOS reports not running in between is still starting, not gone.</summary>
     private bool _launching;
 
@@ -443,12 +449,12 @@ internal sealed partial class MobileSurface
         InputBudget? input,
         Func<Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null,
+        TimeSpan? minimum = null,
         bool swipe = false
     ) =>
         input is null ? dispatch()
-        : swipe ? input.SwipeAsync(_ => dispatch(), cancellationToken, hold)
-        : input.SendAsync(_ => dispatch(), cancellationToken, hold);
+        : swipe ? input.SwipeAsync(_ => dispatch(), cancellationToken, minimum)
+        : input.SendAsync(_ => dispatch(), cancellationToken, minimum);
 
     public Task<JsonNode?> CommandAsync(
         string label,
@@ -730,10 +736,7 @@ internal sealed partial class MobileSurface
         _generation = projected.Index.ToDictionary(entry => entry.Id, entry => Bind(entry, projected));
         var viewport = await ViewportForAsync(projected.Screen, budget, cancellationToken).ConfigureAwait(false);
         var shown = ShownViewport(viewport);
-        Route = DeviceSupport.ScreenLocation(
-            raw.AppBundleId ?? raw.AppName ?? _appIdentity,
-            SnapshotProjection.ScreenTitle(projected)
-        ) ?? "";
+        Route = LocationFor(raw, projected, viewport) ?? "";
         var (pixels, maskedRegionCount) =
             options?.Pixels == true
                 ? await CapturePixelsAsync(projected, viewport, options.Comparable, budget, cancellationToken)
@@ -938,6 +941,8 @@ internal sealed partial class MobileSurface
     {
         _appSession = false;
         _appIdentity = null;
+        _launchedIds.Clear();
+        _pinnedId = null;
         InstalledApp = null;
         _knownViewport = null;
         _knownViewportReported = false;
@@ -1296,6 +1301,7 @@ internal sealed partial class MobileSurface
         projected.ScreenReported = reported;
         projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
+        _observedSinceAction = true;
         _unchangedCapture = (raw, projected, _runtime.Clock.GetUtcNow());
 
         return projected;

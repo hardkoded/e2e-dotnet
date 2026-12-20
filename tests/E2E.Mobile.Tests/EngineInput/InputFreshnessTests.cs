@@ -300,6 +300,137 @@ public sealed class InputFreshnessTests
         Assert.DoesNotContain("interactions.fill", h.Fake.Methods());
     }
 
+    [Theory]
+    [InlineData(OperationOrigin.Test)]
+    [InlineData(OperationOrigin.Agent)]
+    public async Task Paces_digits_in_one_targeted_iOS_fill_for_a_test_or_an_agent(OperationOrigin origin)
+    {
+        var h = WithTransition(0);
+        var session = await OpenAttempt(h);
+        RawNode Field(RawNode node) => node with { Type = "text-field", Value = "(555) 123-4567" };
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Account(237, Field));
+        var old = await Observed(session, "Account");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Account(237, node => Field(node) with { Ref = "@e42" }));
+        var before = h.Fake.Calls.Count;
+
+        await session.PerformAsync(
+            old,
+            new LocatorAction.Fill("9998887777", Sensitive: false),
+            new OperationContext(origin),
+            CancellationToken.None
+        );
+
+        Assert.Equal(["capture.snapshot", "interactions.fill"], h.Fake.Methods().Skip(before));
+        JsonAssert.Args(
+            origin == OperationOrigin.Agent
+                ? """{"ref":"@e42","text":"9998887777","delayMs":80,"settle":true,"settleQuietMs":150}"""
+                : """{"ref":"@e42","text":"9998887777","delayMs":80}""",
+            h.Fake.LastArgs("interactions.fill")
+        );
+    }
+
+    [Theory]
+    [InlineData(MobilePlatform.Android, "Search", "123456", false)]
+    [InlineData(MobilePlatform.Ios, "Search", "123456", true)]
+    [InlineData(MobilePlatform.Ios, "Password", "123456", false)]
+    [InlineData(MobilePlatform.Ios, "Search", "A123", false)]
+    [InlineData(MobilePlatform.Ios, "Search", "1", false)]
+    public async Task Keeps_the_default_pace_on_a_platform_for_a_field_filled_with_a_value(
+        MobilePlatform platform,
+        string name,
+        string value,
+        bool sensitive
+    )
+    {
+        var h = Harness.Create(options => options with { Platform = platform, TransitionMilliseconds = 0 });
+        var session = await OpenAttempt(h);
+        var field = await Observed(session, name);
+
+        await session.PerformAsync(
+            field,
+            new LocatorAction.Fill(value, sensitive),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+        JsonAssert.Args(Fill(name == "Password" ? "@e8" : "@e7", value), h.Fake.LastArgs("interactions.fill"));
+    }
+
+    [Theory]
+    [InlineData("browserstack")]
+    [InlineData("testmu")]
+    [InlineData("revyl")]
+    public async Task Leaves_the_pace_to_a_provider_on_iOS(string leaseProvider)
+    {
+        var cloud = new LeasingProvider(leaseProvider);
+        var h = Harness.Create(options =>
+            options with
+            {
+                Provider = cloud,
+                TargetName = "ios",
+                TransitionMilliseconds = 0,
+            }
+        );
+        var result = await h.Engine.PrepareAsync(h.PrepareInfo(1, "ios"), CancellationToken.None);
+        var session = await h.Boot("ios", 0, Harness.WorkerEnv(result));
+        await session.RestartAsync(CancellationToken.None);
+        var field = await Observed(session, "Search");
+
+        await session.PerformAsync(
+            field,
+            new LocatorAction.Fill("123456", Sensitive: false),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+        JsonAssert.Args(Fill("@e7", "123456"), h.Fake.LastArgs("interactions.fill"));
+    }
+
+    [Fact]
+    public async Task Leaves_the_prefilled_value_alone_when_the_digit_delays_would_exhaust_the_timeout()
+    {
+        var h = WithTransition(0);
+        var session = await OpenAttempt(h);
+        var field = await Observed(session, "Search");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                field,
+                new LocatorAction.Fill("50000", Sensitive: false),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(320),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Matches("fill needs more than 320 ms.*Raise the timeout", failure.Message);
+        Assert.DoesNotContain("interactions.fill", h.Fake.Methods());
+    }
+
+    /// <summary>A provider whose lease names the agent-device lease provider that hosts the device.</summary>
+    private sealed class LeasingProvider(string leaseProvider) : IDeviceProvider
+    {
+        public string Name => "cloud";
+
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(
+                new DeviceLease
+                {
+                    Id = "l-0",
+                    Client = new JsonObject { ["leaseProvider"] = leaseProvider, ["leaseBackend"] = "ios-instance" },
+                }
+            );
+
+        public Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+    }
+
     [Fact]
     public async Task Refreshes_an_unchanged_input_even_when_the_transition_shortcut_skips_the_wait()
     {

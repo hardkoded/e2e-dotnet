@@ -179,6 +179,20 @@ framework owns both).
   that cannot. The port writes no trace page yet.
 - `output` (default `.e2e`) must be a directory inside the project, not the
   project root, and apart from the cache directory.
+- `failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app
+  threw an error nothing caught and the test passed otherwise. Set it at the
+  config root or on a target; it counts the errors `app.errors` reads in the
+  test's context and every context it created with `Context.CreateAsync`
+  (`console.error` does not count). Config root `failOnAppError` is inherited
+  by targets whose own `failOnAppError` is unset; a test or class overrides it
+  with `[FailOnAppError]` or `[FailOnAppError(false)]` (see the framework
+  topics). Each member of a `[Serial]` class is checked on its own. It runs
+  after the body, hooks, and teardown, closes the contexts the test left open
+  first, and quotes the first three errors with secrets redacted. A test that
+  already failed, skipped, timed out, or was interrupted keeps that result; a
+  failure during the body captures the failure screen before teardown. A test
+  that turns it on for a target whose engine reports no errors (or creates a
+  context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens.
 - `failOnSkippedFailure` and `maxDuration` are checked and carried but not
   used: the port has no runner to act on them.
 - Tests that run in parallel share the app's server data: give each test
@@ -279,8 +293,13 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
+`Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
+gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
+Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
-(docs/reference/web.mdx, "WebEngine options"). To test without a browser or
+(docs/reference/web.mdx, "WebEngine options"). On Electron,
+`ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
+frame for touch taps and gestures. To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.
 

@@ -27,7 +27,20 @@ internal sealed partial class MobileSurface
         ArgumentNullException.ThrowIfNull(action);
         ArgumentNullException.ThrowIfNull(context);
         RequireApp();
-        var input = InputBudget(PointerLabel(action), cancellationToken, context.TimeoutSignal);
+        var input = InputBudget(
+            PointerLabel(action),
+            context.Timeout ?? ActionTimeout,
+            cancellationToken,
+            context.TimeoutSignal
+        );
+
+        // A test's point has no control to check for movement, so it waits out the remaining transition budget, as a screen swipe does:
+        // the point may belong to a modal still sliding in.
+        if (context.Origin == OperationOrigin.Test)
+        {
+            await WaitOutTransitionAtPointAsync(input, cancellationToken).ConfigureAwait(false);
+        }
+
         var before = _latestScreen;
         await CommandAsync(
                 $"{PointerLabel(action)} at point",
@@ -119,7 +132,7 @@ internal sealed partial class MobileSurface
 
     /// <summary>
     /// <see cref="Keyboard.SoftKeyOf"/> on this device. On Android, the typed <c>\b</c> becomes <c>KEYCODE_DEL</c> only through
-    /// agent-device's adb backend. The cloud providers in <see cref="NoAdbTextProviders"/> take text through their own backend instead
+    /// agent-device's adb backend. The cloud providers in <see cref="ProviderTextBackends"/> take text through their own backend instead
     /// (a WebDriver session inserts the character, and Revyl types only at a point), so Backspace is refused there before anything is
     /// sent. Limrun reaches its Android instances over adb, so it keeps it. Upstream's private <c>softKey</c> on the surface.
     /// </summary>
@@ -130,7 +143,7 @@ internal sealed partial class MobileSurface
             sent is SoftKey.Delete
             && Options.Platform == MobilePlatform.Android
             && LeaseProvider is { } provider
-            && NoAdbTextProviders.Contains(provider)
+            && ProviderTextBackends.Contains(provider)
         )
         {
             throw DeviceSupport.Unsupported(
@@ -142,14 +155,13 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// agent-device lease providers whose Android devices take text through the provider's own backend, not agent-device's adb, so a
-    /// typed <c>\b</c> never becomes the delete key: BrowserStack and TestMu AI type over WebDriver, and Revyl enters text only at a
-    /// point. Upstream's <c>NO_ADB_TEXT_PROVIDERS</c>.
+    /// These providers bypass agent-device's iOS runner and Android adb text entry. BrowserStack and TestMu AI use WebDriver. Revyl types
+    /// at a point. Upstream's <c>PROVIDER_TEXT_BACKENDS</c>.
     /// </summary>
-    private static readonly HashSet<string> NoAdbTextProviders = ["browserstack", "testmu", "revyl"];
+    internal static readonly HashSet<string> ProviderTextBackends = ["browserstack", "testmu", "revyl"];
 
     /// <summary>The <c>leaseProvider</c> of the client configuration this session's device was leased with, when it has one.</summary>
-    private string? LeaseProvider =>
+    internal string? LeaseProvider =>
         _worker.Binding?.Client?["leaseProvider"] is JsonValue value && value.TryGetValue<string>(out var provider)
             ? provider
             : null;

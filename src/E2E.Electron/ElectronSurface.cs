@@ -64,6 +64,18 @@ internal sealed partial class ElectronSurface
         "swipeTo",
     ];
 
+    /// <summary>Touch input that waits for frames (<c>checkStable</c> or <c>nextFrame</c> after lifting). Upstream's <c>TOUCH_FRAME_INPUT</c>.</summary>
+    private static readonly HashSet<string> TouchFrameInput =
+    [
+        "tap",
+        "doubleTap",
+        "multiTap",
+        "check",
+        "uncheck",
+        "setInputFiles",
+        "setInputFilePayloads",
+    ];
+
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -416,6 +428,11 @@ internal sealed partial class ElectronSurface
             }
 
             var window = ((CallWindow.Found)where).Window;
+            if (window.Page.TouchEmulationError is { } touchFailure)
+            {
+                throw touchFailure;
+            }
+
             // The first window closed and another became first while this read ran: not the window the read began on.
             if (named.Value is not null && window != named.Value)
             {
@@ -780,12 +797,15 @@ internal sealed partial class ElectronSurface
     /// <summary>
     /// The open window of a screen's own member (<c>url</c>, <c>evaluate</c>, <c>activate</c>, <c>close</c>), by the screen its operation names. No
     /// window is <c>ACTION_FAILED</c> whatever the reason, as the screen's <c>title()</c> is: it has closed, the app has none open, or the app
-    /// is not running. Upstream's <c>screenWindow</c>.
+    /// is not running. A window that refused to emulate a touchscreen fails, unless <paramref name="allowFailedTouch"/> lets a test close it.
+    /// Upstream's <c>screenWindow</c>.
     /// </summary>
-    public AppWindow ScreenWindow(string? screen) =>
+    public AppWindow ScreenWindow(string? screen, bool allowFailedTouch = false) =>
         _windows.Resolve(screen) switch
         {
-            CallWindow.Found found => found.Window,
+            CallWindow.Found found => allowFailedTouch || found.Window.Page.TouchEmulationError is null
+                ? found.Window
+                : throw found.Window.Page.TouchEmulationError!,
             CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
             _ => throw new TestException(
                 "ACTION_FAILED",
@@ -1076,19 +1096,34 @@ internal sealed partial class ElectronSurface
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)
     {
         var (window, node) = _windows.Bind(nodeRef, operation.Screen);
-        var value = await Budgets
+        if (window.Page.TouchEmulationError is { } failure)
+        {
+            throw failure;
+        }
+
+        // The version the launch reported, not the page's user agent, which an app can set: undefined until one reports it.
+        var chromiumMajor =
+            _app.Versions is { } versions
+            && versions.TryGetValue("chromium", out var chromium)
+            && int.TryParse(
+                chromium,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var major
+            )
+                ? major
+                : (int?)null;
+        return await Budgets
             .WithBudgetAsync(operation, "measure viewport intersection", async _ =>
                 await _devtools
-                    .CallOnAsync(
+                    .ViewportIntersectionAsync(
                         window.Page,
                         await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        "viewportIntersection"
+                        chromiumMajor
                     )
                     .ConfigureAwait(false)
             )
             .ConfigureAwait(false);
-        return value.Deserialize<ViewportIntersection>(s_json)
-            ?? throw ElectronErrors.InvalidState("the page did not measure the node");
     }
 
     // --- history ---
@@ -1580,7 +1615,7 @@ internal sealed partial class ElectronSurface
     private ReadContext ReadContext() => new(_options.TestIdAttribute, _windows.Open());
 
     private ActionContext BuildActionContext(OperationContext operation) =>
-        new(_devtools, _windows, _projectRoot, operation.Screen);
+        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen);
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
     private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
@@ -1600,7 +1635,9 @@ internal sealed partial class ElectronSurface
 
         return _windows.Resolve(operation.Screen) switch
         {
-            CallWindow.Found found => found.Window,
+            CallWindow.Found found => found.Window.Page.TouchEmulationError is null
+                ? found.Window
+                : throw found.Window.Page.TouchEmulationError!,
             CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
             _ => throw ElectronErrors.InvalidState("the app has no open window"),
         };
@@ -1622,10 +1659,20 @@ internal sealed partial class ElectronSurface
                 .WithBudgetAsync(operation, label, budget => page.ExclusiveAsync(
                         async () =>
                         {
-                            // Hidden X11 windows can go a second between frames. Wake only this window for the gesture.
+                            // Checked again once its turn has come: the window may have refused to emulate a touchscreen meanwhile.
+                            if (page.TouchEmulationError is { } touchFailure)
+                            {
+                                throw touchFailure;
+                            }
+
+                            // Hidden X11 and Windows windows can go a second between frames. Wake only this window for the gesture.
+                            var needsFrames =
+                                FrameInput.Contains(label) || (_options.Touchscreen && TouchFrameInput.Contains(label));
+                            var hiddenThrottled =
+                                OperatingSystem.IsLinux() || (OperatingSystem.IsWindows() && _options.Touchscreen);
                             if (
-                                OperatingSystem.IsLinux()
-                                && FrameInput.Contains(label)
+                                hiddenThrottled
+                                && needsFrames
                                 && !await _app.WindowVisibleAsync(page).ConfigureAwait(false)
                             )
                             {

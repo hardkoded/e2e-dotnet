@@ -116,6 +116,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ExploreProgress.StepFinished](/api/E2E/ExploreProgress.StepFinished/) |  |
 | [ExploreProgress.StepStarted](/api/E2E/ExploreProgress.StepStarted/) |  |
 | [ExtractOptions](/api/E2E/ExtractOptions/) | agent.extract: one extraction and one repair round. The type argument of ExtractAsync&lt;T&gt; is the schema. |
+| [FailOnAppErrorAttribute](/api/E2E/FailOnAppErrorAttribute/) | Fails a test when the app threw an error nothing caught while it ran, in place of the config's and target's failOnAppError (upstream's failOnAppError option of test and describe). The innermost one wins, and each member of a [Serial] group keeps its own. With no argument it is on; [FailOnAppError(false)] turns it off for the test or class. |
 | [FilePayload](/api/E2E/FilePayload/) | An in-memory file to attach without writing it to disk (upstream's FilePayload). |
 | [FileStepCache](/api/E2E/FileStepCache/) | JSON files in a directory, one per cache key. An entry over the byte cap is ignored on read and not written. |
 | [FixtureScope](/api/E2E/FixtureScope/) | Upstream's FixtureScope (types/fixtures.ts): how long a fixture lives. |

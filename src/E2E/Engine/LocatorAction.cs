@@ -9,18 +9,27 @@ public abstract record LocatorAction
 {
     private LocatorAction() { }
 
-    /// <summary>A tap. <paramref name="Modifiers"/> are held for the click, and only an engine that declares <see cref="EngineCapabilities.TapModifiers"/> receives them.</summary>
-    public sealed record Tap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    /// <summary>
+    /// A tap. <paramref name="Modifiers"/> are held for the click, and only an engine that declares <see cref="EngineCapabilities.TapModifiers"/> receives them.
+    /// <paramref name="Pointer"/> is <see cref="TapPointer.Mouse"/> when the test called <c>click()</c> rather than <c>tap()</c>. Upstream's <c>pointer?: 'mouse'</c>.
+    /// </summary>
+    public sealed record Tap(IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null) : LocatorAction;
 
-    /// <summary>A double tap. <paramref name="Modifiers"/> are held for both clicks, as for <see cref="Tap"/>.</summary>
-    public sealed record DoubleTap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    /// <summary>
+    /// A double tap. <paramref name="Modifiers"/> are held for both clicks, as for <see cref="Tap"/>. <paramref name="Pointer"/> is
+    /// <see cref="TapPointer.Mouse"/> when the test called <c>dblclick()</c> or <c>click({ count: 2 })</c>.
+    /// </summary>
+    public sealed record DoubleTap(IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null)
+        : LocatorAction;
 
     /// <summary>
     /// <paramref name="Count"/> taps in a row on one point: 3 or more, since 2 is <see cref="DoubleTap"/>. A browser reads them as one multi-click (a
     /// triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1,
-    /// so an engine lists it explicitly. <paramref name="Modifiers"/> are held for every click, as for <see cref="Tap"/>. Upstream's <c>multiTap</c>.
+    /// so an engine lists it explicitly. <paramref name="Modifiers"/> are held for every click, as for <see cref="Tap"/>. <paramref name="Pointer"/> is
+    /// <see cref="TapPointer.Mouse"/> when the test called <c>click({ count })</c>. Upstream's <c>multiTap</c>.
     /// </summary>
-    public sealed record MultiTap(long Count, IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    public sealed record MultiTap(long Count, IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null)
+        : LocatorAction;
 
     /// <summary>A right click, or the platform's equivalent. <paramref name="Modifiers"/> are held for the click, as for <see cref="Tap"/>.</summary>
     public sealed record SecondaryTap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
@@ -93,6 +102,16 @@ public abstract record LocatorAction
     /// out. Not a kind of SPI v1, so an engine lists it explicitly. Upstream's <c>scrollTo</c>.
     /// </summary>
     public sealed record ScrollTo(ScrollEdge Edge) : LocatorAction;
+}
+
+/// <summary>
+/// What sends a tap the test named as a mouse action rather than a touch: <see cref="Mouse"/> is upstream's <c>pointer: 'mouse'</c>. An engine that
+/// emulates a touchscreen sends a mouse click for it; any other engine reads it as a tap.
+/// </summary>
+public enum TapPointer
+{
+    /// <summary>The test called <c>click()</c>, <c>dblclick()</c>, or <c>click({ count })</c>.</summary>
+    Mouse,
 }
 
 /// <summary>An edge of a scroll container, which <see cref="LocatorAction.ScrollTo"/> scrolls to. Upstream's <c>ScrollEdge</c> (<c>SCROLL_EDGES</c>).</summary>

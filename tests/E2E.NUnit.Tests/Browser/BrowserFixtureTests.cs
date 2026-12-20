@@ -134,6 +134,26 @@ public sealed class BrowserFixtureTests : E2ETest
     }
 
     [Test]
+    [FailOnAppError]
+    public async Task FailOnAppError_passes_a_test_whose_page_threw_nothing()
+    {
+        Assert.That(await App.Errors.SnapshotAsync(), Is.Empty);
+    }
+
+    [Test]
+    [FailOnAppError]
+    [Property("E2E.Fail", "the tab throws on purpose, and failOnAppError fails the test for it")]
+    public async Task FailOnAppError_fails_a_test_whose_closed_tab_threw()
+    {
+        var second = await WebContext.NewScreenAsync();
+        await second.NavigateAsync(
+            Content("<script>setTimeout(() => { throw new Error('thrown on purpose'); });</script>")
+        );
+        await Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+        await second.CloseAsync();
+    }
+
+    [Test]
     public async Task The_viewport_size_is_what_the_page_measures()
     {
         await WebContext.SetViewportAsync(500, 700);

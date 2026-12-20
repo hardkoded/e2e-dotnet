@@ -984,6 +984,27 @@ internal sealed class StepRecorder : IStepReport
         : cause is AgentException { Blocked: true } ? StepStatus.Blocked
         : StepStatus.Failed;
 
+    // Upstream's modelFailure (run/steps.ts): a failed model call, rebuilt as this copy's own agent error with its code, blocked flag, and
+    // screenshot path redacted, and no cause. The provider SDK's error fields are not reachable by redaction, and a provider may quote the key
+    // back in them. Every other error is left to the caller. .NET-only: there is one copy of the assembly, so there is no foreign brand;
+    // AgentException is the only agent error. The rebuilt error carries no stack: a .NET exception gets the runtime's when thrown.
+    internal Exception? ModelFailure(Exception cause)
+    {
+        if (
+            cause is not AgentException agent
+            || agent.Code is not ("MODEL_PROVIDER_FAILED" or "CONTEXT_OVERFLOW" or "MODEL_OUTPUT_INVALID")
+        )
+        {
+            return null;
+        }
+
+        var redact = _redact ?? OpenSession.Redact;
+        return new AgentException(agent.Code, redact(agent.Explanation), agent.Blocked)
+        {
+            Screenshot = agent.Screenshot is null ? null : redact(agent.Screenshot),
+        };
+    }
+
     /// <summary>Records the step as started now and runs its body (upstream's <c>start</c>); <paramref name="group"/> is the <c>Step</c> it runs inside.</summary>
     private Task<T> Start<T>(
         StepKind kind,
@@ -1126,15 +1147,17 @@ internal sealed class StepRecorder : IStepReport
             Secrecy.RegisterProviderKeys();
             // A step that failed on its own keeps that failure: only the cancellation a close caused is replaced by the name.
             var cause = NamedFailure(record, thrown);
+            var failure = ModelFailure(cause);
             if (IsAbandoned(record))
             {
-                AbandonedWork.MarkRejection(cause);
-                if (ReferenceEquals(cause, thrown))
+                var rejection = failure ?? cause;
+                AbandonedWork.MarkRejection(rejection);
+                if (ReferenceEquals(rejection, thrown))
                 {
                     throw;
                 }
 
-                ExceptionDispatchInfo.Throw(cause);
+                ExceptionDispatchInfo.Throw(rejection);
             }
 
             // A failed step never completes, so its tracker is dropped: the failure settles its recording by the step's index.
@@ -1165,7 +1188,11 @@ internal sealed class StepRecorder : IStepReport
                 cut =
                     !_cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut
                         ? timedOut
-                        : new TestException(ErrorSerializer.Cancelled, "operation cancelled", cause);
+                        : new InfrastructureException(
+                            ErrorSerializer.Cancelled,
+                            "operation cancelled",
+                            failure ?? cause
+                        );
                 recorded = cut;
             }
 
@@ -1185,6 +1212,12 @@ internal sealed class StepRecorder : IStepReport
                         : cut;
                 Rethrown(group, onward);
                 ExceptionDispatchInfo.Throw(onward);
+            }
+
+            if (failure is not null)
+            {
+                Rethrown(group, failure);
+                ExceptionDispatchInfo.Throw(failure);
             }
 
             if (!ReferenceEquals(cause, thrown))

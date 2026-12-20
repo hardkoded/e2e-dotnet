@@ -661,6 +661,143 @@ public sealed class DeterministicActionsTests
         );
     }
 
+    public static TheoryData<string, PointerAction, string> PointActions =>
+        new()
+        {
+            { "tap", new PointerAction.Tap(), "interactions.press" },
+            { "doubleTap", new PointerAction.DoubleTap(), "interactions.press" },
+            { "swipeTo", new PointerAction.SwipeTo(new Point(10, 300)), "interactions.swipe" },
+        };
+
+    [Theory]
+    [MemberData(nameof(PointActions))]
+    public async Task Waits_out_the_remaining_transition_budget_before_a_test_action_at_a_point(
+        string name,
+        PointerAction action,
+        string method
+    )
+    {
+        _ = name;
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(30));
+
+        await session.PerformAtAsync(new Point(10, 20), action, OperationContext.Test, CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - tappedAt);
+        Assert.Equal(method == "interactions.press" ? 2 : 1, h.Fake.Methods().Count(call => call == method));
+    }
+
+    [Fact]
+    public async Task Partial_Sends_no_point_tap_when_its_timeout_covers_only_the_rest_of_the_transition()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(30));
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(
+                new Point(10, 20),
+                new PointerAction.Tap(),
+                OperationContext.Test with
+                {
+                    // Upstream's 90 ms is the 90 ms of transition left, plus the milliseconds its real clock spends before the wait. The
+                    // fake clock spends none, so the budget is 5 ms short of the rest instead of equal to it.
+                    Timeout = TimeSpan.FromMilliseconds(85),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(TimeSpan.FromMilliseconds(115), h.Clock.GetUtcNow() - tappedAt);
+        Assert.Equal(1, Presses(h));
+    }
+
+    [Fact]
+    public async Task Sends_a_point_at_once_when_the_screen_was_read_after_the_last_action()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        await Observed(session, "About");
+        var readAt = h.Clock.GetUtcNow();
+
+        await session.PerformAtAsync(
+            new Point(10, 20),
+            new PointerAction.Tap(),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+        Assert.True(h.Clock.GetUtcNow() - readAt < TimeSpan.FromMilliseconds(60));
+        Assert.Equal(2, Presses(h));
+    }
+
+    [Fact]
+    public async Task Keeps_agent_origin_point_actions_immediate()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), CancellationToken.None);
+
+        Assert.Equal(startedAt, h.Clock.GetUtcNow());
+        JsonAssert.Args("""{"x":10,"y":20,"settle":true,"settleQuietMs":150}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Does_not_tap_at_a_point_whose_transition_wait_was_cancelled()
+    {
+        var h = WithTransition(300);
+        h.Waits.Wait = (_, token) => Task.Delay(Timeout.Infinite, token);
+        var session = await OpenAttempt(h);
+        using var controller = new CancellationTokenSource();
+        controller.CancelAfter(TimeSpan.FromMilliseconds(20));
+
+        var cancelled = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), OperationContext.Test, controller.Token)
+        );
+
+        Assert.Equal("CANCELLED", cancelled.Code);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Ends_a_point_tap_transition_at_its_action_budget_without_tapping()
+    {
+        var h = WithTransition(160);
+        var session = await OpenAttempt(h);
+        var startedAt = h.Clock.GetUtcNow();
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(
+                new Point(10, 20),
+                new PointerAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(20),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(TimeSpan.FromMilliseconds(20), h.Clock.GetUtcNow() - startedAt);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
     [Fact]
     public async Task Counts_captures_between_consecutive_screen_swipes_toward_the_transition_budget()
     {

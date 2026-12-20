@@ -131,6 +131,12 @@ public sealed class WebBrowserProviderTests
             Refused(new WebEngineOptions { Browser = cloud, DeviceScaleFactor = 2 }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; touchscreen requires",
+            Refused(new WebEngineOptions { Browser = cloud, Touchscreen = true }),
+            StringComparison.Ordinal
+        );
+        _ = new WebEngine(new WebEngineOptions { Browser = cloud, Touchscreen = false });
         _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
         ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
             new EngineAppDeclaration

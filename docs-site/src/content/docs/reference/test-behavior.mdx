@@ -70,7 +70,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   30000ms (...)`) when the timeout comes first, `INVALID_ARGUMENT` for an unknown edge or a frame's screen
   (call it on a locator inside the frame), and `UNSUPPORTED_CAPABILITY` on the Windows engine, which does not
   declare the `scrollTo` action. To reach a row a feed loads, use `ScrollUntilVisibleAsync`.
-- On the web, a swipe is a wheel gesture, as a person scrolls: a screen swipe moves the pointer to the screen's center and wheels by `Distance` of the scroll container under it, or of the viewport when none is there; a node swipe moves the pointer over the node and wheels by `Distance` of its box. `Duration` is ignored. A node that nothing scrollable holds scrolls nothing, and a pane already at its end chains the wheel to the page unless `overscroll-behavior: contain`. `Expect.Soft(screen)` keeps a screenshot failure like `Expect.Soft(locator)`.
+- On the web, a swipe is a wheel gesture, as a person scrolls: a screen swipe moves the pointer to the screen's center and wheels by `Distance` of the scroll container under it, or of the viewport when none is there; a node swipe moves the pointer over the node and wheels by `Distance` of its box. `Duration` is ignored. A node that nothing scrollable holds scrolls nothing, and a pane already at its end chains the wheel to the page unless `overscroll-behavior: contain`. With touchscreen emulation on (`WebEngineOptions.Touchscreen = true` or `ElectronOptions.Touchscreen = true`), a swipe or drag sends touch drags instead of a wheel event without moving the pointer, following the device rules: each drag covers at most `0.65` of the element (or of the scroll container under the screen's center, or the viewport if none is there), so larger `Distance` values split into equal drags that each take `Duration`; content can coast past `Distance` and a shorter `Duration` scrolls further; if the remaining timeout can't fit every drag the swipe fails before touching the screen; and a swipe between two points paces over `Duration` (300 ms by default), failing with `ACTION_FAILED` when the path is too short to pan. A node swipe whose start another element covers fails `ACTION_FAILED`; a drag whose target is off screen or covered once the source is in view fails `ACTION_FAILED`, since `dragTo` does not scroll to the target. With touchscreen emulation on, `dragTo` sends touch events and does not start HTML drag and drop (`draggable="true"`). `Expect.Soft(screen)` keeps a screenshot failure like `Expect.Soft(locator)`.
 
 ## Engine failures and timeouts
 
@@ -182,7 +182,10 @@ A task the test body starts and never awaits fails the test when it faults, as u
   a `Secret` has no overload: pass it to `FillAsync`.
 - `ClickAsync` and `DblClickAsync` run the same action as `TapAsync` and
   `DoubleTapAsync` but record their own step (`locator.click`,
-  `locator.dblclick`).
+  `locator.dblclick`). They also mark the tap with `TapPointer.Mouse`
+  (`PointerAction.Tap.Pointer` for `ClickAsync(new TapOptions { Position })`),
+  so an engine that emulates a touchscreen sends a mouse click for it, while
+  `TapAsync`, `DoubleTapAsync`, and `Screen.TapAtAsync` send touch input.
 - `Modifiers` on `ClickOptions` work on the web engine only; any other engine
   fails with `UNSUPPORTED_CAPABILITY`. `TapOptions.Count` above 2 needs an
   engine that declares `multiTap`. `TapOptions.Position` taps a point of the
@@ -192,6 +195,15 @@ A task the test body starts and never awaits fails the test when it faults, as u
   `hover`, `drag`, or `upload` tool yet. Each engine declares the action kinds
   it takes, and the screen refuses another with `UNSUPPORTED_CAPABILITY`
   before it resolves the node.
+- With touchscreen emulation on a web or Electron target, `TapAsync()`,
+  `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`,
+  `DragToAsync()`, `SwipeAsync()`, `Screen.TapAtAsync()`,
+  `Screen.DoubleTapAt()`, `Screen.SwipeAsync()`, and file-chooser taps in
+  `SetInputFilesAsync()` send touch input. `ClickAsync()`, `DblClickAsync()`,
+  `HoverAsync()`, `SecondaryTapAsync()`, and `WebContext.Mouse` stay mouse
+  input. Touch actions on an element wait for it and its containing frame to
+  stop moving and fail if it is covered; a touch swipe splits into equal drags
+  of at most `0.65` of the target and each drag takes `Duration`.
 - `SetInputFilesAsync(path | paths | FilePayload)` sets the files of exactly
   one file input, or of a control that opens a file chooser (target the button
   or label over a hidden input, not the input). Paths resolve from the project

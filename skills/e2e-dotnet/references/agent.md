@@ -47,6 +47,10 @@ providers and their logins):
   knows; it reaches the judges too, so keep instructions out of it.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
+  The built-in agent can replay recorded `ActAsync` steps without a model: the
+  first call that needs a live model fails with `MODEL_UNAVAILABLE` (exit 2)
+  when none is configured, and the message names the call (`agent.act requires
+  a live model`). With caching off, the check runs when the agent is selected.
   A hosted model whose key variable is unset fails each model call with
   `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
   only the steps that call the model fail); a rejected key is
@@ -383,3 +387,10 @@ Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 Run the suite, agent steps included, on every pull request, with the
 provider's API key from the CI secrets. A committed `.e2e/cache/` lets CI
 replay verified acts with no model call (topic `running`).
+
+You can omit the key if every `ActAsync` replays from the committed cache and
+all checks use locators. A missing or stale recording that falls back to live
+execution, `AssertAsync`, and `WaitForAsync` need an explicit `model`. Without
+one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or
+`"cache": { "mode": "off" }`), the built-in agent checks for a model before the
+first step.

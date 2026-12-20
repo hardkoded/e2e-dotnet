@@ -62,6 +62,7 @@ public sealed class ContextTests
         Assert.True(history[0].GetProperty("replayed").GetBoolean());
         Assert.Equal("type Name", history[1].GetProperty("action").GetString());
         Assert.True(history[1].GetProperty("uncertain").GetBoolean());
+        Assert.False(history[1].TryGetProperty("pageChanged", out _));
     }
 
     [Fact]

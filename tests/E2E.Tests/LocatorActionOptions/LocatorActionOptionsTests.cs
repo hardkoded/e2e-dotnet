@@ -15,7 +15,8 @@ public sealed class LocatorActionOptionsTests
     private static readonly SemanticNode Box = new SemanticNode(
         new NodeRef("agree", ""),
         Role: "checkbox",
-        Name: "Agree"
+        Name: "Agree",
+        Rect: new BoundingBox(10, 20, 100, 40)
     );
 
     private static readonly SemanticNode Bin = new SemanticNode(new NodeRef("bin", ""), Role: "region", Name: "Bin");
@@ -77,6 +78,37 @@ public sealed class LocatorActionOptionsTests
             Steps = new StepRecorder("attempt"),
         };
         return (screen, received);
+    }
+
+    /// <summary>A screen that keeps every node action and every point action the engine receives.</summary>
+    internal static (Screen Screen, List<LocatorAction> Received, List<PointerAction> At) PointerScreen()
+    {
+        var received = new List<LocatorAction>();
+        var at = new List<PointerAction>();
+        var observation = new Observation { Route = "/", Roots = [Box, Bin] };
+        var screen = new Screen(
+            _ => Task.FromResult(observation),
+            (_, action, _) =>
+            {
+                received.Add(action);
+                return Task.CompletedTask;
+            },
+            () => CancellationToken.None,
+            () => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1),
+            performAt: (_, action, _) =>
+            {
+                at.Add(action);
+                return Task.CompletedTask;
+            }
+        )
+        {
+            Capabilities = EngineCapabilities.TapModifiers,
+            PointerActionKinds = ["tap"],
+            Steps = new StepRecorder("attempt"),
+        };
+        return (screen, received, at);
     }
 
     [Theory]

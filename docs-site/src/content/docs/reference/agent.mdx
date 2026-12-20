@@ -5,6 +5,8 @@ description: "How agent instructions, point tools, OnAction and OnBeforeAction h
 
 Details moved out of the agent skill. [Caching](/features/caching/) and [Observation limits](/features/agent-budgets/) cover the budgets and the replay cache.
 
+The built-in agent can replay recorded `ActAsync` steps without a model. The first call that needs a live model stops the run with `MODEL_UNAVAILABLE` (exit 2) if none is configured. With caching off, the check runs when the agent is selected.
+
 ## Instructions and vision
 
 - Agent instructions: one behavior and one goal per test, the wording on

@@ -44,6 +44,72 @@ public sealed class LocatorActionOptionsModifiersTests
             _ => Assert.IsType<LocatorAction.SecondaryTap>(action).Modifiers,
         };
         Assert.Equal([KeyModifier.Shift], held);
+        TapPointer? pointer = verb switch
+        {
+            "tap" or "doubleTap" or "secondaryTap" => null,
+            "click" or "dblclick" => TapPointer.Mouse,
+            _ => null,
+        };
+        Assert.Equal(
+            pointer,
+            action switch
+            {
+                LocatorAction.Tap tap => tap.Pointer,
+                LocatorAction.DoubleTap doubleTap => doubleTap.Pointer,
+                _ => null,
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Hands_click_modifiers_only_to_an_engine_that_declares_tapModifiers_and_refuses_them_before_perform_otherwise()
+    {
+        var (declaring, performs) = LocatorActionOptionsTests.BoxScreen(tapModifiers: true);
+        await declaring.GetByLabel("Agree").ClickAsync(new ClickOptions { Modifiers = [KeyModifier.Shift] });
+        var clicked = Assert.IsType<LocatorAction.Tap>(Assert.Single(performs));
+        Assert.Equal([KeyModifier.Shift], clicked.Modifiers);
+        Assert.Equal(TapPointer.Mouse, clicked.Pointer);
+
+        var (predating, refused) = LocatorActionOptionsTests.BoxScreen();
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            predating.GetByLabel("Agree").ClickAsync(new ClickOptions { Modifiers = [KeyModifier.Shift] })
+        );
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
+        Assert.Contains("modifiers on the \"tap\" action", error.Message, StringComparison.Ordinal);
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task Sets_pointer_mouse_on_click_and_dblclick_forms_while_tap_and_doubleTap_omit_it()
+    {
+        var (screen, received, at) = LocatorActionOptionsTests.PointerScreen();
+
+        var locator = screen.GetByLabel("Agree");
+        await locator.ClickAsync();
+        await locator.DblClickAsync();
+        await locator.ClickAsync(new TapOptions { Count = 2 });
+        await locator.ClickAsync(new TapOptions { Count = 3 });
+        await locator.TapAsync();
+        await locator.DoubleTapAsync();
+        await locator.TapAsync(new TapOptions { Count = 3 });
+
+        Assert.Equal<LocatorAction>(
+            [
+                new LocatorAction.Tap(Pointer: TapPointer.Mouse),
+                new LocatorAction.DoubleTap(Pointer: TapPointer.Mouse),
+                new LocatorAction.DoubleTap(Pointer: TapPointer.Mouse),
+                new LocatorAction.MultiTap(3, Pointer: TapPointer.Mouse),
+                new LocatorAction.Tap(),
+                new LocatorAction.DoubleTap(),
+                new LocatorAction.MultiTap(3),
+            ],
+            received
+        );
+
+        await locator.TapAsync(new TapOptions { Position = new Point(1, 1) });
+        await locator.ClickAsync(new TapOptions { Position = new Point(1, 1) });
+
+        Assert.Equal<PointerAction>([new PointerAction.Tap(), new PointerAction.Tap(Pointer: TapPointer.Mouse)], at);
     }
 
     [Fact]

@@ -51,6 +51,12 @@ internal sealed class AttemptGuestSessions
     // The sessions the test opened, which the attempt closes.
     private readonly List<IGuestSession> _sessions = [];
 
+    // The serial member each guest belongs to: a shared session keeps its earlier members' guests for cleanup, but the active member only reads its own app errors.
+    private readonly Dictionary<IGuestSession, int> _members = new(ReferenceEqualityComparer.Instance);
+
+    // The serial member the session is on; zero for a test that is not in a serial group.
+    private int _member;
+
     private readonly List<GuestMirror> _mirrors = [];
 
     // The openings in flight: seats reserved and not taken yet, by what cancels each, with the call it is.
@@ -93,6 +99,8 @@ internal sealed class AttemptGuestSessions
 
     // Whether a session may still hand over a video: until the ones Settle closes have.
     private bool _holding = true;
+
+    private Task? _closingAll;
 
     /// <summary>Takes where the attempt registers what it keeps as a function, since the port makes the attempt's artifact directory on first use.</summary>
     public AttemptGuestSessions(StepRecorder steps, Func<IArtifactSink?> sinkOf, AttemptGuestOptions options)
@@ -210,6 +218,75 @@ internal sealed class AttemptGuestSessions
         {
             return [.. captured.OrderBy(each => each.Order).Select(each => each.Error)];
         }
+    }
+
+    /// <summary>What each client the test launched keeps of the app's console and errors, a disposed one's too: what <c>failOnAppError</c> reads beside the test's own (upstream's <c>appLogStores</c>).</summary>
+    public IReadOnlyList<AppLogStore> AppLogStores()
+    {
+        lock (_gate)
+        {
+            return
+            [
+                .. _sessions
+                    .Where(session => _members.TryGetValue(session, out var member) && member == _member)
+                    .Select(session => session.AppLogs),
+            ];
+        }
+    }
+
+    /// <summary>
+    /// Starts a later serial member on the same session: it may open contexts again, its final check closes them, and its app errors
+    /// exclude the guests an earlier member made.
+    /// </summary>
+    public void BeginSerialMember()
+    {
+        lock (_gate)
+        {
+            _member += 1;
+            _taking = true;
+            _closingAll = null;
+        }
+    }
+
+    /// <summary>Stop accepting contexts and wait for both open and opening ones to close (upstream's <c>closeAll</c>).</summary>
+    public Task CloseAllAsync()
+    {
+        lock (_gate)
+        {
+            return _closingAll ??= CloseAllOnceAsync();
+        }
+    }
+
+    private async Task CloseAllOnceAsync()
+    {
+        List<IGuestSession> open;
+        lock (_gate)
+        {
+            _taking = false;
+            open = [.. _sessions];
+        }
+
+        CancelOpenings();
+        List<KeyValuePair<Task, string>> unsettled;
+        lock (_gate)
+        {
+            unsettled = [.. _unsettled];
+        }
+
+        await Task.WhenAll(open.Select(CloseAsync)).ConfigureAwait(false);
+        await Task.WhenAll(
+                unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
+            )
+            .ConfigureAwait(false);
+
+        // An opening that took its seat before admission closed may have registered its session after the first snapshot.
+        List<IGuestSession> late;
+        lock (_gate)
+        {
+            late = [.. _sessions];
+        }
+
+        await Task.WhenAll(late.Select(CloseAsync)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1005,6 +1082,7 @@ internal sealed class AttemptGuestSessions
                 lock (owner._gate)
                 {
                     owner._sessions.Add(session);
+                    owner._members[session] = owner._member;
                     owner._logged.Add((session, name));
                     owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                 }

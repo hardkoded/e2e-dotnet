@@ -159,14 +159,19 @@ internal sealed class MadeContexts : IContextMaker
 {
     private readonly E2ESessionOptions _environment;
     private readonly ContextHosting _hosting;
+    private readonly Func<bool> _failOnAppError;
     private readonly Lock _gate = new();
     private readonly ContextNames _names = new();
 
-    /// <summary><paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.</summary>
-    public MadeContexts(E2ESessionOptions environment, ContextHosting hosting)
+    /// <summary>
+    /// <paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.
+    /// <paramref name="failOnAppError"/> reads the active serial member's option, since a shared session's launch value belongs to its first member.
+    /// </summary>
+    public MadeContexts(E2ESessionOptions environment, ContextHosting hosting, Func<bool>? failOnAppError = null)
     {
         _environment = environment;
         _hosting = hosting;
+        _failOnAppError = failOnAppError ?? (() => environment.FailOnAppError);
     }
 
     public Task<Context> CreateAsync(ContextOptions options)
@@ -266,7 +271,9 @@ internal sealed class MadeContexts : IContextMaker
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
-            .OpenWithOutputAsync(null, "e2e-context-", output => OpenSessionAsync(made, output, options, guest))
+            .OpenWithOutputAsync(null, "e2e-context-", HostLifecycle.WarnToProcess, output =>
+                OpenSessionAsync(made, output, options, guest)
+            )
             .ConfigureAwait(false);
         return opened;
     }
@@ -449,6 +456,11 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             var opened = attempt;
+            if (_failOnAppError() && !opened.Session.TargetSession.ReportsErrors)
+            {
+                throw AppErrors.ContextReportsNoErrors(name, targetName, environment.EngineName);
+            }
+
             if (!guest.Attach(new GuestSession(environment.ProjectRoot ?? "", opened, Close, Release)))
             {
                 throw new EngineException(
@@ -530,6 +542,9 @@ internal sealed class MadeContexts : IContextMaker
             State = state,
             Shared = null,
             OffersGuests = false,
+            // The context is no test's: it does not fail on the app's uncaught errors itself, and the test checked its handle before attaching it.
+            FailOnAppError = false,
+            FailOnAppErrorFromTest = false,
             HoldSecrets = holdSecrets,
             PublishesAttempt = false,
             LaunchesSerialGroup = false,

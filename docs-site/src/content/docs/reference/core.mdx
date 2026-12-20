@@ -41,7 +41,7 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 - `Cache` is the replay cache of `Agent.ActAsync`. See [Replay recorded steps](/docs/core/#replay-recorded-steps).
 - `Headed` shows the browser window, or brings a desktop app to the front when it opens. A device ignores it.
 - `Signal` (and the token `LaunchAsync` takes) cancels opening and operations on every context. You still need to close each open context.
-- `ArtifactsDir` is where screenshots, downloads, and recordings go, from `Cwd`. The default directory is deleted when the first context closes. A directory you specify is kept.
+- `ArtifactsDir` is where screenshots, downloads, and recordings go, from `Cwd`. The default directory is deleted when the first context closes. If removal fails, `CloseAsync` reports the path and reason through `OnEvent` as a `SessionEvent.Notice`, or writes it to stderr without a listener; only other cleanup failures make it throw. A directory you specify is kept.
 - `OnEvent` hears what happened outside operations, on any context of the launch: `SessionEvent.Notice`, `Console`, `PageError`, `Network`, `System`, and `Navigation`. Every event arrives with secrets redacted, and what the listener throws is ignored.
 
 `LaunchAsync` installs no signal handlers. For Ctrl-C, cancel your own token from your `Console.CancelKeyPress` handler and close each context with `await using` or in `finally`.
@@ -97,11 +97,11 @@ There is no context deadline.
 
 Await every call. A call nothing awaits fails when its context is closed.
 
-A failed operation, including a window read such as `ScreensAsync()` or `WindowScreen.TitleAsync()`, throws a redacted `E2EException` with a `Code` and no `InnerException`. An agent error keeps its `Screenshot` path, redacted. A custom code that contains a secret becomes a generic code for the error category.
+A failed operation, including a window read such as `ScreensAsync()` or `WindowScreen.TitleAsync()`, throws a redacted `E2EException` with a `Code` and no `InnerException`. A failed model call (`MODEL_PROVIDER_FAILED`, `CONTEXT_OVERFLOW`, `MODEL_OUTPUT_INVALID`) is rebuilt with its code and `blocked` flag, a redacted explanation and screenshot, and no raw cause, even when thrown-error redaction is off. An agent error keeps its `Screenshot` path, redacted. A custom code that contains a secret becomes a generic code for the error category.
 
 ### Agent
 
-Configure agents by name in `LaunchOptions.Agents`. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent. A built-in agent without a model fails with `MODEL_UNAVAILABLE`.
+Configure agents by name in `LaunchOptions.Agents`. The same [agent methods](/reference/agent/) work in a program and a test. Calls use `default` unless a call names another agent. A built-in agent can replay recordings without a model. Live calls without a model throw `MODEL_UNAVAILABLE`.
 
 ### Storage
 

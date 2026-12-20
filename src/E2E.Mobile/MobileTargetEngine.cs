@@ -55,6 +55,7 @@ public static class MobileTargetEngine
             Permissions = DevicePermissionsOf(target.Name, target.App.Permissions),
             AllPermissions = target.App.AllPermissions,
             LinkBase = target.App.LinkBase,
+            Identity = target.App.Identity,
         };
         try
         {

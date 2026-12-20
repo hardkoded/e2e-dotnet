@@ -39,6 +39,14 @@ public sealed record ElectronOptions
 
     /// <summary>False skips the wait (upstream's <c>settle: false</c>). .NET-only split of the <c>number | false</c> union.</summary>
     public bool Settle { get; init; } = true;
+
+    /// <summary>
+    /// Emulates a touchscreen in every window. <c>tap()</c>, <c>doubleTap()</c>, <c>check()</c>, <c>uncheck()</c>, <c>longPress()</c>,
+    /// <c>dragTo()</c>, <c>swipe()</c>, and the taps at a point send touch events; <c>click()</c>, <c>dblclick()</c>, <c>hover()</c>,
+    /// <c>secondaryTap()</c>, <c>screen.mouse</c>, and every other pointer action stay mouse input. Default <c>false</c>. Upstream's
+    /// <c>touchscreen</c>.
+    /// </summary>
+    public bool? Touchscreen { get; init; }
 }
 
 /// <summary>The options with defaults applied, checked once at config load. Port of upstream's <c>ResolvedElectronOptions</c>.</summary>
@@ -47,7 +55,8 @@ public sealed record ResolvedElectronOptions(
     IReadOnlyDictionary<string, string> Env,
     string? Cwd,
     string TestIdAttribute,
-    int SettleMs
+    int SettleMs,
+    bool Touchscreen = false
 );
 
 /// <summary>What <c>context.launch()</c> was given, checked. Upstream's return shape of <c>checkLaunchOptions</c>.</summary>
@@ -151,7 +160,8 @@ public static partial class ElectronOptionsResolver
             bag.Env ?? new Dictionary<string, string>(),
             bag.Cwd,
             bag.TestIdAttribute ?? "data-testid",
-            bag.Settle ? bag.SettleMilliseconds ?? DefaultSettleMs : 0
+            bag.Settle ? bag.SettleMilliseconds ?? DefaultSettleMs : 0,
+            bag.Touchscreen ?? false
         );
     }
 

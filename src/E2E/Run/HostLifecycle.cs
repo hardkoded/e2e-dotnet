@@ -9,33 +9,56 @@ namespace E2E;
 /// <summary>A host's output directory, and what removes it when the host made it. Upstream's <c>HostOutput</c> (<c>run/host-lifecycle.ts</c>).</summary>
 internal sealed class HostOutput
 {
-    private readonly bool _owned;
+    /// <summary>How many times removal is tried again after the first failure, as <c>fs.rm</c>'s <c>maxRetries</c> does upstream.</summary>
+    private const int RemoveRetries = 3;
 
-    internal HostOutput(string dir, bool owned)
+    private readonly bool _owned;
+    private readonly Action<string> _warn;
+
+    internal HostOutput(string dir, bool owned, Action<string> warn)
     {
         Dir = dir;
         _owned = owned;
+        _warn = warn;
     }
 
     public string Dir { get; }
 
     /// <summary>Removes the directory when it is a temporary one; never throws. Upstream's <c>remove</c>.</summary>
-    public Task RemoveAsync()
+    public async Task RemoveAsync()
     {
-        if (_owned)
+        if (!_owned)
+        {
+            return;
+        }
+
+        for (var attempt = 0; ; attempt++)
         {
             try
             {
                 Directory.Delete(Dir, recursive: true);
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // As force: true upstream, a directory already gone counts as removed.
+                return;
             }
             catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
             {
-                // A directory that is gone, or that a process still holds, is no reason to fail a close.
-                return Task.CompletedTask;
+                if (attempt >= RemoveRetries)
+                {
+                    _warn(
+                        OpenSession.Redact(
+                            $"Could not remove temporary artifacts directory \"{Dir}\" ({cause.Message})"
+                        )
+                    );
+                    return;
+                }
             }
-        }
 
-        return Task.CompletedTask;
+            await Task.Delay(TimeSpan.FromMilliseconds(100 * (attempt + 1))).ConfigureAwait(false);
+        }
     }
 }
 
@@ -55,18 +78,24 @@ internal interface IClosingHandoff
 /// </summary>
 internal static class HostLifecycle
 {
+    /// <summary>The process warning channel for a message with no listener. Upstream's <c>process.emitWarning()</c>.</summary>
+    public static void WarnToProcess(string message) => Console.Error.WriteLine("e2e: [warning] " + message);
+
     /// <summary>
     /// Runs <paramref name="open"/> with the host's output directory: <paramref name="given"/>, else a fresh temporary one named after
-    /// <paramref name="prefix"/>, which is removed when <paramref name="open"/> fails. Upstream's <c>openWithOutput</c>.
+    /// <paramref name="prefix"/>, which is removed when <paramref name="open"/> fails; removal failures go to <paramref name="warn"/>
+    /// with the path and reason. Upstream's <c>openWithOutput</c>.
     /// </summary>
     public static async Task<(TOpened Opened, HostOutput Output)> OpenWithOutputAsync<TOpened>(
         string? given,
         string prefix,
+        Action<string> warn,
         Func<HostOutput, Task<TOpened>> open
     )
     {
+        ArgumentNullException.ThrowIfNull(warn);
         ArgumentNullException.ThrowIfNull(open);
-        var output = new HostOutput(given ?? Directory.CreateTempSubdirectory(prefix).FullName, given is null);
+        var output = new HostOutput(given ?? Directory.CreateTempSubdirectory(prefix).FullName, given is null, warn);
         try
         {
             return (await open(output).ConfigureAwait(false), output);
