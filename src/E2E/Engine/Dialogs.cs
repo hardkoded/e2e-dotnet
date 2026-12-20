@@ -120,9 +120,29 @@ internal sealed class DialogRouter(BackgroundHandlers handlers)
     /// <summary>Routes one native dialog to the newest registered handler; the attempt end waits for it.</summary>
     public Task DispatchAsync(IDialog dialog)
     {
-        var work = RouteAsync(dialog);
+        var work = TrackAsync(dialog);
         handlers.Track("dialog", work);
         return work;
+    }
+
+    // How many dialogs are open with their handler still running. A native dialog pauses the page, so a wait for a frame or a navigation
+    // ends when one is open (upstream's `hasOpenDialog`).
+    private int _active;
+
+    /// <summary>Whether a native dialog is open with its handler still running.</summary>
+    public bool HasOpenDialog => Volatile.Read(ref _active) > 0;
+
+    private async Task TrackAsync(IDialog dialog)
+    {
+        Interlocked.Increment(ref _active);
+        try
+        {
+            await RouteAsync(dialog).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _active);
+        }
     }
 
     private async Task RouteAsync(IDialog dialog)

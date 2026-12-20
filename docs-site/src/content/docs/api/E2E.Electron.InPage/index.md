@@ -19,4 +19,5 @@ Public types in the `E2E.Electron.InPage` namespace.
 | [NodeIntersection](/api/E2E.Electron.InPage/NodeIntersection/) | What viewportIntersection answers. |
 | [NodeOps](/api/E2E.Electron.InPage/NodeOps/) | The engine's page-side work on one node, run in its isolated world with the node as its first argument. Port of upstream's in-page/node-ops.ts. .NET-only holder: C# has no free functions, and the page-side functions stay JavaScript, sent as source text (upstream sends fn.toString()). The operation names (upstream's keyof NodeOps) are the constants below; each runs through CallOnAsync and answers JSON. |
 | [Readiness](/api/E2E.Electron.InPage/Readiness/) | A page-side check's answer: ok, or why the node cannot take the action yet. Upstream's Readiness in in-page/node-ops.ts. |
+| [ScrollTargetResult](/api/E2E.Electron.InPage/ScrollTargetResult/) | What scrollTarget answers. Upstream's return shape of scrollTarget. |
 | [WantedOption](/api/E2E.Electron.InPage/WantedOption/) | The option selectOption names: by label (the default), value, or position. Upstream's WantedOption. |

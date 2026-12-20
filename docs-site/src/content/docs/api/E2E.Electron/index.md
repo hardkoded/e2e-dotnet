@@ -53,7 +53,7 @@ The Electron engine: an Electron app's windows and captures, driven with trusted
 | [LaunchExtra](/api/E2E.Electron/LaunchExtra/) | The arguments and variables one attempt's launches add to the target's own. Upstream's LaunchExtra. |
 | [LaunchSetup](/api/E2E.Electron/LaunchSetup/) | What a launch reads from the run and the attempt. Upstream's LaunchSetup. |
 | [MainProcess](/api/E2E.Electron/MainProcess/) | The app's main process, reached over the Node inspector it opens with --inspect: where context.evaluate runs, and where the main process's console is read. An app that opens no inspector has none of this. Port of upstream's main-process.ts. |
-| [PageTarget](/api/E2E.Electron/PageTarget/) | One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code runs in, and its keyboard and mouse. Port of upstream's page.ts. |
+| [PageTarget](/api/E2E.Electron/PageTarget/) | One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code runs in, and its keyboard, mouse, and touchscreen. Port of upstream's page.ts. |
 | [ProcessExit](/api/E2E.Electron/ProcessExit/) | How the app's process ended. Upstream's ProcessExit. .NET-only: Signal is always null, because .NET reports a process killed by a signal as the exit code 128 + signal. |
 | [ResolvedElectronOptions](/api/E2E.Electron/ResolvedElectronOptions/) | The options with defaults applied, checked once at config load. Port of upstream's ResolvedElectronOptions. |
 | [Windows](/api/E2E.Electron/Windows/) | The running app's windows: the registry of the pages it opened, which one is shown (the one a call that names no window goes to, as the agent's do), which one is first (the one a test's screen stays on), and the node refs that name a node in one. Port of upstream's windows.ts. The registry is read by operations and written by page events from other threads, so each member holds a lock; upstream runs on one thread. |
@@ -70,6 +70,7 @@ The Electron engine: an Electron app's windows and captures, driven with trusted
 | --- | --- |
 | [DialogType](/api/E2E.Electron/DialogType/) | The kind of an Electron dialog. Electron has no prompt. Upstream's Dialog['type']. |
 | [PageEvent](/api/E2E.Electron/PageEvent/) | The events of a PageTarget. Upstream's PageEvent. |
+| [TouchEmulationScope](/api/E2E.Electron/TouchEmulationScope/) | Where touchscreen emulation failed: the window's own session, or a frame of another site. Upstream's 'window' \| 'frame'. |
 
 ## Delegates
 

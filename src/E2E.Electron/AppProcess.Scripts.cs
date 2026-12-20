@@ -102,6 +102,33 @@ internal sealed partial class AppProcess
         }
         """;
 
+    /// <summary>Tracks a quit until exit, or until the app or one of its windows vetoes it. Upstream's <c>watchQuit</c>.</summary>
+    private const string WatchQuit = """
+        ({ app, BrowserWindow }) => {
+          const quitting = Symbol.for('e2e.quitting');
+          const state = globalThis;
+          state[quitting] = false;
+          const veto = (event) => {
+            // Later listeners can prevent the same event.
+            queueMicrotask(() => { if (event.defaultPrevented) state[quitting] = false; });
+          };
+          app.on('before-quit', (event) => {
+            state[quitting] = true;
+            veto(event);
+          });
+          app.on('will-quit', veto);
+          const watch = (window) => {
+            window.on('close', veto);
+            window.webContents.on('will-prevent-unload', (event) => {
+              // For beforeunload, preventing the event lets the window close.
+              queueMicrotask(() => { if (!event.defaultPrevented) state[quitting] = false; });
+            });
+          };
+          for (const window of BrowserWindow.getAllWindows()) watch(window);
+          app.on('browser-window-created', (_event, window) => watch(window));
+        }
+        """;
+
     /// <summary>Upstream's function in <c>keepWindowsDrawing</c>.</summary>
     private const string KeepDrawing = """
         ({ app: electronApp, webContents }) => {

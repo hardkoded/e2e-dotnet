@@ -124,13 +124,13 @@ Public types in the `E2E.Engine` namespace.
 | [LocatorAction.Blur](/api/E2E.Engine/LocatorAction.Blur/) | Removes focus from the node if it is focused. Web only: a device engine does not declare it. |
 | [LocatorAction.Check](/api/E2E.Engine/LocatorAction.Check/) |  |
 | [LocatorAction.Clear](/api/E2E.Engine/LocatorAction.Clear/) |  |
-| [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/) | A double tap. Modifiers are held for both clicks, as for LocatorAction.Tap. |
+| [LocatorAction.DoubleTap](/api/E2E.Engine/LocatorAction.DoubleTap/) | A double tap. Modifiers are held for both clicks, as for LocatorAction.Tap. Pointer is Mouse when the test called dblclick() or click({ count: 2 }). |
 | [LocatorAction.DragTo](/api/E2E.Engine/LocatorAction.DragTo/) | Drags the node onto Target, a ref of the observation or locate that named the node. |
 | [LocatorAction.Fill](/api/E2E.Engine/LocatorAction.Fill/) |  |
 | [LocatorAction.Focus](/api/E2E.Engine/LocatorAction.Focus/) |  |
 | [LocatorAction.Hover](/api/E2E.Engine/LocatorAction.Hover/) | Moves the pointer over the node. |
 | [LocatorAction.LongPress](/api/E2E.Engine/LocatorAction.LongPress/) | A press held on the node for Duration, or for the engine's own default hold when it is null. |
-| [LocatorAction.MultiTap](/api/E2E.Engine/LocatorAction.MultiTap/) | Count taps in a row on one point: 3 or more, since 2 is LocatorAction.DoubleTap. A browser reads them as one multi-click (a triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1, so an engine lists it explicitly. Modifiers are held for every click, as for LocatorAction.Tap. Upstream's multiTap. |
+| [LocatorAction.MultiTap](/api/E2E.Engine/LocatorAction.MultiTap/) | Count taps in a row on one point: 3 or more, since 2 is LocatorAction.DoubleTap. A browser reads them as one multi-click (a triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1, so an engine lists it explicitly. Modifiers are held for every click, as for LocatorAction.Tap. Pointer is Mouse when the test called click({ count }). Upstream's multiTap. |
 | [LocatorAction.Press](/api/E2E.Engine/LocatorAction.Press/) |  |
 | [LocatorAction.ScrollIntoView](/api/E2E.Engine/LocatorAction.ScrollIntoView/) | Scrolls the node's nearest scrollable container until the node is in the viewport. |
 | [LocatorAction.ScrollTo](/api/E2E.Engine/LocatorAction.ScrollTo/) | Scrolls a container to one of its edges, as far as it goes. On a node: the node when it scrolls along the edge's axis, else its nearest ancestor that does; an engine that cannot tell which node scrolls drags inside the node's own box. On the observation root: the screen's main scrolling content, else what is under the viewport's center. The engine resolves once the container cannot scroll further toward Edge, at once when it is there already or nothing scrolls along that axis, and stops when the operation's budget runs out. Not a kind of SPI v1, so an engine lists it explicitly. Upstream's scrollTo. |
@@ -139,7 +139,7 @@ Public types in the `E2E.Engine` namespace.
 | [LocatorAction.SetInputFilePayloads](/api/E2E.Engine/LocatorAction.SetInputFilePayloads/) | Sets the files of a file input, or of a control that opens a file chooser, from memory. An empty Files clears the input. Upstream's setInputFilePayloads; only an engine that declares that kind receives it. |
 | [LocatorAction.SetInputFiles](/api/E2E.Engine/LocatorAction.SetInputFiles/) | Sets the files of a file input, or of a control that opens a file chooser when clicked, such as a button over a hidden input. Paths are absolute: the locator resolves them from the project root. |
 | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) | Scrolls a box Distance along Direction: the node's own box, or the scroll container under the viewport's center for the root. Distance is a fraction above 0 and up to 1; touch engines may split a long distance into multiple drags. Duration is the length of each touch drag, which wheel engines ignore. Continuation marks a further viewport swipe in the same Screen.ScrollUntilVisibleAsync search, after a fresh check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave it false (upstream's continuation?: true). |
-| [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/) | A tap. Modifiers are held for the click, and only an engine that declares TapModifiers receives them. |
+| [LocatorAction.Tap](/api/E2E.Engine/LocatorAction.Tap/) | A tap. Modifiers are held for the click, and only an engine that declares TapModifiers receives them. Pointer is Mouse when the test called click() rather than tap(). Upstream's pointer?: 'mouse'. |
 | [LocatorAction.Uncheck](/api/E2E.Engine/LocatorAction.Uncheck/) |  |
 | [NodeRef](/api/E2E.Engine/NodeRef/) | Upstream's NodeRef (engine/contract.ts): a node's stable id and the revision of the observation or resolution that minted it. |
 | [NodeStates](/api/E2E.Engine/NodeStates/) | Boolean states a platform can report for one node. |
@@ -160,7 +160,7 @@ Public types in the `E2E.Engine` namespace.
 | [PointerAction.SecondaryTap](/api/E2E.Engine/PointerAction.SecondaryTap/) |  |
 | [PointerAction.Swipe](/api/E2E.Engine/PointerAction.Swipe/) | A scroll gesture started at the point: Distance of the nearest scroll container under the point along Direction, run for Duration on a touch engine and ignored by a wheel engine. |
 | [PointerAction.SwipeTo](/api/E2E.Engine/PointerAction.SwipeTo/) | A drag to another point. With a duration the finger takes that long to get there. |
-| [PointerAction.Tap](/api/E2E.Engine/PointerAction.Tap/) |  |
+| [PointerAction.Tap](/api/E2E.Engine/PointerAction.Tap/) | A tap at the point. Pointer is Mouse when the test called click({ position }) rather than tap({ position }) or screen.tapAt(). Upstream's pointer?: 'mouse'. |
 | [ProviderRecordContext](/api/E2E.Engine/ProviderRecordContext/) | Handed to a provider's RecordAsync, once per attempt that records video. |
 | [ProviderRecording](/api/E2E.Engine/ProviderRecording/) | A recording a provider's service makes of the browser or device it leased, as RecordAsync started it. |
 | [ProviderRecordingResult](/api/E2E.Engine/ProviderRecordingResult/) | What a stopped recording became: a file the provider wrote into the directory it was given, by name (File), or a recording its service keeps, by http(s) URL and media type (Url and MediaType). |
@@ -252,6 +252,7 @@ Public types in the `E2E.Engine` namespace.
 | [PixelsWithheld](/api/E2E.Engine/PixelsWithheld/) | Upstream's PixelsWithheld (engine/surface.ts): why pixels a caller asked for are not part of an observation. |
 | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) | Which way a scroll moves the content into view. Down reveals what is below. |
 | [ScrollEdge](/api/E2E.Engine/ScrollEdge/) | An edge of a scroll container, which LocatorAction.ScrollTo scrolls to. Upstream's ScrollEdge (SCROLL_EDGES). |
+| [TapPointer](/api/E2E.Engine/TapPointer/) | What sends a tap the test named as a mouse action rather than a touch: Mouse is upstream's pointer: 'mouse'. An engine that emulates a touchscreen sends a mouse click for it; any other engine reads it as a tap. |
 | [TextQuery](/api/E2E.Engine/TextQuery/) | What a text query reads. Upstream's ResolveExpressionOptions.textQuery. |
 | [WebColorScheme](/api/E2E.Engine/WebColorScheme/) | The prefers-color-scheme a page reports. |
 | [WebReducedMotion](/api/E2E.Engine/WebReducedMotion/) | The prefers-reduced-motion a page reports. |

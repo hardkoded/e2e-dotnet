@@ -20,7 +20,7 @@ public sealed class PageTarget : IInputTarget
 
 
 One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code
-runs in, and its keyboard and mouse. Port of upstream's `page.ts`.
+runs in, and its keyboard, mouse, and touchscreen. Port of upstream's `page.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -31,13 +31,13 @@ runs in, and its keyboard and mouse. Port of upstream's `page.ts`.
 ## Constructors
 
 <a id="E2E_Electron_PageTarget__ctor_"></a>
-<a id="E2E_Electron_PageTarget__ctor_System_String_E2E_Electron_Cdp_Session_System_String_E2E_Electron_PageTarget_E2E_Electron_Cdp_HeldInput_"></a>
+<a id="E2E_Electron_PageTarget__ctor_System_String_E2E_Electron_Cdp_Session_System_String_E2E_Electron_PageTarget_E2E_Electron_Cdp_HeldInput_System_Boolean_"></a>
 
-### PageTarget(string, Session, string, PageTarget?, HeldInput?)
+### PageTarget(string, Session, string, PageTarget?, HeldInput?, bool)
 
 
 ```csharp
-public PageTarget(string targetId, Session session, string url, PageTarget? opener = null, HeldInput? held = null)
+public PageTarget(string targetId, Session session, string url, PageTarget? opener = null, HeldInput? held = null, bool emulatesTouch = false)
 ```
 
 
@@ -52,8 +52,23 @@ Creates the page of `targetId`.
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The page's address. |
 | `opener` | [PageTarget](./) | The window whose page opened this one with `window.open` or a link, when one did. |
 | `held` | [HeldInput](/api/E2E.Electron.Cdp/HeldInput/) | What is held down, shared across the app's pages. Default: the opener's, else a new one. |
+| `emulatesTouch` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether this target emulates a touchscreen (`electron({ touchscreen: true })`). |
 
 ## Fields
+
+<a id="E2E_Electron_PageTarget_MaxTimerMs"></a>
+
+### MaxTimerMs
+
+
+```csharp
+public const long MaxTimerMs = 2147483647
+```
+
+
+The largest timer a timeout can ask for, in milliseconds (upstream's `MAX_TIMER_MS`).
+
+**Value:** [long](https://learn.microsoft.com/dotnet/api/system.int64)
 
 <a id="E2E_Electron_PageTarget_WorldName"></a>
 
@@ -85,6 +100,36 @@ public int ChildFrameNavigations { get; }
 How many times a frame inside the page navigated, to another document or within its own.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Electron_PageTarget_DocumentNavigations_"></a>
+<a id="E2E_Electron_PageTarget_DocumentNavigations"></a>
+
+### DocumentNavigations
+
+
+```csharp
+public int DocumentNavigations { get; }
+```
+
+
+How many times the page's main frame went to another document: a window that closes tears its document down without one. Upstream's `documentNavigations`.
+
+**Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_Electron_PageTarget_EmulatesTouch_"></a>
+<a id="E2E_Electron_PageTarget_EmulatesTouch"></a>
+
+### EmulatesTouch
+
+
+```csharp
+public bool EmulatesTouch { get; }
+```
+
+
+Whether this target emulates a touchscreen (`electron({ touchscreen: true })`). Upstream's `emulatesTouch`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Electron_PageTarget_Generation_"></a>
 <a id="E2E_Electron_PageTarget_Generation"></a>
@@ -222,6 +267,36 @@ The DevTools target id.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Electron_PageTarget_TouchEmulationError_"></a>
+<a id="E2E_Electron_PageTarget_TouchEmulationError"></a>
+
+### TouchEmulationError
+
+
+```csharp
+public EngineException? TouchEmulationError { get; }
+```
+
+
+Failure recorded if touchscreen emulation could not be enabled or restored on this live page. Upstream's `touchEmulationError`.
+
+**Value:** [EngineException](/api/E2E/EngineException/)
+
+<a id="E2E_Electron_PageTarget_Touchscreen_"></a>
+<a id="E2E_Electron_PageTarget_Touchscreen"></a>
+
+### Touchscreen
+
+
+```csharp
+public Touchscreen Touchscreen { get; }
+```
+
+
+The page's touchscreen. Upstream's `touchscreen`.
+
+**Value:** [Touchscreen](/api/E2E.Electron.Cdp/Touchscreen/)
+
 ## Methods
 
 <a id="E2E_Electron_PageTarget_BringToFrontAsync_"></a>
@@ -267,6 +342,21 @@ hidden or minimized, and a screencast is the protocol's way to say so. Upstream'
 
 **Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Electron_PageTarget_ClosedAloneAsync_"></a>
+<a id="E2E_Electron_PageTarget_ClosedAloneAsync"></a>
+
+### ClosedAloneAsync()
+
+
+```csharp
+public Task<bool> ClosedAloneAsync()
+```
+
+
+Whether the window closed while its app stays open: the browser destroyed the page's own target, and the app is not quitting. Upstream's `closedAlone`.
+
+**Returns:** [Task&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Electron_PageTarget_Crashed_"></a>
 <a id="E2E_Electron_PageTarget_Crashed"></a>
 
@@ -281,6 +371,41 @@ public void Crashed()
 The renderer crashed: its document is gone, and so is every answer it owed. A gesture still waiting for one would hold the next
 back for good, and nothing it pressed is held in the renderer that comes next. Upstream's `crashed`.
 
+<a id="E2E_Electron_PageTarget_CurrentWorld_"></a>
+<a id="E2E_Electron_PageTarget_CurrentWorld"></a>
+
+### CurrentWorld()
+
+
+```csharp
+public Task<int>? CurrentWorld()
+```
+
+
+The execution context of the current document's isolated world if it has already been created. Upstream's `currentWorld`.
+
+**Returns:** [Task&lt;int&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_PageTarget_Destroyed_"></a>
+<a id="E2E_Electron_PageTarget_Destroyed_System_Func_System_Threading_Tasks_Task_System_Boolean___"></a>
+
+### `Destroyed(Func<Task<bool>>)`
+
+
+```csharp
+public void Destroyed(Func<Task<bool>> staysOpen)
+```
+
+
+The browser destroyed the page's own target, as it does when the window closes and when the app quits: `staysOpen`
+tells the two apart. A connection that drops closes the page without this. Upstream's `destroyed`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `staysOpen` | [Func&lt;Task&lt;bool&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
+
 <a id="E2E_Electron_PageTarget_DocumentChanged_"></a>
 <a id="E2E_Electron_PageTarget_DocumentChanged"></a>
 
@@ -292,8 +417,9 @@ public void DocumentChanged()
 ```
 
 
-The page has another document: the isolated world of the last one is dropped, and its nodes are no longer this page's. Upstream's
-`documentChanged`.
+The page has another document: the isolated world of the last one is dropped, and its nodes are no longer this page's. Neither are
+its frames of other sites, so a frame's refusal to emulate a touchscreen goes too. A refusal on the window's own session stays: a
+new document does not emulate a touchscreen the window refused. Upstream's `documentChanged`.
 
 <a id="E2E_Electron_PageTarget_Emit_"></a>
 <a id="E2E_Electron_PageTarget_Emit_E2E_Electron_PageEvent_"></a>
@@ -313,6 +439,27 @@ Tells the page's handlers of `pageEvent`. Upstream's `emit`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `pageEvent` | [PageEvent](/api/E2E.Electron/PageEvent/) |  |
+
+<a id="E2E_Electron_PageTarget_EnsureBindingAsync_"></a>
+<a id="E2E_Electron_PageTarget_EnsureBindingAsync_System_String_"></a>
+
+### EnsureBindingAsync(string)
+
+
+```csharp
+public Task EnsureBindingAsync(string name)
+```
+
+
+Registers a DevTools runtime binding in the engine's isolated world once per session. Upstream's `ensureBinding`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_PageTarget_EvaluateAsync_"></a>
 <a id="E2E_Electron_PageTarget_EvaluateAsync__1_System_String_System_Object___"></a>
@@ -423,6 +570,26 @@ the one before it ends, however long it waited. Upstream's `exclusive`.
 
 **Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Electron_PageTarget_FailTouchEmulation_"></a>
+<a id="E2E_Electron_PageTarget_FailTouchEmulation_E2E_Electron_TouchEmulationScope_E2E_EngineException_"></a>
+
+### FailTouchEmulation(TouchEmulationScope, EngineException)
+
+
+```csharp
+public void FailTouchEmulation(TouchEmulationScope scope, EngineException error)
+```
+
+
+Marks this page as failed for touchscreen emulation so subsequent steps fail closed instead of running half-emulated. Upstream's `failTouchEmulation`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `scope` | [TouchEmulationScope](/api/E2E.Electron/TouchEmulationScope/) |  |
+| `error` | [EngineException](/api/E2E/EngineException/) |  |
+
 <a id="E2E_Electron_PageTarget_IsClosed_"></a>
 <a id="E2E_Electron_PageTarget_IsClosed"></a>
 
@@ -435,6 +602,21 @@ public bool IsClosed()
 
 
 Whether the page closed. Upstream's `isClosed`.
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Electron_PageTarget_IsCrashed_"></a>
+<a id="E2E_Electron_PageTarget_IsCrashed"></a>
+
+### IsCrashed()
+
+
+```csharp
+public bool IsCrashed()
+```
+
+
+Whether the page's renderer crashed. Upstream's `isCrashed`.
 
 **Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -497,6 +679,19 @@ public void NavigatedInChildFrame()
 
 
 A frame inside the page navigated. Upstream's `navigatedInChildFrame`.
+
+<a id="E2E_Electron_PageTarget_NavigatedToDocument_"></a>
+<a id="E2E_Electron_PageTarget_NavigatedToDocument"></a>
+
+### NavigatedToDocument()
+
+
+```csharp
+public void NavigatedToDocument()
+```
+
+
+The page's main frame went to another document. Upstream's `navigatedToDocument`.
 
 <a id="E2E_Electron_PageTarget_NavigatedWithinDocument_"></a>
 <a id="E2E_Electron_PageTarget_NavigatedWithinDocument"></a>

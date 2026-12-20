@@ -21,7 +21,9 @@ public sealed class ResolveOptionsTests
         Assert.Equal(100, defaults.SettleMs);
         Assert.Null(defaults.ExecutablePath);
         Assert.Null(defaults.Cwd);
+        Assert.False(defaults.Touchscreen);
         Assert.Equal(0, ElectronOptionsResolver.Resolve(new ElectronOptions { Settle = false }).SettleMs);
+        Assert.True(ElectronOptionsResolver.Resolve(new ElectronOptions { Touchscreen = true }).Touchscreen);
     }
 
     /// <summary>

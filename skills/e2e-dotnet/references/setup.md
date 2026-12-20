@@ -293,8 +293,13 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
+`Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
+gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
+Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
-(docs/reference/web.mdx, "WebEngine options"). To test without a browser or
+(docs/reference/web.mdx, "WebEngine options"). On Electron,
+`ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
+frame for touch taps and gestures. To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.
 
