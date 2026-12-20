@@ -262,8 +262,8 @@ public abstract class E2EFixture
 
     /// <summary>
     /// <c>E2E_AI_TRACE</c>: when set to <c>1</c> or <c>true</c>, the port's counterpart of <c>--ai-trace</c>. Each test records every model call
-    /// in the AI SDK devtools shape. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
-    /// (<c>.e2e</c> by default); local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
+    /// as OpenTelemetry spans. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
+    /// (<c>.e2e</c> by default) as local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
     /// </summary>
     protected virtual bool AiTrace => IsOn("E2E_AI_TRACE");
 

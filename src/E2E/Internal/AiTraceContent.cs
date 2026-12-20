@@ -342,6 +342,21 @@ internal static partial class AiTraceContent
         }
 
         var text = (string)value;
+        if (text.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            var comma = text.IndexOf(',', StringComparison.Ordinal);
+            if (comma < 0)
+            {
+                return "[content omitted]";
+            }
+
+            var payload = text[(comma + 1)..];
+            return text[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase)
+                ? BinaryNote(DecodedLength(WhiteSpace().Replace(payload, "")))
+                // Each percent escape represents one byte, even when it isn't valid UTF-8.
+                : BinaryNote(System.Text.Encoding.UTF8.GetByteCount(PercentEscape().Replace(payload, "x")));
+        }
+
         var prefix = Base64DataPrefix().Match(text);
         if (!prefix.Success && UrlScheme().IsMatch(text))
         {
@@ -356,7 +371,9 @@ internal static partial class AiTraceContent
     private static object? OmitDataUrl(object? value)
     {
         var url = value is Uri uri ? uri.OriginalString : value;
-        return url is string text && Base64DataPrefix().IsMatch(text) ? OmitInlineData(text) : value;
+        return url is string text && text.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+            ? OmitInlineData(text)
+            : value;
     }
 
     // What the base64 text decodes to, as Node's Buffer.byteLength counts it: unpadded text counts too.
@@ -385,6 +402,9 @@ internal static partial class AiTraceContent
 
     [GeneratedRegex(@"^[a-z][a-z\d+.-]*:", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UrlScheme();
+
+    [GeneratedRegex(@"%[\da-f]{2}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PercentEscape();
 
     [GeneratedRegex(@"\s")]
     private static partial Regex WhiteSpace();

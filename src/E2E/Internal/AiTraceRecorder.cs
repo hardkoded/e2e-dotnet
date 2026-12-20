@@ -87,6 +87,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Generation> _keyed = [];
     private readonly Dictionary<string, AiTraceSpan> _open = new(StringComparer.Ordinal);
     private readonly List<AiTraceSpan> _ended = [];
+    private readonly List<Generation> _deferred = [];
 
     // The tool a generation is being made from, carried by async context so tools that execute in parallel each see only their own ancestry.
     private readonly AsyncLocal<AiTraceSpan?> _tool = new();
@@ -370,9 +371,10 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
     {
         lock (_gate)
         {
-            if (!_disposed && _calls.TryGetValue(end.CallId, out var state) && state.Chat is { } chat)
+            if (!_disposed && _calls.TryGetValue(end.CallId, out var state) && state.Chat is not null)
             {
-                End(chat);
+                // Published with the step's output, usage and finish reason, at the time the model answered.
+                state.ChatEndNano = NowNano();
             }
         }
     }
@@ -412,7 +414,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     chat.Set("ai.response.providerMetadata", AiTrace.Stringify(end.ProviderMetadata));
                 }
 
-                End(chat);
+                End(chat, state.ChatEndNano);
             }
 
             state.Generation.Add(end.Usage);
@@ -674,6 +676,11 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
     private void EndGeneration(Generation generation, long? endNano = null)
     {
+        if (generation.Scope is not null && endNano is null)
+        {
+            return;
+        }
+
         var span = generation.Span;
         if (span.Ended)
         {
@@ -727,6 +734,15 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         }
 
         var end = Math.Max(active.StartMs, endMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) * 1_000_000;
+        foreach (var generation in _deferred.Where(generation => ReferenceEquals(generation.Scope, active)).ToList())
+        {
+            _deferred.Remove(generation);
+            if (!generation.Span.Ended)
+            {
+                EndGeneration(generation, end);
+            }
+        }
+
         if (endMs is null)
         {
             Abort(span, "run ended before this did");
@@ -893,6 +909,9 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
         public bool Named { get; set; }
 
+        /// <summary>The step scope a keyed generation ends with; null for one that ends with each of its turns.</summary>
+        public AiTraceActiveScope? Scope { get; set; }
+
         public bool HasInput { get; set; }
 
         public int Steps { get; set; }
@@ -923,6 +942,8 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         public AiTraceSpan? Step { get; set; }
 
         public AiTraceSpan? Chat { get; set; }
+
+        public long? ChatEndNano { get; set; }
 
         public string? Provider { get; set; }
 

@@ -198,7 +198,8 @@ internal static class AiTraceScopes
         string api,
         string label,
         Func<Task<T>> work,
-        Func<AiTraceVerdict?>? verdict = null
+        Func<AiTraceVerdict?>? verdict = null,
+        Action<AiTraceActiveScope>? created = null
     )
     {
         if (Storage.Value is not { } parent)
@@ -210,6 +211,7 @@ internal static class AiTraceScopes
         {
             Verdict = verdict,
         };
+        created?.Invoke(active);
         Storage.Value = active;
         try
         {
@@ -330,7 +332,7 @@ internal static class AiTrace
         }
 
         file.FlushQuietly();
-        return File.Exists(path) ? path : null;
+        return !file.Withheld && File.Exists(path) ? path : null;
     }
 
     /// <summary>Takes everything the recorder holds and adds it to the process's document for <paramref name="path"/>, which is written soon after.</summary>
@@ -399,6 +401,9 @@ internal static class AiTrace
 
         public string Path { get; } = path;
 
+        /// <summary>True once a snapshot could not be serialized: no file is reported for it.</summary>
+        public bool Withheld { get; private set; }
+
         public void FlushQuietly()
         {
             try
@@ -447,6 +452,17 @@ internal static class AiTrace
                     };
                     AtomicWrite.WriteFileAtomic(Path, document.ToJsonString(Options) + "\n");
                     _dirty = false;
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // A trace that could not be serialized is withheld whole: the earlier file would omit the failed session, so
+                    // it goes too, and it must not fail the run that asked for it.
+                    Console.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
+                    _dirty = false;
+                    _pending?.Dispose();
+                    _pending = null;
+                    Withheld = true;
+                    File.Delete(Path);
                 }
                 finally
                 {

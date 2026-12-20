@@ -476,4 +476,28 @@ public sealed class AiTraceInlineMediaTests
             (string?)JsonAttribute(recorded.Tool!, "gen_ai.tool.call.result")
         );
     }
+
+    [Fact]
+    public void Omits_percent_encoded_file_bytes_of_a_data_URL()
+    {
+        var recorded = Record(
+            A(
+                O(
+                    ("role", "user"),
+                    (
+                        "content",
+                        A(
+                            O(
+                                ("type", "file"),
+                                ("mediaType", "text/plain"),
+                                ("data", O(("type", "url"), ("url", "data:text/plain,%41%42c")))
+                            )
+                        )
+                    )
+                )
+            )
+        );
+
+        Assert.Equal("[binary 3 bytes omitted]", (string?)recorded.Input[0]!["parts"]![0]!["uri"]);
+    }
 }

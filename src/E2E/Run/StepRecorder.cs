@@ -1102,7 +1102,9 @@ internal sealed class StepRecorder : IStepReport
                 StepStatus.Blocked => "blocked",
                 StepStatus.TimedOut => "timedOut",
                 _ => "cancelled",
-            }
+            },
+            record.Error?.Code,
+            record.Error?.Message
         );
 
     private async Task<T> ExecuteAsync<T>(
@@ -1114,6 +1116,7 @@ internal sealed class StepRecorder : IStepReport
     )
     {
         var started = Stopwatch.GetTimestamp();
+        AiTraceActiveScope? stepTrace = null;
         try
         {
             // The change stays with this call and what it starts: the caller's own context is restored when the call yields.
@@ -1121,7 +1124,13 @@ internal sealed class StepRecorder : IStepReport
             // Model calls made inside the body are attributed to this step.
             var work = _aiTrace is { } attempt
                 ? AiTraceScopes.WithAiTraceScope(AttemptTrace(attempt, options.Agent), () =>
-                    AiTraceScopes.WithAiTraceStep(record.Api, record.Label, body, () => AiTraceVerdictOf(record))
+                    AiTraceScopes.WithAiTraceStep(
+                        record.Api,
+                        record.Label,
+                        body,
+                        () => AiTraceVerdictOf(record),
+                        scope => stepTrace = scope
+                    )
                 )
                 : body();
             var result = await CutAsync(work, record, signal).ConfigureAwait(false);
@@ -1153,6 +1162,8 @@ internal sealed class StepRecorder : IStepReport
         }
         catch (Exception thrown)
         {
+            // A step the runner cut is over for the trace too, whatever its detached body does next.
+            stepTrace?.EndMs ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Secrecy.RegisterProviderKeys();
             // A step that failed on its own keeps that failure: only the cancellation a close caused is replaced by the name.
             var cause = NamedFailure(record, thrown);
