@@ -44,7 +44,12 @@ public sealed partial class E2eMcpTests
         Log($"stop {name}");
     }
 
-    private string AppProperty(int port, string mode = "serve-events", IReadOnlyDictionary<string, string>? env = null)
+    private string AppProperty(
+        int port,
+        string mode = "serve-events",
+        IReadOnlyDictionary<string, string>? env = null,
+        int shutdownTimeout = 2000
+    )
     {
         var executable = Path.Combine(
             AppContext.BaseDirectory,
@@ -59,7 +64,8 @@ public sealed partial class E2eMcpTests
             + JsonSerializer.Serialize(
                 new[] { mode, port.ToString(System.Globalization.CultureInfo.InvariantCulture), events }
             )
-            + ", \"shutdownTimeout\": 2000"
+            + ", \"shutdownTimeout\": "
+            + shutdownTimeout.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + (env is null ? "" : ", \"env\": " + JsonSerializer.Serialize(env))
             + ", \"inheritEnv\": [\"DOTNET_ROOT\"] } }";
     }
@@ -90,16 +96,25 @@ public sealed partial class E2eMcpTests
         return config;
     }
 
-    private SessionHost HostWithLog(Func<string, E2EConfig> load, Action<string, string> log, int maxSessions = 2)
+    private SessionHost HostWithLog(
+        Func<string, E2EConfig> load,
+        Action<string, string> log,
+        int maxSessions = 2,
+        Action? onSessionEnd = null,
+        Func<int, FakeEngine>? engineOf = null
+    )
     {
         var fake = new FakeEngine();
+        var created = 0;
         var host = new SessionHost(
             new SessionHostOptions
             {
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
                 LoadConfig = path => Task.FromResult(load(path)),
                 LoadEngineConfig = _ => throw new InvalidOperationException("no engine sessions here"),
-                CreateEngineHandle = (_, _) => fake.Handle,
+                CreateEngineHandle = (_, _) =>
+                    engineOf is null ? fake.Handle : engineOf(Interlocked.Increment(ref created) - 1).Handle,
+                OnSessionEnd = onSessionEnd,
                 Headed = false,
                 MaxSessions = maxSessions,
                 Idle = SessionHost.SessionIdle,
