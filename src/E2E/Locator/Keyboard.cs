@@ -101,7 +101,7 @@ public class Keyboard
     /// <summary>Whether the engine has an on-screen keyboard <see cref="DismissAsync"/> hides. .NET-only: see <see cref="DismissAsync"/>.</summary>
     public virtual bool CanDismiss => _screen.Engine.CanDismissKeyboard;
 
-    private static void CheckOptions(string api, ActionOptions? options)
+    internal static void CheckOptions(string api, ActionOptions? options)
     {
         if (options is not null)
         {

@@ -61,6 +61,9 @@ A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
+On the web engine `Screen.Keyboard` is a `WebKeyboard`: pass
+`new WebTypeOptions { Delay = ... }` to `TypeAsync` for paced typing on the
+test's budget (`screen.keyboard.type`).
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.
@@ -142,7 +145,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Name` is 1 to
+  without `Session` or `Storage` the context starts signed out. `Target` opens
+  it on another configured target (its engine, app, and permissions; that
+  target may not declare `app.command`, and `Session` cannot be restored
+  there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that

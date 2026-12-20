@@ -2197,6 +2197,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// </summary>
     public IReadOnlyList<string> TitlePath => string.IsNullOrEmpty(TestFile) ? [] : [Redactor.Redact(TestTitle)];
 
+    /// <summary>Whether the result id and artifact directory include <see cref="TargetName"/>, as upstream's result id always does (for a multi-target run).</summary>
+    public bool TargetScopedResults { get; init; }
+
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
 

@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json.Nodes;
 using E2E.Mobile;
+using E2E.Mobile.Lease;
 
 namespace E2E.Limrun;
 
@@ -29,8 +30,12 @@ public sealed class LimrunSimulators : IDeviceProvider
 
     private static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
+    /// <summary>agent-device's Limrun provider, which each instance's daemon loads from a home of its own.</summary>
+    private static readonly AgentDevicePlugin Plugin = new("@agent-device/limrun");
+
     private readonly LimrunSimulatorsOptions _options;
     private readonly ILimrunHost _host;
+    private readonly IAgentDevicePlugin _plugin;
     private readonly HttpClient _http;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly ConcurrentDictionary<string, Held> _held = new(StringComparer.Ordinal);
@@ -42,9 +47,11 @@ public sealed class LimrunSimulators : IDeviceProvider
         LimrunSimulatorsOptions? options,
         ILimrunHost host,
         HttpClient http,
-        Func<TimeSpan, CancellationToken, Task> delay
+        Func<TimeSpan, CancellationToken, Task> delay,
+        IAgentDevicePlugin? plugin = null
     )
     {
+        _plugin = plugin ?? Plugin;
         _options = options ?? new LimrunSimulatorsOptions();
         _host = host;
         _http = http;
@@ -55,12 +62,16 @@ public sealed class LimrunSimulators : IDeviceProvider
 
     /// <summary>What a device holds until release: its daemon's directory and environment, the API it was created with, and its heartbeat.</summary>
     private sealed class Held(
+        string directory,
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         LimrunApi api,
         MobilePlatform platform
     )
     {
+        /// <summary>The device's own directory: its daemon's state and its plugin home.</summary>
+        public string Directory { get; } = directory;
+
         public string StateDirectory { get; } = stateDirectory;
 
         public IReadOnlyDictionary<string, string?> Environment { get; set; } = environment;
@@ -85,6 +96,7 @@ public sealed class LimrunSimulators : IDeviceProvider
             );
         }
 
+        _plugin.AssertVersion(request.AgentDeviceVersion);
         cancellationToken.ThrowIfCancellationRequested();
         var api = ApiFor(request.Env);
         if (request.Platform == MobilePlatform.Android)
@@ -99,15 +111,18 @@ public sealed class LimrunSimulators : IDeviceProvider
         Held? resource = null;
         try
         {
-            var stateDirectory = Directory.CreateTempSubdirectory("e2e-limrun-").FullName;
-            resource = new Held(stateDirectory, request.Env, api, request.Platform);
+            var directory = System.IO.Directory.CreateTempSubdirectory("e2e-limrun-").FullName;
+            var stateDirectory = Path.Combine(directory, "state");
+            var home = Path.Combine(directory, "home");
+            resource = new Held(directory, stateDirectory, request.Env, api, request.Platform);
             _held[id] = resource;
             request.Log($"created {id}");
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(ReadyTimeout);
             var instance = await ReadyAsync(api, request.Platform, created, budget.Token).ConfigureAwait(false);
+            await _plugin.PrepareHomeAsync(home, cancellationToken).ConfigureAwait(false);
             resource.DriverStarted = true;
-            resource.Environment = DriverEnvironment(request.Env, instance, request.Platform);
+            resource.Environment = DriverEnvironment(request.Env, instance, request.Platform, home);
             var binding = await _host
                 .StartDriverAsync(
                     new LimrunDriverRequest(
@@ -299,9 +314,9 @@ public sealed class LimrunSimulators : IDeviceProvider
                     }
 
                     // `daemon stop --clean` may have removed it already.
-                    if (Directory.Exists(resource.StateDirectory))
+                    if (System.IO.Directory.Exists(resource.Directory))
                     {
-                        Directory.Delete(resource.StateDirectory, recursive: true);
+                        System.IO.Directory.Delete(resource.Directory, recursive: true);
                     }
                 }),
                 Settle(() => DeleteAsync(resource.Api, resource.Platform, id, cancellationToken))
@@ -340,7 +355,8 @@ public sealed class LimrunSimulators : IDeviceProvider
     private static Dictionary<string, string?> DriverEnvironment(
         IReadOnlyDictionary<string, string?> environment,
         LimrunInstance instance,
-        MobilePlatform platform
+        MobilePlatform platform,
+        string home
     )
     {
         var result = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
@@ -379,6 +395,7 @@ public sealed class LimrunSimulators : IDeviceProvider
         }
 
         result["LIMRUN_KEEP_ALIVE"] = "true";
+        result["AGENT_DEVICE_HOME"] = home;
         return result;
     }
 

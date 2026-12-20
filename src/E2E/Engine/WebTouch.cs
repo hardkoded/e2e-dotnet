@@ -1019,7 +1019,8 @@ internal static class WebTouch
         long count,
         IReadOnlyList<KeyModifier>? modifiers,
         OperationBudget budget,
-        Func<bool> dialogOpen
+        Func<bool> dialogOpen,
+        Func<Task<bool>>? skip = null
     )
     {
         try
@@ -1040,6 +1041,12 @@ internal static class WebTouch
                                 dialogOpen
                             )
                             .ConfigureAwait(false);
+                        // Read once the node is actionable, just before the tap: true makes no tap (upstream's `skip`).
+                        if (skip is not null && await skip().ConfigureAwait(false))
+                        {
+                            return;
+                        }
+
                         await AfterActionAsync(page, budget, dialogOpen, async () =>
                             {
                                 for (long sent = 0; sent < count; sent++)

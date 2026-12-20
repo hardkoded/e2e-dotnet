@@ -107,6 +107,7 @@ internal static class StorageState
     {
         var buffers = new Dictionary<int, (string B, byte[] Bytes)>();
         var views = new Dictionary<int, (string K, string B)>();
+        var dates = new Dictionary<int, JsonNode?>();
 
         byte[] ResolveBackingBuffer(JsonNode? bufNode)
         {
@@ -161,6 +162,12 @@ internal static class StorageState
                     return new JsonObject { ["ta"] = ViewRecord(view) };
                 }
 
+                // Playwright resolves refs only to arrays, objects, maps and sets, so a shared Date is restored as a copy.
+                if (dates.TryGetValue(reference, out var date))
+                {
+                    return date?.DeepClone();
+                }
+
                 return node.DeepClone();
             }
 
@@ -169,9 +176,15 @@ internal static class StorageState
                 return new JsonObject { ["v"] = "undefined" };
             }
 
-            if (node.ContainsKey("d") && node["d"] is null)
+            if (node.ContainsKey("d"))
             {
-                return new JsonObject { ["d"] = "Invalid Date" };
+                var date = new JsonObject { ["d"] = node["d"] is null ? "Invalid Date" : node["d"]!.DeepClone() };
+                if (IntegerOf(node, "id") is { } id)
+                {
+                    dates[id] = date;
+                }
+
+                return date;
             }
 
             if (node.ContainsKey("ab"))

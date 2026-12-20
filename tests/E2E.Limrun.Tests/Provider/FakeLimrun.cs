@@ -165,3 +165,28 @@ internal sealed class FakeLimrunHost : ILimrunHost
             return Task.CompletedTask;
         });
 }
+
+/// <summary>The plugin of <c>@agent-device/limrun</c>, faked: it records the versions it was asked to check and the homes it prepared.</summary>
+internal sealed class FakePlugin : E2E.Mobile.Lease.IAgentDevicePlugin
+{
+    public List<string> Versions { get; } = [];
+
+    public List<string> Homes { get; } = [];
+
+    public Exception? VersionFailure { get; set; }
+
+    public void AssertVersion(string expected)
+    {
+        Versions.Add(expected);
+        if (VersionFailure is not null)
+        {
+            throw VersionFailure;
+        }
+    }
+
+    public Task PrepareHomeAsync(string home, CancellationToken cancellationToken)
+    {
+        Homes.Add(home);
+        return Task.CompletedTask;
+    }
+}

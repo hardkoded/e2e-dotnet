@@ -17,7 +17,7 @@ public sealed class ProviderExampleTests
 {
     private static readonly string StateDir = Path.Combine(Path.GetTempPath(), "state");
 
-    private static readonly CloudDevicesOptions Options = new("cloud", StateDir);
+    private static readonly CloudDevicesOptions Options = new("cloud", "@agent-device/cloud", StateDir);
 
     private static readonly DeviceReleaseContext ReleaseContext = new()
     {
@@ -35,7 +35,7 @@ public sealed class ProviderExampleTests
             TargetName = "ios",
             Slot = 0,
             Slots = 1,
-            AgentDeviceVersion = "0.21.36",
+            AgentDeviceVersion = "0.22.6",
             ProjectRoot = "/project",
             Env = new Dictionary<string, string?>(),
             Log = _ => { },
@@ -45,13 +45,15 @@ public sealed class ProviderExampleTests
     public async Task Hands_a_retained_cloud_grant_to_the_worker_and_releases_the_allocated_scope()
     {
         using var host = new FakeLeaseHost();
+        var plugin = new FakePlugin();
         host.NextStarts.Enqueue(_ =>
             Task.FromResult(new DriverGrant("allocated-lease", "allocated-tenant", "run-1", true))
         );
-        var cloud = DeviceCloudProvider.CloudDevices(Options, leaseOptions => new AgentDeviceLeases(
-            leaseOptions,
-            host
-        ));
+        var cloud = DeviceCloudProvider.CloudDevices(
+            Options,
+            leaseOptions => new AgentDeviceLeases(leaseOptions, host),
+            plugin
+        );
 
         var lease = await cloud.AcquireAsync(Request(), CancellationToken.None);
 
@@ -60,6 +62,8 @@ public sealed class ProviderExampleTests
             host.Starts[0].Request.Allocate
         );
         var stateDirectory = Path.Combine(StateDir, "run-1");
+        Assert.Equal(["0.22.6"], plugin.Versions);
+        Assert.Single(plugin.Homes);
         Assert.Equal("allocated-lease", lease.Id);
         JsonAssert.Args(
             $$"""{"stateDir":{{JsonValue.Create(stateDirectory)!.ToJsonString()}},"tenant":"allocated-tenant","runId":"run-1","leaseId":"allocated-lease","leaseBackend":"ios-instance","leaseProvider":"cloud"}""",
@@ -76,6 +80,7 @@ public sealed class ProviderExampleTests
     public async Task Releases_a_declined_retention_grant_before_rejecting_acquisition_without_keeping_it_for_release()
     {
         using var host = new FakeLeaseHost();
+        var plugin = new FakePlugin();
         host.NextStarts.Enqueue(_ =>
             Task.FromResult(new DriverGrant("allocated-lease", "allocated-tenant", "run-1", false))
         );
@@ -86,10 +91,11 @@ public sealed class ProviderExampleTests
             stopping.TrySetResult();
             return finishRelease.Task;
         };
-        var cloud = DeviceCloudProvider.CloudDevices(Options, leaseOptions => new AgentDeviceLeases(
-            leaseOptions,
-            host
-        ));
+        var cloud = DeviceCloudProvider.CloudDevices(
+            Options,
+            leaseOptions => new AgentDeviceLeases(leaseOptions, host),
+            plugin
+        );
 
         var acquiring = cloud.AcquireAsync(Request(), CancellationToken.None);
         var settled = acquiring.ContinueWith(_ => { }, TaskScheduler.Default);
@@ -112,11 +118,13 @@ public sealed class ProviderExampleTests
     public async Task Stops_the_daemon_when_a_declined_retention_grant_names_the_cloud_in_its_message()
     {
         using var host = new FakeLeaseHost();
+        var plugin = new FakePlugin();
         host.NextStarts.Enqueue(_ => Task.FromResult(new DriverGrant("lease-1", "cloud", "run-1", false)));
-        var cloud = DeviceCloudProvider.CloudDevices(Options, leaseOptions => new AgentDeviceLeases(
-            leaseOptions,
-            host
-        ));
+        var cloud = DeviceCloudProvider.CloudDevices(
+            Options,
+            leaseOptions => new AgentDeviceLeases(leaseOptions, host),
+            plugin
+        );
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             cloud.AcquireAsync(Request(), CancellationToken.None)
@@ -127,5 +135,21 @@ public sealed class ProviderExampleTests
             error.Message
         );
         Assert.Single(host.Stops);
+    }
+}
+
+/// <summary>The plugin of the cloud, faked: it records the versions it was asked to check and the homes it prepared.</summary>
+internal sealed class FakePlugin : IAgentDevicePlugin
+{
+    public List<string> Versions { get; } = [];
+
+    public List<string> Homes { get; } = [];
+
+    public void AssertVersion(string expected) => Versions.Add(expected);
+
+    public Task PrepareHomeAsync(string home, CancellationToken cancellationToken)
+    {
+        Homes.Add(home);
+        return Task.CompletedTask;
     }
 }

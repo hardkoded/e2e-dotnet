@@ -15,6 +15,7 @@ public sealed class ClosedShadowFocusTests
     [Theory]
     [InlineData("<button>Stop</button>")]
     [InlineData("<input readonly value=\"kept\">")]
+    [InlineData("<input role=\"combobox\" readonly value=\"kept\">")]
     public async Task Refuses_a_noneditable_focused_leaf(string html)
     {
         var (session, page) = await ShadowFocusPage.OpenAsync();

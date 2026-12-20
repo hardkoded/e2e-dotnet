@@ -127,7 +127,7 @@ public class Screen
     /// Opens <paramref name="url"/> as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
     /// policy. After <c>App.CloseAsync</c> on the web it opens a fresh tab. Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no
     /// base URL, <c>POLICY_DENIED</c> for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is
-    /// admitted; when the app is a file, a <c>file:</c> URL for a file in the app file's directory or below it is admitted too), and <c>APP_UNREACHABLE</c> when nothing answers there. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
+    /// admitted; when the app is a file, a <c>file:</c> URL for a file in the app file's directory or below it is admitted too), <c>APP_UNREACHABLE</c> when nothing answers there, and <c>ACTION_FAILED</c> when the response is <c>204 No Content</c> or starts a download. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
     /// (Electron, desktop, or a device target with no <c>app.linkBase</c>): it launches the app and takes no path. Upstream's <c>screen.navigate</c>.
     /// </summary>
     /// <param name="url">The path or URL to open.</param>
@@ -1384,6 +1384,10 @@ public sealed class Locator
         return ActAsync(action, options, cancellationToken);
     }
 
+    /// <summary>
+    /// Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
+    /// <c>ACTION_FAILED</c>.
+    /// </summary>
     public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -1500,6 +1504,7 @@ public sealed class Locator
         return ActAsync(new LocatorAction.Uncheck(), options, cancellationToken);
     }
 
+    /// <summary>Empties a text field. On the web, calling it on a checkbox fails with <c>ACTION_FAILED</c>.</summary>
     public Task ClearAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         return ActAsync(new LocatorAction.Clear(), options, cancellationToken);
@@ -1535,7 +1540,7 @@ public sealed class Locator
     /// Sets the files of exactly one file input, or of a control that opens a file chooser; <paramref name="path"/> resolves from the project root.
     /// On the web it also takes a button that opens a file chooser. An empty list of paths clears the input and fires <c>input</c> and <c>change</c>. A button that opens none fails with <c>ACTION_FAILED</c>, caused by the engine's <c>NOT_ACTIONABLE</c>.
     /// </summary>
-    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked.</exception>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without <c>multiple</c>.</exception>
     public Task SetInputFilesAsync(
         string path,
         ActionOptions? options = null,
@@ -2744,15 +2749,16 @@ internal static class LocatorResolver
         CustomResolver? custom,
         bool textOnly = false,
         Func<SemanticNode, bool>? offTree = null,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
         if (IsSingleQuery(query))
         {
-            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels);
+            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels, mixed);
         }
 
-        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels);
+        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels, mixed);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2770,10 +2776,11 @@ internal static class LocatorResolver
         bool includeHidden,
         bool textOnly,
         Func<SemanticNode, bool>? offTree,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels
+        Func<SemanticNode, IReadOnlyList<string>?>? labels,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
-        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels);
+        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels, mixed);
         var matches = new List<SemanticNode>();
         void Collect(SemanticNode node)
         {
@@ -2974,7 +2981,14 @@ internal static class LocatorResolver
                 var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
                 var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly, tree.OffTree, tree.Labels);
+                var matchesQuery = CompileQueryMatcher(
+                    query,
+                    includeHidden,
+                    tree.TextOnly,
+                    tree.OffTree,
+                    tree.Labels,
+                    tree.Mixed
+                );
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -3038,10 +3052,11 @@ internal static class LocatorResolver
         bool includeHidden,
         bool textOnly,
         Func<SemanticNode, bool>? offTree = null,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
-        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels);
+        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels, mixed);
         // A role query leaves out an off-tree node, as it leaves out a hidden one; every other kind still answers with it.
         if (query.Kind == "role" && offTree is not null)
         {
@@ -3056,7 +3071,8 @@ internal static class LocatorResolver
         LocatorExpression query,
         bool includeHidden,
         bool textOnly,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
         var value = query.Value;
@@ -3065,7 +3081,7 @@ internal static class LocatorResolver
         switch (query.Kind)
         {
             case "role":
-                return node => RoleMatches(node, query, matcher, includeHidden);
+                return node => RoleMatches(node, query, matcher, includeHidden, mixed);
             case "text":
                 return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
@@ -3098,7 +3114,8 @@ internal static class LocatorResolver
         SemanticNode node,
         LocatorExpression query,
         Func<string?, bool>? name,
-        bool includeHidden
+        bool includeHidden,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
         if (
@@ -3111,6 +3128,12 @@ internal static class LocatorResolver
         }
 
         if (name is not null && !name(node.Name))
+        {
+            return false;
+        }
+
+        // A mixed node is neither checked nor unchecked, nor pressed nor unpressed, as a browser's role selector reads it.
+        if ((query.Checked is not null || query.Pressed is not null) && mixed?.Invoke(node) == true)
         {
             return false;
         }
@@ -3195,10 +3218,12 @@ internal static class LocatorResolver
             CustomResolver? custom = null,
             bool textOnly = false,
             Func<SemanticNode, bool>? offTree = null,
-            Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+            Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+            Func<SemanticNode, bool>? mixed = null
         )
         {
             Custom = custom;
+            Mixed = mixed;
             TextOnly = textOnly;
             OffTree = offTree;
             Labels = labels;
@@ -3216,6 +3241,9 @@ internal static class LocatorResolver
 
         /// <summary>The labels the reader found for a node, which a <c>label</c> query matches; null when no caller brought them.</summary>
         public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; }
+
+        /// <summary>Whether a node's <c>checked</c> or <c>pressed</c> state is mixed; null when no caller brought one.</summary>
+        public Func<SemanticNode, bool>? Mixed { get; }
 
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);
