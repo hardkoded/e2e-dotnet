@@ -2055,7 +2055,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private IPage? _page;
         private readonly object _pageLock = new();
         private Task<IPage>? _pendingPage;
-        private readonly OperationQueue _lifecycle = new();
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
 
@@ -2094,6 +2093,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // Replaced each time another tab is shown, so a call that named none can tell its tab was left.
         private volatile object _shownEpoch = new();
         private object _generation = new();
+
+        // The lifecycle queue of the surface (upstream's `mutate`): open, close, restart, reset and storage writes take turns.
+        private readonly LifecycleQueue _lifecycle = new();
 
         public WebSession(
             IPlaywright playwright,
@@ -2161,23 +2163,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>The app as the harness resolved it (<see cref="EngineStartOptions.BaseUrl"/>), normalized for <see cref="Urls.ResolveNavigationUrl"/>; null when the target declares no URL.</summary>
         internal NormalizedBaseUrl? AppBase => Urls.BaseOf(BaseUrl);
 
-        // The operation's timeout bounds the navigation (upstream's navigate(options, operation)); a context with none leaves the action timeout.
+        // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
         // The URL arrives as written: the engine resolves it against the app's base and enforces its scheme policy (upstream's `navigate`).
         public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken)
         {
-            var run = (OperationContext current) => NavigateTabAsync(url, current, cancellationToken);
-            return operation.Screen is null or OperationContext.FirstScreen
-                ? MutateAsync(operation, "navigation", cancellationToken, run)
-                : run(operation);
+            var resolved = Urls.ResolveNavigationUrl(url, AppBase);
+            // A navigation that can open the first page takes a turn in the lifecycle queue; one a named background tab owns runs directly.
+            if (operation.Screen is null || operation.Screen == OperationContext.FirstScreen)
+            {
+                return MutateAsync("navigation", operation, cancellationToken, (current, signal) =>
+                    OpenOnTabAsync(resolved, current, signal)
+                );
+            }
+
+            return OpenOnTabAsync(resolved, operation, cancellationToken);
         }
 
-        /// <summary>Navigate to the app URL inside the lifecycle queue when this call can open the first tab (upstream's <c>navigateTab</c>).</summary>
-        private Task NavigateTabAsync(string url, OperationContext operation, CancellationToken cancellationToken)
-        {
-            var resolved = Urls.ResolveNavigationUrl(url, AppBase);
-            return OnTabAsync(
+        private Task OpenOnTabAsync(string resolved, OperationContext operation, CancellationToken cancellationToken) =>
+            OnTabAsync(
                 operation,
-                () => ActedAsync(cancellationToken, () => GuardAsync("navigation", cancellationToken, async () =>
+                () =>
+                    ActedAsync(cancellationToken, () => GuardMutationAsync("navigation", cancellationToken, async () =>
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             try
@@ -2185,10 +2191,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 await NavigatingAsync(
                                         async () =>
                                         {
-                                            await EnsurePageAsync(
-                                                    operation.Screen == OperationContext.FirstScreen,
-                                                    cancellationToken
-                                                )
+                                            await EnsurePageAsync(first: false, cancellationToken: cancellationToken)
                                                 .ConfigureAwait(false);
 
                                             // The budget is the navigation's: opening the first page does not spend it.
@@ -2232,15 +2235,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 openPage: true,
                 cancellationToken: cancellationToken
             );
-        }
 
         /// <summary>
         /// Upstream's web <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart. A running
         /// app keeps its page and brings its first tab forward.
         /// </summary>
         public Task OpenAppAsync(object? options, OperationContext operation, CancellationToken cancellationToken) =>
-            MutateAsync(operation, "app.open", cancellationToken, current =>
-                GuardAsync("app.open", cancellationToken, async () =>
+            MutateAsync("app.open", operation, cancellationToken, (current, signal) =>
+                GuardMutationAsync("app.open", signal, async () =>
                 {
                     Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
                     var restart = options is AppOpenOptions { Restart: true };
@@ -2249,7 +2251,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     {
                         if (!ReferenceEquals(first, ShownTab()))
                         {
-                            await GuardAsync("tab", cancellationToken, () => ShowTabAsync(first)).ConfigureAwait(false);
+                            await GuardMutationAsync("tab", signal, () => ShowTabAsync(first)).ConfigureAwait(false);
                         }
 
                         return;
@@ -2259,29 +2261,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var deadline = new OperationBudget(
                         current.Timeout ?? _actionTimeout,
                         "app.open",
-                        cancellationToken,
+                        signal,
                         _seams.Clock
                     );
                     if (restart)
                     {
-                        await GuardAsync("close", cancellationToken, () =>
-                                CloseTabsAsync(current.Timeout, cancellationToken)
-                            )
-                            .ConfigureAwait(false);
+                        await GuardMutationAsync("close", signal, () => CloseTabsAsync(signal)).ConfigureAwait(false);
                     }
                     else if (first is { NeedsNavigation: true })
                     {
-                        await GuardAsync("tab", cancellationToken, () => CloseTabAsync(first)).ConfigureAwait(false);
+                        await GuardMutationAsync("tab", signal, () => CloseTabAsync(first)).ConfigureAwait(false);
                     }
 
-                    await NavigateTabAsync(
+                    await OpenOnTabAsync(
                             url,
                             current with
                             {
                                 Screen = OperationContext.FirstScreen,
                                 Timeout = deadline.Left,
                             },
-                            cancellationToken
+                            signal
                         )
                         .ConfigureAwait(false);
                 })
@@ -4029,26 +4028,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public Task RestartAsync(CancellationToken cancellationToken) =>
             RestartAsync(OperationContext.Test, cancellationToken);
 
-        // The operation's timeout bounds closing the old page and opening the new one (upstream's restart(operation)).
+        // The operation's timeout bounds the wait for the restart; its turn keeps the queue until it settles.
         public Task RestartAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            MutateAsync(operation, "restart", cancellationToken, current =>
-                GuardAsync("restart", cancellationToken, async () =>
+            MutateAsync("restart", operation, cancellationToken, (_, signal) =>
+                GuardMutationAsync("restart", signal, async () =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
                     var context = RequireContext();
-                    var budget = Budget("restart", cancellationToken, current.Timeout);
-                    await VideoPageClosingAsync().ConfigureAwait(false);
-
-                    // The old page's nodes are gone with it: refs observed there read as stale, not as a closed target.
                     Invalidate();
-                    _page = null;
-                    ForgetTabs();
-                    foreach (var page in context.Pages.ToList())
+                    lock (_pageLock)
                     {
-                        await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+                        _page = null;
+                        _pendingPage = null;
+                        ForgetTabs();
                     }
 
-                    await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
+                    await VideoPageClosingAsync().ConfigureAwait(false);
+                    foreach (var page in context.Pages.ToList())
+                    {
+                        await page.CloseAsync().ConfigureAwait(false);
+                    }
+
+                    await NewPageAsync(context, signal).ConfigureAwait(false);
                 })
             );
 
@@ -4056,19 +4056,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             CloseAppAsync(OperationContext.Test, cancellationToken);
 
         // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
+        // The close keeps its lifecycle turn through video finalization even when its caller times out.
         public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            MutateAsync(operation, "close", cancellationToken, current =>
-                GuardAsync("close", cancellationToken, () => CloseTabsAsync(current.Timeout, cancellationToken))
+            MutateAsync("close", operation, cancellationToken, (_, signal) =>
+                GuardMutationAsync("close", signal, () => CloseTabsAsync(signal))
             );
 
         /// <summary>Closes every tab while retaining the context's storage; the next page the attempt opens is the first (upstream's <c>closeTabs</c>).</summary>
-        private async Task CloseTabsAsync(TimeSpan? timeout, CancellationToken cancellationToken)
+        private async Task CloseTabsAsync(CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
-            var budget = Budget("close", cancellationToken, timeout);
-            await VideoPageClosingAsync().ConfigureAwait(false);
-
             Invalidate();
             lock (_pageLock)
             {
@@ -4077,39 +4074,45 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ForgetTabs();
             }
 
+            await VideoPageClosingAsync().ConfigureAwait(false);
             foreach (var page in context.Pages.ToList())
             {
-                await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+                await page.CloseAsync().ConfigureAwait(false);
             }
+
+            cancellationToken.ThrowIfCancellationRequested();
         }
 
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
             ClearStateAsync(OperationContext.Test, cancellationToken);
 
-        public Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken) =>
-            MutateAsync(context, "state reset", cancellationToken, async current =>
+        public Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_persistent is not null)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (_persistent is not null)
-                {
-                    // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
-                    var remedy = _persistent.Provider is null
-                        ? ""
-                        : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
-                    throw new EngineException(
-                        EngineErrorCodes.UnsupportedCapability,
-                        $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
-                    );
-                }
+                // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
+                var remedy = _persistent.Provider is null
+                    ? ""
+                    : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
+                throw new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
+                );
+            }
 
-                await ReplaceContextAsync(null, Budget("context.storage.clear", cancellationToken, current.Timeout))
-                    .ConfigureAwait(false);
-            });
+            return MutateAsync("context.storage.clear", context, cancellationToken, (current, signal) =>
+                GuardMutationAsync("context.storage.clear", signal, () =>
+                    ReplaceContextAsync(null, Budget("context.storage.clear", signal, current.Timeout))
+                )
+            );
+        }
 
         // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
-        // by its operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
+        // by their operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
+            _ = RequireContext();
             await VideoPageClosingAsync().ConfigureAwait(false);
             var context = _context;
             lock (_pageLock)
@@ -4130,7 +4133,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 await Within(budget, context.CloseAsync()).ConfigureAwait(false);
             }
 
-            await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
+            try
+            {
+                await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // A reset that could not replace the context leaves the surface without one: every later call reports why
+                // (upstream's `failure` in `replaceStorage`).
+                if (storageState is null && _context is null)
+                {
+                    _failure = ex;
+                }
+
+                throw;
+            }
 
             // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
@@ -4178,7 +4195,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
             RestoreStateAsync(state, OperationContext.Test, cancellationToken);
 
-        /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout, inside the lifecycle queue (upstream's <c>storage.set</c>).</summary>
+        /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout.</summary>
         public Task RestoreStateAsync(
             EngineStorageData state,
             OperationContext context,
@@ -4186,29 +4203,33 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             ArgumentNullException.ThrowIfNull(state);
-            return MutateAsync(context, "storage write", cancellationToken, async current =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var data = StorageStateOf(state.Data);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Upstream's storage.set: the whole write, from reading the state to replacing the context, keeps one lifecycle turn.
+            return MutateAsync("state restore", context, cancellationToken, (current, signal) =>
+                GuardMutationAsync("state restore", signal, async () =>
+                {
+                    signal.ThrowIfCancellationRequested();
+                    var data = StorageStateOf(state.Data);
 
-                if (_persistent is not null)
-                {
-                    throw new EngineException(
-                        EngineErrorCodes.UnsupportedCapability,
-                        $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
-                    );
-                }
+                    if (_persistent is not null)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.UnsupportedCapability,
+                            $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
+                        );
+                    }
 
-                var budget = Budget("state restore", cancellationToken, current.Timeout);
-                try
-                {
-                    await RestoreContextAsync(data, budget).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                {
-                    throw WebErrors.Translate(ex, "state restore");
-                }
-            });
+                    var budget = Budget("state restore", signal, current.Timeout);
+                    try
+                    {
+                        await RestoreContextAsync(data, budget).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                    {
+                        throw WebErrors.Translate(ex, "state restore");
+                    }
+                })
+            );
         }
 
         /// <summary>
@@ -6230,54 +6251,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>
-        /// Runs one lifecycle mutation inside the lifecycle queue, whose budget covers queue admission too (upstream's <c>mutate</c>
-        /// through <c>withConnectionBudget</c>): a waiter past its deadline skips its turn, and an operation already running keeps its
-        /// turn until it settles.
-        /// </summary>
-        private async Task MutateAsync(
-            OperationContext operation,
-            string label,
-            CancellationToken cancellationToken,
-            Func<OperationContext, Task> work
-        )
-        {
-            var budget = Budget(label, cancellationToken, operation.Timeout);
-            try
-            {
-                await budget
-                    .WithinAsync(
-                        _lifecycle.RunAsync(
-                            () =>
-                            {
-                                if (budget.Expired)
-                                {
-                                    throw new EngineException(
-                                        EngineErrorCodes.OperationTimeout,
-                                        label + " timed out",
-                                        retryable: false
-                                    );
-                                }
-
-                                return work(operation with { Timeout = budget.Left });
-                            },
-                            cancellationToken
-                        )
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
-                if (_persistent is not null)
-                {
-                    throw;
-                }
-
-                throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
-            }
-        }
-
         /// <summary>One operation's budget: the action timeout, shared by every page call in the operation.</summary>
         private OperationBudget Budget(string label, CancellationToken cancellationToken, TimeSpan? timeout = null) =>
             new(timeout ?? _actionTimeout, label, cancellationToken, _seams.Clock, _operationStart.Value);
@@ -6785,23 +6758,64 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             bool needsNavigation = false
         )
         {
+            Invalidate();
+            var generation = Token();
             var page = await NextPageAsync(context).ConfigureAwait(false);
-            page.SetDefaultTimeout(ActionMs);
-            if (_viewport is { } viewport)
+            try
             {
-                await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
-            }
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                page.SetDefaultTimeout(ActionMs);
+                if (_viewport is { } viewport)
+                {
+                    await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
+                }
 
-            await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
-                false
-            );
+                await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
+                    false
+                );
 
-            if (_persistent is not null)
-            {
-                var target = await TargetIdentityAsync(page).ConfigureAwait(false);
+                if (_persistent is not null)
+                {
+                    var target = await TargetIdentityAsync(page).ConfigureAwait(false);
 
-                // An identity that arrives after the attempt ended belongs to no page of the next one.
-                if (_disposed)
+                    // An identity that arrives after the attempt ended or its surface moved on belongs to no page of it.
+                    Check(generation);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _target = target;
+                }
+
+                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // A context replaced while this page opened (a storage clear or set), or a surface that moved on while it opened
+                // (a close, restart, reset or dispose), leaves the page on a superseded surface: it must not become the shown one.
+                bool replaced;
+                bool superseded;
+                lock (_pageLock)
+                {
+                    replaced = !ReferenceEquals(_context, context);
+                    superseded = !ReferenceEquals(_generation, generation) || _disposed;
+                    if (!replaced && !superseded)
+                    {
+                        _page = page;
+                        var tab = Adopt(page, null, _target, TabOrigin.Attempt);
+                        tab.NeedsNavigation = needsNavigation;
+                        tab.ShownAt = Interlocked.Increment(ref _shownCount);
+                    }
+                }
+
+                if (replaced)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "the context was replaced while the page opened",
+                        retryable: true
+                    );
+                }
+
+                if (superseded)
                 {
                     throw new EngineException(
                         EngineErrorCodes.NodeStale,
@@ -6810,44 +6824,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                _target = target;
-            }
-
-            try
-            {
-                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                return page;
             }
             catch
             {
                 await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 throw;
             }
-
-            // A context replaced while this page opened (a storage clear or set) leaves the page on a closed context: it must not become the shown one.
-            bool replaced;
-            lock (_pageLock)
-            {
-                replaced = !ReferenceEquals(_context, context);
-                if (!replaced)
-                {
-                    _page = page;
-                    var tab = Adopt(page, null, _target, TabOrigin.Attempt);
-                    tab.NeedsNavigation = needsNavigation;
-                    tab.ShownAt = Interlocked.Increment(ref _shownCount);
-                }
-            }
-
-            if (replaced)
-            {
-                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                throw new EngineException(
-                    EngineErrorCodes.NodeStale,
-                    "the context was replaced while the page opened",
-                    retryable: true
-                );
-            }
-
-            return page;
         }
 
         /// <summary>
@@ -7116,6 +7099,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             try
             {
+                if (_failure is not null)
+                {
+                    throw _failure;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
 
                 // A tab change already queued (a tab that closed, one a test showed) lands before the operation reads or acts on one.
@@ -7149,6 +7137,264 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Upstream's <c>guard</c> bound as a mutation: the operation keeps its turn until <paramref name="work"/> settles, even when
+        /// <paramref name="cancellationToken"/> ends at the deadline, so a page that opens late retires itself instead of joining a
+        /// superseded surface. A cancelled caller is left to the queue's caller.
+        /// </summary>
+        private Task GuardMutationAsync(string label, CancellationToken cancellationToken, Func<Task> work) =>
+            GuardMutationAsync(label, cancellationToken, async () =>
+            {
+                await work().ConfigureAwait(false);
+                return true;
+            });
+
+        /// <inheritdoc cref="GuardMutationAsync(string, CancellationToken, Func{Task})"/>
+        private async Task<T> GuardMutationAsync<T>(
+            string label,
+            CancellationToken cancellationToken,
+            Func<Task<T>> work
+        )
+        {
+            if (_request.Value is { } request && request.Take())
+            {
+                var named = work;
+                work = () => RunOnTabAsync(request, named, cancellationToken);
+            }
+
+            if (_failure is not null)
+            {
+                throw _failure;
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // A tab change already queued (a tab that closed, one a test showed) lands before the operation reads or acts on one.
+                await SettleTabsAsync(label, cancellationToken).ConfigureAwait(false);
+                var running = _persistent is null ? work() : RunPersistentAsync(label, cancellationToken, work);
+                return await running.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
+                if (
+                    _persistent is null
+                    && ex is OperationCanceledException
+                    && cancellationToken.IsCancellationRequested
+                )
+                {
+                    throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, ex);
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Runs one lifecycle mutation in queue order (upstream's <c>mutate</c>): the wait, including admission, is bounded by the
+        /// operation's timeout, but its turn keeps the queue until it settles, even after the caller timed out. The signal handed to
+        /// <paramref name="work"/> ends with the call's deadline too, so work that checks it retires a late page.
+        /// </summary>
+        private async Task<T> MutateAsync<T>(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<OperationContext, CancellationToken, Task<T>> work
+        )
+        {
+            var timeout = operation.Timeout ?? _actionTimeout;
+            var started = _seams.Clock.GetTimestamp();
+            var timeoutCts = new CancellationTokenSource(timeout, _seams.Clock);
+            var timeoutSignal = timeoutCts.Token;
+            var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                operation.Signal,
+                timeoutSignal
+            );
+            var signal = deadline.Token;
+            TimeoutSignals.Set(signal, timeoutSignal);
+            var turn = _lifecycle.RunAsync(
+                async () =>
+                {
+                    signal.ThrowIfCancellationRequested();
+                    var left = timeout - _seams.Clock.GetElapsedTime(started);
+                    if (left <= TimeSpan.Zero)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.OperationTimeout,
+                            label + " timed out",
+                            retryable: false
+                        );
+                    }
+
+                    var current = operation with
+                    {
+                        Timeout = left < Time.Unbounded ? left : Time.Unbounded,
+                        Signal = signal,
+                        TimeoutSignal = timeoutSignal,
+                    };
+                    return await work(current, signal).ConfigureAwait(false);
+                },
+                signal
+            );
+            // The queue turn owns the signals until it settles, even after the caller stopped waiting for it.
+            _ = turn.ContinueWith(
+                done =>
+                {
+                    _ = done.Exception;
+                    TimeoutSignals.Remove(signal);
+                    deadline.Dispose();
+                    timeoutCts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+
+            try
+            {
+                return await turn.WaitAsync(signal).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (signal.IsCancellationRequested)
+            {
+                throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+            }
+            catch (EngineException ex)
+                when (ex.Code == EngineErrorCodes.Cancelled
+                    && signal.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested
+                    && timeoutSignal.IsCancellationRequested
+                )
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    ex
+                );
+            }
+        }
+
+        /// <inheritdoc cref="MutateAsync{T}(string, OperationContext, CancellationToken, Func{OperationContext, CancellationToken, Task{T}})"/>
+        private Task MutateAsync(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<OperationContext, CancellationToken, Task> work
+        ) => MutateAsync(label, operation, cancellationToken, async (current, signal) =>
+            {
+                await work(current, signal).ConfigureAwait(false);
+                return true;
+            });
+
+        /// <summary>
+        /// Bounds one call by the operation's timeout the way a plain <c>guard</c> does (upstream's <c>withConnectionBudget</c>):
+        /// the wait ends at the deadline with <c>OPERATION_TIMEOUT</c>, while the work keeps its signal and retires what it opened
+        /// late.
+        /// </summary>
+        private async Task<T> DeadlineAsync<T>(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<CancellationToken, Task<T>> work
+        )
+        {
+            var timeout = operation.Timeout ?? _actionTimeout;
+            var timeoutCts = new CancellationTokenSource(timeout, _seams.Clock);
+            var timeoutSignal = timeoutCts.Token;
+            var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                operation.Signal,
+                timeoutSignal
+            );
+            var signal = deadline.Token;
+            TimeoutSignals.Set(signal, timeoutSignal);
+            Task<T> running;
+            try
+            {
+                signal.ThrowIfCancellationRequested();
+                running = work(signal);
+            }
+            catch (Exception ex)
+            {
+                TimeoutSignals.Remove(signal);
+                deadline.Dispose();
+                timeoutCts.Dispose();
+                if (ex is OperationCanceledException && signal.IsCancellationRequested)
+                {
+                    throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+                }
+
+                throw;
+            }
+
+            _ = running.ContinueWith(
+                done =>
+                {
+                    _ = done.Exception;
+                    TimeoutSignals.Remove(signal);
+                    deadline.Dispose();
+                    timeoutCts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+
+            try
+            {
+                return await running.WaitAsync(signal).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (signal.IsCancellationRequested)
+            {
+                throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+            }
+            catch (EngineException ex)
+                when (ex.Code == EngineErrorCodes.Cancelled
+                    && signal.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested
+                    && timeoutSignal.IsCancellationRequested
+                )
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    ex
+                );
+            }
+        }
+
+        private Exception AbortedMutation(
+            string label,
+            Exception cause,
+            CancellationToken cancellationToken,
+            CancellationToken timeout
+        )
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
+                return _persistent is null
+                    ? new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, cause)
+                    : new OperationCanceledException(label + " cancelled", cause, cancellationToken);
+            }
+
+            if (timeout.IsCancellationRequested)
+            {
+                return new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    cause
+                );
+            }
+
+            return new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, cause);
         }
 
         private static readonly TimeSpan CancelGrace = TimeSpan.FromSeconds(1);
@@ -7279,7 +7525,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             catch (OperationCanceledException)
                 when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
             {
-                _failure = new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
+                _failure = TimeoutSignals.For(cancellationToken).IsCancellationRequested
+                    ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
+                    : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
                 throw;
             }
             catch (Exception ex)
@@ -7564,6 +7812,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         private IBrowserContext RequireContext()
         {
+            if (_failure is not null)
+            {
+                throw _failure;
+            }
+
             return _context ?? throw new EngineException(EngineErrorCodes.InvalidState, "The browser has no context.");
         }
 
