@@ -349,6 +349,20 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
+    /// <summary><c>app.close()</c>: quits the app and preserves its data for the next launch. Upstream's <c>closeApp</c>.</summary>
+    public async Task CloseAppAsync(OperationContext operation)
+    {
+        using var budget = new Budget(operation, "app.close");
+        await _app.SerializedAsync(async () =>
+            {
+                budget.Check();
+                await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
+                    .ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+    }
+
     /// <summary><c>context.storage.clear()</c>: quits the app and empties its data, leaving it closed for the next <c>app.open()</c>. Upstream's <c>reset</c>.</summary>
     public async Task ResetAsync(OperationContext operation)
     {

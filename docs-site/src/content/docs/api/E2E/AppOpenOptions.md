@@ -43,3 +43,18 @@ public bool Restart { get; init; }
 Opens the app again even when it runs, keeping cookies and storage (upstream's `restart`).
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_AppOpenOptions_Timeout_"></a>
+<a id="E2E_AppOpenOptions_Timeout"></a>
+
+### Timeout
+
+
+```csharp
+public TimeSpan? Timeout { get; init; }
+```
+
+
+Deadline of the open; defaults to the lifecycle timeout (upstream's `timeout`). Zero is no limit of the open's own.
+
+**Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)?
