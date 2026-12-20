@@ -14,20 +14,24 @@ public sealed class ABoxTheAppChecksWhileTheCheckWaitsForItTests
     [Fact]
     public Task Clicks_nothing_so_the_state_the_app_set_stays() =>
         RunAsync(
-            """
-            <label><input type="checkbox" id="box" disabled onchange="window.saved = this.checked">Notify</label>
-            <script>
-              // A settings page that loads the saved preference, then enables the box.
-              setTimeout(() => {
-                const loaded = document.querySelector('#box');
-                loaded.checked = true;
-                loaded.disabled = false;
-              }, 300);
-            </script>
-            """,
+            """<label><input type="checkbox" id="box" disabled onchange="window.saved = this.checked">Notify</label>""",
             async session =>
             {
                 var box = await FindAsync(session, "checkbox", "Notify");
+                // A settings page that loads the saved preference, then enables the box.
+                await EvaluateAsync<bool>(
+                    session,
+                    """
+                    () => {
+                      setTimeout(() => {
+                        const loaded = document.querySelector('#box');
+                        loaded.checked = true;
+                        loaded.disabled = false;
+                      }, 300);
+                      return true;
+                    }
+                    """
+                );
                 await session.PerformAsync(box, new LocatorAction.Check(), CancellationToken.None);
                 Assert.True(await EvaluateAsync<bool>(session, "() => document.getElementById('box').checked"));
                 Assert.False(await EvaluateAsync<bool>(session, "() => 'saved' in window"));

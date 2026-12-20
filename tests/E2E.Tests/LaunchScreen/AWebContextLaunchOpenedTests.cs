@@ -4,19 +4,41 @@
 
 using System.Net;
 using E2E.Engine;
+using Microsoft.Playwright;
 
 namespace E2E.Tests.LaunchScreen;
 
 /// <summary>
 /// A web context a launch opened. Ported from upstream <c>launch-screen.test.ts</c>: only the navigations without a document; the port has
-/// no <c>launch()</c>, so the screen opens on a test session of the web engine, and no other browser than Chromium is installed to run on.
+/// no <c>launch()</c>, so the screen opens on a test session of the web engine.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class AWebContextLaunchOpenedTests
 {
-    [Fact]
-    public async Task Reports_navigations_without_a_document_as_test_failures_in_chromium()
+    private static async Task<bool> InstalledAsync(BrowserName name)
     {
+        using var playwright = await Playwright.CreateAsync();
+        return name switch
+        {
+            BrowserName.Firefox => File.Exists(playwright.Firefox.ExecutablePath),
+            BrowserName.Webkit => File.Exists(playwright.Webkit.ExecutablePath),
+            _ => true,
+        };
+    }
+
+    // Firefox and WebKit run where Playwright's builds are installed; without one the test returns at once, as upstream's
+    // `it.runIf(available)` skips it.
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Reports_navigations_without_a_document_as_test_failures_in(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
         using var site = await TinySite.StartAsync(async context =>
         {
             switch (context.Request.Url!.AbsolutePath)
@@ -37,7 +59,9 @@ public sealed class AWebContextLaunchOpenedTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                EngineHandle = EngineHandleAdapter.ToHandle(
+                    new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser })
+                ),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Url,
                 TestTitle = "a web context launch() opened",

@@ -312,7 +312,8 @@ Members of `E2ETest` in every framework:
 - `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
-  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
+  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
+  `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
   cookies and storage and reopens the target URL inside its own step, so the
@@ -451,7 +452,13 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
 enabled, visible match. `UncheckAsync` on a checked native radio fails with
-`ACTION_FAILED`. `ClickAsync` and `DblClickAsync` mark the action with
+`ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
+`FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
+(`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
+an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
+`UncheckAsync` read the state again before the click and click nothing when the
+app already set it. `PressSequentiallyAsync` types into the editable `<body>` of
+an iframe editor once its frame has focus. `ClickAsync` and `DblClickAsync` mark the action with
 `TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
 them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen
 emulation on a web or Electron target, `TapAsync()`, `DoubleTapAsync()`,
