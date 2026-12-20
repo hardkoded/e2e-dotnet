@@ -776,7 +776,7 @@ public sealed class ContextAppsAndSettingsTests
         });
         await session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""",
+            """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""",
             h.Fake.LastArgs("apps.open")
         );
     }
