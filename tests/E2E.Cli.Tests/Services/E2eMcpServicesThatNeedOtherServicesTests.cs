@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.Cli.Mcp;
+using E2E.Cli.Tests.Helpers;
 
 namespace E2E.Cli.Tests.Services;
 
@@ -697,6 +698,343 @@ public sealed partial class E2eMcpTests
         finally
         {
             proceed.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Stops_the_services_an_app_command_read_after_the_command_when_the_last_session_using_it_closes()
+    {
+        var port = FreePort();
+        var load = 0;
+        CommandEnv firstEnv = (services, _) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ALPHA_URL"] = services.ContainsKey("x") ? "x" : "none",
+                }
+            );
+        // The edited config returns the same variables without reading x, so its session shares the command the first one started.
+        CommandEnv editedEnv = (_, _) =>
+            Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                new Dictionary<string, string?>
+                {
+                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["ALPHA_URL"] = "x",
+                }
+            );
+        var host = HostWithLog(
+            _ =>
+                load++ == 0
+                    ? ConfigFor([("web", [], AppProperty(port))], ("x", Needing("x", autoStart: true)))
+                        .WithCommandEnv("web", firstEnv)
+                    : ConfigFor([("web", [], AppProperty(port))], ("y", Needing("y", autoStart: true)))
+                        .WithCommandEnv("web", editedEnv),
+            (_, _) => { }
+        );
+        try
+        {
+            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+
+            await host.CloseAsync("done", first);
+
+            Assert.Equal(["start x", $"app start {port} x", "start y"], EventLines());
+
+            await host.CloseAsync("done", second);
+
+            Assert.Equal(["app stop", "stop x", "stop y"], EventLines()[3..]);
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_an_app_command_and_the_services_it_read_with_the_ones_they_need_until_the_command_stops_after_an_edited_config_drops_them()
+    {
+        var port = FreePort();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                var first = load++ == 0;
+                var backend = Needing("backend");
+                var seed = Needing("seed", Needs(("backend", backend)));
+                CommandEnv env = (services, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["ALPHA_URL"] = !first || services.ContainsKey("seed") ? "seeded" : "none",
+                        }
+                    );
+                var config = first
+                    ? ConfigFor([("web", ["seed"], AppProperty(port))], ("backend", backend), ("seed", seed))
+                    : ConfigFor([("web", [], AppProperty(port))]);
+                return config.WithCommandEnv("web", env);
+            },
+            (_, _) => { }
+        );
+        try
+        {
+            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+
+            await host.CloseAsync("done", first);
+
+            Assert.Equal(["start backend", "start seed", $"app start {port} seeded"], EventLines());
+
+            await host.CloseAsync("done", second);
+
+            Assert.Equal(["app stop", "stop seed", "stop backend"], EventLines()[3..]);
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Stops_the_services_of_every_session_when_a_session_fails_to_close_as_the_server_shuts_down_and_reports_that_failure()
+    {
+        var ends = 0;
+        var engineClosing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+                load++ == 0
+                    ? ConfigFor([("web", [], null)], ("a", Needing("a", autoStart: true)))
+                    : ConfigFor([("web", [], null)], ("b", Needing("b", autoStart: true))),
+            (_, _) => { },
+            onSessionEnd: () =>
+            {
+                if (Interlocked.Increment(ref ends) == 1)
+                {
+                    throw new InvalidOperationException("session end failed");
+                }
+            },
+            // The second session's engine closes only once engineClosing is set, before the session releases b.
+            engineOf: index => index == 0 ? new FakeEngine() : new FakeEngine { OnDispose = () => engineClosing.Task }
+        );
+        try
+        {
+            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+
+            var closing = host.CloseAllAsync("done");
+
+            await WaitForAsync(() => Volatile.Read(ref ends) == 1);
+            await Task.Delay(50);
+
+            // The first session's close has failed, and the shutdown waits for the second session to stop b.
+            Assert.Equal(["stop a"], EventLines()[2..]);
+            Assert.False(closing.IsCompleted);
+
+            engineClosing.SetResult();
+
+            Assert.Contains(
+                "did not close cleanly (done): session end failed",
+                await closing,
+                StringComparison.Ordinal
+            );
+            Assert.Equal(["stop a", "stop b"], EventLines()[2..]);
+        }
+        finally
+        {
+            engineClosing.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    // Upstream's `gated`: a service that logs its start, waits for `starting`, yields, then logs `stopping`, waits for `stopped`, and logs its stop.
+    private async IAsyncEnumerable<object> GatedRun(string name, Task starting, Task? stopped)
+    {
+        Log($"start {name}");
+        await starting;
+        yield return new object();
+        Log($"stopping {name}");
+        if (stopped is not null)
+        {
+            await stopped;
+        }
+
+        Log($"stop {name}");
+    }
+
+    [Fact]
+    public async Task Stops_the_services_of_two_cancelled_opens_when_the_server_shuts_down_while_one_of_them_stops()
+    {
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var host = HostWithLog(
+            _ =>
+            {
+                var a = Define.DefineService(_ => GatedRun("a", starting.Task, null), autoStart: false);
+                var b = Define.DefineService(_ => GatedRun("b", starting.Task, stopping.Task), autoStart: false);
+                return ConfigFor([("shop", ["a"], null), ("web", ["b"], null)], ("a", a), ("b", b));
+            },
+            (_, _) => { }
+        );
+        using var shopOpen = new CancellationTokenSource();
+        using var webOpen = new CancellationTokenSource();
+        try
+        {
+            var shop = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }, shopOpen.Token);
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start a"]));
+
+            var web = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, webOpen.Token);
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start a", "start b"]));
+            await shopOpen.CancelAsync();
+            await webOpen.CancelAsync();
+
+            starting.SetResult();
+            await WaitForAsync(() => EventLines().Contains("stopping b"));
+
+            var closing = host.CloseAllAsync("done");
+
+            await WaitForAsync(() => EventLines().Contains("stop a"));
+            await Task.Delay(50);
+
+            Assert.False(closing.IsCompleted);
+
+            stopping.SetResult();
+            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => shop)).Code);
+            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => web)).Code);
+            await closing;
+
+            Assert.Equal(
+                ["stop a", "stop b", "stopping a", "stopping b"],
+                EventLines()[2..].Order(StringComparer.Ordinal).ToArray()
+            );
+        }
+        finally
+        {
+            starting.TrySetResult();
+            stopping.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Starts_a_service_again_for_an_open_that_comes_while_it_stops_and_not_for_an_open_cancelled_while_it_waits()
+    {
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Each open loads the config, so a load says the open that follows it has begun.
+        var loaded = Enumerable
+            .Range(0, 3)
+            .Select(_ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously))
+            .ToArray();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                var index = load++;
+                if (index < loaded.Length)
+                {
+                    loaded[index].TrySetResult();
+                }
+
+                return ConfigFor(
+                    [("web", [], null)],
+                    ("a", Define.DefineService(_ => GatedRun("a", Task.CompletedTask, stopping.Task)))
+                );
+            },
+            (_, _) => { }
+        );
+        using var cancelled = new CancellationTokenSource();
+        try
+        {
+            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var closing = host.CloseAsync("done", first);
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start a", "stopping a"]));
+
+            var abandoned = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, cancelled.Token);
+
+            await loaded[1].Task;
+            await Task.Delay(50);
+            await cancelled.CancelAsync();
+
+            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => abandoned)).Code);
+
+            var reopening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+
+            await loaded[2].Task;
+            await Task.Delay(50);
+
+            Assert.Equal(["start a", "stopping a"], EventLines());
+
+            stopping.SetResult();
+            await closing;
+            await reopening;
+
+            Assert.Equal(["start a", "stopping a", "stop a", "start a"], EventLines());
+        }
+        finally
+        {
+            stopping.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Stops_and_starts_again_the_services_of_one_session_while_an_app_command_of_another_session_stops_slowly()
+    {
+        var port = FreePort();
+        var host = HostWithLog(
+            _ =>
+            {
+                var y = Needing("y");
+                return ConfigFor(
+                    [
+                        (
+                            "shop",
+                            [],
+                            AppProperty(
+                                port,
+                                "serve-events-hold",
+                                new Dictionary<string, string>
+                                {
+                                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                },
+                                shutdownTimeout: 10_000
+                            )
+                        ),
+                        ("web", ["y"], null),
+                    ],
+                    ("y", y)
+                );
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        try
+        {
+            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
+            var web = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var shopClosing = host.CloseAsync("done", shop);
+
+            await WaitForAsync(() => EventLines().Contains("app stopping"));
+            await host.CloseAsync("done", web);
+
+            Assert.Contains("stop y", EventLines());
+
+            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+
+            Assert.Equal(2, EventLines().Count(line => line == "start y"));
+            Assert.DoesNotContain("app stop", EventLines());
+
+            Release();
+            await shopClosing;
+        }
+        finally
+        {
+            Release();
             await host.CloseAllAsync("done");
         }
     }
