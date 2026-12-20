@@ -1201,6 +1201,10 @@ internal sealed partial class MobileSurface
     /// on stderr. Returns the failure of the stop, for the dispose to report once the worker is gone. Upstream's <c>dispose</c> on an
     /// attached session.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "A command that never settles is abandoned here; the claim waits for it, as upstream's dispose does"
+    )]
     private static async Task<Exception?> StopAttachedRecordingBeforeDisposeAsync(
         DeviceWorker worker,
         IDeviceClient client,
