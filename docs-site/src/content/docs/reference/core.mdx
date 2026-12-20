@@ -97,7 +97,7 @@ There is no context deadline.
 
 Await every call. A call nothing awaits fails when its context is closed.
 
-A failed operation, including a window read such as `ScreensAsync()` or `WindowScreen.TitleAsync()`, throws a redacted `E2EException` with a `Code` and no `InnerException`. An agent error keeps its `Screenshot` path, redacted. A custom code that contains a secret becomes a generic code for the error category.
+A failed operation, including a window read such as `ScreensAsync()` or `WindowScreen.TitleAsync()`, throws a redacted `E2EException` with a `Code` and no `InnerException`. A failed model call (`MODEL_PROVIDER_FAILED`, `CONTEXT_OVERFLOW`, `MODEL_OUTPUT_INVALID`) is rebuilt with its code and `blocked` flag, a redacted explanation and screenshot, and no raw cause, even when thrown-error redaction is off. An agent error keeps its `Screenshot` path, redacted. A custom code that contains a secret becomes a generic code for the error category.
 
 ### Agent
 
