@@ -116,6 +116,7 @@ internal sealed class SurfaceLifecycleWorld : IAsyncDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // A temp directory the OS has not flushed stays out of the test's result.
+            System.Diagnostics.Debug.WriteLine(ex.Message);
         }
     }
 

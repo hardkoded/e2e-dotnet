@@ -170,6 +170,10 @@ public sealed class SurfaceLifecycleTests
     }
 
     [Fact]
+    [SlopwatchSuppress(
+        "SW004",
+        "The pause proves a queued reopen has not run while the held close still owns the turn"
+    )]
     public async Task Keeps_the_close_in_turn_through_video_finalization_even_when_the_caller_times_out()
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync();
@@ -206,6 +210,7 @@ public sealed class SurfaceLifecycleTests
     /// <c>storage.set</c> that holds the turn is the candidate context's storage state setup.
     /// </summary>
     [Fact]
+    [SlopwatchSuppress("SW004", "The pause proves a queued close has not run while the storage write owns the turn")]
     public async Task Holds_the_lifecycle_queue_while_storage_set_reads_its_blob()
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync();
@@ -362,6 +367,7 @@ public sealed class SurfaceLifecycleTests
         _ = await opening;
     }
 
+    [SlopwatchSuppress("SW004", "Polls for the late page's close after its held creation is released")]
     private static async Task WaitForAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
