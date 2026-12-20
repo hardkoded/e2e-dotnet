@@ -1126,7 +1126,6 @@ internal static class ReadSemantics
             return null;
           };
           const isButtonInput = (el) => el instanceof HTMLInputElement && (el.type === "button" || el.type === "submit" || el.type === "reset");
-          const associatedLabels = (el) => (el.labels ? Array.from(el.labels) : []);
           // Whether ARIA prohibits author naming on the role, matching Playwright's role-name exclusion list (presentation, not none).
           const prohibitsName = (role) => role === "definition" || role === "mark" || role === "term" || role === "time" || NAME_PROHIBITED_ROLES.indexOf(role) !== -1;
           // The element's accessible name when it reads as role. With accnameOnly, only W3C accname name-from-content roles derive a name
