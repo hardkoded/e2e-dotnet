@@ -102,7 +102,16 @@ public sealed class WebKeyboard : Keyboard
                 },
                 async (call, typed, typedOptions) =>
                 {
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(call.Signal, cancellationToken);
+                    // The step factory ends its own budget through `call.Signal` too, as `call.TimeoutSignal`; WebSession reads a cancelled token
+                    // as a cancel, so only the phase and the caller reach it, and the step's timeout fails the step as an action timeout.
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    using var signal = call.Signal.Register(() =>
+                    {
+                        if (!call.TimeoutSignal.IsCancellationRequested)
+                        {
+                            linked.Cancel();
+                        }
+                    });
                     await typeText(
                             typed,
                             typedOptions?.Delay ?? TimeSpan.Zero,

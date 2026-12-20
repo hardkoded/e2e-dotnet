@@ -11,7 +11,7 @@ namespace E2E.Tests.ChromiumPageRegressions;
 /// <c>describe('CdpPage regressions on real Chromium')</c> of upstream's <c>packages/web/tests/unit/chromium-page.test.ts</c>: the ported
 /// <c>it</c> 'types with one delay per character, on and off the key layout', run through the public web screen keyboard
 /// (<see cref="WebKeyboard"/>) because the port drives Chromium through Playwright and has no direct-CDP page. The other tests cover the web
-/// keyboard extension's delay validation, step label and test budget (.NET-only: upstream has no <c>it</c> for them). The directory is
+/// keyboard extension's delay validation, step label, test budget and timeout (.NET-only: upstream has no <c>it</c> for them). The directory is
 /// <c>ChromiumPageRegressions</c> because <see cref="ChromiumPage"/> is the port's Playwright page fixture.
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -112,6 +112,38 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             },
             actionTimeout: TimeSpan.FromSeconds(1)
         );
+    }
+
+    /// <summary>
+    /// Paced typing cut off by its own timeout fails as a timeout, not a cancel: the step factory's input timeout
+    /// (`ACTION_MAY_HAVE_COMMITTED`) or step timeout (`ACTION_FAILED`) wins, as in upstream's step factory.
+    /// </summary>
+    [Fact]
+    public async Task A_paced_type_that_outlasts_its_timeout_fails_as_a_timeout_not_a_cancel()
+    {
+        await AttemptAsync(async session =>
+        {
+            var keyboard = Assert.IsType<WebKeyboard>(session.Screen.Keyboard);
+            await FocusEmptyAsync(session);
+
+            var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                keyboard.TypeAsync(
+                    "abcdefgh",
+                    new WebTypeOptions
+                    {
+                        Delay = TimeSpan.FromMilliseconds(200),
+                        Timeout = TimeSpan.FromMilliseconds(300),
+                    }
+                )
+            );
+
+            Assert.Contains(error.Code, new[] { "ACTION_FAILED", "ACTION_MAY_HAVE_COMMITTED" });
+            Assert.True(
+                error.Message.Contains("keyboard.type timed out", StringComparison.Ordinal)
+                    || error.Message.Contains("screen.keyboard.type exceeded its timeout", StringComparison.Ordinal),
+                error.Message
+            );
+        });
     }
 
     private static Task FocusEmptyAsync(E2ESession session) =>
