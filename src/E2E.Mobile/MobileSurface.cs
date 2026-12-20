@@ -1015,6 +1015,10 @@ internal sealed partial class MobileSurface
     /// The harness stops the video before it ends the attempt. A recording still marked belongs to an attempt cut short, or to a stop
     /// that failed, and the device must not keep recording into the next attempt. A screen recording's pending start is settled first.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "A settle or stop that fails is left marked: the next attempt's start finishes or reports it"
+    )]
     private async Task StopDanglingAsync(CancellationToken cancellationToken)
     {
         switch (_worker.Recording)

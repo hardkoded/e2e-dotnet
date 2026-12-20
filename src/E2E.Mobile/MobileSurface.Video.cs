@@ -678,6 +678,7 @@ internal sealed partial class MobileSurface
     /// Stops the screen recording an attached worker started and the device confirmed, on its own client with no device selector (the
     /// session is the user's, and a selector could open a session of its own). A stop already in flight is waited for, not sent twice.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A shared stop that failed is sent again right below, with the caller's own token")]
     internal static async Task StopAttachedRecordingAsync(
         DeviceWorker worker,
         ScreenRecording video,
