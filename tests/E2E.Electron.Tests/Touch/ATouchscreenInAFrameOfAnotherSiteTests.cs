@@ -238,15 +238,25 @@ public sealed class ATouchscreenInAFrameOfAnotherSiteTests
 
     private sealed class FrameTransport : ITransport
     {
+        private readonly List<JsonObject> _sent = [];
         private Action<string> _onMessage = _ => { };
 
-        public List<JsonObject> Sent { get; } = [];
+        public IReadOnlyList<JsonObject> Sent
+        {
+            get
+            {
+                lock (_sent)
+                {
+                    return [.. _sent];
+                }
+            }
+        }
 
         public void Send(string message)
         {
-            lock (Sent)
+            lock (_sent)
             {
-                Sent.Add(JsonNode.Parse(message)!.AsObject());
+                _sent.Add(JsonNode.Parse(message)!.AsObject());
             }
         }
 
