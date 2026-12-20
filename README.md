@@ -33,7 +33,8 @@ Docs and API reference: https://www.hardkoded.com/e2e-dotnet/
 A suite that gates a release must give the same result every time it runs on a commit. E2E for .NET can run that suite with no model call:
 
 - Tests written with exact locators and assertions need no model and no key.
-- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the recordings in `.e2e/cache/`. With `cache.strict` set, CI replays them with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, such a step falls back to the live agent, which calls the model.
+- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the recordings in `.e2e/cache/`; a scaffolded project lists `.e2e/cache/` in `.gitignore`, so remove that line or `git add -f` the recordings.
+- With `cache.strict` set, CI replays committed recordings with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, a step that no longer matches falls back to the live agent, which calls the model. `E2E_NO_CACHE=1` turns the cache off for that run, even over a config that sets `cache.strict`, so steps run live and call the model.
 - `Expect.That(locator)` calls no model. With the built-in agent, `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync` call the model on every run.
 
 See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/caching/) for what replays and when.
@@ -47,14 +48,18 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
    e2e init
    ```
 
-   Or add the packages to an existing project by hand:
+   Or create an NUnit test project and add the packages by hand:
 
    ```bash
+   dotnet new nunit -n MyApp.E2ETests
+   cd MyApp.E2ETests
    dotnet add package E2E
-   dotnet add package E2E.NUnit   # or E2E.XUnit.V3 for xUnit v3, or E2E.TUnit for TUnit
+   dotnet add package E2E.NUnit
+   dotnet add package NUnit --version 5.0.0   # E2E.NUnit requires NUnit 5
+   dotnet add package NUnit3TestAdapter
    ```
 
-   The library targets `net10.0` and `net11.0`. `E2E.NUnit` requires NUnit 5, so an existing project that pins an older NUnit needs `dotnet add package NUnit --version 5.0.0` first; otherwise restore reports `NU1605`. For xUnit v3 or TUnit, follow the [xUnit v3](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/xunit/) or [TUnit](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/tunit/) page; swapping the package name is not enough, because those frameworks need an executable project.
+   `E2E.NUnit` does not add the test SDK or the NUnit adapter itself; the project needs them (the template above includes them) for `dotnet test` to find its tests. On an existing project that pins NUnit below 5, add `dotnet add package NUnit --version 5.0.0` first, or restore reports `NU1605`. The library targets `net10.0` and `net11.0`. For xUnit v3 or TUnit, follow the [xUnit v3](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/xunit/) or [TUnit](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/tunit/) page; swapping the package name is not enough, because those frameworks need an executable project.
 
 2. **Pick a model.** Sign in once to use a subscription:
 
@@ -75,7 +80,7 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
    }
    ```
 
-4. **Write a test and run it.** Derive from `E2ETest` as in the example above, then run `dotnet test`. The first web run downloads Chromium, so it needs network access; later runs reuse it. Set `E2E_HEADLESS=0` to watch the browser. Check your setup with `e2e doctor`.
+4. **Write a test and run it.** Derive from `E2ETest` as in the example above, then run `dotnet test`. On a TUnit project with .NET 10 or later, run `dotnet run` instead, or opt into Microsoft.Testing.Platform in `global.json`. The first web run downloads Chromium, so it needs network access; later runs reuse it. Set `E2E_HEADLESS=0` to watch the browser. Check your setup with `e2e doctor`.
 
 The [Quickstart](https://www.hardkoded.com/e2e-dotnet/get-started/) has a complete walkthrough, and each platform page ends with a test you can run: [Web](https://www.hardkoded.com/e2e-dotnet/get-started/web/), [Mobile](https://www.hardkoded.com/e2e-dotnet/get-started/mobile/), [.NET MAUI](https://www.hardkoded.com/e2e-dotnet/get-started/maui/), [Windows](https://www.hardkoded.com/e2e-dotnet/get-started/windows/), [macOS](https://www.hardkoded.com/e2e-dotnet/get-started/macos/), and [Electron](https://www.hardkoded.com/e2e-dotnet/get-started/electron/).
 
