@@ -1552,6 +1552,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
     internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
 
+    /// <summary>Whether a failed navigation reads as offline on a web session (upstream's <c>AttemptSession.navigatedOffline</c>), for tests.</summary>
+    internal static bool NavigatedOffline(IEngineSession session) =>
+        ((WebSession)EngineSession.Unwrap(session)).NavigatedOffline();
+
     /// <summary>Sets the recording a web session reports its pages to (upstream's tests spy <c>VideoRecorder.prototype.pageOpened</c>); for tests.</summary>
     internal static void SetVideo(IEngineSession session, IAttemptVideo video) =>
         ((WebSession)EngineSession.Unwrap(session)).SetVideo(video);
@@ -2078,6 +2082,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The media features every page the attempt opens emulates: the configured ones, until EmulateMediaAsync changes them.
         private WebMedia _media;
 
+        // Whether a test took the attempt's browser offline (upstream's AttemptSession.offline).
+        private volatile bool _offline;
+
+        // Pages whose latest failed navigation's chrome-error:// commit may still be in flight when the next one starts (upstream's pendingErrorNavigation).
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<IPage, bool> _pendingErrorPages = new();
+
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
 
@@ -2216,6 +2226,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             cancellationToken,
                                             operation.Timeout
                                         );
+                                        await SettlePendingErrorAsync(Page, budget, cancellationToken)
+                                            .ConfigureAwait(false);
                                         await budget
                                             .WithinAsync(
                                                 Page.GotoAsync(
@@ -3846,6 +3858,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         await NavigatingAsync(async () =>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
+                                await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                                 await budget
                                     .WithinAsync(
                                         Page.GoBackAsync(
@@ -3878,6 +3891,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("forward", cancellationToken);
+                            await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             await budget
                                 .WithinAsync(
                                     Page.GoForwardAsync(
@@ -3941,6 +3955,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
                                 _ => WaitUntilState.Load,
                             };
+                            await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             await budget
                                 .WithinAsync(
                                     Page.GotoAsync(
@@ -3975,17 +3990,40 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("reload", cancellationToken);
-                            await budget
-                                .WithinAsync(
-                                    Page.ReloadAsync(
-                                        new PageReloadOptions
-                                        {
-                                            WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.PlaywrightTimeout,
-                                        }
+                            var page = Page;
+                            var pendingError =
+                                _options.BrowserName == BrowserName.Chromium
+                                && _pendingErrorPages.TryRemove(page, out _);
+                            var wasErrorPage = pendingError
+                                // Wait briefly for a preceding failed navigation to finish committing chrome-error:// before reading reload state.
+                                ? await WaitForErrorPageCommitAsync(page, budget, cancellationToken)
+                                    .ConfigureAwait(false)
+                                : ShowsErrorPage(page);
+
+                            try
+                            {
+                                await budget
+                                    .WithinAsync(
+                                        page.ReloadAsync(
+                                            new PageReloadOptions
+                                            {
+                                                WaitUntil = WaitUntilState.Load,
+                                                Timeout = budget.PlaywrightTimeout,
+                                            }
+                                        )
                                     )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (PlaywrightException ex)
+                                when (wasErrorPage
+                                    && _offline
+                                    && WebErrors
+                                        .Message(ex)
+                                        .Contains("net::ERR_INTERNET_DISCONNECTED", StringComparison.Ordinal)
                                 )
-                                .ConfigureAwait(false);
+                            {
+                                // Documented Chromium behavior: reloading its own error page while still offline resolves so the test can assert on it.
+                            }
                         })
                         .ConfigureAwait(false);
                 }
@@ -3994,6 +4032,51 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "reload");
                 }
             });
+
+        /// <summary>Whether the main frame shows Chromium's own error page (<c>chrome-error://</c>) in place of a document that failed to load.</summary>
+        private static bool ShowsErrorPage(IPage page) =>
+            page.Url.StartsWith("chrome-error://", StringComparison.Ordinal);
+
+        /// <summary>Waits for a preceding failed navigation on <paramref name="page"/> to commit its Chromium error page before the next navigation starts.</summary>
+        private async Task SettlePendingErrorAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_options.BrowserName == BrowserName.Chromium && _pendingErrorPages.TryRemove(page, out _))
+            {
+                await WaitForErrorPageCommitAsync(page, budget, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Waits up to 500 ms for a preceding failed navigation to commit its error page, as upstream's <c>reload</c> does; true when it shows the error page.</summary>
+        private static async Task<bool> WaitForErrorPageCommitAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (ShowsErrorPage(page))
+            {
+                return true;
+            }
+
+            var grace = (long)Math.Min(500, Math.Max(0, budget.Left.TotalMilliseconds));
+            if (grace <= 0)
+            {
+                return false;
+            }
+
+            var started = Environment.TickCount64;
+            while (!ShowsErrorPage(page) && Environment.TickCount64 - started < grace)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+            }
+
+            return ShowsErrorPage(page);
+        }
 
         public Task RestartAsync(CancellationToken cancellationToken) =>
             RestartAsync(OperationContext.Test, cancellationToken);
@@ -5241,6 +5324,40 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
                     throw WebErrors.Translate(ex, "emulateMedia");
+                }
+            });
+
+        /// <summary>
+        /// Whether a navigation that just failed ran on a live browser a test holds offline. A browser that dropped or a page
+        /// that closed is an engine fault whatever the network state (upstream's <c>AttemptSession.navigatedOffline</c>).
+        /// </summary>
+        internal bool NavigatedOffline()
+        {
+            if (!_offline || _failure is not null || _context is null || _disposed)
+            {
+                return false;
+            }
+
+            return _browser.IsConnected && _page is { IsClosed: false };
+        }
+
+        /// <summary>Cuts or restores the network of every tab and service worker of the attempt's context, and of each one opened after (upstream's <c>AttemptSession.setOffline</c>).</summary>
+        public Task SetOfflineAsync(bool offline, CancellationToken cancellationToken) =>
+            GuardAsync("setNetwork", cancellationToken, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                // Set before the await, so a context or transport that replaces this one meanwhile takes the new state.
+                _offline = offline;
+                var budget = Budget("setNetwork", cancellationToken);
+                try
+                {
+                    await budget
+                        .WithinAsync(AppLog.SetContextOfflineAsync(RequireContext(), offline))
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    throw WebErrors.Translate(ex, "setNetwork");
                 }
             });
 
@@ -6928,6 +7045,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     WatchPage(page);
                 }
+            }
+
+            // Offline belongs to the context and to the CDP session that set it, so a replaced context and a new transport take it again.
+            if (_offline)
+            {
+                await AppLog.SetContextOfflineAsync(context, true).ConfigureAwait(false);
             }
         }
 

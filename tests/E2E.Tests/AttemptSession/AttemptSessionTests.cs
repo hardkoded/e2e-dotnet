@@ -417,6 +417,27 @@ public sealed class AttemptSessionTests
     }
 
     [Fact]
+    public async Task Reads_a_failed_navigation_as_offline_only_while_a_test_holds_a_connected_browser_with_an_open_page_offline()
+    {
+        var current = Remote("current");
+        var initial = FakeTarget.Create("initial");
+        current.Pages.Add(initial.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        Assert.False(WebEngine.NavigatedOffline(owner));
+        await ((IBrowserSession)owner).SetOfflineAsync(true, None);
+        Assert.True(current.OfflineCalls[^1]);
+        Assert.True(WebEngine.NavigatedOffline(owner));
+        // A page that closed or a browser that dropped failed the navigation itself.
+        initial.Closed = true;
+        Assert.False(WebEngine.NavigatedOffline(owner));
+        initial.Closed = false;
+        current.Disconnect();
+        Assert.False(WebEngine.NavigatedOffline(owner));
+    }
+
+    [Fact]
     public async Task Emulates_the_configured_media_on_each_page_it_opens_and_merges_a_change_into_it_for_the_rest_of_the_attempt()
     {
         var current = Remote("current");

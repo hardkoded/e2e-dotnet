@@ -172,7 +172,9 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,
   `Electron` or `Desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
-  `context.cookies`, and so on.
+  `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
+  takes every tab and service worker offline, and `WebNetworkState.Online`
+  restores them; every attempt starts online.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

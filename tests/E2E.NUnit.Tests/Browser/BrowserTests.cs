@@ -41,6 +41,24 @@ public sealed class BrowserTests : E2ETest
     }
 
     [Test]
+    public async Task Offline_fails_the_pages_requests_and_navigations_until_the_test_goes_back_online()
+    {
+        await Screen.NavigateAsync("/browser");
+        await Expect.That(Screen.GetByLabel("Network")).ToHaveTextAsync("online");
+        await WebContext.SetNetworkAsync(WebNetworkState.Offline);
+        await Expect.That(Screen.GetByLabel("Network")).ToHaveTextAsync("offline");
+        await Screen.GetByRole("button", "Ping").TapAsync();
+        await Expect.That(Screen.GetByLabel("Ping")).ToHaveTextAsync("no answer");
+        var failure = await Assert.ThrowsAsync<TestException>(() => WebContext.ReloadAsync());
+        Assert.That(failure!.Code, Is.EqualTo("ACTION_FAILED"));
+        await WebContext.SetNetworkAsync(WebNetworkState.Online);
+        await Screen.NavigateAsync("/browser");
+        await Expect.That(Screen.GetByLabel("Network")).ToHaveTextAsync("online");
+        await Screen.GetByRole("button", "Ping").TapAsync();
+        await Expect.That(Screen.GetByLabel("Ping")).ToHaveTextAsync("answered");
+    }
+
+    [Test]
     public void The_browser_names_its_engine_and_reports_a_version_before_any_page_opens()
     {
         Assert.That(

@@ -72,15 +72,32 @@ public sealed partial class WebEngine
 
         /// <summary>
         /// Runs one navigation the engine itself makes, so the app log leaves it to the step that asked for it. Tells the trace what the
-        /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request failed because the
-        /// test aborted it: an action failure, not an engine fault.
+        /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request, or while the test
+        /// holds the browser offline, failed because of what the test did: an action failure, not an engine fault.
         /// </summary>
         private async Task NavigatingAsync(Func<Task> work)
         {
-            var watch = new RouteAbortWatch { Page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page };
+            var page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page;
+            var watch = new RouteAbortWatch { Page = page };
             lock (_navigationAborts)
             {
                 _navigationAborts.Add(watch);
+            }
+
+            void ClearPending()
+            {
+                if (page is not null)
+                {
+                    _pendingErrorPages.TryRemove(page, out _);
+                }
+            }
+
+            void MarkPending()
+            {
+                if (page is not null && _options.BrowserName == BrowserName.Chromium)
+                {
+                    _pendingErrorPages[page] = true;
+                }
             }
 
             try
@@ -93,9 +110,22 @@ public sealed partial class WebEngine
                     && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
                 )
             {
+                ClearPending();
                 throw new TestException(
                     "ACTION_FAILED",
                     $"navigation failed: a route aborted the request for {url}: {WebErrors.Message(cause)}",
+                    cause
+                );
+            }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && NavigatedOffline()
+                )
+            {
+                MarkPending();
+                throw new TestException(
+                    "ACTION_FAILED",
+                    $"navigation failed: the browser is offline (context.setNetwork('offline')): {WebErrors.Message(cause)}",
                     cause
                 );
             }
@@ -106,7 +136,14 @@ public sealed partial class WebEngine
             {
                 // A response that is no document (204 No Content, a download) leaves the page where it was: the test asked for a page
                 // that never came, not an engine fault.
+                ClearPending();
                 throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
+            }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))
+            {
+                MarkPending();
+                throw;
             }
             finally
             {
