@@ -634,7 +634,8 @@ public abstract class E2EFixture
             : handle is null ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
         // Replay cache entries key on the identity with the engine's replay profile folded in; sessions and storage on the bare target's.
-        var identity = (
+        var identity = sessionIdentity.AppIdentity;
+        var replayIdentity = (
             definition is not null ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp)
             : handle is null ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp)
@@ -773,6 +774,7 @@ public abstract class E2EFixture
                     Registry = Config.Secrets,
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
+                    ReplayAppIdentity = replayIdentity,
                     Sessions = sessions,
                     ResolveTarget = ResolveSessionTarget,
                     RunEnvironment = RunEnvironment,

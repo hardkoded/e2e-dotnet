@@ -2587,7 +2587,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             CacheContexts.KeyClaimer(
                 CacheProjectId,
                 TestTitle,
-                new CacheTargetIdentity(TargetName, EnginePlatform, EngineName, AppIdentity),
+                new CacheTargetIdentity(TargetName, EnginePlatform, EngineName, ReplayAppIdentity),
                 Actor
             )
         )!;
@@ -2645,6 +2645,18 @@ internal sealed class AttemptScope : ISecretFillRuntime
         get => _appIdentity ?? DefaultAppIdentity;
         init => _appIdentity = value;
     }
+
+    /// <summary>
+    /// The identity the replay cache keys on (upstream's <c>replayIdentity</c>): <see cref="AppIdentity"/> with the engine's replay profile
+    /// folded in. Saved storage keys on <see cref="AppIdentity"/> alone, so it stays independent of the profile.
+    /// </summary>
+    public string ReplayAppIdentity
+    {
+        get => _replayAppIdentity ?? AppIdentity;
+        init => _replayAppIdentity = value;
+    }
+
+    private string? _replayAppIdentity;
 
     private static readonly string DefaultAppIdentity = Ids.CanonicalDigest(
         new JsonObject { ["environment"] = "test" }

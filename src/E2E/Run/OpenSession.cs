@@ -397,6 +397,12 @@ public sealed class E2EHost : IAsyncDisposable
         );
         var identity = (
             _definition is not null
+                ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
+            : _handle is null ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
+            : Sessions.TargetIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
+        ).AppIdentity;
+        var replayIdentity = (
+            _definition is not null
                 ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
             : _handle is null ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
             : Sessions.ReplayIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
@@ -412,6 +418,7 @@ public sealed class E2EHost : IAsyncDisposable
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),
             AppIdentity = identity,
+            ReplayAppIdentity = replayIdentity,
             Model = agent.CreateModel(),
             Judge = agent.CreateJudge(),
             AgentExecutor = agent.Executor,
