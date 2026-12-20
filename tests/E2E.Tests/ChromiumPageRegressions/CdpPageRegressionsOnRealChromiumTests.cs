@@ -8,11 +8,12 @@ using E2E.Engine;
 namespace E2E.Tests.ChromiumPageRegressions;
 
 /// <summary>
-/// <c>describe('CdpPage regressions on real Chromium')</c> of upstream's <c>packages/web/tests/unit/chromium-page.test.ts</c>: the ported
-/// <c>it</c> 'types with one delay per character, on and off the key layout', run through the public web screen keyboard
-/// (<see cref="WebKeyboard"/>) because the port drives Chromium through Playwright and has no direct-CDP page. The other tests cover the web
-/// keyboard extension's delay validation, step label, test budget and timeout (.NET-only: upstream has no <c>it</c> for them). The directory is
-/// <c>ChromiumPageRegressions</c> because <see cref="ChromiumPage"/> is the port's Playwright page fixture.
+/// <c>describe('CdpPage regressions on real Chromium')</c> of upstream's <c>packages/web/tests/unit/chromium-page.test.ts</c> on upstream
+/// <c>main</c> (a later upstream test than <c>cd3ecba</c>): the ported <c>it</c> 'types with one delay per character, on and off the key layout',
+/// run through the public web screen keyboard (<see cref="WebKeyboard"/>) because the port drives Chromium through Playwright and has no
+/// direct-CDP page. The other tests cover the web keyboard extension's delay validation, step label, test budget and timeout (.NET-only: upstream
+/// has no <c>it</c> for them). The directory is <c>ChromiumPageRegressions</c> instead of upstream's file directory <c>ChromiumPage</c>, a
+/// .NET-only deviation: the namespace <c>E2E.Tests.ChromiumPage</c> would collide with the port's <see cref="ChromiumPage"/> page fixture class.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
