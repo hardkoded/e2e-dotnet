@@ -311,9 +311,8 @@ public sealed class LifecycleTests
         );
     }
 
-    // Partial: the port's navigate opens the link in the pinned app without first launching it fresh (upstream's two `apps.open` calls on the first link, and its `snapshot: false` argument).
     [Fact]
-    public async Task Partial_Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
+    public async Task Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
     {
         var h = Harness.Create();
         var handle = await StartedWorker(h);
@@ -322,13 +321,17 @@ public sealed class LifecycleTests
             handle.Session!.Navigate!(new EngineNavigateOptions(url, options), OperationContext.Test);
 
         await Navigate("myapp://orders/42");
-        Assert.DoesNotContain("capture.snapshot", h.Fake.Methods());
+        Assert.Equal(2, Methods(h, "apps.open").Count);
         JsonAssert.Args(
-            """{"snapshot":false,"platform":"ios","app":"Settings","url":"myapp://orders/42"}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.Calls.First(call => call.Method == "apps.open").Args
+        );
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42"}""",
             h.Fake.LastArgs("apps.open")
         );
         await Navigate("https://example.com/verify");
-        Assert.Equal(2, Methods(h, "apps.open").Count);
+        Assert.Equal(3, Methods(h, "apps.open").Count);
         foreach (
             var refused in new[]
             {

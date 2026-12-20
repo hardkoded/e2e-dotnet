@@ -264,7 +264,7 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
-            ("apps.open", "{\"snapshot\":false," + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
@@ -732,6 +732,37 @@ public sealed class ContextAppsAndSettingsTests
         Assert.Equal("POLICY_DENIED", refused.Code);
     }
 
+    [Theory]
+    [InlineData("myapp://reset?token=SECRET#HASH")]
+    [InlineData("/reset?token=SECRET#HASH")]
+    [InlineData("/reset#HASH")]
+    [InlineData("myapp://user:secret@example/test")]
+    [InlineData("/user:secret@example/test")]
+    public async Task Redacts_the_label_and_driver_failure_for_link(string link)
+    {
+        var h = Harness.Create(app: app => app with { LinkBase = "myapp://" });
+        var handle = await Started(h);
+        Assert.Equal(
+            link.Contains("example") ? "myapp://example/test" : "myapp://reset",
+            Urls.NavigationLabel(link, "myapp://")
+        );
+        // The cold start of the pinned app succeeds; only the link's open fails.
+        h.Fake.Respond(DeviceMethods.AppsOpen, args =>
+            args?["url"] is null
+                ? new JsonObject { ["session"] = "s", ["appName"] = "Settings" }
+                : throw new InvalidOperationException($"ECONNREFUSED {link}")
+        );
+        var error = await Record.ExceptionAsync(() =>
+            handle.Session!.Navigate!(new EngineNavigateOptions(link, null), OperationContext.Test)
+        );
+        var engine = Assert.IsType<EngineException>(error);
+        Assert.Equal("ENGINE_FAILURE", engine.Code);
+        Assert.Contains("ECONNREFUSED", error.ToString());
+        Assert.DoesNotMatch("(?i)secret|HASH|app\\.url|app\\.command", error.ToString());
+        Assert.Null(error.InnerException);
+        await Ended(handle);
+    }
+
     [Fact]
     public async Task Navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
     {
@@ -946,8 +977,8 @@ public sealed class ContextAppsAndSettingsTests
         };
         var open = new JsonObject
         {
-            ["snapshot"] = false,
             ["app"] = "com.example.app",
+            ["snapshot"] = false,
             ["relaunch"] = true,
         };
         foreach (var (key, value) in selection)
@@ -1003,7 +1034,7 @@ public sealed class ContextAppsAndSettingsTests
 
         static (string Method, string Args)[] Open(string extra) =>
             [
-                ("apps.open", "{\"snapshot\":false,\"platform\":\"ios\"," + extra + "}"),
+                ("apps.open", "{\"platform\":\"ios\"," + extra + "}"),
                 ("capture.snapshot", """{"interactiveOnly":true}"""),
             ];
         static (string Method, string Args) Permission(string name, string state) =>
@@ -1011,7 +1042,9 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 $$"""{"setting":"permission","permission":"{{name}}","state":"{{state}}","platform":"ios","app":"com.example.app"}"""
             );
-        var fresh = Open("\"app\":\"com.example.app\",\"relaunch\":true,\"launchArgs\":[\"-e2e\",\"YES\"]");
+        var fresh = Open(
+            "\"app\":\"com.example.app\",\"snapshot\":false,\"relaunch\":true,\"launchArgs\":[\"-e2e\",\"YES\"]"
+        );
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
@@ -1032,8 +1065,8 @@ public sealed class ContextAppsAndSettingsTests
                 Permission("location", "deny"),
                 .. fresh,
                 // A foreground-only open, and another app, take none of the engine's options.
-                .. Open("\"app\":\"com.example.app\""),
-                .. Open("\"app\":\"com.other\",\"relaunch\":true"),
+                .. Open("\"app\":\"com.example.app\",\"snapshot\":false"),
+                .. Open("\"app\":\"com.other\",\"snapshot\":false,\"relaunch\":true"),
                 ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
                 Permission("camera", "grant"),
                 Permission("location", "deny"),
@@ -1076,7 +1109,7 @@ public sealed class ContextAppsAndSettingsTests
             );
         (string Method, string Args)[] Open(string app) =>
             [
-                ("apps.open", $$"""{"snapshot":false,"platform":"{{wire}}","app":"{{app}}","relaunch":true}"""),
+                ("apps.open", $$"""{"platform":"{{wire}}","app":"{{app}}","snapshot":false,"relaunch":true}"""),
                 ("capture.snapshot", """{"interactiveOnly":true}"""),
             ];
         var fresh = Open("com.example.app");

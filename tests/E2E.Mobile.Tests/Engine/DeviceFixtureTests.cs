@@ -80,7 +80,7 @@ public sealed class DeviceFixtureTests
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
-            ("apps.open", "{\"snapshot\":false," + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
             ("sessions.close", "null")

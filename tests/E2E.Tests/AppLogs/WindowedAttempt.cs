@@ -34,5 +34,7 @@ internal sealed class WindowedAttempt(E2ESession session, FakeScreensEngine fake
     public void Report(AppLogEntry entry, DateTimeOffset? at = null) =>
         session.Recorder.RecordAppEvent(new AppEvent.Log(entry), at ?? AppLogsAttempt.At);
 
+    public Task SettleAsync() => session.Recorder.AppLogs.SettleAsync();
+
     public ValueTask DisposeAsync() => session.DisposeAsync();
 }
