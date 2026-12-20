@@ -745,6 +745,11 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
             _deferred.Remove(generation);
             if (!generation.Span.Ended)
             {
+                if (endMs is null)
+                {
+                    Abort(generation.Span, "run ended before this did");
+                }
+
                 EndGeneration(generation, end);
             }
         }

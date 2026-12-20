@@ -499,4 +499,25 @@ public sealed class AiTraceRecorderTests
                 .Order(StringComparer.Ordinal)
         );
     }
+
+    [Fact]
+    public async Task Marks_the_generation_of_an_agent_loop_a_final_drain_cuts_short_as_aborted()
+    {
+        var recorder = new AiTraceRecorder();
+        var release = new TaskCompletionSource();
+        var started = new TaskCompletionSource();
+        var running = InScope(Scope, () => Step("agent.act", "cut", async () =>
+            {
+                await Generate(recorder, new Turn { Key = new object() });
+                started.SetResult();
+                await release.Task;
+            }));
+        await started.Task;
+
+        var spans = SpansOf(recorder.Drain(all: true));
+
+        Assert.Equal("aborted", AttributesOf(Named(spans, $"invoke_agent {Model}"))["error.type"]);
+        release.SetResult();
+        await running;
+    }
 }
