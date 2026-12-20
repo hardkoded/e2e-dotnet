@@ -633,7 +633,11 @@ internal static partial class Runner
                 FailOnAppError = declaredTarget.FailOnAppError,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
-        TargetConfig[] activeTargets = config.Targets.Count > 0 ? [config.Targets[0]] : [];
+        var targetHasTests = options.Tests.Tests.Any(test =>
+            InMemoryRegistration.TargetsOptionOf(test) is not { } declaredTargets
+            || declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
+        );
+        TargetConfig[] activeTargets = targetHasTests && config.Targets.Count > 0 ? [config.Targets[0]] : [];
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
