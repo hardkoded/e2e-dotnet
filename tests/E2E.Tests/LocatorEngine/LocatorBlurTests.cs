@@ -52,7 +52,7 @@ public sealed class LocatorBlurTests
         }
         else
         {
-            var error = await Assert.ThrowsAsync<EngineException>(Blur);
+            var error = await Assert.ThrowsAsync<ConfigurationException>(Blur);
             Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
             Assert.Equal(0, locates);
             Assert.Empty(performed);
