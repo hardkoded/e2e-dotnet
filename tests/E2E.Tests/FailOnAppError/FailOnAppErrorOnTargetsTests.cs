@@ -208,6 +208,16 @@ public sealed class FailOnAppErrorOnTargetsTests
             var results = outcome.Report.Run.Results;
             Assert.Equal(4, results.Count);
             Assert.Equal(4, results.Select(result => result.Id).Distinct(StringComparer.Ordinal).Count());
+            var directories = outcome.Model!.Run.Results.Select(result => result.Directory).ToList();
+            Assert.All(directories, directory => Assert.False(string.IsNullOrEmpty(directory)));
+            Assert.Equal(4, directories.Distinct(StringComparer.Ordinal).Count());
+            var plainFirst = outcome
+                .Model.Run.Results.Single(result => result.TargetId == "plain" && result.TitlePath[^1] == "first")
+                .Directory;
+            var strictFirst = outcome
+                .Model.Run.Results.Single(result => result.TargetId == "strict" && result.TitlePath[^1] == "first")
+                .Directory;
+            Assert.NotEqual(plainFirst, strictFirst);
         }
         finally
         {
