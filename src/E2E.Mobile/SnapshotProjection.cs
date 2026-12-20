@@ -184,6 +184,18 @@ public static partial class SnapshotProjection
         ["card-view"] = "group",
     };
 
+    /// <summary>
+    /// The roles of .NET MAUI controls whose iOS platform class names them. MAUI reports its <c>CheckBox</c> as a
+    /// <c>MauiCheckBox</c> (a <c>UIButton</c> subclass XCTest calls a button) and its <c>RadioButton</c> as a
+    /// <c>SemanticSwitchContentView</c> (a switch); without this map a role query finds neither as what the app made
+    /// them, where Android maps their material classes. Keyed by the normalized class name.
+    /// </summary>
+    private static readonly Dictionary<string, string> MauiIosRoleMap = new(StringComparer.Ordinal)
+    {
+        ["microsoft-maui-platform-maui-check-box"] = "checkbox",
+        ["microsoft-maui-platform-semantic-switch-content-view"] = "radio",
+    };
+
     /// <summary>Identifier suffixes of the view that carries an Android screen's title.</summary>
     private static readonly string[] AndroidTitleIds = [":id/collapsing_toolbar", ":id/action_bar", ":id/toolbar"];
 
@@ -321,6 +333,7 @@ public static partial class SnapshotProjection
             var role = EditableRole(
                 spelled?.Role
                     ?? DescribedRole(source, echoedTexts.Contains(position))
+                    ?? MauiIosRole(source, android)
                     ?? RoleOf(kind, android, ContainerKind(parent)),
                 source.Editable
             );
@@ -973,6 +986,10 @@ public static partial class SnapshotProjection
 
         return node?.Kind;
     }
+
+    /// <summary>The role a .NET MAUI control's iOS platform class names, or null for any other node.</summary>
+    private static string? MauiIosRole(RawNode source, bool android) =>
+        android || source.Role is null ? null : MauiIosRoleMap.GetValueOrDefault(NormalizeKind(source.Role));
 
     /// <summary>
     /// Contract role for one platform element type. XCTest reports the items of a tab bar or segmented

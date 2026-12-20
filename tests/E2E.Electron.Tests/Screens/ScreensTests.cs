@@ -295,6 +295,7 @@ public sealed class ScreensTests : IAsyncDisposable
         await Fails(() => app.Surface.LocateAsync(Role("heading"), closed), "has closed");
         await Fails(() => app.Surface.ObserveAsync(closed, null));
         await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), closed));
+        await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Press("Enter"), closed));
         await Fails(() =>
             app.Surface.PerformAsync(
                 new NodeRef("window", ""),

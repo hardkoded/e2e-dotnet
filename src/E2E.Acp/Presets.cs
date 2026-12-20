@@ -64,6 +64,7 @@ internal static class Presets
             [bin],
             env,
             options.Model,
+            options.Effort,
             SessionMeta: new Dictionary<string, object?>
             {
                 ["claudeCode"] = new Dictionary<string, object?>
@@ -124,6 +125,7 @@ internal static class Presets
                 [bin],
                 env,
                 options.Model,
+                options.Effort,
                 "read-only",
                 SignIn: auth.SignIn,
                 LoginRefused: auth.LoginRefused

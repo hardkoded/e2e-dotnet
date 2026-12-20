@@ -350,7 +350,7 @@ None of these calls was checked against a live account.
 
 The agent doesn't see inert content, so it never aims at a control that takes no input:
 
-- An element with the `inert` attribute, and everything under it.
+- An element with the `inert` attribute, and everything under it, except a modal `<dialog>` open inside it, which the browser keeps interactive.
 - Everything outside a modal `<dialog>`, opened with `showModal()` or a `show-modal` command. With several open, only the one shown last stays. When e2e can't tell which one that is, it leaves out nothing.
 
 Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Playwright.

@@ -32,6 +32,9 @@ internal sealed class TestLineOptions
     /// </summary>
     public Func<int?>? Tab { get; init; }
 
+    /// <summary>Whether the action targets the test's pinned screen, if the engine addresses screens; null when it does not. Upstream's <c>isPrimary</c>.</summary>
+    public Func<CancellationToken, Task<bool?>>? IsPrimary { get; init; }
+
     /// <summary>
     /// Starts the resolving of the locators tried for one action, which share one look at the live screen when the engine does not
     /// locate. The function it returns lists every node a locator matches; tests count the tries through it.
@@ -236,22 +239,51 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             ToModelOutput = tool.ToModelOutput,
             Execute = async (args, token) =>
             {
-                // Read before the action: it ran on the tab shown then, which a `switch_tab` leaves.
-                var tab = _options.Tab?.Invoke();
                 var planned = await PlanAsync(name, args, token).ConfigureAwait(false);
-                // A test's `Screen` and `App` stay on the first tab, so a line for an action on another would run on the wrong one.
-                var plan =
-                    planned is { Line: not null } && tab is > 1
-                        ? LinePlan.None(
-                            "it ran on tab "
-                                + tab.Value.ToString(CultureInfo.InvariantCulture)
-                                + ", and a test's screen and app stay on the first tab; take that tab from context.screens() and call it on that screen"
-                        )
-                        : planned;
+                var plan = await ForActiveScreenAsync(planned, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 var output = await execute(args, token).ConfigureAwait(false);
                 return output is string text ? Annotate(name, text, plan) : output;
             },
+        };
+    }
+
+    /// <summary>Check before the action can move focus. A surviving tab can be number one without being the pinned screen.</summary>
+    private async Task<LinePlan?> ForActiveScreenAsync(LinePlan? planned, CancellationToken token)
+    {
+        if (planned is not { Line: not null })
+        {
+            return planned;
+        }
+
+        // Read before the action: it ran on the tab shown then, which a `switch_tab` leaves.
+        var tab = _options.Tab?.Invoke();
+        try
+        {
+            var primary = _options.IsPrimary is { } isPrimary ? await isPrimary(token).ConfigureAwait(false) : null;
+            if (primary ?? (tab ?? 1) == 1)
+            {
+                return planned;
+            }
+        }
+        catch (Exception) when (!token.IsCancellationRequested)
+        {
+            return LinePlan.None("could not confirm which screen was active; check context.screens()");
+        }
+
+        return tab switch
+        {
+            null => LinePlan.None(
+                "it ran on another screen, not the test's pinned screen. Find the screen with context.screens()"
+            ),
+            1 => LinePlan.None(
+                "it ran on tab 1, which may not be the test's pinned screen. Find the tab with context.screens()"
+            ),
+            _ => LinePlan.None(
+                "it ran on tab "
+                    + tab.Value.ToString(CultureInfo.InvariantCulture)
+                    + ", and a test's screen and app stay on the first tab; take that tab from context.screens() and call it on that screen"
+            ),
         };
     }
 
@@ -872,7 +904,8 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     /// <summary>
     /// The locator a test line uses for a target ref: the first query from the node's own fields that matches it alone; else the
     /// query that matched it among its twins, kept to the nodes that render or scoped under a container that tells them apart;
-    /// else that query by position, with a comment saying so, when its place among the twins is certain.
+    /// else that query by position, with a comment saying so, when its place among the twins is certain. A node with no field
+    /// to query is found by its role the same way.
     /// </summary>
     private async Task<Found> LocatorAsync(string? reference, CancellationToken token, string? input = null)
     {
@@ -1006,6 +1039,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
         (Located Located, Probe Probe)? twins = null;
         var queries = NodeQueries(listed.Node, _options.Redact);
+        var matched = false;
         foreach (var query in queries)
         {
             var located = Located.Of(SessionCatalog.LocateQuery(query));
@@ -1020,10 +1054,47 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
                 return Found.Of(located);
             }
 
+            if (probe.Index >= 0)
+            {
+                matched = true;
+            }
+
             if (probe.Count > 1 && probe.Index >= 0 && (twins is null || (probe.Certain && !twins.Value.Probe.Certain)))
             {
                 twins = (located, probe);
             }
+        }
+
+        // A control nothing names is found by its role: alone when it is the only one, else told from the others of its role
+        // as named twins are.
+        (Located Located, Probe Probe)? byRole = null;
+        if (!matched && listed.Node.Role is { } nodeRole && Roles.Contains(nodeRole))
+        {
+            var located = Located.Of(SessionCatalog.LocateQuery(new LocateArgs { Role = nodeRole }));
+            var probe = await Attempt(located.Expression).ConfigureAwait(false);
+            if (probe is { Index: >= 0 })
+            {
+                byRole = (located, probe);
+            }
+        }
+
+        if (queries.Count == 0 && byRole is { } named)
+        {
+            if (named.Probe.Count == 1 && named.Probe.Index == 0)
+            {
+                var where = listed.Node.FramePath is { Count: > 0 } ? "in this frame" : "on the screen";
+                return new Found(
+                    named.Located,
+                    "the only "
+                        + listed.Node.Role
+                        + " "
+                        + where
+                        + ", found by its role alone; a name or test id holds up better",
+                    null
+                );
+            }
+
+            twins = named;
         }
 
         if (twins is not { } best)

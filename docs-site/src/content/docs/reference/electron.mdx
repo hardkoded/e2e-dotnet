@@ -577,6 +577,10 @@ await window.ReloadAsync();
 - `ReloadAsync()` resolves once the document has loaded again. A `beforeunload` guard that cancels the unload is not bypassed, and `ReloadAsync()` times out with `ACTION_FAILED`.
 - `CloseAsync()` closes the window past any `beforeunload` guard, the app's last window too. Closing a window that already closed does nothing.
 - When the active window closes, the window that opened it is active again, else the one active before it that is still open, else the newest.
+- `ClickAsync()`, `DblClickAsync()`, `Screen.TapAtAsync()`, locator `PressAsync()`, and `Keyboard.PressAsync()` succeed when the action closes its own window and the app stays open.
+- `CheckAsync()` and `UncheckAsync()` on a native checkbox, and `CheckAsync()` on a native radio, succeed when the change closes the window and the control ends in the wanted state. They fail with `ACTION_FAILED` if the click is cancelled, the control stays unchanged, or a native checkbox's `change` handler calls `event.stopPropagation()` before closing the window. `CheckAsync()` and `UncheckAsync()` on a custom ARIA control such as `role="checkbox"`, `role="switch"`, or `role="radio"` can fail with `ACTION_FAILED` when the change closes the window.
+- A locator `PressAsync()` fails with `ACTION_MAY_HAVE_COMMITTED` when focusing the element closes its window before the key is sent.
+- If the window closes while the app is quitting, or in a packaged app built with the `EnableNodeCliInspectArguments` fuse off, the action fails with `ACTION_FAILED`.
 - The agent sees windows as tabs and switches between them on its own.
 - The async methods are recorded steps named `screen.<method>`, bounded by the action timeout.
 

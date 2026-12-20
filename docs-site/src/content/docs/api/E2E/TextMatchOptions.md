@@ -61,7 +61,8 @@ what renders: `display: none`, a `visibility` other than
 `visible`, and content under `content-visibility: hidden` or a
 closed `details` body (all but its first `summary`), shadow and slotted content included; a child that sets
 `visibility: visible` under a hidden parent is visible, and an
-`aria-hidden` node that paints is visible. A closed `details` body
+`aria-hidden` node that paints is visible. A `display: contents` element around a
+`<slot>` is visible when an element assigned to the slot is, where Playwright calls it hidden. A closed `details` body
 the page's CSS shows through `::details-content` is not hidden, and neither
 is content under `content-visibility: hidden` set on an element whose box
 skips nothing (`display: contents`, an inline element, a table, a table row,

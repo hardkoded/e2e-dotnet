@@ -535,17 +535,41 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Fails_the_open_of_an_app_that_quit_right_after_it_launched()
+    public async Task Fails_the_open_of_an_app_that_quit_right_after_it_launched_and_still_quits_the_helper_it_started()
     {
-        var started = Stopwatch.StartNew();
-        await Rejects(
-            Launched(
-                new Scenario { ["launch"] = [SpawnApp(exits: true)], ["listWindows"] = [Ok(Array.Empty<object>())] },
-                new LaunchOptions { Observe = false }
-            ),
-            message: "quit right after it launched"
+        int? helper = null;
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["launch"] =
+                [
+                    Scripted.From(
+                        (driver, args) =>
+                        {
+                            var token = ((LaunchRequest)args[0]!).Token;
+                            helper = driver.Spawn(token);
+                            var pid = driver.Spawn(token, exits: true);
+                            return Ok(
+                                new
+                                {
+                                    app = "SpikeForm",
+                                    pid,
+                                    started = driver.ProcessStarted(pid),
+                                }
+                            );
+                        }
+                    ),
+                ],
+                ["listWindows"] = [Ok(Array.Empty<object>())],
+            },
+            new LaunchOptions { Observe = false }
         );
+        var started = Stopwatch.StartNew();
+        await Rejects(surface.RestartAsync(Operation()), message: "quit right after it launched");
         Assert.True(started.ElapsedMilliseconds < 3_000);
+        Assert.True(LaunchOwnership.Alive(helper!.Value));
+        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        Assert.True(await Gone(helper!.Value));
     }
 
     [Fact]

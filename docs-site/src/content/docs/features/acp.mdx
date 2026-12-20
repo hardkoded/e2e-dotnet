@@ -97,6 +97,7 @@ Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, 
 | Option | What it does |
 | --- | --- |
 | `Model` | Which model to use (for example `sonnet`). Defaults to the agent's own default; if unsupported, the session fails to start and the error lists available models. |
+| `Effort` | Select a reasoning effort value offered by the agent's `thought_level` option, applied after `Model`. Omit it to let the agent choose. |
 | `Env` | Extra environment variables for the agent process. |
 | `System` | Extra instructions appended to the agent's initial prompt. |
 | `Name` | Label shown for this executor in reports. |

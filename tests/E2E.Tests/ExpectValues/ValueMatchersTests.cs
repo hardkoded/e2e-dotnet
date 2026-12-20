@@ -26,6 +26,11 @@ public sealed class ValueMatchersTests
 {
     private sealed record Point(int X, int Y);
 
+    private sealed class Receipt
+    {
+        public int Total() => 1;
+    }
+
     private sealed class Node
     {
         public int A { get; init; }
@@ -371,7 +376,7 @@ public sealed class ValueMatchersTests
     }
 
     [Fact]
-    public void Matches_Set_and_Map_entries_by_structure_in_any_order_with_Jests_rules()
+    public void Matches_Set_and_Map_entries_by_structure_in_any_order()
     {
         Expect
             .That(Identity(new object[] { new { x = 1 }, new { y = 2 } }))
@@ -394,11 +399,14 @@ public sealed class ValueMatchersTests
             "to equal"
         );
 
-        // Jest's Set rule: every actual entry needs some structurally equal expected entry of the same size, and one expected entry may
-        // serve several. Two distinct { x: 1 } are therefore satisfied by a single { x: 1 }.
-        Expect
-            .That(Identity(new object[] { new { x = 1 }, new { x = 1 } }))
-            .ToEqual(Identity(new object[] { new { x = 1 }, new { y = 2 } }));
+        // Every actual entry needs a distinct expected entry: two distinct { x: 1 } are not satisfied by a single { x: 1 }.
+        FailsWith(
+            () =>
+                Expect
+                    .That(Identity(new object[] { new { x = 1 }, new { x = 1 } }))
+                    .ToEqual(Identity(new object[] { new { x = 1 }, new { y = 2 } })),
+            "to equal"
+        );
         FailsWith(
             () =>
                 Expect
@@ -504,6 +512,37 @@ public sealed class ValueMatchersTests
             () => Expect.That(link).ToMatchObject(new { href = new Uri("https://shop.test/checkout") }),
             "to match object"
         );
+    }
+
+    /// <summary>
+    /// Partial: the keyless built-ins with a .NET counterpart are <see cref="DateTime"/> and boxed numbers and booleans.
+    /// <c>URLSearchParams</c>, <c>Headers</c>, <c>FormData</c> and a boxed number carrying an own property have no .NET
+    /// equivalent, so the rows that pass those values, and the plain object with a <c>URLSearchParams</c> member, are
+    /// not ported; a string-keyed dictionary is the port's <c>toMatchObject</c> object, so it stays a subset match.
+    /// </summary>
+    [Fact]
+    public void Partial_ToMatchObject_compares_a_keyless_Date_boxed_number_or_boolean_URLSearchParams_Headers_or_FormData_as_toEqual_does()
+    {
+        var pairs = new (Func<object> Same, object Other)[]
+        {
+            (() => new DateTime(0, DateTimeKind.Utc), new DateTime(1, DateTimeKind.Utc)),
+            (() => (object)3, (object)4),
+            (() => (object)false, (object)true),
+        };
+        foreach (var (same, other) in pairs)
+        {
+            Expect.That(new { value = same(), extra = 1 }).ToMatchObject(new { value = same() });
+            Expect
+                .That(new { byKey = new Dictionary<string, object> { ["a"] = other } })
+                .Not.ToMatchObject(new { byKey = new Dictionary<string, object> { ["a"] = same() } });
+            Expect.That(new { list = new object?[] { null } }).Not.ToMatchObject(new { list = new[] { same() } });
+        }
+
+        Expect
+            .That(new { query = new { page = "2" } })
+            .Not.ToMatchObject(new { query = new DateTime(0, DateTimeKind.Utc) });
+        Expect.That(new { value = new { other = 1 } }).ToMatchObject(new { value = new { } });
+        Expect.That(new { id = 1 }).ToMatchObject(new Receipt());
     }
 
     [Fact]
