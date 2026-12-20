@@ -613,10 +613,12 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
-  `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
+  `WaitForURLAsync(url, timeout)`, `GotoAsync(url)`,
+  `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
   all on that screen's own tab whichever tab is active;
-  `context.Members<PageMembers>()` has the first three, on the tab shown.
+  `context.Members<PageMembers>()` has `UrlAsync()`, `GotoAsync(url)`, and
+  `EvaluateAsync<T>(expression, arg)`, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
   keys to whatever has focus on that screen, on every engine. On a web target
   the keyboard is a `WebKeyboard`:

@@ -4513,7 +4513,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="GetUrlAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>url</c> of <c>page-members.ts</c>).</summary>
         public Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken) =>
-            OnTabAsync(context, () => GetUrlOnTabAsync(cancellationToken), cancellationToken: cancellationToken);
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab).
+            OnTabAsync(
+                context,
+                () => GetUrlOnTabAsync(cancellationToken),
+                cancellationToken: cancellationToken,
+                requireOpenTab: true
+            );
 
         private Task<string> GetUrlOnTabAsync(CancellationToken cancellationToken) =>
             GuardAsync("url", cancellationToken, () =>

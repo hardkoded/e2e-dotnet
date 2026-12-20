@@ -28,6 +28,7 @@ public sealed class WebPlatformIntegrationTests
     [InlineData("a *css= capture is refused before the last selector part")]
     [InlineData("toHaveURL ignoreCase folds the comparison")]
     [InlineData("string and RegExp URL patterns match what they name")]
+    [InlineData("waitForURL reads URL globs, and toHaveURL compares exactly, as in Playwright")]
     [InlineData("toHaveRole compares the role the tree reads")]
     [InlineData("toBeEmpty reads an input or textarea by value and anything else by text content")]
     [InlineData("toBeEditable reads readonly, aria-readonly, and the disabled state")]
@@ -390,12 +391,14 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.Screen.NavigateAsync("/classes");
-                await session.Web().WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
+                await session
+                    .Screen.Members<WebScreenMembers>()
+                    .WaitForURLAsync("**/checkout", TimeSpan.FromMilliseconds(300));
             })
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
         Assert.Matches(
-            "^context\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
+            "^screen\\.waitForURL failed\nexpected: URL \\*\\*/checkout\nobserved: URL http://127\\.0\\.0\\.1:\\d+/classes$",
             error.Message
         );
     }
@@ -726,6 +729,20 @@ public sealed class WebPlatformIntegrationTests
             await pick.TapAsync();
             await Expect.That(status).ToHaveTextAsync("click");
         },
+        ["waitForURL reads URL globs, and toHaveURL compares exactly, as in Playwright"] = async session =>
+        {
+            var screen = session.Screen.Members<WebScreenMembers>();
+            await session.Screen.NavigateAsync("/classes?tab=a");
+            await screen.WaitForURLAsync("**/classes?tab=a");
+            await screen.WaitForURLAsync("/class*?tab=*");
+            await screen.WaitForURLAsync("**/{about,classes}?tab=a");
+            // toHaveURL reads `*` and `{` as themselves, so a URL with braces in its query compares exactly.
+            await Expect
+                .That(session.Web())
+                .Not.ToHaveURLAsync("**/classes?tab=a", timeout: TimeSpan.FromMilliseconds(300));
+            await session.Screen.NavigateAsync("/classes?filter={\"a\":1}");
+            await Expect.That(session.Web()).ToHaveURLAsync("/classes?filter={\"a\":1}");
+        },
         ["toHaveURL ignoreCase folds the comparison"] = async session =>
         {
             await session.Screen.NavigateAsync("/classes");
@@ -736,6 +753,7 @@ public sealed class WebPlatformIntegrationTests
         ["string and RegExp URL patterns match what they name"] = async session =>
         {
             var browser = session.Web();
+            var screen = session.Screen.Members<WebScreenMembers>();
             var flags = session.Screen.GetByRole("status", "Flags");
             var short200 = TimeSpan.FromMilliseconds(200);
             await session.Screen.NavigateAsync("/about");
@@ -743,7 +761,7 @@ public sealed class WebPlatformIntegrationTests
             await Expect.That(browser).ToHaveURLAsync(new Regex("/about$"));
             await Expect.That(browser).Not.ToHaveURLAsync("/other", timeout: short200);
             await Expect.That(browser).Not.ToHaveURLAsync(new Regex("/other$"), timeout: short200);
-            await browser.WaitForURLAsync(new Regex("/about$"));
+            await screen.WaitForURLAsync(new Regex("/about$"));
             await browser.RouteAsync(new Regex("/other$"), route => route.AbortAsync());
             await browser.RouteAsync(new Regex("/api/flags$"), route =>
                 route.FulfillAsync(
