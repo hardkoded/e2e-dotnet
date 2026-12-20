@@ -34,6 +34,15 @@ public partial class ControlInventory : ContentPage
         Unloaded += (_, _) => Unsubscribe();
     }
 
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        if (width > 0 && height > 0)
+        {
+            Orientation.Text = width > height ? "orientation: landscape" : "orientation: portrait";
+        }
+    }
+
     private void OnFieldsTabClicked(object? sender, EventArgs e) => ShowSection(FieldsSection);
 
     private void OnGesturesTabClicked(object? sender, EventArgs e) => ShowSection(GesturesSection);

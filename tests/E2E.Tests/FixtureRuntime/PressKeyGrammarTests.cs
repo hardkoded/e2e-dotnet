@@ -77,7 +77,9 @@ public sealed class PressKeyGrammarTests
         var engine = new KeyboardEngine();
         await using var session = await StartAsync(engine.Handle);
 
-        var check = await Assert.ThrowsAsync<EngineException>(() => session.Screen.GetByLabel("Name").CheckAsync());
+        var check = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.Screen.GetByLabel("Name").CheckAsync()
+        );
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, check.Code);
         Assert.Equal(
             "the \"check\" action is not available on this target: its engine declares tap, press",

@@ -1656,4 +1656,38 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("General", SnapshotProjection.ScreenTitle(Project(inPage), MobilePlatform.Ios));
         Assert.Null(SnapshotProjection.ScreenTitle(Project(nodes), MobilePlatform.Ios, viewport: null));
     }
+
+    /// <summary>
+    /// .NET MAUI's iOS CheckBox and RadioButton are platform classes XCTest calls a button and a switch; their declared
+    /// roles answer the role queries the same controls answer on Android.
+    /// </summary>
+    [Fact]
+    public void Maps_Maui_iOS_checkbox_and_radio_platform_classes_to_their_contract_roles()
+    {
+        var projected = Project(
+            N(
+                "e1",
+                index: 0,
+                type: "Button",
+                role: "Microsoft_Maui_Platform_MauiCheckBox",
+                label: "Newsletter",
+                value: "0",
+                identifier: "newsletter-checkbox"
+            ),
+            N(
+                "e2",
+                index: 1,
+                type: "Switch",
+                role: "Microsoft_Maui_Platform_SemanticSwitchContentView",
+                label: "Medium",
+                @checked: true,
+                identifier: "size-medium"
+            )
+        );
+
+        Assert.Equal("checkbox", projected.Index[0].Node.Role);
+        Assert.Equal(S(("checked", false)), projected.Index[0].States);
+        Assert.Equal("radio", projected.Index[1].Node.Role);
+        Assert.Equal(S(("checked", true)), projected.Index[1].States);
+    }
 }

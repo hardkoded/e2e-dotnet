@@ -274,13 +274,23 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     /// <summary>A JSON value as the plain object a details bag holds: strings, numbers, booleans stay, anything nested stays a node.</summary>
-    private static object? Plain(JsonNode? node) =>
-        node switch
+    private static object? Plain(JsonNode? node)
+    {
+        if (node is not JsonValue value)
         {
-            null => null,
-            JsonValue value when value.TryGetValue<string>(out var text) => text,
-            JsonValue value when value.TryGetValue<bool>(out var flag) => flag,
-            JsonValue value when value.TryGetValue<double>(out var number) => number,
-            _ => node,
+            return node;
+        }
+
+        // Each return is written out: a switch expression here would infer JsonNode's common type and box strings through its
+        // implicit JsonValue conversion, leaving the details as JSON nodes.
+        return value.GetValueKind() switch
+        {
+            JsonValueKind.String => (object)value.GetValue<string>(),
+            JsonValueKind.Number => value.GetValue<double>(),
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.Null => null,
+            _ => value,
         };
+    }
 }
