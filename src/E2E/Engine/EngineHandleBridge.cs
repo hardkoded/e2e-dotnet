@@ -247,12 +247,14 @@ public static class EngineHandleBridge
                         Headed = options.Headed,
                         Log = options.OnNotice,
                         Signal = options.Signal,
+                        ReservedResources = options.ReservedResources,
                     }
                 )
                 .ConfigureAwait(false);
             var prepared = new EnginePrepareResult<object>
             {
                 Dispose = FinishOf(handle, engine, start, options.OnNotice),
+                ReservedResources = result?.ReservedResources,
             };
             if (result is { Env.Count: > 0 })
             {

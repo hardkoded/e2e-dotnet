@@ -112,6 +112,15 @@ public sealed partial class WebEngine
                     cause
                 );
             }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && WebErrors.IsNavigationWithoutDocument(cause)
+                )
+            {
+                // A response that is no document (204 No Content, a download) leaves the page where it was: the test asked for a page
+                // that never came, not an engine fault.
+                throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
+            }
             finally
             {
                 lock (_navigationAborts)

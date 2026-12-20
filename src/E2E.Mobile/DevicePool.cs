@@ -44,6 +44,9 @@ public sealed record MobilePrepareResult
     public int? Workers { get; init; }
 
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The ids of the local devices this prepare bound, normalized as <see cref="DevicePool.Reservations"/> does. Upstream's <c>reservedResources</c> of <c>prepareLocal</c>.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
 }
 
 /// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
@@ -459,6 +462,9 @@ public sealed partial class DevicePool
             {
                 [DeviceBindings.Variable(info.TargetName, info.HostId)] = DeviceBindings.Encode(bindings),
             },
+            ReservedResources = _leases is null
+                ? [.. Reservations([.. bindings.Select(DeviceBindings.DeviceKey).OfType<string>()])]
+                : null,
         };
     }
 

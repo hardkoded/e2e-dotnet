@@ -457,7 +457,7 @@ On Android, element boxes (`Locator.BoundingBoxAsync()`), `Screen.Members<Mobile
 new MobileOptions { Platform = MobilePlatform.Android, Coordinates = MobileCoordinates.Px }; // default: Dp
 ```
 
-- `MobileCoordinates.Dp` (the default) needs an agent-device daemon of 0.21.47 or newer. An older daemon fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`, and a session it never opened gets no close. The port's pinned daemon is 0.21.36 and cannot convert, and a newer one speaks RPC protocol 3, which this client does not yet (#3991). Until then, set `Coordinates = MobileCoordinates.Px` on every Android `MobileOptions` you build. Targets from `e2e.config.json` already use `Px`.
+- `MobileCoordinates.Dp` (the default) needs an agent-device daemon of 0.21.47 or newer. An older daemon fails at startup with `UNSUPPORTED_CAPABILITY` naming the upgrade and `Coordinates = MobileCoordinates.Px`, and a session it never opened gets no close. The port's pinned daemon is 0.22.6, which converts, so dp is the default on every Android target, including targets from `e2e.config.json`.
 - `MobileCoordinates.Px` keeps the same surfaces in physical pixels. Use it on Revyl Android, on daemons older than agent-device 0.21.47, or while migrating a pixel-based suite.
 - Under `Dp`, a device that reports no display density fails every screen read, locate, screenshot, and point action with `UNSUPPORTED_CAPABILITY` naming `Coordinates = MobileCoordinates.Px`.
 - `Screen.Members<MobileScreenMembers>().ViewportAsync()` returns exact points on iOS and whole dp on Android. An Android box is whole physical pixels divided by the density, so it can differ from the layout's dp value by a fraction of a dp (100.19 for a 100 dp height at density 2.625). Compare Android sizes with a tolerance.
@@ -601,11 +601,11 @@ Assert.False(await MobileContext.IsLockedAsync());
 
 ## Hosted devices
 
-Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun simulator. `E2E.BrowserStack` (see [BrowserStack](/integrations/browserstack/)), `E2E.Revyl.Mobile` (see [Revyl](/integrations/revyl/)), `E2E.TestMu.Mobile` (see [TestMu AI](/integrations/testmu/)), `E2E.Argent.Mobile` (see [Argent Cloud](/integrations/argent/)), and `E2E.Expo` add other providers. A provider whose service records its devices records the video of an attempt in place of agent-device (`IDeviceProvider.RecordAsync`, whose `ProviderRecording` and related types are in `E2E.Mobile`). A worker keeps its leased device across the attempts that run on it, so a replacement worker resumes the same agent-device session. A worker disposed without reuse permission, or with an unconfirmed agent-device screen recording, closes its session. A provider recording whose stop fails stays with its worker: the next attempt waits for that stop to finish before it records, and a failed stop keeps the attempt from starting. Leased devices warm up in parallel before test timing starts, and the first slot to fail cancels the others. The engine closes its sessions and the provider releases its leases at run end. If `PrepareAsync` fails part-way, it closes the sessions it warmed and releases every lease within 30 seconds, and the error names each lease it could not release and each session whose close did not finish; a session whose close was refused is named only when `ReleaseAsync` failed too (a local pool names it always, with the `npx agent-device close --session <name>` recovery under the default session prefix). The release at run end stops waiting once its cleanup budget ends and names each lease still pending. A `ConfigurationException` thrown by `AcquireAsync` or `ReleaseAsync`, such as a missing API key, fails the run as a configuration error with the provider's code, such as `INVALID_CONFIG` (exit code 2), and the message still names the provider. Any other error is `ENGINE_FAILURE` (exit code 3). Providers must clean up any external recording they leave when they release a lease, since closing an agent-device session cannot guarantee that a cloud recording stopped. See the [mobile sample README](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) for the full variable list.
+Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun simulator. `E2E.BrowserStack` (see [BrowserStack](/integrations/browserstack/)), `E2E.Revyl.Mobile` (see [Revyl](/integrations/revyl/)), `E2E.TestMu.Mobile` (see [TestMu AI](/integrations/testmu/)), `E2E.Argent.Mobile` (see [Argent Cloud](/integrations/argent/)), and `E2E.Expo` add other providers. A provider whose service records its devices records the video of an attempt in place of agent-device (`IDeviceProvider.RecordAsync`, whose `ProviderRecording` and related types are in `E2E.Mobile`). A worker keeps its leased device across the attempts that run on it, so a replacement worker resumes the same agent-device session. A worker disposed without reuse permission, or with an unconfirmed agent-device screen recording, closes its session. A provider recording whose stop fails stays with its worker: the next attempt waits for that stop to finish before it records, and a failed stop keeps the attempt from starting. Leased devices warm up in parallel before test timing starts, and the first slot to fail cancels the others. The engine closes its sessions and the provider releases its leases at run end. If `PrepareAsync` fails part-way, it closes the sessions it warmed and releases every lease within 30 seconds, and the error names each lease it could not release and each session whose close did not finish; a session whose close was refused is named only when `ReleaseAsync` failed too (a local pool names it always, with the `npx agent-device close --session <name>` recovery under the default session prefix). The release at run end stops waiting once its cleanup budget ends and names each lease still pending. A remote daemon's `BaseUrl` must be `https`, or `http` on a loopback address, when a token goes with it: the client refuses to send the token in cleartext to another host with `INVALID_ARGS` (`insecure_credential_transport`). Reach a remote daemon over https, an SSH tunnel, or Tailscale Serve, or set `AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1`. A `ConfigurationException` thrown by `AcquireAsync` or `ReleaseAsync`, such as a missing API key, fails the run as a configuration error with the provider's code, such as `INVALID_CONFIG` (exit code 2), and the message still names the provider. Any other error is `ENGINE_FAILURE` (exit code 3). Providers must clean up any external recording they leave when they release a lease, since closing an agent-device session cannot guarantee that a cloud recording stopped. See the [mobile sample README](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) for the full variable list.
 
 ### Example: a device cloud that agent-device supports
 
-A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in the run's environment, allocates a lease (with `Selectors` when the caller names a device), keeps it alive while the run holds it, and on release ends the session through the daemon first, within a capped part of the cleanup budget, then stops the daemon, and fails unless agent-device confirms the session ended. The `DeviceReleaseContext` a provider's `ReleaseAsync` gets carries `Timeout`, the remaining cleanup budget when the release starts. `TestMuDevices` (`E2E.TestMu.Mobile`) works this way for [TestMu AI](/integrations/testmu/), and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` is only there so a test can stand in for the service.
+A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in the run's environment, allocates a lease (with `Selectors` when the caller names a device), keeps it alive while the run holds it, and on release ends the session through the daemon first, within a capped part of the cleanup budget, then stops the daemon, and fails unless agent-device confirms the session ended. The `DeviceReleaseContext` a provider's `ReleaseAsync` gets carries `Timeout`, the remaining cleanup budget when the release starts. A cloud that has an agent-device plugin (since 0.22, `@agent-device/<plugin>`) needs it in the daemon's home: pass `AgentDevicePlugin` (`AssertVersion` before leasing, `PrepareHomeAsync` as `AgentDeviceLeaseRequest.PrepareHome`), as the example does. `TestMuDevices` (`E2E.TestMu.Mobile`) works this way for [TestMu AI](/integrations/testmu/), and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` is only there so a test can stand in for the service.
 
 ```csharp title="DeviceCloudProvider.cs"
 using E2E.Mobile;
@@ -613,8 +613,9 @@ using E2E.Mobile.Lease;
 
 /// <summary>What <see cref="DeviceCloudProvider.CloudDevices"/> leases: a device of a cloud agent-device itself speaks to.</summary>
 /// <param name="Provider">agent-device's name for the cloud.</param>
+/// <param name="Plugin">The npm package of its agent-device plugin, such as <c>@agent-device/&lt;plugin&gt;</c> (upstream's <c>plugin</c>, the entry of the package).</param>
 /// <param name="StateDir">The directory the run's leases keep their state in: each run's leases share <c>&lt;StateDir&gt;/&lt;runId&gt;</c>.</param>
-public sealed record CloudDevicesOptions(string Provider, string StateDir);
+public sealed record CloudDevicesOptions(string Provider, string Plugin, string StateDir);
 
 /// <summary>
 /// Upstream's <c>docs/examples/mobile/device-cloud-provider.ts</c>, which exports <c>cloudDevices</c>. C# has no free function, so
@@ -625,30 +626,36 @@ public static class DeviceCloudProvider
     /// <summary>
     /// Leases devices from a device cloud agent-device itself speaks to. Each worker slot gets its own agent-device daemon, whose
     /// runtime for the cloud starts the session when the lease is allocated and ends it on release. The cloud picks the device.
-    /// <c>Provider</c> is agent-device's name for the cloud. <paramref name="leasesFactory"/> (.NET-only) makes the leases, so a test
-    /// can stand in for the service.
+    /// <c>Provider</c> is agent-device's name for the cloud, and <c>Plugin</c> its agent-device plugin. <paramref name="leasesFactory"/> and
+    /// <paramref name="plugin"/> (.NET-only) make the leases and the plugin, so a test can stand in for the service.
     /// </summary>
-    public static IDeviceProvider CloudDevices(CloudDevicesOptions options, Func<AgentDeviceLeaseOptions, IAgentDeviceLeases>? leasesFactory = null)
+    public static IDeviceProvider CloudDevices(CloudDevicesOptions options, Func<AgentDeviceLeaseOptions, IAgentDeviceLeases>? leasesFactory = null, IAgentDevicePlugin? plugin = null)
     {
         var leases = (leasesFactory ?? (leaseOptions => new AgentDeviceLeases(leaseOptions)))(
             new AgentDeviceLeaseOptions { Provider = options.Provider, Label = options.Provider, StateDir = options.StateDir });
-        return new CloudDeviceProvider(options, leases);
+        return new CloudDeviceProvider(options, leases, plugin ?? new AgentDevicePlugin(options.Plugin));
     }
 
-    private sealed class CloudDeviceProvider(CloudDevicesOptions options, IAgentDeviceLeases leases) : IDeviceProvider
+    private sealed class CloudDeviceProvider(CloudDevicesOptions options, IAgentDeviceLeases leases, IAgentDevicePlugin plugin) : IDeviceProvider
     {
         public string Name => options.Provider;
 
-        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
-            leases.AcquireAsync(
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
+        {
+            plugin.AssertVersion(request.AgentDeviceVersion);
+            return leases.AcquireAsync(
                 request,
                 new AgentDeviceLeaseRequest
                 {
                     // The daemon's runtime reads the cloud's credentials from the run's environment.
                     Env = new Dictionary<string, string>(),
                     Summary = request.Platform.WireName(),
+
+                    // The daemon loads the plugin from a home of its own.
+                    PrepareHome = plugin.PrepareHomeAsync,
                 },
                 cancellationToken);
+        }
 
         public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
             leases.ReleaseAsync(lease, context, cancellationToken);

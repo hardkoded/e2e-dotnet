@@ -312,7 +312,8 @@ Members of `E2ETest` in every framework:
 - `App`: `OpenAsync()` (opens the app at its target URL, or keeps a running app's page and brings its first tab or window forward; overlapping opens, closes, and first-screen navigations run in order; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
-  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync`
+  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
+  `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
   cookies and storage and reopens the target URL inside its own step, so the
@@ -453,7 +454,13 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
 enabled, visible match. `UncheckAsync` on a checked native radio fails with
-`ACTION_FAILED`. `ClickAsync` and `DblClickAsync` mark the action with
+`ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
+`FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
+(`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
+an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
+`UncheckAsync` read the state again before the click and click nothing when the
+app already set it. `PressSequentiallyAsync` types into the editable `<body>` of
+an iframe editor once its frame has focus. `ClickAsync` and `DblClickAsync` mark the action with
 `TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
 them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen
 emulation on a web or Electron target, `TapAsync()`, `DoubleTapAsync()`,
@@ -560,6 +567,10 @@ public async Task A_reviewer_sees_the_comment()
 - `Name` labels the context's steps and video in the report: 1 to 64 letters,
   numbers, `_`, `-`, or `.`, unique in the test whatever the case, never
   `default` or `video`.
+- `Target` names another configured target the context opens on (its engine,
+  app, and permissions, on an engine worker of its own); left out, the test's
+  own target. That target may not declare `app.command`, and `Session` cannot
+  be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
 - Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
@@ -607,8 +618,12 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   all on that screen's own tab whichever tab is active;
   `context.Members<PageMembers>()` has the first three, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
-  keys to whatever has focus on that screen, on every engine. `DismissAsync()`
-  hides the on-screen keyboard where the engine has one (`CanDismiss`).
+  keys to whatever has focus on that screen, on every engine. On a web target
+  the keyboard is a `WebKeyboard`:
+  `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = ... })`
+  types a character at a time on the test's budget (`screen.keyboard.type`).
+  `DismissAsync()` hides the on-screen keyboard where the engine has one
+  (`CanDismiss`).
 - The agent acts on the active screen, which a popup does not become. Call
   `ActivateAsync()` on the popup before an `Agent.ActAsync` that works in it.
 - A device target has one screen: a plain `Context`, and none of the screen

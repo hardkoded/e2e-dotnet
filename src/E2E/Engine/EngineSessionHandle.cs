@@ -405,6 +405,9 @@ public sealed record EnginePrepareOptions
     /// <summary>Aborts on interrupt only: provisioning has no budget.</summary>
     public CancellationToken Signal { get; init; }
 
+    /// <summary>Resource ids reserved for this engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>.</summary>
+    public IReadOnlyList<string> ReservedResources { get; init; } = [];
+
     /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter.</summary>
     public required Action<string> OnNotice { get; init; }
 }
@@ -422,6 +425,9 @@ public sealed record EnginePrepareResult<TWorkerData>
 
     /// <summary>Called after the last worker is gone, on every exit path.</summary>
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+
+    /// <summary>Resource ids this prepare reserved for the engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionResult</c>.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
 }
 
 /// <summary>Handed to <see cref="Engine{TWorkerData}.Start"/>, once per worker or host (upstream's <c>EngineStartOptions</c>).</summary>

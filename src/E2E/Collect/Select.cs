@@ -563,7 +563,7 @@ internal static class Selector
     }
 
     /// <summary>Why a <c>platforms</c> or <c>targets</c> list keeps a test off a target, inside the report's limit on a skip reason (upstream's <c>offTargetReason</c>).</summary>
-    private static string OffTargetReason(string option, IReadOnlyList<string> names) =>
+    internal static string OffTargetReason(string option, IReadOnlyList<string> names) =>
         TextRules.TruncateUtf8($"test declares {option} [{string.Join(", ", names)}]", TextRules.MaxSkipReasonBytes);
 
     private static TestTargetPair ClassifyPair(
