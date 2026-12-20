@@ -23,7 +23,7 @@ public sealed class DoctorTests : IDisposable
         Check("metro", "fail", "React Native dev server is not reachable."),
     ];
 
-    private const string SimulatorUdid = "0F5D8E2A-6B7C-4D3E-9A1B-2C3D4E5F6A7B";
+    internal const string SimulatorUdid = "0F5D8E2A-6B7C-4D3E-9A1B-2C3D4E5F6A7B";
 
     private const string DeviceUdid = "00008110-001A2B3C4D5E6F70";
 
@@ -68,10 +68,10 @@ public sealed class DoctorTests : IDisposable
         return appDir;
     }
 
-    private static string WriteAppBundle(string root, string name, string plist) =>
+    internal static string WriteAppBundle(string root, string name, string plist) =>
         WriteAppBundle(root, name, Encoding.UTF8.GetBytes(plist));
 
-    private static string XmlPlist(string bundleId, params string[] platforms) =>
+    internal static string XmlPlist(string bundleId, params string[] platforms) =>
         $"""
             <?xml version="1.0" encoding="UTF-8"?>
             <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -190,7 +190,7 @@ public sealed class DoctorTests : IDisposable
     }
 
     /// <summary>A harness whose doctor answers per selected device: found when its name is in <paramref name="known"/>.</summary>
-    private static Harness DoctorHarness(
+    internal static Harness DoctorHarness(
         Func<MobileOptions, MobileOptions>? configure = null,
         Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         params string[] known
@@ -246,7 +246,7 @@ public sealed class DoctorTests : IDisposable
             ),
         ];
 
-    private static EngineDoctorInfo Info(Harness harness, string? projectRoot = null) =>
+    internal static EngineDoctorInfo Info(Harness harness, string? projectRoot = null) =>
         new()
         {
             TargetName = "ios-simulator",

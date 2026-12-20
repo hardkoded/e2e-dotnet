@@ -46,6 +46,12 @@ internal sealed partial class MobileSurface
         /// <c>no active recording</c> confirms it refused.
         /// </summary>
         public volatile bool StartFailed;
+
+        /// <summary>Set once the device confirms the recording started, so attached sessions never stop someone else's recording.</summary>
+        public volatile bool Confirmed;
+
+        /// <summary>The start request once dispatched on an attached session, settled either way (upstream's <c>starting</c>).</summary>
+        public Task? Starting { get; set; }
     }
 
     /// <summary>The engine's own directory, below the attempt's, a recording is written into until the attempt ends.</summary>
@@ -286,19 +292,47 @@ internal sealed partial class MobileSurface
         Track(recording);
 
         // The whole screen: an app scope refuses to start while no app is open, before app.open() and after closeApp().
+        // On an attached session, device selectors are omitted so a closed owner session fails instead of creating a recordOnlySession.
+        var attached = IsAttached;
+        var dispatched = false;
+        (string, JsonNode?)[] properties =
+        [
+            ("action", JsonValue.Create("start")),
+            ("path", JsonValue.Create(absolute)),
+            ("quality", JsonValue.Create("medium")),
+            ("recordingScope", JsonValue.Create("device")),
+            ("hideTouches", Options.VideoTouches ? null : JsonValue.Create(true)),
+        ];
+        var request = attached ? DeviceArgs.Of(properties) : Selection.ToArgs(properties);
+
         JsonNode? started;
         try
         {
             started = await CommandAsync(
                     "start video recording",
-                    DeviceMethods.RecordingRecord,
-                    Selection.ToArgs(
-                        ("action", JsonValue.Create("start")),
-                        ("path", JsonValue.Create(absolute)),
-                        ("quality", JsonValue.Create("medium")),
-                        ("recordingScope", JsonValue.Create("device")),
-                        ("hideTouches", Options.VideoTouches ? null : JsonValue.Create(true))
-                    ),
+                    (client, token) =>
+                    {
+                        dispatched = true;
+                        if (!attached)
+                        {
+                            return client.CallAsync(DeviceMethods.RecordingRecord, request, token);
+                        }
+
+                        // On an attached session the request outlives a caller that leaves: the device may confirm it later, and then the
+                        // recording is ours to stop. A refused start (the owner is already recording) clears the mark, so cleanup never stops
+                        // someone else's recording.
+                        var pending = ConfirmAttachedStartAsync(
+                            client.CallAsync(DeviceMethods.RecordingRecord, request, CancellationToken.None),
+                            recording
+                        );
+                        recording.Starting = pending.ContinueWith(
+                            static _ => { },
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default
+                        );
+                        return pending;
+                    },
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -306,7 +340,7 @@ internal sealed partial class MobileSurface
         catch (Exception cause)
         {
             var sent = DeviceErrors.DaemonRequestSent(cause);
-            if (sent == false)
+            if (!dispatched || sent == false)
             {
                 // Nothing reached the device, so there is no recording to stop.
                 ClearRecording(_worker, recording);
@@ -329,12 +363,38 @@ internal sealed partial class MobileSurface
         }
 
         // The device confirmed: it is recording from about now.
+        Confirm(recording, started);
+    }
+
+    /// <summary>Marks a recording the device confirmed: it is recording from about now, and a stop ends the session a start made of its own, if it did.</summary>
+    private static void Confirm(ScreenRecording recording, JsonNode? started)
+    {
+        recording.Confirmed = true;
         recording.StartedAt = Now();
         recording.RecordOnlySession =
             started is JsonObject { } data
             && data["recordOnlySession"] is JsonValue only
             && only.TryGetValue<bool>(out var recordOnly)
             && recordOnly;
+    }
+
+    /// <summary>
+    /// The start request of an attached session, confirmed whenever the device answers, even after the caller timed out. A refused start
+    /// clears the mark, so cleanup can never stop someone else's recording.
+    /// </summary>
+    private async Task<JsonNode?> ConfirmAttachedStartAsync(Task<JsonNode?> request, ScreenRecording recording)
+    {
+        try
+        {
+            var result = await request.ConfigureAwait(false);
+            Confirm(recording, result);
+            return result;
+        }
+        catch (Exception)
+        {
+            ClearRecording(_worker, recording);
+            throw;
+        }
     }
 
     /// <summary>A directory of its own for one recording, below the engine's.</summary>
@@ -381,6 +441,12 @@ internal sealed partial class MobileSurface
             return [];
         }
 
+        // On an attached session, a start the device never confirmed may be the owner's own recording.
+        if (IsAttached && !video.Confirmed)
+        {
+            return [];
+        }
+
         var result = await StopScreenRecordingAsync(video, cancellationToken).ConfigureAwait(false);
 
         // The device may finalize the file under a path of its own choosing. The artifact must live where the attempt directory expects it.
@@ -403,7 +469,20 @@ internal sealed partial class MobileSurface
     private Task<JsonNode?> StopScreenRecordingAsync(ScreenRecording video, CancellationToken cancellationToken) =>
         DeviceErrors.RunCommandAsync(
             "stop video recording",
-            _ => video.Stopping ??= Track(StopSharedAsync(video)),
+            _ =>
+            {
+                if (video.Stopping is { } existing)
+                {
+                    return existing;
+                }
+
+                // Held back until this task is stored, so a stop that fails at once cannot leave a stale one behind it.
+                var stored = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var stopping = Track(StopSharedAsync(video, stored.Task));
+                video.Stopping = stopping;
+                stored.SetResult();
+                return stopping;
+            },
             cancellationToken,
             _where
         );
@@ -412,16 +491,18 @@ internal sealed partial class MobileSurface
     /// The one stop request of a screen recording. It runs on its own, not under a caller's token, so a caller that leaves does not
     /// cancel it. A stop that fails is dropped, so the next caller or the attempt's cleanup sends it again.
     /// </summary>
-    private async Task<JsonNode?> StopSharedAsync(ScreenRecording video)
+    private async Task<JsonNode?> StopSharedAsync(ScreenRecording video, Task stored)
     {
         // Held back until the caller stored this task, so a stop that fails at once cannot leave a stale one.
-        await Task.Yield();
+        await stored.ConfigureAwait(false);
         try
         {
             var result = await CommandAsync(
                     "stop video recording",
                     DeviceMethods.RecordingRecord,
-                    Selection.ToArgs(("action", JsonValue.Create("stop"))),
+                    IsAttached
+                        ? DeviceArgs.Of(("action", JsonValue.Create("stop")))
+                        : Selection.ToArgs(("action", JsonValue.Create("stop"))),
                     CancellationToken.None
                 )
                 .ConfigureAwait(false);
@@ -591,6 +672,42 @@ internal sealed partial class MobileSurface
         {
             worker.Recording = null;
         }
+    }
+
+    /// <summary>
+    /// Stops the screen recording an attached worker started and the device confirmed, on its own client with no device selector (the
+    /// session is the user's, and a selector could open a session of its own). A stop already in flight is waited for, not sent twice.
+    /// </summary>
+    internal static async Task StopAttachedRecordingAsync(
+        DeviceWorker worker,
+        ScreenRecording video,
+        CancellationToken cancellationToken
+    )
+    {
+        var client = worker.Client
+            ?? throw DeviceSupport.InvalidState("the worker has no device client to stop its recording on");
+        if (video.Stopping is { } pending)
+        {
+            try
+            {
+                await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+                ClearRecording(worker, video);
+                return;
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The shared stop failed: it is sent again below.
+            }
+        }
+
+        await client
+            .CallAsync(
+                DeviceMethods.RecordingRecord,
+                DeviceArgs.Of(("action", JsonValue.Create("stop"))),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        ClearRecording(worker, video);
     }
 
     /// <summary>Stops a provider's recording the worker never collected, best effort. Whatever stops it, the close goes on.</summary>

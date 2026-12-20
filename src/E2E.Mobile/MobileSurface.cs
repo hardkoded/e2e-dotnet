@@ -104,6 +104,9 @@ internal sealed partial class MobileSurface
 
     public string Route { get; private set; } = "";
 
+    /// <summary>Whether the session is one the user opened and this run attached to: nothing boots under it and nothing closes it. Upstream's <c>device.attached</c>.</summary>
+    internal bool IsAttached => _binding?.Attached == true;
+
     /// <summary>
     /// The budget of one input (a tap or other node action, a point action, typing, a key, <c>back</c>): <c>actionTimeout</c>. Upstream passes
     /// each call its remaining budget, <c>operation.timeoutMs</c>. The port's session calls carry no timeout, so every input gets this.
@@ -236,6 +239,7 @@ internal sealed partial class MobileSurface
         runtime.ClaimSlot(info.TargetName, info.WorkerSlot);
         MobileSurface started;
         DeviceWorker worker;
+        Action? claim = null;
         try
         {
             var binding = info.Another?.Binding
@@ -244,21 +248,44 @@ internal sealed partial class MobileSurface
                     info.WorkerSlot,
                     info.Env
                 );
+            // An attached session is the user's: this worker holds it in this process until it is disposed and its commands settle. The
+            // run's own provision shares the owner, a second driver is refused. Upstream's `startWorker` with `claimAttached`.
+            if (
+                binding is { Attached: true, Session: { } attachedSession }
+                && !runtime.HasWorker(info.TargetName, info.WorkerSlot)
+            )
+            {
+                // A worker started without prepare's data is its own owner, as upstream's gets a run id of its own, so it never joins
+                // provision's hold of the same run.
+                claim = MobileAttach.ClaimAttached(
+                    runtime,
+                    attachedSession,
+                    info.Another is not null ? $"{Guid.NewGuid()}\0unprepared" : $"{info.RunId}\0{info.TargetName}",
+                    ClaimKind.Worker,
+                    attachedSession
+                );
+            }
+
             await SettleBeforeStartAsync(
                     runtime.InflightOf(info.TargetName, info.WorkerSlot, binding),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
             var session = info.Another?.Session
+                ?? (binding is { Attached: true, Session: { } driven } ? driven : null)
                 ?? runtime.Pool.Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), info.WorkerSlot);
             var label = DeviceBindings.DeviceLabel(binding);
             var where = $"session {session}{(label is null ? "" : $" on {label}")}";
             worker = runtime.WorkerOf(info.TargetName, info.WorkerSlot, binding);
+            worker.ReleaseClaim ??= claim;
+            claim = null;
             worker.Client ??= runtime.CreateClient(session, binding);
             started = new MobileSurface(runtime, info, binding, session, where, worker);
         }
         catch
         {
+            // A claim no worker holds yet.
+            claim?.Invoke();
             runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
             throw;
         }
@@ -316,10 +343,31 @@ internal sealed partial class MobileSurface
             case LeaseRecording lease:
                 await StopLeaseRecordingAsync(_worker, lease, cancellationToken).ConfigureAwait(false);
                 break;
-            case ScreenRecording:
-                await CommandAsync("reset video recording", DeviceMethods.SessionsClose, null, cancellationToken)
-                    .ConfigureAwait(false);
-                ClearRecording(_worker, _worker.Recording!);
+            case ScreenRecording video:
+                if (!IsAttached)
+                {
+                    await CommandAsync("reset video recording", DeviceMethods.SessionsClose, null, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else if (video.Confirmed)
+                {
+                    // Closing would end the user's session: stop the recording instead, and fail the launch when the device will not.
+                    try
+                    {
+                        await StopScreenRecordingAsync(video, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.EngineFailure,
+                            $"the last handle's video recording in agent-device session \"{_name}\" did not stop ({cause.Message}), and this run does not reset a session it attached to; stop the recording in that session, then run again",
+                            retryable: false,
+                            cause
+                        );
+                    }
+                }
+
+                ClearRecording(_worker, video);
                 ScreenReplaced();
                 break;
         }
@@ -465,6 +513,17 @@ internal sealed partial class MobileSurface
 
     private async Task BootAsync(CancellationToken cancellationToken)
     {
+        if (IsAttached)
+        {
+            // The user's session is open on its device already; a boot under it is not ours to make.
+            _worker.Bound = new BoundDevice(
+                _name,
+                _binding?.DeviceId ?? "",
+                _binding?.Device ?? _binding?.DeviceId ?? ""
+            );
+            return;
+        }
+
         var booted = await CommandAsync(
                 "boot",
                 DeviceMethods.DevicesBoot,
@@ -585,7 +644,7 @@ internal sealed partial class MobileSurface
         if (running && !requested.Restart && hasLaunchOptions)
         {
             var hint =
-                app == PinnedApp && Options.Provider is not { AttachesToRunningApp: true }
+                app == PinnedApp && Options.Provider is not { AttachesToRunningApp: true } && !IsAttached
                     ? " or call app.close() first"
                     : "";
             throw new TestException("INVALID_ARGUMENT", $"the app is already running; pass {{ restart: true }}{hint}");
@@ -823,7 +882,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     public ValueTask DisposeAsync() =>
         new(
-            _worker.Binding?.LeaseId is null
+            _worker.Binding?.LeaseId is null && !IsAttached
                 ? CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
                 : EndAttemptAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
         );
@@ -974,6 +1033,24 @@ internal sealed partial class MobileSurface
                     // absorbed: it surfaces as cancellation.
                 }
 
+                if (IsAttached)
+                {
+                    // Only a recording the device confirmed is ours to stop: an unconfirmed start may be the owner's.
+                    if (ReferenceEquals(_worker.Recording, video) && video.Confirmed)
+                    {
+                        try
+                        {
+                            await StopScreenRecordingAsync(video, cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            // Marked still: the next attempt's start finishes it, or fails.
+                        }
+                    }
+
+                    break;
+                }
+
                 await StopQuietlyAsync(
                         client,
                         Selection.ToArgs(("action", JsonValue.Create("stop"))),
@@ -1024,6 +1101,22 @@ internal sealed partial class MobileSurface
             }
         }
 
+        // An attached session is the user's: it outlives the worker whatever the permission says.
+        var attached = worker.Binding?.Attached == true;
+        var inflight = runtime.InflightOf(slot.Target, slot.Slot, worker.Binding);
+        Exception? stopFailure = null;
+        if (attached && worker.Client is { } attachedClient)
+        {
+            stopFailure = await StopAttachedRecordingBeforeDisposeAsync(
+                    worker,
+                    attachedClient,
+                    inflight,
+                    timeout,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
         var client = worker.Client;
         var dangling = worker.Recording;
         var keep =
@@ -1045,13 +1138,14 @@ internal sealed partial class MobileSurface
         {
             lock (closeGate)
             {
-                return closing ??= client is null ? Task.CompletedTask : CloseSessionQuietlyAsync(client);
+                // An attached session is the user's: nothing here ends it, whatever revokes the reuse.
+                return closing ??= client is null || attached ? Task.CompletedTask : CloseSessionQuietlyAsync(client);
             }
         }
         var registration = reuse?.Register(() => Close());
         try
         {
-            if (!keep)
+            if (!keep && !attached)
             {
                 // Sent now and awaited through `closing` below, so the close is never held up by the stop.
                 _ = Close();
@@ -1076,11 +1170,122 @@ internal sealed partial class MobileSurface
         finally
         {
             registration?.Dispose();
+            if (worker.ReleaseClaim is { } releaseClaim)
+            {
+                // The claim outlives the dispose until every device command this worker sent has settled, so a replacement worker or
+                // another run cannot collide with pending work.
+                worker.ReleaseClaim = null;
+                inflight.WhenSettled(releaseClaim);
+            }
         }
 
         if (restoreFailure is not null)
         {
             ExceptionDispatchInfo.Capture(restoreFailure).Throw();
+        }
+
+        if (stopFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(stopFailure).Throw();
+        }
+    }
+
+    /// <summary>
+    /// What an attached worker does with its device before it goes: waits (within half the budget) for the commands in flight, then stops a
+    /// recording the device confirmed, with the outer cleanup token, so a slow drain does not skip the stop. A recording whose start is
+    /// still pending is stopped by the client captured here when the device confirms it late, and a stop that fails then is warned about
+    /// on stderr. Returns the failure of the stop, for the dispose to report once the worker is gone. Upstream's <c>dispose</c> on an
+    /// attached session.
+    /// </summary>
+    private static async Task<Exception?> StopAttachedRecordingBeforeDisposeAsync(
+        DeviceWorker worker,
+        IDeviceClient client,
+        InflightCommands inflight,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        using var half = new CancellationTokenSource(
+            timeout == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan
+            : timeout < TimeSpan.Zero ? TimeSpan.Zero
+            : timeout / 2
+        );
+        using var drain = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, half.Token);
+        try
+        {
+            await inflight.SettleAsync(drain.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A command that never settles is abandoned here; the claim waits for it.
+        }
+
+        if (worker.Recording is not ScreenRecording video)
+        {
+            return null;
+        }
+
+        var session = worker.Bound?.Session ?? worker.Binding?.Session ?? "";
+        if (video.Confirmed)
+        {
+            try
+            {
+                await StopAttachedRecordingAsync(worker, video, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                return new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"could not stop video recording on attached session \"{session}\" before worker dispose: {cause.Message}",
+                    retryable: false,
+                    cause
+                );
+            }
+
+            return null;
+        }
+
+        if (video.Starting is { } starting)
+        {
+            // A start that outlived the dispose budget may still succeed later: the captured client stops it then.
+            inflight.Track(LateStopAsync(starting, video, client, worker, session));
+        }
+
+        return null;
+    }
+
+    private static async Task LateStopAsync(
+        Task starting,
+        ScreenRecording video,
+        IDeviceClient client,
+        DeviceWorker worker,
+        string session
+    )
+    {
+        await starting.ConfigureAwait(false);
+        if (!video.Confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            await client
+                .CallAsync(
+                    DeviceMethods.RecordingRecord,
+                    DeviceArgs.Of(("action", JsonValue.Create("stop"))),
+                    CancellationToken.None
+                )
+                .ConfigureAwait(false);
+            ClearRecording(worker, video);
+        }
+        catch (Exception cause)
+        {
+            await Console
+                .Error.WriteLineAsync(
+                    $"warning: late video recording stop failed on attached session \"{session}\": {cause.Message}; stop it with `npx agent-device record stop --session {session}`"
+                )
+                .ConfigureAwait(false);
         }
     }
 
@@ -1506,6 +1711,43 @@ internal sealed class InflightCommands
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default
         );
+    }
+
+    /// <summary>
+    /// Runs <paramref name="done"/> right away when no device command is still pending, else once every dispatched one has settled. Upstream's
+    /// <c>whenSettled</c>.
+    /// </summary>
+    public void WhenSettled(Action done)
+    {
+        ArgumentNullException.ThrowIfNull(done);
+        Task[] pending;
+        lock (_pending)
+        {
+            pending = [.. _pending];
+        }
+
+        if (pending.Length == 0)
+        {
+            done();
+            return;
+        }
+
+        _ = Task.WhenAll(
+                pending.Select(task =>
+                    task.ContinueWith(
+                        static _ => { },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    )
+                )
+            )
+            .ContinueWith(
+                _ => WhenSettled(done),
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
     }
 
     /// <summary>

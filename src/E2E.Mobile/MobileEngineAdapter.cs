@@ -380,7 +380,7 @@ public sealed partial class MobileEngineAdapter
     /// starts. See <see cref="DevicePool.PrepareAsync"/>. The result's environment is what the workers read.
     /// </summary>
     public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
-        Pool.PrepareAsync(info, cancellationToken);
+        Runtime.PrepareAsync(info, cancellationToken);
 
     /// <summary>
     /// Closes the sessions the run kept open across its attempts, then the sessions prepare opened, and releases the leases, once per run and

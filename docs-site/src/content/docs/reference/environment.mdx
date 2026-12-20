@@ -188,6 +188,7 @@ See [Pull request comments](/integrations/github/).
 | Variable | Example | Reading | Effect |
 | --- | --- | --- | --- |
 | `E2E_DEVICE` | `E2E_DEVICE=emulator-5554` | value | The one local simulator, emulator, or phone a `MobileEngine` target runs on, by name or id, in place of its `Device` option. Read from the run's environment (`EnginePrepareInfo.Env`). A target whose devices a provider leases ignores it. The CI templates `e2e init` writes set it |
+| `AGENT_DEVICE_SESSION` | `AGENT_DEVICE_SESSION=qa` | value | agent-device's own variable. A `MobileEngine` target reads it too: every local target runs inside that already-open agent-device session, by name or address, on one worker, and leaves it open. It wins over the target's `MobileOptions.Session`. Blank is ignored, and so is a target whose devices a provider leases. See [Run in an open agent-device session](/get-started/mobile#run-in-an-open-agent-device-session) |
 | `E2E_MOBILE_PROVIDER` | `E2E_MOBILE_PROVIDER=limrun` | value | `local` (default), `limrun`, or `devflow`. A hosted provider leases one device for the whole run. .NET-only |
 | `E2E_MOBILE_PLATFORM` | `E2E_MOBILE_PLATFORM=android` | value | `ios` or `android`; replaces the target's `platform`. .NET-only |
 | `E2E_MOBILE_APP_PATH` | `E2E_MOBILE_APP_PATH=./App.app` | value | Replaces the target's `app.appPath`. .NET-only |
