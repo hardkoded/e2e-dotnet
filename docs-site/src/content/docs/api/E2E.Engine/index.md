@@ -201,7 +201,7 @@ Public types in the `E2E.Engine` namespace.
 | [WebMedia](/api/E2E.Engine/WebMedia/) | User preferences a page reads through @media rules and matchMedia, as Playwright's emulateMedia sets them. A feature left null keeps the browser's own value, or the one an earlier call set. |
 | [WebRequest](/api/E2E.Engine/WebRequest/) | A request the page made: what a route handler reads as Request and WaitForRequestAsync returns. |
 | [WebScreencastOptions](/api/E2E.Engine/WebScreencastOptions/) | How the engine's own screencast of the page records an attempt that records video: the frame size and the JPEG quality of the frames it encodes. Which attempts record is the config's video, not an engine option. Upstream's WebScreencastOptions. |
-| [WebScreenMembers](/api/E2E.Engine/WebScreenMembers/) | What each screen of a web target adds to PageMembers: the engine's own queries on it, Locator and FrameLocator(string). Read as screen.Members&lt;WebScreenMembers&gt;(). Upstream's WebScreenMembers (fixtures.ts), whose screenMembers (page-members.ts) builds them. |
+| [WebScreenMembers](/api/E2E.Engine/WebScreenMembers/) | What each screen of a web target adds to PageMembers: WaitForURLAsync, the engine's own queries on it, Locator and FrameLocator(string). Read as screen.Members&lt;WebScreenMembers&gt;(). Upstream's WebScreenMembers (fixtures.ts), whose screenMembers (page-members.ts) builds them. |
 | [WebViewport](/api/E2E.Engine/WebViewport/) | A page size in CSS pixels. |
 
 ## Structs

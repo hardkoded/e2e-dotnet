@@ -104,13 +104,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = TimeSpan.Zero });
-            await routes.Browser.WaitForURLAsync(routes.Site.Origin + "/", TimeSpan.Zero);
+            await routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", TimeSpan.Zero);
             var negative = TimeSpan.FromMilliseconds(-1);
             foreach (
                 var call in new Func<Task>[]
                 {
                     () => routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = negative }),
-                    () => routes.Browser.WaitForURLAsync(routes.Site.Origin + "/", negative),
+                    () => routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", negative),
                     () => routes.Browser.WaitForDownloadAsync(() => Task.CompletedTask, negative),
                 }
             )
@@ -286,7 +286,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Assert.Equal(
                 expected,
                 await Reached(
-                    () => routes.Browser.WaitForURLAsync(pattern, TimeSpan.FromMilliseconds(200)),
+                    () => routes.Screen.WaitForURLAsync(pattern, TimeSpan.FromMilliseconds(200)),
                     "ASSERTION_FAILED"
                 )
             );
@@ -939,6 +939,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         unlisted,
                         listed,
                         session.BrowserCore,
+                        session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
                         WebEngine.SurfaceOf(session.Engine)!.Page(),
                         attached,
@@ -1212,6 +1213,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         CountingSite Unlisted,
         CountingSite Listed,
         Browser Browser,
+        WebScreenMembers Screen,
         string ProjectRoot,
         IPage Page,
         List<string> Attached,

@@ -128,6 +128,11 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **WebMCP:** to list or call the tools a page registers through WebMCP, set
   `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
   (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
+- **Waiting for a URL:** `screen.Members<WebScreenMembers>().WaitForURLAsync(url, timeout)`
+  waits for that screen's tab URL, in the background, as upstream's `screen.waitForURL`;
+  `WebContext.WaitForURLAsync` waits on the active tab. A string is a URL glob (a
+  URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
+  default timeout is the test timeout.
 - **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`).
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the

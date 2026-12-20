@@ -740,6 +740,51 @@ public sealed class WebScreensTests : IAsyncLifetime
         });
     }
 
+    // .NET-only: upstream's only waitForURL tests run on the shown screen; this pins the member to its own tab in the background.
+    [Fact]
+    public async Task Waits_for_the_URL_of_a_named_tab_in_the_background_and_reports_a_miss()
+    {
+        await WithHandleAsync(async opened =>
+        {
+            var popup = await opened.OpenPopupAsync();
+            var screen = opened.MembersOf(popup.Id);
+            await screen.WaitForURLAsync(_url + "/popup");
+            await screen.WaitForURLAsync("/popup", TimeSpan.Zero);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var defaultMiss = await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync(_url + "/never"));
+            Assert.Equal("ASSERTION_FAILED", defaultMiss.Code);
+            Assert.True(started.Elapsed >= TimeSpan.FromMilliseconds(900), "failed after " + started.Elapsed);
+            var missed = await Assert.ThrowsAsync<TestException>(() =>
+                screen.WaitForURLAsync(_url + "/never", TimeSpan.FromMilliseconds(200))
+            );
+            Assert.Equal("ASSERTION_FAILED", missed.Code);
+            Assert.Equal(
+                "screen.waitForURL failed\nexpected: URL " + _url + "/never\nobserved: URL " + _url + "/popup",
+                missed.Message
+            );
+            Assert.Equal(
+                "INVALID_ARGUMENT",
+                (
+                    await Assert.ThrowsAsync<TestException>(() =>
+                        screen.WaitForURLAsync(_url + "/popup", TimeSpan.FromMilliseconds(-1))
+                    )
+                ).Code
+            );
+
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab).
+            await opened.Handle.CloseAppAsync(At(), None);
+            Assert.Equal(
+                "APP_NOT_OPEN",
+                (await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync("/popup"))).Code
+            );
+            await opened.OpenAsync(_url + "/");
+            Assert.Equal(
+                "ACTION_FAILED",
+                (await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync("/popup"))).Code
+            );
+        });
+    }
+
     [Fact]
     public async Task A_viewport_a_test_asked_for_reaches_a_background_tab_when_a_call_names_it()
     {

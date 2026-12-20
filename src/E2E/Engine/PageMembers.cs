@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Internal;
 using Microsoft.Playwright;
 
@@ -153,7 +154,8 @@ public class PageMembers
         string member,
         string label,
         CancellationToken cancellationToken,
-        Func<OperationContext, CancellationToken, Task<T>> body
+        Func<OperationContext, CancellationToken, Task<T>> body,
+        bool verifies = false
     ) =>
         _context.RunOperationAsync(
             StepKind.Resource,
@@ -174,29 +176,158 @@ public class PageMembers
                 };
                 return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
             },
-            null,
+            verifies ? true : null,
             EngineStepBudget.None
         );
 }
 
 /// <summary>
-/// What each <c>screen</c> of a web target adds to <see cref="PageMembers"/>: the engine's own queries on it, <see cref="Locator"/> and
-/// <see cref="FrameLocator"/>. Read as <c>screen.Members&lt;WebScreenMembers&gt;()</c>. Upstream's <c>WebScreenMembers</c> (<c>fixtures.ts</c>), whose
-/// <c>screenMembers</c> (<c>page-members.ts</c>) builds them.
+/// What each <c>screen</c> of a web target adds to <see cref="PageMembers"/>: <see cref="WaitForURLAsync(string, TimeSpan?, CancellationToken)"/>,
+/// the engine's own queries on it, <see cref="Locator"/> and <see cref="FrameLocator"/>. Read as <c>screen.Members&lt;WebScreenMembers&gt;()</c>.
+/// Upstream's <c>WebScreenMembers</c> (<c>fixtures.ts</c>), whose <c>screenMembers</c> (<c>page-members.ts</c>) builds them.
 /// </summary>
 public sealed class WebScreenMembers : PageMembers
 {
+    private readonly IPageMembers _pageEngine;
     private readonly EngineFixtureContext _fixture;
 
     internal WebScreenMembers(IPageMembers engine, EngineFixtureContext context)
         : base(engine, context, "screen")
     {
+        _pageEngine = engine;
         _fixture = context;
         WebMcp = new WebMcp(engine, this);
     }
 
     /// <summary>The tools this tab's page registers through WebMCP, listed and called from test code, even when the tab is in the background. Needs a browser with WebMCP: <see cref="WebEngineOptions.WebMcp"/>. Upstream's <c>webMcp</c>.</summary>
     public WebMcp WebMcp { get; }
+
+    /// <summary>
+    /// Waits until this screen's tab URL matches <paramref name="url"/>, read as a URL glob: <c>*</c> matches within one path segment,
+    /// <c>**</c> crosses <c>/</c>, <c>{a,b}</c> matches either, <c>\</c> escapes the next character, and <c>?</c> is a literal. A relative
+    /// glob resolves against the base URL, a string with no wildcard matches the one URL it resolves to, and the empty string matches any
+    /// URL. The default timeout is the test timeout, or the action timeout in a session with no deadline; zero waits for the test timeout.
+    /// Upstream's <c>screen.waitForURL</c>.
+    /// </summary>
+    /// <param name="url">The path or URL glob to wait for.</param>
+    /// <param name="timeout">The wait's own timeout, or null for the test timeout.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    /// <exception cref="TestException"><c>APP_NOT_OPEN</c>: no app page is open. <c>APP_URL_REQUIRED</c>: a relative pattern with no app URL. <c>INVALID_ARGUMENT</c>: a negative timeout or a malformed URL glob. <c>ASSERTION_FAILED</c>: the URL never matched.</exception>
+    public Task WaitForURLAsync(string url, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return WaitForUrlAsync(url, timeout, cancellationToken);
+    }
+
+    /// <summary>Waits until this screen's tab URL matches <paramref name="pattern"/>, tested against the complete URL. See <see cref="WaitForURLAsync(string, TimeSpan?, CancellationToken)"/>. Upstream's <c>screen.waitForURL</c>.</summary>
+    /// <param name="pattern">The pattern to wait for.</param>
+    /// <param name="timeout">The wait's own timeout, or null for the test timeout.</param>
+    /// <param name="cancellationToken">Cancels the wait.</param>
+    public Task WaitForURLAsync(Regex pattern, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return WaitForUrlAsync(pattern, timeout, cancellationToken);
+    }
+
+    private Task WaitForUrlAsync(object expected, TimeSpan? timeout, CancellationToken cancellationToken) =>
+        RunAsync(
+            "waitForURL",
+            Routes.PatternLabel(expected),
+            cancellationToken,
+            (operation, signal) => WaitForUrlCoreAsync(expected, timeout, operation, signal),
+            verifies: true
+        );
+
+    private async Task<bool> WaitForUrlCoreAsync(
+        object expected,
+        TimeSpan? timeout,
+        OperationContext operation,
+        CancellationToken signal
+    )
+    {
+        var root = _fixture.Root;
+        var baseUrl = _pageEngine.BaseUrl;
+        var compiled = UrlGlob.UrlPattern(expected, () =>
+            string.IsNullOrWhiteSpace(baseUrl)
+                ? throw new TestException("APP_URL_REQUIRED", "this target has no app.url")
+                : baseUrl
+        );
+        var clock = root.Clock;
+        var fallback = root.BudgetDeadline is null ? root.ActionTimeout : Time.Unbounded;
+        var deadline = Time.StepDeadline(timeout, "screen.waitForURL", fallback, root.BudgetDeadline, clock);
+        string? observed = null;
+        try
+        {
+            await Time.PollConditionAsync(
+                    new PollConditionOptions
+                    {
+                        Deadline = deadline,
+                        Clock = clock,
+                        Token = signal,
+                        Negated = false,
+                        Evaluate = async () =>
+                        {
+                            var left = deadline.Remaining(clock.GetUtcNow());
+                            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(signal);
+                            bounded.CancelAfter(
+                                left > Time.Unbounded ? Time.Unbounded
+                                : left > Time.PollInterval ? left
+                                : Time.PollInterval
+                            );
+                            try
+                            {
+                                var read = operation with
+                                {
+                                    Timeout = Time.Between(
+                                        deadline.Remaining(clock.GetUtcNow()),
+                                        TimeSpan.FromMilliseconds(1),
+                                        Time.Unbounded
+                                    ),
+                                };
+                                var current = await _pageEngine.GetUrlAsync(read, bounded.Token).ConfigureAwait(false);
+                                observed = "URL " + current;
+                                return compiled.Matches(current);
+                            }
+                            catch (Exception ex)
+                                when (bounded.IsCancellationRequested
+                                    && !signal.IsCancellationRequested
+                                    && ex
+                                        is OperationCanceledException
+                                            or EngineException
+                                            {
+                                                Code: EngineErrorCodes.Cancelled or EngineErrorCodes.OperationTimeout
+                                            }
+                                )
+                            {
+                                throw new EngineException(
+                                    EngineErrorCodes.OperationTimeout,
+                                    "screen.waitForURL read timed out",
+                                    retryable: false,
+                                    ex
+                                );
+                            }
+                        },
+                        OnTimeout = cause =>
+                            ErrorRedaction.Failure(
+                                "ASSERTION_FAILED",
+                                "screen.waitForURL failed\nexpected: URL "
+                                    + compiled.Label
+                                    + "\nobserved: "
+                                    + (observed ?? "nothing"),
+                                cause,
+                                root.Redact
+                            ),
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (signal.IsCancellationRequested)
+        {
+            throw new TestException(EngineErrorCodes.Cancelled, "operation cancelled", ex);
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// A locator for a CSS or XPath selector in this screen's tab, for a control no role, label, text, or test id names. With

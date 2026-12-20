@@ -223,6 +223,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             {
                 () => screen.TitleAsync(),
                 () => screen.Members<WebScreenMembers>().UrlAsync(),
+                () => screen.Members<WebScreenMembers>().WaitForURLAsync("/"),
             };
             foreach (var read in closedReads)
             {
@@ -285,18 +286,18 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Opens_a_fresh_tab_on_screen_navigate_after_app_close()
+    public async Task Opens_a_fresh_tab_on_screen_navigate_after_app_close()
     {
         var context = await LaunchWebAsync();
         try
         {
             var web = Assert.IsType<WebContext>(context);
+            var screen = web.Screen.Members<WebScreenMembers>();
             await web.Screen.NavigateAsync("/a");
             await web.App.CloseAsync();
             await web.Screen.NavigateAsync("/b");
-            Assert.Equal($"{_url}/b", await web.Screen.Members<WebScreenMembers>().UrlAsync());
-            // Partial: the port has no screen.waitForURL, so the context's waitForURL stands in (see the pull request).
-            await web.WaitForURLAsync("/b");
+            Assert.Equal($"{_url}/b", await screen.UrlAsync());
+            await screen.WaitForURLAsync("/b");
         }
         finally
         {
