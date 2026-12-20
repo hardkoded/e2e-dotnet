@@ -134,6 +134,7 @@ internal sealed class SessionCatalog
             {
                 Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
                 Tab = () => context.Session.Agent.Feed.Latest?.Tabs?.Active,
+                IsPrimary = token => IsPrimaryAsync(context.Session, token),
                 Resolve = () => LineResolver(context.Session),
                 Redact = context.Session.Redactor.Redact,
                 // The point tools read their points off the screenshot the presenter last sent, scaled as the step scales them.
@@ -1222,6 +1223,20 @@ internal sealed class SessionCatalog
                 );
             },
         };
+    }
+
+    /// <summary>Whether the action targets the pinned screen; null when the engine does not address screens. Upstream's <c>isPrimary</c>.</summary>
+    private static async Task<bool?> IsPrimaryAsync(E2ESession session, CancellationToken token)
+    {
+        var windows = session.TargetSession.Windows;
+        if (!windows.Addressable)
+        {
+            return null;
+        }
+
+        var screens = await windows.ListAsync(OperationContext.Agent with { Signal = token }).ConfigureAwait(false);
+        // A windowless desktop app or a navigation with no open screens targets the pinned screen; failed actions on closed web tabs already emit no line.
+        return screens.Count == 0 || screens.Any(screen => screen.First && screen.Active);
     }
 
     /// <summary>

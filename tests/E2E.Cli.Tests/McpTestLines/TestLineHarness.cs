@@ -61,6 +61,7 @@ internal sealed class TestLineHarness
         bool hasAgent = false,
         IReadOnlyCollection<ExecutorVerb>? verbs = null,
         Func<int?>? tab = null,
+        Func<Task<bool?>>? isPrimary = null,
         Func<LocatorExpression, IReadOnlyList<SemanticNode>>? resolve = null
     )
     {
@@ -75,6 +76,7 @@ internal sealed class TestLineHarness
             {
                 Newest = () => observed ? [listed] : null,
                 Tab = tab,
+                IsPrimary = isPrimary is null ? null : _ => isPrimary(),
                 Redact = text => text.Replace("sk-live-0000", "<secret:apiKey>", StringComparison.Ordinal),
                 AppBase = new Uri("http://127.0.0.1:4100/"),
                 Fills = new TestLineFills(

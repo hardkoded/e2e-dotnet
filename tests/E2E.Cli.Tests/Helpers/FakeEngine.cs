@@ -51,6 +51,9 @@ internal sealed class FakeEngine
         }
     }
 
+    /// <summary>Declares screens and lists none, as a windowless desktop app does.</summary>
+    public bool Windowless { get; init; }
+
     /// <summary>The locator action kinds the engine declares. Null declares every kind, as an engine that says nothing does.</summary>
     public IReadOnlyCollection<string>? Kinds { get; init; }
 
@@ -190,6 +193,14 @@ internal sealed class FakeEngine
                         ),
                     Press = (key, context) => Task.CompletedTask,
                 },
+                Screens = Windowless
+                    ? new EngineScreensSpec
+                    {
+                        List = context => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+                        Activate = (id, context) => Task.CompletedTask,
+                        Close = (id, context) => Task.CompletedTask,
+                    }
+                    : null,
                 Session = new EngineSessionSpec
                 {
                     // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
