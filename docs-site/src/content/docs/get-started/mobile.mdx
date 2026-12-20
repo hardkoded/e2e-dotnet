@@ -199,7 +199,19 @@ await App.Members<MobileApp>().InstallAsync(); // a fresh install, for a first-l
 - Removing the build `InstallAsync` pinned, on a target with no `BundleId`, unpins it: `App.OpenAsync()` then needs another install.
 - The device keeps the removal for the tests that run on it later. Reinstall the app before the test ends, in a `finally` block, or any later test on that device that opens it fails at `App.OpenAsync()`.
 
-`App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true })` removes the app and installs the build with no data (it needs an app: `InstallAppOptions.App`, the engine's build, or the pinned app; and it is refused on TestMu), and `Context.Storage.ClearAsync()` resets the app's data.
+To repeat onboarding with the same Android build, set `app.bundleId` to the installed package. `Context.Storage.ClearAsync()` resets the app's data and leaves the app installed and closed; the next `App.OpenAsync()` launches it fresh and applies the configured permissions again.
+
+```csharp
+await Context.Storage.ClearAsync();
+await App.OpenAsync();
+```
+
+Use `App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true })` for upgrades and fresh installs. It removes the app and installs the build with no data (it needs an app: `InstallAppOptions.App`, the engine's build, or the pinned app; and it is refused on TestMu).
+
+```csharp
+await App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true });
+await App.OpenAsync();
+```
 
 **Hardware buttons.** `MobileContext.PressButtonAsync` presses one as a recorded step. `command.hardwareButton` is the same press without a step: `"power"`, `"volume-up"`, or `"volume-down"` on Android; on iOS only the volume keys, on a physical device, not a simulator:
 
@@ -296,6 +308,8 @@ dotnet test
 ```
 
 To pick a device, set `E2E_MOBILE_DEVICE` to a UDID (`xcrun simctl list devices available`). With two booted or matching devices the run fails with `AMBIGUOUS_MATCH`.
+
+To run two test files at once on iOS, give the engine two simulators. `MobileOptions.Devices` is a device pool, one worker per entry, for an engine prepared with several worker slots; each worker gets its own device. Boot both before the run to save startup time. The port's test frameworks own parallelism, and a `MobileAppTest` engine prepares one worker slot, so for several devices run separate CI jobs, each with its own `E2E_MOBILE_DEVICE`.
 
 Name a connected phone in `MobileOptions.Device` by its name or by the id `agent-device devices --platform <platform>` lists: the phone's hardware UDID on iOS (not the Identifier column of `xcrun devicectl list devices`, a different id), the serial `adb devices` lists on Android. Use the id to tell two phones of the same model apart. By name, the first matching device wins. `prepare` and `e2e doctor` match each configured entry against that list once; an entry equal to a booted device's id (case aside) is selected as that id, and a failed listing fails `prepare`. A simulator UDID or an `emulator-5554` serial needs no listing. A shut-down Android emulator is listed under its AVD name, so it stays a name that agent-device boots.
 

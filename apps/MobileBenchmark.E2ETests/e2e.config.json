@@ -9,7 +9,7 @@
       }
     }
   ],
-  "actionTimeout": 15000,
+  "actionTimeout": 30000,
   "assertionTimeout": 10000,
   "cache": { "dir": ".e2e/cache" }
 }

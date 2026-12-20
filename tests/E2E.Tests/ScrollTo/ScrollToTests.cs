@@ -306,7 +306,7 @@ public sealed class ScrollToTests
     {
         var feed = new FeedScreen(actions: EngineActionKinds.Locator);
 
-        var screenFailure = await Assert.ThrowsAsync<EngineException>(() =>
+        var screenFailure = await Assert.ThrowsAsync<ConfigurationException>(() =>
             feed.Screen.ScrollToAsync(ScrollEdge.Bottom)
         );
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, screenFailure.Code);

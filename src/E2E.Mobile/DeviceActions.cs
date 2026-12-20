@@ -308,8 +308,7 @@ internal sealed class DeviceActions : IDeviceActions
         switch (action)
         {
             case LocatorAction.Tap:
-                await input
-                    .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
+                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
@@ -322,21 +321,29 @@ internal sealed class DeviceActions : IDeviceActions
                     );
                 }
 
-                await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(target))).ConfigureAwait(false);
+                await PressAsync(session, client, target, settle, [], input, cancellationToken).ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
-                await input
-                    .PressAsync(
+                await PressAsync(
+                        session,
                         client,
-                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(2)))
+                        target,
+                        settle,
+                        [("count", JsonValue.Create(2))],
+                        input,
+                        cancellationToken
                     )
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.MultiTap multi:
-                await input
-                    .PressAsync(
+                await PressAsync(
+                        session,
                         client,
-                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(multi.Count)))
+                        target,
+                        settle,
+                        [("count", JsonValue.Create(multi.Count))],
+                        input,
+                        cancellationToken
                     )
                     .ConfigureAwait(false);
                 break;
@@ -383,8 +390,7 @@ internal sealed class DeviceActions : IDeviceActions
 
                 if (isChecked != (action is LocatorAction.Check))
                 {
-                    await input
-                        .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
+                    await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
                         .ConfigureAwait(false);
                 }
 
@@ -406,7 +412,7 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.LongPress hold:
-                await LongPressNodeAsync(client, target, hold.Duration, settle, input, cancellationToken)
+                await LongPressNodeAsync(session, client, target, hold.Duration, settle, input, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Hover:
@@ -474,7 +480,7 @@ internal sealed class DeviceActions : IDeviceActions
                 );
             }
 
-            await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(entry))).ConfigureAwait(false);
+            await PressAsync(session, client, entry, settle, [], input, cancellationToken).ConfigureAwait(false);
         }
 
         await MobileSurface
@@ -598,33 +604,51 @@ internal sealed class DeviceActions : IDeviceActions
             node,
             "longPress",
             (client, target, settle, input, token) =>
-                LongPressNodeAsync(client, target, duration, settle, input, token),
+                LongPressNodeAsync(session, client, target, duration, settle, input, token),
             cancellationToken
         );
 
-    private static Task LongPressNodeAsync(
+    private static async Task LongPressNodeAsync(
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         TimeSpan? duration,
         JsonObject settle,
         InputBudget input,
         CancellationToken token
-    ) =>
-        MobileSurface.SendInputAsync(
-            input,
-            () =>
-                client.CallAsync(
-                    DeviceMethods.InteractionsLongPress,
-                    Args(
-                        settle,
-                        MobileSurface.ActionTarget(target),
-                        ("durationMs", JsonValue.Create((duration ?? DefaultLongPress).TotalMilliseconds))
-                    ),
-                    token
-                ),
-            token,
-            minimum: duration ?? DefaultLongPress
-        );
+    )
+    {
+        var held = duration ?? DefaultLongPress;
+        JsonObject Options(NodeBinding node) =>
+            Args(settle, MobileSurface.ActionTarget(node), ("durationMs", JsonValue.Create(held.TotalMilliseconds)));
+        try
+        {
+            await MobileSurface
+                .SendInputAsync(
+                    input,
+                    () => client.CallAsync(DeviceMethods.InteractionsLongPress, Options(target), token),
+                    token,
+                    minimum: held
+                )
+                .ConfigureAwait(false);
+        }
+        catch (AgentDeviceError cause) when (IsButtonLabelCovered(cause, session, target))
+        {
+            await MobileSurface
+                .SendInputAsync(
+                    input,
+                    () =>
+                        client.CallAsync(
+                            DeviceMethods.InteractionsLongPress,
+                            PointArgs(settle, target, [("durationMs", JsonValue.Create(held.TotalMilliseconds))]),
+                            token
+                        ),
+                    token,
+                    minimum: held
+                )
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>
     internal static Task HoverAsync(MobileSurface session, SemanticNode node, CancellationToken cancellationToken) =>
@@ -874,6 +898,120 @@ internal sealed class DeviceActions : IDeviceActions
 
         return args;
     }
+
+    /// <summary>
+    /// Taps a node, falling back to its centre point when the iOS runner refuses a UIKit button whose own title label
+    /// (<c>UIButtonLabel</c>) it counts as an interactive descendant of the button.
+    /// </summary>
+    private static async Task PressAsync(
+        MobileSurface session,
+        IDeviceClient client,
+        NodeBinding target,
+        JsonObject settle,
+        (string Key, JsonNode? Value)[] extras,
+        InputBudget input,
+        CancellationToken cancellationToken,
+        bool control = false
+    )
+    {
+        try
+        {
+            await input
+                .PressAsync(client, Args(settle, [MobileSurface.ActionTarget(target, control), .. extras]))
+                .ConfigureAwait(false);
+        }
+        catch (AgentDeviceError cause) when (IsButtonLabelCovered(cause, session, target))
+        {
+            await input.PressAsync(client, PointArgs(settle, target, extras)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Whether the failure is agent-device refusing a button on iOS because its own title label is reported as an
+    /// interactive descendant covering the button's touch point. Every competitor must be a descendant the runner
+    /// spells <c>UIButtonLabel</c>; any other interactive descendant is the app's to tap.
+    /// </summary>
+    private static bool IsButtonLabelCovered(AgentDeviceError cause, MobileSurface session, NodeBinding target)
+    {
+        if (
+            cause.Code != "COMMAND_FAILED"
+            || session.Options.Platform != MobilePlatform.Ios
+            || target.Node.Role != "button"
+            || target.Node.Rect is not { }
+        )
+        {
+            return false;
+        }
+
+        var details = cause.Details;
+        if (
+            details?.GetValueOrDefault("reason") is not string reason
+            || reason != "covered_by_interactive_descendants"
+            || details.GetValueOrDefault("competitorRefs") is not JsonArray competitors
+            || competitors.Count == 0
+            || session.LatestScreen is not { } screen
+        )
+        {
+            return false;
+        }
+
+        var entry = screen.Index.FirstOrDefault(item => item.Id == target.Id);
+        if (entry is null)
+        {
+            return false;
+        }
+
+        foreach (var competitor in competitors)
+        {
+            if (competitor is not JsonValue value || !value.TryGetValue<string>(out var reference))
+            {
+                return false;
+            }
+
+            var name = reference.StartsWith('@') ? reference[1..] : reference;
+            var node = screen.Index.FirstOrDefault(item => item.Ref == name);
+            if (
+                node is null
+                || !IsDescendant(node, entry)
+                || !string.Equals(node.Raw.Role, "UIButtonLabel", StringComparison.Ordinal)
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDescendant(ProjectedNode node, ProjectedNode ancestor)
+    {
+        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The options of a point action at the node's centre, with the action's own fields and settle wait.</summary>
+    private static JsonObject PointArgs(
+        JsonObject settle,
+        NodeBinding target,
+        (string Key, JsonNode? Value)[] extras
+    ) =>
+        target.Node.Rect is { } rect
+            ? Args(
+                settle,
+                [
+                    ("x", JsonValue.Create(rect.X + (rect.Width / 2))),
+                    ("y", JsonValue.Create(rect.Y + (rect.Height / 2))),
+                    .. extras.Select(extra => (extra.Key, extra.Value?.DeepClone())),
+                ]
+            )
+            : throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to press at");
 
     /// <summary>The options of one command: the settle wait, then the fields the action names.</summary>
     private static JsonObject Args(JsonObject settle, params (string Key, JsonNode? Value)[] fields)

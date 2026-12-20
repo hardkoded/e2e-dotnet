@@ -80,7 +80,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | Matcher | Description |
 | --- | --- |
 | `ToBe` | Compares as JavaScript's `Object.is` does: `NaN` equals `NaN`, `0` is not `-0`, an object must be the same instance |
-| `ToEqual` | Recursive structural equality, whatever the class: a record equals an object with its property names |
+| `ToEqual` | Recursive structural equality, whatever the class: a record equals an object with its property names; each dictionary (`Map`) entry or set (`Set`) item matches a distinct entry of the other collection, in any order |
 | `ToStrictEqual` | `ToEqual` that also compares classes (an anonymous type and a dictionary are the plain object) and tells a member that holds `Expect.Undefined` from a missing one |
 | `ToMatchObject` | Recursive subset match; an array matches element-wise with equal length; a `Regex` in the expected value matches only a `Regex` with the same pattern and options, so use `Expect.StringMatching(new Regex("^paid$"))` to test a string; a `Uri` in the expected value matches another `Uri` with the same address |
 | `ToBeTruthy`, `ToBeFalsy` | Truthy or falsy value |
