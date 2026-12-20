@@ -105,7 +105,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Moves_the_wall_time_without_firing_a_timer_on_setSystemTime_and_fires_it_once_on_fastForward()
+    public async Task Moves_the_wall_time_without_firing_a_timer_on_setSystemTime_and_fires_it_once_on_fastForward_which_truncates_a_fractional_span()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -118,7 +118,10 @@ public sealed class BrowserClockTests
                 await clock.SetSystemTimeAsync(T0 + (2 * Hour));
                 var moved = await ReadAsync(session);
                 Assert.Equal((T0 + (2 * Hour), "waiting"), (moved.Now, moved.Timer));
-                await clock.FastForwardAsync(5000);
+                await clock.FastForwardAsync(999.9);
+                var truncated = await ReadAsync(session);
+                Assert.Equal((T0 + (2 * Hour) + 999, "waiting"), (truncated.Now, truncated.Timer));
+                await clock.FastForwardAsync(4001);
                 var forwarded = await ReadAsync(session);
                 Assert.Equal((T0 + (2 * Hour) + 5000, "fired"), (forwarded.Now, forwarded.Timer));
             }
