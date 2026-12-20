@@ -239,9 +239,10 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
             {
                 await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
             }
-            catch (Exception)
+            catch (Exception cause)
             {
                 // A failed dispose is memoized: the test's own assertion is the failure to report.
+                Logs.Add($"dispose after the test: {cause.Message}");
             }
         }
     }
