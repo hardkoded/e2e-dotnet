@@ -88,6 +88,13 @@ internal sealed partial class MobileSurface
         InputBudget? budget = null
     )
     {
+        await StartAppAsync(app, options, cancellationToken).ConfigureAwait(false);
+        await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+    }
+
+    /// <summary>Applies the launch options and permissions, then launches <paramref name="app"/>, in the caller's lifecycle operation. Upstream's <c>startApp</c>.</summary>
+    private async Task StartAppAsync(string app, OpenAppOptions? options, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(app);
         DeviceLinks.AssertAppId(app);
         options ??= new OpenAppOptions();
@@ -136,7 +143,6 @@ internal sealed partial class MobileSurface
 
         await TimedAsync("launch", () => LaunchAsync(app, relaunch, launchArguments, cancellationToken))
             .ConfigureAwait(false);
-        await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
     }
 
     /// <summary>Pause between readiness snapshot retries after a launch whose snapshot hit a transient startup state.</summary>
@@ -259,6 +265,8 @@ internal sealed partial class MobileSurface
                     DeviceMethods.AppsOpen,
                     Selection.ToArgs(
                         ("app", JsonValue.Create(app)),
+                        // Launch reconciles without the caller token; EnsureReadableAsync bounds the initial snapshot right after.
+                        ("snapshot", JsonValue.Create(false)),
                         ("relaunch", relaunch ? JsonValue.Create(true) : null),
                         (
                             "launchArgs",
@@ -565,9 +573,21 @@ internal sealed partial class MobileSurface
             );
         }
 
+        // A pinned app this handle has not launched yet starts fresh first, with the target's permissions and launch
+        // arguments, so the link reaches a clean process rather than one an earlier test left behind.
+        if (target is not null && target == PinnedApp && !_appSession)
+        {
+            await StartAppAsync(target, new OpenAppOptions { Relaunch = true }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var args = target is null
-            ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)))
-            : Selection.ToArgs(("app", JsonValue.Create(target)), ("url", JsonValue.Create(url.AbsoluteUri)));
+            ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)), ("snapshot", JsonValue.Create(false)))
+            : Selection.ToArgs(
+                ("app", JsonValue.Create(target)),
+                ("snapshot", JsonValue.Create(false)),
+                ("url", JsonValue.Create(url.AbsoluteUri))
+            );
         JsonNode? result;
         try
         {
@@ -583,6 +603,31 @@ internal sealed partial class MobileSurface
         {
             throw DeviceErrors.AppNotInstalled(error, target, _where);
         }
+        catch (EngineException cause)
+        {
+            // A device can echo the full link in both its message and its nested cause.
+            var label = DeviceLinks.LinkLabel(url.AbsoluteUri);
+            var message = cause.Message.Replace(url.AbsoluteUri, label, StringComparison.Ordinal);
+            // A driver may echo only the path joined onto a scheme-only link base.
+            if (!string.IsNullOrEmpty(url.UserInfo))
+            {
+                message = message.Replace(url.AbsoluteUri[(url.Scheme.Length + 1)..], label, StringComparison.Ordinal);
+                message = message.Replace(url.UserInfo, "", StringComparison.Ordinal);
+            }
+
+            if (url.Query.Length > 1)
+            {
+                message = message.Replace(url.Query, "", StringComparison.Ordinal);
+            }
+
+            if (url.Fragment.Length > 1)
+            {
+                message = message.Replace(url.Fragment, "", StringComparison.Ordinal);
+            }
+
+            throw new EngineException(cause.Code, message, cause.Retryable);
+        }
+
         RememberApp(target, Text(result?["appBundleId"]), Text(result?["appName"]));
         Launched(Text(result?["appBundleId"]) ?? (target is null ? null : Text(result?["appName"]) ?? target));
     }

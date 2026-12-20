@@ -233,101 +233,64 @@ public sealed record AppLogEvent(AppLogEntry Entry) : AppEvent;
 public sealed record AppNavigationEvent(string Line) : AppEvent;
 
 /// <summary>
-/// Upstream's <c>AppLogRoute</c> (<c>engine/session.ts</c>): where the engine's app log goes. The engine reports from <c>startAttempt</c> on,
-/// before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own quota so chatter never
-/// crowds out an error.
+/// Upstream's <c>AppLogRoute</c> (<c>engine/session-routes.ts</c>): the route <see cref="ITargetSession.AppLog"/> exposes to engine authors. The engine reports
+/// from <c>startAttempt</c> on, before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own buffer so
+/// chatter never crowds out an error. The single implementation is the session's <c>E2E.AppLogRoute</c>, which this class delegates to, so the public route
+/// and the one a session routes through hold the same entries (upstream's <c>WAITING_LIMITS</c> of 500 per kind and 50 navigations, and <c>traceOnly</c>).
 /// </summary>
 public sealed class AppLogRoute
 {
-    /// <summary>Errors and warnings held while no sink is set.</summary>
-    public const int MaxErrorsAndWarnings = 200;
+    /// <summary>Errors and warnings held while no sink is set, one buffer per kind (upstream's <c>WAITING_LIMITS</c>).</summary>
+    public const int MaxErrorsAndWarnings = 500;
 
-    /// <summary>Info entries held while no sink is set.</summary>
-    public const int MaxInfo = 100;
+    /// <summary>Info entries held while no sink is set, apart from other kinds, so chatter never crowds out an error.</summary>
+    public const int MaxInfo = 500;
 
-    /// <summary>Navigations held while no sink is set.</summary>
+    /// <summary>Navigations held while no sink is set, apart from the log lines so neither crowds out the other.</summary>
     public const int MaxNavigations = 50;
 
-    private readonly List<(AppEvent Event, DateTimeOffset At)> _waiting = [];
-    private readonly Dictionary<string, int> _held = new(StringComparer.Ordinal)
-    {
-        ["errorsAndWarnings"] = 0,
-        ["info"] = 0,
-        ["navigation"] = 0,
-    };
-    private Action<AppEvent, DateTimeOffset>? _sink;
-    private readonly TimeProvider _clock;
+    private readonly global::E2E.AppLogRoute _route;
 
     internal AppLogRoute(TimeProvider clock)
     {
-        _clock = clock;
+        _route = new global::E2E.AppLogRoute(clock);
     }
 
     /// <summary>Takes one entry from the engine, checked: a malformed one is dropped.</summary>
     public void Push(AppLogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (string.IsNullOrWhiteSpace(entry.Text))
-        {
-            return;
-        }
-
-        Pass(new AppLogEvent(entry));
+        _route.Push(entry);
     }
 
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
     public void Navigated(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        if (line.Trim().Length == 0)
-        {
-            return;
-        }
-
-        Pass(new AppNavigationEvent(line));
+        _route.Navigated(line);
     }
 
-    /// <summary>Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again.</summary>
-    public void Route(Action<AppEvent, DateTimeOffset>? sink)
+    /// <summary>
+    /// Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again. With <paramref name="traceOnly"/>,
+    /// each log entry held from now on is the trace's alone, as what a serial group's session logs between members is.
+    /// </summary>
+    public void Route(Action<AppEvent, DateTimeOffset>? sink, bool traceOnly = false)
     {
-        _sink = sink;
-        if (sink is null)
-        {
-            return;
-        }
-
-        foreach (var (appEvent, at) in _waiting)
-        {
-            sink(appEvent, at);
-        }
-
-        _waiting.Clear();
-        _held["errorsAndWarnings"] = 0;
-        _held["info"] = 0;
-        _held["navigation"] = 0;
-    }
-
-    private void Pass(AppEvent appEvent)
-    {
-        if (_sink is not null)
-        {
-            _sink(appEvent, _clock.GetUtcNow());
-            return;
-        }
-
-        var (kind, limit) = appEvent switch
-        {
-            AppNavigationEvent => ("navigation", MaxNavigations),
-            AppLogEvent { Entry.Level: AppLogLevel.Info } => ("info", MaxInfo),
-            _ => ("errorsAndWarnings", MaxErrorsAndWarnings),
-        };
-        if (_held[kind] >= limit)
-        {
-            return;
-        }
-
-        _held[kind]++;
-        _waiting.Add((appEvent, _clock.GetUtcNow()));
+        _route.Route(
+            sink is null
+                ? null
+                : (appEvent, at) =>
+                    sink(
+                        appEvent switch
+                        {
+                            global::E2E.AppEvent.Log log => new AppLogEvent(log.Entry),
+                            global::E2E.AppEvent.Navigation navigation => new AppNavigationEvent(navigation.Line),
+                            _ => throw new InvalidOperationException("unexpected app event"),
+                        },
+                        at
+                    ),
+            traceOnly
+        );
     }
 }
 

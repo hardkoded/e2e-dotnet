@@ -62,6 +62,7 @@ internal sealed class AppLogRoute
     }
 
     private readonly Lock _gate = new();
+    private readonly TimeProvider _clock;
     private readonly List<(AppEvent Event, DateTimeOffset At, long Sequence)>[] _waiting =
     [
         .. Enumerable
@@ -73,6 +74,11 @@ internal sealed class AppLogRoute
     private readonly Lock _hearing = new();
     private bool _traceOnly;
     private long _sequence;
+
+    public AppLogRoute(TimeProvider? clock = null)
+    {
+        _clock = clock ?? TimeProvider.System;
+    }
 
     /// <summary>Takes one entry from the engine. A malformed one, such as a blank line, is dropped.</summary>
     public void Push(AppLogEntry? entry)
@@ -387,7 +393,7 @@ internal sealed class AppLogRoute
         Hear(heard ?? appEvent);
         lock (_gate)
         {
-            var at = DateTimeOffset.UtcNow;
+            var at = _clock.GetUtcNow();
             if (_sink is { } sink)
             {
                 Deliver(sink, appEvent, at);

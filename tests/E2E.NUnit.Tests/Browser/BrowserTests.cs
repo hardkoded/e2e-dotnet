@@ -60,4 +60,34 @@ public sealed class BrowserTests : E2ETest
 
         Assert.That(WebContext.Metadata.Browser, Is.EqualTo(BrowserName.Chromium));
     }
+
+    private static async Task<List<string>> TextsAsync(LogStream<LogEntry> logs) =>
+        [.. (await logs.SnapshotAsync()).Select(entry => entry.Text)];
+
+    [Test]
+    public async Task App_logs_and_app_errors_hold_nothing_before_app_open_and_a_context_create_context_keeps_its_own()
+    {
+        Assert.That(await App.Logs.SnapshotAsync(), Is.Empty);
+        Assert.That(await App.Errors.SnapshotAsync(), Is.Empty);
+
+        await Screen.NavigateAsync("/browser");
+        await ((WindowScreen)Screen)
+            .Members<WebScreenMembers>()
+            .EvaluateAsync<object>("() => { console.log('default context'); return null; }");
+        await Expect.Poll(async () => await TextsAsync(App.Logs)).ToEqualAsync(new List<string> { "default context" });
+
+        var other = await Context.Context!.CreateAsync(new ContextOptions { Name = "other" });
+        Assert.That(await other.App.Logs.SnapshotAsync(), Is.Empty);
+        var otherScreen = ((WindowContext)other).Screen;
+        await otherScreen.NavigateAsync("/browser");
+        await otherScreen
+            .Members<WebScreenMembers>()
+            .EvaluateAsync<object>("() => { console.log('other context'); return null; }");
+
+        await Expect
+            .Poll(async () => await TextsAsync(other.App.Logs))
+            .ToEqualAsync(new List<string> { "other context" });
+        Assert.That(await TextsAsync(App.Logs), Is.EqualTo(new List<string> { "default context" }));
+        await other.CloseAsync();
+    }
 }
