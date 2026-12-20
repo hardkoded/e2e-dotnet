@@ -51,6 +51,9 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The scopes the test sits in, outermost first (upstream's describe chain, for the suite hooks).</summary>
     public IReadOnlyList<InMemoryScope> Scopes { get; init; } = [];
 
+    /// <summary>The target names the test declares (upstream's <c>targets</c> option of a test): null runs it on every target.</summary>
+    public IReadOnlyList<string>? Targets { get; init; }
+
     /// <summary>The saved session the test restores (upstream's <c>session</c> option of <c>test</c>; <see cref="E2ESessionAttribute"/>).</summary>
     public string? Session { get; init; }
 
@@ -88,6 +91,9 @@ internal sealed record InMemoryScope(
 
     /// <summary>The describe's own <c>fail</c> option (upstream's <c>fail</c> of <c>describe</c>), or null to leave it to a scope around it.</summary>
     public string? ExpectedFailure { get; init; }
+
+    /// <summary>The target names the describe declares (upstream's <c>targets</c> option of a <c>describe</c>): null runs it on every target.</summary>
+    public IReadOnlyList<string>? Targets { get; init; }
 }
 
 /// <summary>
@@ -127,6 +133,22 @@ internal static class InMemoryRegistration
         }
 
         return test.ExpectedFailure ?? value;
+    }
+
+    /// <summary>The <c>targets</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static IReadOnlyList<string>? TargetsOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        IReadOnlyList<string>? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.Targets is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.Targets ?? value;
     }
 
     /// <summary>The registration of <paramref name="tests"/> and, by position, the <see cref="RegisteredTest"/> of each.</summary>
@@ -304,7 +326,32 @@ internal sealed record RunOptions
 
     /// <summary>The fixtures and isolation <see cref="Engine"/> declares (.NET-only: upstream's engine declares <c>fixtures</c> and <c>isolation</c> itself, and an <see cref="IEngine"/> holds neither). Null for an engine with none, whose attempts are isolated.</summary>
     public InMemoryEngineFixtures? EngineFixtures { get; init; }
+
+    /// <summary>
+    /// The engine and fixtures each configured target runs on, by target name (.NET-only: upstream's config holds each target's engine; the
+    /// port's JSON config names only a platform). A target without an entry runs on <see cref="Engine"/> or <see cref="EngineHandle"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, InMemoryTargetEngine>? TargetEngines { get; init; }
+
+    /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
+    internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
+
+    /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
+    internal bool TargetScopedResults { get; init; }
+
+    /// <summary>How many tests failed before this target's run began, so the run's failure limit carries across targets.</summary>
+    internal int FailuresBefore { get; init; }
 }
+
+/// <summary>What one target of an in-memory run runs on (.NET-only: upstream's config holds the engine itself).</summary>
+/// <param name="Engine">The in-tree engine, or null when <paramref name="Handle"/> or the target's declared engine is used.</param>
+/// <param name="Handle">The handle the target runs, or null when <paramref name="Engine"/> or the target's declared engine is used.</param>
+/// <param name="Fixtures">The fixtures and isolation the engine declares; null for none.</param>
+internal sealed record InMemoryTargetEngine(
+    IEngine? Engine = null,
+    EngineHandle? Handle = null,
+    InMemoryEngineFixtures? Fixtures = null
+);
 
 /// <summary>
 /// What an in-memory run's engine contributes to the built-in fixtures of an attempt (.NET-only, see <see cref="RunOptions.EngineFixtures"/>).
@@ -326,6 +373,12 @@ internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
 {
     /// <summary>The report as its <c>report.json</c> document, when the run built one from the report's records (.NET-only: <see cref="Runner.RunDiscoveredAsync"/>); null otherwise.</summary>
     public System.Text.Json.Nodes.JsonObject? Document { get; init; }
+
+    /// <summary>The report's model before it was written as JSON, when the run built one (a multi-target run merges the targets' models into one report).</summary>
+    internal Report1Document? Model { get; init; }
+
+    /// <summary>How many tests failed in this run, so a multi-target coordinator carries the failure limit to the next target.</summary>
+    internal int Failures { get; init; }
 }
 
 /// <summary>How a run ended. Upstream's <c>RunStatus</c>, with the values a single run in the port can have.</summary>
@@ -425,6 +478,11 @@ internal static partial class Runner
             config = config.WithService(name, service);
         }
 
+        if (config.Targets.Count > 1)
+        {
+            return await RunMultipleTargetsAsync(options, config, cancellationToken).ConfigureAwait(false);
+        }
+
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
         var runPlatform = options.Engine?.Platform
@@ -441,18 +499,6 @@ internal static partial class Runner
             nodes[skipped.Id] = node;
         }
 
-        void AddInterrupted(InMemoryTest test, int index) =>
-            AddSkipped(
-                new ReportResult
-                {
-                    Id = Guid.CreateVersion7().ToString(),
-                    File = test.File ?? options.Tests.File,
-                    TitlePath = [test.Title],
-                    DeclarationIndex = index,
-                    Status = ResultStatus.Interrupted,
-                }
-            );
-
         ResolvedConfig? resolvedConfig = null;
         var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
@@ -468,7 +514,7 @@ internal static partial class Runner
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         var signal = stopped.Token;
         var interrupted = false;
-        var failed = 0;
+        var failed = options.FailuresBefore;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform
@@ -487,6 +533,26 @@ internal static partial class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        string ResultIdOf(InMemoryTest test, string title) =>
+            AttemptReport.ResultId(
+                test.File ?? options.Tests.File,
+                title,
+                options.TargetScopedResults ? workerTarget.Name : null
+            );
+
+        void AddInterrupted(InMemoryTest test, int index) =>
+            AddSkipped(
+                new ReportResult
+                {
+                    Id = Guid.CreateVersion7().ToString(),
+                    File = test.File ?? options.Tests.File,
+                    TitlePath = [test.Title],
+                    DeclarationIndex = index,
+                    TargetId = workerTarget.Name,
+                    Platform = workerTarget.Platform,
+                    Status = ResultStatus.Interrupted,
+                }
+            );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
         // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts. It is
@@ -584,7 +650,17 @@ internal static partial class Runner
                 FailOnAppError = declaredTarget.FailOnAppError,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
-        TargetConfig[] activeTargets = config.Targets.Count > 0 ? [config.Targets[0]] : [];
+        var targetHasTests = options.Tests.Tests.Any(test =>
+            InMemoryRegistration.TargetsOptionOf(test) is not { } declaredTargets
+            || declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
+        );
+        TargetConfig[] activeTargets = targetHasTests && config.Targets.Count > 0 ? [config.Targets[0]] : [];
+        if (options.MaxFailures is { } beforeLimit && failed >= beforeLimit)
+        {
+            // The failure limit was reached on an earlier target: report this target's runnable tests as left out, and start no service or app.
+            interrupt.Cancel();
+        }
+
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
@@ -598,7 +674,7 @@ internal static partial class Runner
             // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
             // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
             E2EException? factoryFailure = null;
-            if (options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+            if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
             {
                 try
                 {
@@ -662,6 +738,8 @@ internal static partial class Runner
                         File = test.File ?? options.Tests.File,
                         TitlePath = [test.Title],
                         DeclarationIndex = index,
+                        TargetId = workerTarget.Name,
+                        Platform = workerTarget.Platform,
                         Status = ResultStatus.Skipped,
                         Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
                     }
@@ -674,6 +752,31 @@ internal static partial class Runner
                 var test = options.Tests.Tests[index];
                 var following = order.Skip(turn + 1).Select(next => registeredTests[next]).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (
+                    InMemoryRegistration.TargetsOptionOf(test) is { } declaredTargets
+                    && !declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
+                )
+                {
+                    AddSkipped(
+                        new ReportResult
+                        {
+                            Id = ResultIdOf(test, test.Title),
+                            File = test.File ?? options.Tests.File,
+                            TitlePath = [test.Title],
+                            DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
+                            Selected = false,
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip(
+                                "target-unavailable",
+                                Selector.OffTargetReason("targets", declaredTargets)
+                            ),
+                        }
+                    );
+                    continue;
+                }
+
                 if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
                 {
                     // The unit ran with its first member.
@@ -820,6 +923,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "failure-limit",
@@ -957,6 +1062,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "hook-failed",
@@ -1169,7 +1276,12 @@ internal static partial class Runner
             serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
-        return new RunOutcome(exitCode, status, merged) { Document = wire };
+        return new RunOutcome(exitCode, status, merged)
+        {
+            Document = wire,
+            Model = runReport,
+            Failures = failed,
+        };
     }
 
     /// <summary>
@@ -1571,6 +1683,8 @@ internal static partial class Runner
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
+        protected override bool TargetScopedResults => options.TargetScopedResults;
+
         internal override string? TestFile => file;
 
         // A run given an environment resolves CI against it, not against the process's, as its other settings do.
@@ -1578,9 +1692,55 @@ internal static partial class Runner
             options.Env is { } env ? E2EConfig.IsCi(name => env.GetValueOrDefault(name)) : null;
 
         protected override IEngine CreateEngine() =>
-            options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
+            TargetRuntime?.Engine ?? options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
 
-        protected override EngineHandle? CreateEngineHandle() => options.EngineHandle;
+        protected override EngineHandle? CreateEngineHandle() => TargetRuntime?.Handle ?? options.EngineHandle;
+
+        private InMemoryTargetEngine? TargetRuntime
+        {
+            get
+            {
+                var target = Config.Targets[0];
+                if (options.TargetEngines is { } map && map.TryGetValue(target.Name, out var found))
+                {
+                    return found;
+                }
+
+                return null;
+            }
+        }
+
+        internal override SessionTargetRuntime? ResolveSessionTarget(string name)
+        {
+            var targets = options.AllTargets ?? config.Targets;
+            var target = targets.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal)
+            );
+            if (target is null)
+            {
+                return null;
+            }
+
+            InMemoryTargetEngine? runtime = null;
+            if (options.TargetEngines is { } map && map.TryGetValue(name, out var mapped))
+            {
+                runtime = mapped;
+            }
+            else if (options.TargetEngines is null)
+            {
+                runtime = new InMemoryTargetEngine(options.Engine, options.EngineHandle, options.EngineFixtures);
+            }
+
+            if (runtime?.Engine is not null || runtime?.Handle is not null)
+            {
+                return SessionTargetRuntime.Resolve(target, runtime.Engine, runtime.Handle, null, ProjectRoot);
+            }
+
+            var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var handle = definition is null ? target.EngineHandle : null;
+            var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+            return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+        }
 
         protected override string? ResultsDirectory => OutputLayout.Of(Config.ResolveOutput(options.Output)).Results;
 
@@ -1650,7 +1810,9 @@ internal static partial class Runner
         /// <summary>The built-in fixtures of the attempt the session just started is: the engine's, read now, and the ones the target alone decides.</summary>
         private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader, E2ESession? session = null)
         {
-            var engine = options.EngineFixtures?.Read() ?? new Dictionary<string, object?>();
+            var engine = TargetRuntime?.Fixtures?.Read()
+                ?? options.EngineFixtures?.Read()
+                ?? new Dictionary<string, object?>();
             var attemptless = BuiltInFixtures.Of(workerTarget, new Dictionary<string, object?>());
             return name =>
                 engine.TryGetValue(name, out var value) ? value

@@ -138,7 +138,7 @@ An engine built in code replaces the platform's: `config.WithTarget(name, handle
 
 `E2E_AGENT=<name>` is the port's `--agent`: the agent that calls use when neither the call nor the test (`[Agent("name")]` on a class or method) names one. See [COMPATIBILITY.md](/compatibility/#agents).
 
-`E2E_AI_TRACE=1` (or `true`) is the port's `--ai-trace`. Each test then records every model call, and the test process writes them to `.e2e/ai-trace-<process id>.json` in the shape `npx unbox-ai` reads. See [COMPATIBILITY.md](/compatibility/#ai-trace).
+`E2E_AI_TRACE=1` (or `true`) is the port's `--ai-trace`. Each test then records every model call, and the test process writes them to `.e2e/ai-trace-<process id>.json` as local OTLP JSON that Jaeger and other OpenTelemetry backends read. See [COMPATIBILITY.md](/compatibility/#ai-trace).
 
 `provider` picks who serves `model` and `judge`. Unset, it is `openai` (chat completions). `baseUrl` and `apiKeyEnv` default to the provider's own:
 

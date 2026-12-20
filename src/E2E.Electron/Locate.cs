@@ -28,13 +28,17 @@ internal record WindowRead(
 /// <param name="Read">The read of every element.</param>
 /// <param name="Selected">The node ids each selector matched, by selector; the tree gives their order.</param>
 /// <param name="Labels">The labels the reader found for each labelled node, by node id, for label queries to match.</param>
+/// <param name="AriaReads">The strict ARIA role, name, and level a role query reads a node by when they differ from the observation's, by node id.</param>
 /// <param name="AriaHidden">The ids of the nodes under <c>aria-hidden</c>.</param>
+/// <param name="Mixed">The ids of the nodes whose <c>checked</c> or <c>pressed</c> state is mixed.</param>
 /// <param name="Screen">The observation of the same document, read in the same call, when the read asked for one.</param>
 internal sealed record LocateRead(
     WindowRead Read,
     IReadOnlyDictionary<string, IReadOnlySet<string>> Selected,
     IReadOnlySet<string> AriaHidden,
+    IReadOnlySet<string> Mixed,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Labels,
+    IReadOnlyDictionary<string, RawAriaRead> AriaReads,
     WindowRead? Screen
 );
 
@@ -184,8 +188,13 @@ internal static class Locate
                 .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].AriaHidden)
                 .Select(IdOf)
                 .ToHashSet(StringComparer.Ordinal),
+            answer
+                .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].Mixed)
+                .Select(IdOf)
+                .ToHashSet(StringComparer.Ordinal),
             // The labels the reader found for each labelled node, for label queries to match.
             LabelsOf(answer, IdOf),
+            AriaReadsOf(answer, IdOf),
             answer.Screen is null ? null : Built(window, generation, answer, answer.Screen, true)
         );
     }
@@ -228,6 +237,20 @@ internal static class Locate
         }
 
         return labels;
+    }
+
+    private static Dictionary<string, RawAriaRead> AriaReadsOf(PageRead answer, Func<string, string> idOf)
+    {
+        var reads = new Dictionary<string, RawAriaRead>(StringComparer.Ordinal);
+        for (var index = 0; index < answer.Ids.Count && index < answer.Nodes.Count; index++)
+        {
+            if (answer.Nodes[index].AriaRead is { } read)
+            {
+                reads[idOf(answer.Ids[index])] = read;
+            }
+        }
+
+        return reads;
     }
 
     private static WindowRead Built(AppWindow window, int generation, PageRead answer, PageNodes part, bool observation)
@@ -310,6 +333,9 @@ internal static class Locate
     /// <summary>The <c>custom</c> locator node of a CSS selector, what <c>electron.locator()</c> and <c>screen.locator()</c> make. Upstream's <c>SELECTOR_TYPE</c>.</summary>
     internal const string SelectorType = "selector";
 
+    /// <summary>The <c>custom</c> node type of a role query answered in advance by the strict role read. Upstream's <c>ROLE_MARK</c>.</summary>
+    private const string RoleMark = "\0role";
+
     /// <summary>A CSS selector as a locator expression node. Upstream's <c>selectorExpression</c>.</summary>
     public static LocatorExpression SelectorExpression(string selector) =>
         new()
@@ -349,6 +375,20 @@ internal static class Locate
         return found;
     }
 
+    /// <summary>Whether an expression holds a role query at any depth. Upstream's <c>hasRoleQuery</c>.</summary>
+    private static bool HasRoleQuery(LocatorExpression part) =>
+        part.Kind switch
+        {
+            "filter" => HasRoleQuery(part.Source!)
+                || (part.Has is not null && HasRoleQuery(part.Has))
+                || (part.HasNot is not null && HasRoleQuery(part.HasNot)),
+            "index" => HasRoleQuery(part.Source!),
+            "union" => HasRoleQuery(part.Left!) || HasRoleQuery(part.Right!),
+            "custom" => (part.Source is not null && HasRoleQuery(part.Source))
+                || (part.Parent is not null && HasRoleQuery(part.Parent)),
+            _ => part.Kind == "role" || (part.Parent is not null && HasRoleQuery(part.Parent)),
+        };
+
     /// <summary>
     /// Resolves a locator expression in a window: candidates read once, every selector of the expression queried in the same pass, and
     /// the resolver answering over that tree. <c>Screen</c> is the observation it resolved on, for the trace, when
@@ -367,33 +407,192 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(context);
         var located = await ReadAllAsync(devtools, window, context, expression, withScreen).ConfigureAwait(false);
-        var nodes = ExpressionResolution.ResolveExpression(
-            expression,
-            [located.Read.Root],
-            new ResolveExpressionOptions
+        var roleMarks = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var options = new ResolveExpressionOptions
+        {
+            // The tree carries every element's text, so a text query reads it alone, as web() does.
+            TextQuery = TextQuery.Text,
+            OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
+            Mixed = node => located.Mixed.Contains(node.Ref.Id),
+            Labels = node => located.Labels.GetValueOrDefault(node.Ref.Id),
+            // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
+            Custom = (node, candidates, _) =>
             {
-                // The tree carries every element's text, so a text query reads it alone, as web() does.
-                TextQuery = TextQuery.Text,
-                OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
-                Labels = node => located.Labels.GetValueOrDefault(node.Ref.Id),
-                // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
-                Custom = (node, candidates, _) =>
+                if (node.Type == RoleMark && node.CustomValue?.AsString() is { } mark)
                 {
-                    if (node.Type != SelectorType || node.CustomValue?.AsString() is not { } selector)
+                    return roleMarks.TryGetValue(mark, out var marked)
+                        ? candidates.Where(candidate => marked.Contains(candidate.Ref.Id)).ToList()
+                        : [];
+                }
+
+                if (node.Type != SelectorType || node.CustomValue?.AsString() is not { } selector)
+                {
+                    throw new EngineException(
+                        "UNSUPPORTED_CAPABILITY",
+                        $"an electron() target resolves no custom locator of type {System.Text.Json.JsonSerializer.Serialize(node.Type)}",
+                        retryable: false
+                    );
+                }
+
+                return located.Selected.TryGetValue(selector, out var matched)
+                    ? candidates.Where(candidate => matched.Contains(candidate.Ref.Id)).ToList()
+                    : [];
+            },
+        };
+        var resolved = expression;
+        if (located.AriaReads.Count > 0 && HasRoleQuery(expression))
+        {
+            // A role query reads the strict ARIA role, name, and level the reader marked, as the web's role selector does.
+            var roleById = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
+            SemanticNode Adjust(SemanticNode node)
+            {
+                var children = node.Children?.Select(Adjust).ToList();
+                var adjusted = node;
+                if (located.AriaReads.TryGetValue(node.Ref.Id, out var aria))
+                {
+                    adjusted = node with { Role = aria.Role, Name = aria.Name, Level = aria.Level };
+                }
+
+                if (children is not null)
+                {
+                    adjusted = adjusted with { Children = children };
+                }
+
+                roleById[adjusted.Ref.Id] = adjusted;
+                return adjusted;
+            }
+
+            Adjust(located.Read.Root);
+            LocatorExpression Mark(HashSet<string> ids)
+            {
+                var key = roleMarks.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                roleMarks[key] = ids;
+                return new LocatorExpression
+                {
+                    Kind = "custom",
+                    Type = RoleMark,
+                    CustomValue = key,
+                };
+            }
+
+            LocatorExpression RewriteRoles(LocatorExpression part, IReadOnlyList<SemanticNode> roots)
+            {
+                switch (part.Kind)
+                {
+                    case "union":
+                        return part with
+                        {
+                            Left = RewriteRoles(part.Left!, roots),
+                            Right = RewriteRoles(part.Right!, roots),
+                        };
+                    case "index":
+                        return part with { Source = RewriteRoles(part.Source!, roots) };
+                    case "custom":
+                        return part with
+                        {
+                            Source = part.Source is null ? null : RewriteRoles(part.Source, roots),
+                            Parent = part.Parent is null ? null : RewriteRoles(part.Parent, roots),
+                        };
+                    case "filter":
                     {
-                        throw new EngineException(
-                            "UNSUPPORTED_CAPABILITY",
-                            $"an electron() target resolves no custom locator of type {System.Text.Json.JsonSerializer.Serialize(node.Type)}",
-                            retryable: false
-                        );
+                        var source = RewriteRoles(part.Source!, roots);
+                        var hasRole = part.Has is not null && HasRoleQuery(part.Has);
+                        var hasNotRole = part.HasNot is not null && HasRoleQuery(part.HasNot);
+                        if (!hasRole && !hasNotRole)
+                        {
+                            return part with { Source = source };
+                        }
+
+                        var textFiltered =
+                            part.HasText is null && part.HasNotText is null
+                                ? source
+                                : part with
+                                {
+                                    Source = source,
+                                    Has = null,
+                                    HasNot = null,
+                                };
+                        var ids = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var candidate in ExpressionResolution.ResolveExpression(textFiltered, roots, options))
+                        {
+                            var children = candidate.Children ?? [];
+                            if (
+                                part.Has is not null
+                                && ExpressionResolution
+                                    .ResolveExpression(RewriteRoles(part.Has, children), children, options)
+                                    .Count == 0
+                            )
+                            {
+                                continue;
+                            }
+
+                            if (
+                                part.HasNot is not null
+                                && ExpressionResolution
+                                    .ResolveExpression(RewriteRoles(part.HasNot, children), children, options)
+                                    .Count > 0
+                            )
+                            {
+                                continue;
+                            }
+
+                            ids.Add(candidate.Ref.Id);
+                        }
+
+                        return Mark(ids);
                     }
 
-                    return located.Selected.TryGetValue(selector, out var matched)
-                        ? candidates.Where(candidate => matched.Contains(candidate.Ref.Id)).ToList()
-                        : [];
-                },
+                    default:
+                    {
+                        if (part.Kind != "role")
+                        {
+                            return part.Parent is null ? part : part with { Parent = RewriteRoles(part.Parent, roots) };
+                        }
+
+                        if (part.Parent is null)
+                        {
+                            var roleRoots = roots
+                                .Select(root => roleById.GetValueOrDefault(root.Ref.Id, root))
+                                .ToList();
+                            return Mark(
+                                ExpressionResolution
+                                    .ResolveExpression(part, roleRoots, options)
+                                    .Select(node => node.Ref.Id)
+                                    .ToHashSet(StringComparer.Ordinal)
+                            );
+                        }
+
+                        var scopes = ExpressionResolution.ResolveExpression(
+                            RewriteRoles(part.Parent, roots),
+                            roots,
+                            options
+                        );
+                        var matched = new HashSet<string>(StringComparer.Ordinal);
+                        var bare = part with { Parent = null };
+                        foreach (var scope in scopes)
+                        {
+                            var roleScope = roleById.GetValueOrDefault(scope.Ref.Id, scope);
+                            foreach (
+                                var match in ExpressionResolution.ResolveExpression(
+                                    bare,
+                                    roleScope.Children ?? [],
+                                    options
+                                )
+                            )
+                            {
+                                matched.Add(match.Ref.Id);
+                            }
+                        }
+
+                        return Mark(matched);
+                    }
+                }
             }
-        );
+
+            resolved = RewriteRoles(expression, [located.Read.Root]);
+        }
+
+        var nodes = ExpressionResolution.ResolveExpression(resolved, [located.Read.Root], options);
         // A read cut at its node cap can leave a match out, so neither no match nor the last of several is what the window holds: the locator reads again until its deadline.
         if (located.Read.Truncated)
         {

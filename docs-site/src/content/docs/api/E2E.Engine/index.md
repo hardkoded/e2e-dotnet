@@ -195,6 +195,7 @@ Public types in the `E2E.Engine` namespace.
 | [WebEngineOptions](/api/E2E.Engine/WebEngineOptions/) | Options of the browser engine: how it drives the app. |
 | [WebFixtures](/api/E2E.Engine/WebFixtures/) | What a context on a WebEngine holds beside Screen: App with its BaseUrl always set. Read it from context.Members&lt;WebFixtures&gt;() after a typed Launch.LaunchAsync&lt;WebFixtures&gt;. Upstream's WebFixtures (web/fixtures.ts). |
 | [WebInitScript](/api/E2E.Engine/WebInitScript/) | A script every document runs before the page's own, in every tab and frame: JavaScript source, a file of it, or a function source the page calls. A string converts to source. |
+| [WebKeyboard](/api/E2E.Engine/WebKeyboard/) | The keyboard of a web screen: core's keyboard whose TypeAsync takes WebTypeOptions, so a Delay types plain text key by key, that many milliseconds apart. On a web target Screen.Keyboard is a WebKeyboard: read it through ((WebKeyboard)Screen.Keyboard). Upstream's WebKeyboard (web/fixtures.ts), whose type is tabKeyboard of web/page-members.ts. |
 | [WebMcp](/api/E2E.Engine/WebMcp/) | screen.webMcp: the tools a tab's page registers through WebMCP, listed and called from test code, and the launch settings that turn WebMCP on (upstream web/src/webmcp.ts). Read it from WebMcp. |
 | [WebMcpAnnotations](/api/E2E.Engine/WebMcpAnnotations/) | Hints a page gives about one of its WebMCP tools. |
 | [WebMcpTool](/api/E2E.Engine/WebMcpTool/) | A tool a page registered through WebMCP, as the page describes it. Upstream's WebMcpTool (web/src/webmcp.ts). |
@@ -202,6 +203,7 @@ Public types in the `E2E.Engine` namespace.
 | [WebRequest](/api/E2E.Engine/WebRequest/) | A request the page made: what a route handler reads as Request and WaitForRequestAsync returns. |
 | [WebScreencastOptions](/api/E2E.Engine/WebScreencastOptions/) | How the engine's own screencast of the page records an attempt that records video: the frame size and the JPEG quality of the frames it encodes. Which attempts record is the config's video, not an engine option. Upstream's WebScreencastOptions. |
 | [WebScreenMembers](/api/E2E.Engine/WebScreenMembers/) | What each screen of a web target adds to PageMembers: WaitForURLAsync, the engine's own queries on it, Locator and FrameLocator(string). Read as screen.Members&lt;WebScreenMembers&gt;(). Upstream's WebScreenMembers (fixtures.ts), whose screenMembers (page-members.ts) builds them. |
+| [WebTypeOptions](/api/E2E.Engine/WebTypeOptions/) | What screen.Keyboard.TypeAsync takes beside the text on a web screen. Upstream's WebTypeOptions (web/fixtures.ts). |
 | [WebViewport](/api/E2E.Engine/WebViewport/) | A page size in CSS pixels. |
 
 ## Structs

@@ -110,6 +110,21 @@ public sealed class DirectChromiumServicesTests
                 Entry(
                     "sparse",
                     new JsonObject { ["id"] = 5, ["a"] = new JsonArray("a", new JsonObject { ["v"] = "hole" }, "c") }
+                ),
+                Entry("when", new JsonObject { ["id"] = 6, ["d"] = 1700000000000 }),
+                Entry(
+                    "byDate",
+                    new JsonObject
+                    {
+                        ["id"] = 7,
+                        ["m"] = new JsonArray(
+                            new JsonObject
+                            {
+                                ["k"] = new JsonObject { ["ref"] = 6 },
+                                ["v"] = "meeting",
+                            }
+                        ),
+                    }
                 )
             ),
         };
@@ -137,6 +152,7 @@ public sealed class DirectChromiumServicesTests
                         mapKind: v.map.get('kind'),
                         sparse: [v.sparse[0], v.sparse[1] ?? null, v.sparse[2]],
                         sparseLen: v.sparse.length,
+                        dateKey: [...v.byDate.keys()].map((key) => key instanceof Date && key.getTime() === v.when.getTime()),
                       });
                     });
                     req.addEventListener('error', () => reject(req.error));
@@ -156,6 +172,7 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal("\"hole\"", Field("mapKind"));
         Assert.Equal("""["a",null,"c"]""", Field("sparse"));
         Assert.Equal("3", Field("sparseLen"));
+        Assert.Equal("[true]", Field("dateKey"));
     }
 
     [Fact]

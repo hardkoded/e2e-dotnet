@@ -28,6 +28,9 @@ internal sealed record PrepareScope
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
 
+    /// <summary>Resource ids the caller already holds on an engine, such as a guest runtime started beside a run. Upstream's <c>reservedResources</c> of <c>ProvisionScope</c>.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
+
     /// <summary>.NET-only: hears the late dispose failure of a worker start that outlived its launch budget. See <see cref="EngineSessionsOptions.OnLateCleanupFailure"/>.</summary>
     public Action<Exception>? OnCleanupFailure { get; init; }
 }
@@ -197,7 +200,14 @@ internal sealed class PreparedEngines
         EnginePrepareResult<TWorkerData>? result;
         try
         {
-            result = await engine.Prepare(options).ConfigureAwait(false);
+            result = await engine
+                .Prepare(
+                    options with
+                    {
+                        ReservedResources = ReservedResourcesOf(engine.Name, options.ReservedResources),
+                    }
+                )
+                .ConfigureAwait(false);
         }
         catch (Exception cause) when (cause is not OperationCanceledException and not E2EException)
         {
@@ -218,6 +228,7 @@ internal sealed class PreparedEngines
             }
         }
 
+        RecordReserved(engine.Name, options.TargetName, options.ReservedResources, result.ReservedResources);
         if (result.Workers is null)
         {
             return new PreparedWorkers<TWorkerData>(null, result.Dispose);
@@ -257,6 +268,11 @@ internal sealed class PreparedEngines
         {
             prepared = [.. _preparedWorkers];
             _preparedWorkers.Clear();
+        }
+
+        lock (_reservedByEngine)
+        {
+            _reservedByEngine.Clear();
         }
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -342,6 +358,58 @@ internal sealed class PreparedEngines
     /// <summary>How long a dispose whose signal was cancelled at the deadline gets to settle with its own failure. Upstream's <c>DISPOSE_GRACE_MS</c>.</summary>
     internal static readonly TimeSpan DisposeGrace = TimeSpan.FromMilliseconds(100);
 
+    // The resource ids each engine's prepares reserved, until FinishAsync or DisposeAsync clears them. Upstream's `idsByEngine`.
+    private readonly Dictionary<string, List<string>> _reservedByEngine = new(StringComparer.Ordinal);
+
+    /// <summary>Resource ids prepared here across all targets that use this engine. Upstream's <c>PreparedEngines.reservedResources</c>.</summary>
+    public IReadOnlyList<string> ReservedResources(string engineName)
+    {
+        lock (_reservedByEngine)
+        {
+            return _reservedByEngine.TryGetValue(engineName, out var ids) ? [.. ids] : [];
+        }
+    }
+
+    // The ids a prepare is told: the caller's own plus what earlier prepares of the engine reserved.
+    private IReadOnlyList<string> ReservedResourcesOf(string engineName, IReadOnlyList<string>? held) =>
+        [.. (held ?? []).Concat(ReservedResources(engineName)).Distinct(StringComparer.Ordinal)];
+
+    // Validates what a prepare reserved and keeps it for the engine's next prepare. A reservation the engine already holds is a configuration error.
+    private void RecordReserved(
+        string engineName,
+        string targetName,
+        IReadOnlyList<string>? held,
+        IReadOnlyList<string>? reserved
+    )
+    {
+        if (reserved is null)
+        {
+            return;
+        }
+
+        if (reserved.Any(string.IsNullOrEmpty))
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "prepare() reservedResources must be an array of non-empty strings"
+            );
+        }
+
+        lock (_reservedByEngine)
+        {
+            var prior = _reservedByEngine.TryGetValue(engineName, out var ids) ? ids : [];
+            if (reserved.Any(id => prior.Contains(id) || held?.Contains(id) == true))
+            {
+                throw new E2EException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"target \"{targetName}\" requested a resource that is already reserved by engine {engineName}"
+                );
+            }
+
+            _reservedByEngine[engineName] = [.. prior, .. reserved];
+        }
+    }
+
     // What each PrepareWorkersAsync provisioned, until DisposeAsync releases it. Upstream's `prepared`.
     private readonly List<(
         string Engine,
@@ -425,7 +493,7 @@ internal sealed class PreparedEngines
             engine,
             engine.Platform,
             targetName,
-            token => PrepareOneAsync(engine, null, preparable, targetName, slots, scope, null, token),
+            token => PrepareOneAsync(engine, engine.Name, null, preparable, targetName, slots, scope, null, token),
             shared,
             cancellationToken
         );
@@ -475,7 +543,7 @@ internal sealed class PreparedEngines
             engine,
             engine.Platform,
             targetName,
-            token => PrepareOneAsync(engine, engine, null, targetName, slots, scope, app, token),
+            token => PrepareOneAsync(engine, engine.Name, engine, null, targetName, slots, scope, app, token),
             shared,
             cancellationToken
         );
@@ -735,6 +803,7 @@ internal sealed class PreparedEngines
     // runs, so a prepare that throws part-way still gets its finish.
     private async Task<EnginePrepareResult<object>?> PrepareOneAsync(
         object key,
+        string platform,
         EngineHandle? handle,
         IPreparableEngine? preparable,
         string targetName,
@@ -764,6 +833,7 @@ internal sealed class PreparedEngines
                     Headed = scope.Headed,
                     OnNotice = log,
                     Signal = hookToken,
+                    ReservedResources = ReservedResourcesOf(platform, scope.ReservedResources),
                 }
             )
             .ConfigureAwait(false);
@@ -772,6 +842,7 @@ internal sealed class PreparedEngines
             _finishers[key] = result.Dispose;
         }
 
+        RecordReserved(platform, targetName, scope.ReservedResources, result.ReservedResources);
         return result;
     }
 
@@ -803,6 +874,7 @@ internal sealed class PreparedEngines
                         Headed = scope.Headed,
                         OnNotice = log,
                         Signal = hookToken,
+                        ReservedResources = ReservedResourcesOf(engine.Name, scope.ReservedResources),
                     }
                 )
                 .ConfigureAwait(false);
@@ -817,6 +889,7 @@ internal sealed class PreparedEngines
             _finishers[engine] = result.Dispose;
         }
 
+        RecordReserved(engine.Name, targetName, scope.ReservedResources, result.ReservedResources);
         if (result.Workers is null)
         {
             return result;
@@ -897,6 +970,10 @@ internal sealed class PreparedEngines
                 )
             )
             .ConfigureAwait(false);
+        lock (_reservedByEngine)
+        {
+            _reservedByEngine.Clear();
+        }
     }
 
     /// <summary>

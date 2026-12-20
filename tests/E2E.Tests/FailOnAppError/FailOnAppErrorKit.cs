@@ -86,4 +86,25 @@ internal static class FailOnAppErrorKit
 
     public static E2E.Reports.ReportError? ErrorOf(RunOutcome outcome, string title) =>
         RunProject.ResultByTitle(outcome, title).Attempts[0].Error;
+
+    public static E2E.Reports.ReportResult ResultOf(RunOutcome outcome, string target, string title) =>
+        outcome.Report.Run.Results.FirstOrDefault(result =>
+            result.TargetId == target && result.TitlePath is [.., var last] && last == title
+        )
+        ?? throw new InvalidOperationException(
+            $"no result titled \"{title}\" on target \"{target}\"; got: {string.Join(", ", outcome.Report.Run.Results.Select(result => $"{result.TargetId}:{string.Join(' ', result.TitlePath)}"))}"
+        );
+
+    public static E2E.Reports.ReportError? ErrorOf(RunOutcome outcome, string target, string title) =>
+        ResultOf(outcome, target, title).Attempts[0].Error;
+
+    /// <summary>Each result as <c>&lt;target&gt; &lt;title&gt; &lt;error code or status&gt;</c>, sorted (upstream's <c>summary</c>).</summary>
+    public static IReadOnlyList<string> Summary(RunOutcome outcome) =>
+        [
+            .. outcome
+                .Report.Run.Results.Select(result =>
+                    $"{result.TargetId} {result.TitlePath[^1]} {result.Attempts[0].Error?.Code ?? result.Status.ToString().ToLowerInvariant()}"
+                )
+                .OrderBy(line => line, StringComparer.Ordinal),
+        ];
 }

@@ -77,6 +77,32 @@ public sealed class ClassifyActionErrorTests
         Assert.Equal(retryable, error.Retryable);
     }
 
+    [Theory]
+    [InlineData("fill", "locator.fill: Error: Input of type \"checkbox\" cannot be filled")]
+    [InlineData("fill", "locator.fill: Error: Cannot type text into input[type=number]")]
+    [InlineData("clear", "locator.fill: Error: Input of type \"checkbox\" cannot be filled")]
+    public void Rejects_an_incompatible_action(string kind, string text)
+    {
+        LocatorAction action = kind == "clear" ? new LocatorAction.Clear() : new LocatorAction.Fill("abc");
+        var error = Assert.IsType<EngineException>(WebErrors.ClassifyAction(new PlaywrightException(text), action));
+
+        Assert.Equal("NOT_ACTIONABLE", error.Code);
+        Assert.False(error.Retryable);
+    }
+
+    [Fact]
+    public void Rejects_multiple_files_for_a_single_file_input()
+    {
+        var cause = new PlaywrightException(
+            "elementHandle.setInputFiles: Error: Non-multiple file input can only accept single file"
+        );
+        var error = Assert.IsType<TestException>(
+            WebErrors.ClassifyAction(cause, new LocatorAction.SetInputFiles(["a", "b"]))
+        );
+
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
+    }
+
     [Fact]
     public void Maps_a_timeout_whose_log_ends_before_the_dispatch_to_NOT_ACTIONABLE()
     {
