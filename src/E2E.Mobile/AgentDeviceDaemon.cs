@@ -274,10 +274,14 @@ public static partial class AgentDeviceDaemon
     /// </summary>
     internal static AgentDeviceError? CredentialTransportRefusal(
         string url,
+        IReadOnlyDictionary<string, string?>? environment = null,
         string hint = "Use https, ssh -L, or Tailscale Serve, or set AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1."
     )
     {
-        if (Environment.GetEnvironmentVariable("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT") == "1")
+        var allow = environment is null
+            ? Environment.GetEnvironmentVariable("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT")
+            : environment.GetValueOrDefault("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT");
+        if (allow == "1")
         {
             return null;
         }
@@ -305,7 +309,11 @@ public static partial class AgentDeviceDaemon
     private static bool IsLoopback(string host)
     {
         var name = host.Trim().Trim('[', ']').ToLowerInvariant();
-        return name == "localhost" || (IPAddress.TryParse(name, out var address) && IPAddress.IsLoopback(address));
+        return name == "localhost"
+            || (
+                IPAddress.TryParse(name, out var address)
+                && IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)
+            );
     }
 
     /// <summary>A child that sees exactly <paramref name="environment"/>, not this process's own variables.</summary>
