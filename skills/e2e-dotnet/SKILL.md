@@ -61,6 +61,9 @@ A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
+On the web engine `Screen.Keyboard` is a `WebKeyboard`: pass
+`new WebTypeOptions { Delay = ... }` to `TypeAsync` for paced typing on the
+test's budget (`screen.keyboard.type`).
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.

@@ -228,10 +228,14 @@ internal static class PageTyping
     /// Types <paramref name="text"/>, a character at a time when paced, so a call whose token is cancelled stops between characters instead of
     /// typing the rest. Playwright's own paced <c>type</c> cannot be cancelled once it starts. Upstream's <c>typeText</c>.
     /// </summary>
+    /// <param name="keyboard">The tab's keyboard.</param>
+    /// <param name="text">The text to type.</param>
+    /// <param name="delay">Milliseconds between keys; zero types the whole text in one call.</param>
+    /// <param name="cancellationToken">Checked between characters when paced.</param>
     public static async Task TypeTextAsync(
         IKeyboard keyboard,
         string text,
-        int delay,
+        double delay,
         CancellationToken cancellationToken
     )
     {
@@ -244,7 +248,9 @@ internal static class PageTyping
         foreach (var rune in text.EnumerateRunes())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await keyboard.TypeAsync(rune.ToString(), new KeyboardTypeOptions { Delay = delay }).ConfigureAwait(false);
+            await keyboard
+                .TypeAsync(rune.ToString(), new KeyboardTypeOptions { Delay = (float)delay })
+                .ConfigureAwait(false);
         }
     }
 }

@@ -25,6 +25,8 @@ and `FillAsync` send keys to that element). Upstream's `Keyboard`
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
+**Derived:** [WebKeyboard](/api/E2E.Engine/WebKeyboard/)
+
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/Keyboard.cs)
 
 ## Constructors
