@@ -36,7 +36,7 @@ internal sealed class LaunchApp : IAsyncDisposable
     /// An app whose main script runs <paramref name="body"/> once Electron is ready, with <c>electron</c>'s exports in scope. Upstream's
     /// <c>appWith</c>.
     /// </summary>
-    public Launched AppWith(string body, IReadOnlyList<string>? launchArguments = null)
+    public Launched AppWith(string body, IReadOnlyList<string>? launchArguments = null, ElectronOptions? options = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-electron-launch-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -58,7 +58,8 @@ internal sealed class LaunchApp : IAsyncDisposable
                 dialogErrors.Add(error);
             }
         });
-        var app = new AppProcess(ElectronOptionsResolver.Resolve(null), windows, dialogs);
+        var resolved = ElectronOptionsResolver.Resolve(options);
+        var app = new AppProcess(resolved, windows, dialogs);
         _apps.Add(app);
         var logs = new List<string>();
         var entries = new List<AppLogEntry>();

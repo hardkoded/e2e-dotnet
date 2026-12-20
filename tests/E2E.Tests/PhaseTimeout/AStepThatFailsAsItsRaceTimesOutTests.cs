@@ -24,7 +24,7 @@ public sealed class AStepThatFailsAsItsRaceTimesOutTests : IDisposable
     {
         using var timedBy = Timed(TimeSpan.FromMilliseconds(1));
 
-        var cut = await Assert.ThrowsAsync<TestException>(() => FailingAsync("button"));
+        var cut = await Assert.ThrowsAsync<InfrastructureException>(() => FailingAsync("button"));
 
         Assert.Equal("CANCELLED", cut.Code);
         Assert.Equal("ACTION_FAILED", Assert.IsType<TestException>(cut.InnerException).Code);

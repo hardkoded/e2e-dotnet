@@ -451,7 +451,14 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
 enabled, visible match. `UncheckAsync` on a checked native radio fails with
-`ACTION_FAILED`.
+`ACTION_FAILED`. `ClickAsync` and `DblClickAsync` mark the action with
+`TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
+them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen
+emulation on a web or Electron target, `TapAsync()`, `DoubleTapAsync()`,
+`CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`,
+`SwipeAsync()`, and point touch actions send touch input; `DragToAsync()` and
+`SwipeAsync()` wait for the element to stop moving, split long swipes into
+drags of at most `0.65` of the target, and each drag takes `SwipeOptions.Duration`.
 
 More: docs/reference/test-behavior.mdx, "Actions details".
 

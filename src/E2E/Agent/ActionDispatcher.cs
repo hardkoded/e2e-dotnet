@@ -244,9 +244,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         if (!capabilities.HasFlag(EngineCapabilities.TapModifiers))
         {
+            var kind = verb switch
+            {
+                "click" or "tap" => "tap",
+                "dblclick" => "doubleTap",
+                _ => verb,
+            };
             throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
-                "The engine cannot hold modifiers on " + verb + "."
+                $"modifiers on the \"{kind}\" action are not available on this target: its engine does not declare actions.modifiers"
             );
         }
 

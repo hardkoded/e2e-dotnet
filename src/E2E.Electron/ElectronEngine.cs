@@ -90,7 +90,8 @@ public static class ElectronEngine
                 {
                     List = surface.ScreensAsync,
                     Activate = (id, operation) => surface.ActivateWindowAsync(surface.ScreenWindow(id), operation),
-                    Close = (id, operation) => surface.CloseWindowAsync(surface.ScreenWindow(id), operation),
+                    Close = (id, operation) =>
+                        surface.CloseWindowAsync(surface.ScreenWindow(id, allowFailedTouch: true), operation),
                 },
                 Members = new EngineMembersSpec
                 {

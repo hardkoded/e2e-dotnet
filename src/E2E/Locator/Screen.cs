@@ -1242,11 +1242,17 @@ public sealed class Locator
     public Task TapAsync(TapOptions? options, CancellationToken cancellationToken = default) =>
         TapAsync((ClickOptions?)options, cancellationToken);
 
-    /// <summary>Alias of <see cref="TapAsync(ActionOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="TapAsync(ActionOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse click for it. Upstream's <c>click()</c>.
+    /// </summary>
     public Task ClickAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ClickAsync(AsClick(options), cancellationToken);
 
-    /// <summary>Alias of <see cref="TapAsync(ClickOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="TapAsync(ClickOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse click for it.
+    /// </summary>
     public Task ClickAsync(ClickOptions? options, CancellationToken cancellationToken = default) =>
         TapWithAsync("click", options, cancellationToken);
 
@@ -1267,15 +1273,21 @@ public sealed class Locator
             cancellationToken
         );
 
-    /// <summary>Alias of <see cref="DoubleTapAsync(ActionOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="DoubleTapAsync(ActionOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse double-click for it. Upstream's <c>dblclick()</c>.
+    /// </summary>
     public Task DblClickAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         DblClickAsync(AsClick(options), cancellationToken);
 
-    /// <summary>Alias of <see cref="DoubleTapAsync(ClickOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="DoubleTapAsync(ClickOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse double-click for it.
+    /// </summary>
     public Task DblClickAsync(ClickOptions? options, CancellationToken cancellationToken = default) =>
         ClickWithAsync(
             "dblclick",
-            static modifiers => new LocatorAction.DoubleTap(modifiers),
+            static modifiers => new LocatorAction.DoubleTap(modifiers, TapPointer.Mouse),
             options,
             cancellationToken
         );
@@ -1984,6 +1996,7 @@ public sealed class Locator
         // Validation only, as for the other taps: the capability check waits for the step.
         var held = ActionDispatcher.RequireClickModifiers(options, api, EngineCapabilities.TapModifiers);
         var count = RequireTapCount((options as TapOptions)?.Count, api);
+        var pointer = api == "click" ? TapPointer.Mouse : (TapPointer?)null;
         if (options is not TapOptions { Position: { } position })
         {
             // Two taps are the doubleTap kind, so tap({ Count = 2 }) is DoubleTapAsync() on every engine; three or more are multiTap.
@@ -1991,20 +2004,20 @@ public sealed class Locator
             {
                 1 => ClickWithAsync(
                     api,
-                    static modifiers => new LocatorAction.Tap(modifiers),
+                    modifiers => new LocatorAction.Tap(modifiers, pointer),
                     options,
                     cancellationToken
                 ),
                 2 => ClickWithAsync(
                     api,
-                    static modifiers => new LocatorAction.DoubleTap(modifiers),
+                    modifiers => new LocatorAction.DoubleTap(modifiers, pointer),
                     options,
                     cancellationToken,
                     count
                 ),
                 _ => ClickWithAsync(
                     api,
-                    modifiers => new LocatorAction.MultiTap(count, modifiers),
+                    modifiers => new LocatorAction.MultiTap(count, modifiers, pointer),
                     options,
                     cancellationToken,
                     count
@@ -2033,7 +2046,7 @@ public sealed class Locator
             StepKind.Locator,
             "locator." + api,
             Query.Describe() + " at " + Screen.DescribePoint(offset),
-            () => PerformWithinAsync(offset, new PointerAction.Tap(), options.Timeout, cancellationToken)
+            () => PerformWithinAsync(offset, new PointerAction.Tap(pointer), options.Timeout, cancellationToken)
         );
     }
 

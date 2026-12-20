@@ -232,6 +232,53 @@ public sealed class LocatorFailureCandidateCountsTests
         Assert.Equal([_base.Describe(), _texted.Describe()], counting.Resolved.Where(key => key != _chain.Describe()));
     }
 
+    [Fact]
+    public async Task Suggests_only_nearby_safe_names_on_a_role_or_text_miss()
+    {
+        SemanticNode[] nodes =
+        [
+            Named("0", "link", "Smooth Collie details"),
+            Named("1", "textbox", "Smooth Collie password", new SemanticNodeStates(Secure: true)),
+            Named("2", "textbox", "Border Terrier"),
+            Named("3", "textbox", "Ajouter « Smooth Collie »"),
+            Named("4", "textbox", "Smooth Collie private-token"),
+            Named("5", "textbox", "Smooth Collie " + new string('x', 60)),
+            Named("6", "textbox", "Smooth Collie owner"),
+        ];
+        var engine = Engine(
+            (expression, _, _) => Task.FromResult(LocatorResolver.ResolveExpression(expression, nodes, custom: null)),
+            () => CancellationToken.None,
+            TimeProvider.System
+        );
+        engine.Redact = text => text.Replace("private-token", "<secret:key>", StringComparison.Ordinal);
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(_screen.GetByRole("textbox", "Smooth Collie").Query, CancellationToken.None)
+        );
+        Assert.Contains(
+            "\"Ajouter « Smooth Collie »\", \"Smooth Collie <secret:key>\", \"Smooth Collie ",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("…", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotMatch("password|private-token|details|owner|Border", failure.Message);
+
+        var textboxes = _screen.GetByRole("textbox");
+        var filtered = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(textboxes.Filter("Border Terirer").Query, CancellationToken.None)
+        );
+        Assert.Contains("\"Border Terrier\"", filtered.Message, StringComparison.Ordinal);
+
+        var excluded = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(textboxes.Filter(hasText: "Border", hasNotText: "Terrier").Query, CancellationToken.None)
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", excluded.Code);
+        Assert.DoesNotContain("Border Terrier", excluded.Message, StringComparison.Ordinal);
+    }
+
+    private static SemanticNode Named(string id, string role, string name, SemanticNodeStates? states = null) =>
+        new(new NodeRef(id, "rev-1"), Role: role, Name: name, States: states);
+
     private static IReadOnlyList<SemanticNode> Nodes(int count) => [.. Enumerable.Repeat(Ref, count)];
 
     private static Dictionary<string, object> Answers(params (LocatorExpression Expression, object Answer)[] entries) =>

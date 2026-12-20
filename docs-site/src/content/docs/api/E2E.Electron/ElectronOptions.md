@@ -123,3 +123,21 @@ public string? TestIdAttribute { get; init; }
 The attribute `getByTestId` reads. Default `data-testid`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Electron_ElectronOptions_Touchscreen_"></a>
+<a id="E2E_Electron_ElectronOptions_Touchscreen"></a>
+
+### Touchscreen
+
+
+```csharp
+public bool? Touchscreen { get; init; }
+```
+
+
+Emulates a touchscreen in every window. `tap()`, `doubleTap()`, `check()`, `uncheck()`, `longPress()`,
+`dragTo()`, `swipe()`, and the taps at a point send touch events; `click()`, `dblclick()`, `hover()`,
+`secondaryTap()`, `screen.mouse`, and every other pointer action stay mouse input. Default `false`. Upstream's
+`touchscreen`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)

@@ -1,6 +1,6 @@
 ---
 title: "Input"
-description: "Trusted input over Input.: a keyboard and a mouse for one page, sharing what context.keyboard.down and context.mouse.down hold across the app's windows while..."
+description: "Trusted input over Input.: a keyboard, a mouse, and a touchscreen for one page, sharing what context.keyboard.down and context.mouse.down hold across the app..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class Input
 ```
 
 
-Trusted input over `Input.*`: a keyboard and a mouse for one page, sharing what `context.keyboard.down` and
+Trusted input over `Input.*`: a keyboard, a mouse, and a touchscreen for one page, sharing what `context.keyboard.down` and
 `context.mouse.down` hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of
 upstream's `cdp/input.ts`; this holder carries its free functions (`hasKey`).
 

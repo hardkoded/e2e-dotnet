@@ -28,6 +28,27 @@ The keyboard of the `desktop` fixture, for whatever has focus in the active wind
 ## Methods
 
 <a id="E2E_Desktop_DesktopKeyboard_PressAsync_"></a>
+<a id="E2E_Desktop_DesktopKeyboard_PressAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### PressAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task PressAsync(Secret key, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's refusal of `keyboard.press` in `core/internal/keys.ts`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `key` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Desktop_DesktopKeyboard_PressAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### PressAsync(string, CancellationToken)
@@ -51,6 +72,27 @@ Presses one key, or a combo such as `ControlOrMeta+2`: for an app with no contro
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Desktop_DesktopKeyboard_TypeAsync_"></a>
+<a id="E2E_Desktop_DesktopKeyboard_TypeAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### TypeAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task TypeAsync(Secret text, CancellationToken cancellationToken = default)
+```
+
+
+Refused: a secret never reaches the keyboard. Upstream's refusal of `keyboard.type` in `core/internal/keys.ts`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `text` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Desktop_DesktopKeyboard_TypeAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### TypeAsync(string, CancellationToken)

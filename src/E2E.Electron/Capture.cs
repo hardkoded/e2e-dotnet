@@ -416,26 +416,53 @@ internal static partial class Capture
             height = kept.Height * zoom,
             scale = scale == ScreenshotScale.Css ? 1 / ratio : 1,
         };
-        var data = await page.CapturedAsync(() =>
-                page.Session.SendAsync(
-                    "Page.captureScreenshot",
-                    new
-                    {
-                        format = "png",
-                        clip,
-                        captureBeyondViewport = true,
-                    }
+        try
+        {
+            var data = await page.CapturedAsync(() =>
+                    page.Session.SendAsync(
+                        "Page.captureScreenshot",
+                        new
+                        {
+                            format = "png",
+                            clip,
+                            captureBeyondViewport = true,
+                        }
+                    )
                 )
-            )
-            .ConfigureAwait(false);
-        return new Shot(
-            Convert.FromBase64String(data.GetProperty("data").GetString()!),
-            new PageShot(
-                kept.Width,
-                scrolled.GetProperty("pageX").GetDouble(),
-                scrolled.GetProperty("pageY").GetDouble()
-            )
-        );
+                .ConfigureAwait(false);
+            return new Shot(
+                Convert.FromBase64String(data.GetProperty("data").GetString()!),
+                new PageShot(
+                    kept.Width,
+                    scrolled.GetProperty("pageX").GetDouble(),
+                    scrolled.GetProperty("pageY").GetDouble()
+                )
+            );
+        }
+        finally
+        {
+            // Chromium can reset touch emulation on `captureBeyondViewport: true`, so re-apply it after full-page screenshots.
+            // The screenshot stands either way: a window that refuses fails its next step instead.
+            if (page.EmulatesTouch && !page.IsClosed())
+            {
+                try
+                {
+                    await DevTools.EmulateTouchAsync(page.Session).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Upstream's .catch(...): a window that refuses fails its next step instead.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    if (!ElectronErrors.ClosedWindow(cause) && !page.IsClosed())
+                    {
+                        page.FailTouchEmulation(
+                            TouchEmulationScope.Window,
+                            DevTools.TouchEmulationError(TouchEmulationScope.Window, cause)
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>The part of <paramref name="box"/> inside <paramref name="bounds"/>; null when none of it is. Upstream's <c>overlap</c>.</summary>

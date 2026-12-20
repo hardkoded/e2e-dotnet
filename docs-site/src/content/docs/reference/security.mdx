@@ -38,6 +38,7 @@ The keys your model provider or coding agent signs in with are redacted from the
 | Whole keys only | A key matches as a whole, in the forms above. Cut short at a length limit, it matches when at least half of it is there, and no fewer than 16 characters. Any other part of one isn't a match. |
 | Length | A value shorter than 20 characters, such as the placeholder `ollama` for a local model server, is left alone. Name a shorter real key under `secrets`. A value longer than 8,192 characters is left alone too. |
 | Keys loaded during a test | The named provider variables are read again before each step is recorded and when a session opens. |
+| Errors | When a step throws `MODEL_PROVIDER_FAILED`, `CONTEXT_OVERFLOW`, or `MODEL_OUTPUT_INVALID`, the caught error has redacted text and omits the provider SDK's raw cause. Match by `Code`. |
 | A key that is also a secret | A secret of the run that holds the key names it, and its fragments are redacted in downloads. |
 
 ## Storage Blobs

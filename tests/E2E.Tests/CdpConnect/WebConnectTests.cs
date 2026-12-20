@@ -91,6 +91,12 @@ public sealed class WebConnectTests
             Refused(new WebEngineOptions { Connect = connect, DeviceScaleFactor = 2 }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; touchscreen requires",
+            Refused(new WebEngineOptions { Connect = connect, Touchscreen = true }),
+            StringComparison.Ordinal
+        );
+        _ = new WebEngine(new WebEngineOptions { Connect = connect, Touchscreen = false });
     }
 
     [Fact]

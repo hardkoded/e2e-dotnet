@@ -31,6 +31,49 @@ internal static class Actionability
     /// <summary>Why Chromium's accessibility tree leaves out a node a modal dialog or an <c>inert</c> element blocks.</summary>
     private static readonly HashSet<string> InertReasons = ["activeModalDialog", "inertElement"];
 
+    /// <summary>
+    /// Whether the node, or the label that draws a checkbox with no box, is the same in two frames in a row. The read waits for two of the
+    /// window's frames, which a hidden window on Linux draws about once a second, so it can outlast the wait: one the wait's deadline cuts
+    /// short learns nothing and answers with <paramref name="last"/>, the reason of the wait's last poll, or, before any poll has finished,
+    /// that the window drew too few frames to show the node holding still. Either way the wait gives up with its own reason before the
+    /// operation's timeout ends the step. Upstream's <c>checkStable</c>.
+    /// </summary>
+    public static async Task<InPage.Readiness> CheckStableAsync(WaitTarget target, string? last)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var cut = new Exception("the stability read outlasted the wait");
+        try
+        {
+            async Task<InPage.Readiness> ReadAsync()
+            {
+                return await target
+                    .DevTools.CallOnAsync<InPage.Readiness>(
+                        target.Window.Page,
+                        target.BackendNodeId,
+                        NodeOps.CheckStable
+                    )
+                    .ConfigureAwait(false)
+                    ?? new InPage.Readiness { Ok = false, Reason = last ?? "" };
+            }
+
+            var left = target.Deadline.Remaining(target.Clock.GetUtcNow());
+            return await Time.WithTimeout(
+                    ReadAsync(),
+                    left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1),
+                    () => cut
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (ReferenceEquals(cause, cut))
+        {
+            return new InPage.Readiness
+            {
+                Ok = false,
+                Reason = last ?? "it is not stable (its window drew no two frames in time to show it holding still)",
+            };
+        }
+    }
+
     /// <summary>Waits until a page-side check passes, for actions that need no point. Gives up with the check's last reason at the deadline. Upstream's <c>waitReady</c>.</summary>
     public static async Task WaitReadyAsync(WaitTarget target, string check, params object?[] args)
     {
@@ -72,15 +115,22 @@ internal static class Actionability
 
     /// <summary>
     /// Waits until the node can take a pointer action, then returns the point to send it to: in the document, laid out with a box, enabled when
-    /// <paramref name="enabled"/> asks, scrolled into view, and the topmost thing at its centre (or a label for it). Gives up with the last reason
-    /// at the deadline. Upstream's <c>actionablePoint</c>.
+    /// <paramref name="enabled"/> asks, scrolled into view unless <paramref name="scroll"/> is false, its box the same in two frames in a row
+    /// and still enabled then when <paramref name="stable"/> asks, and the topmost thing at its centre (or a label for it). Gives up with the
+    /// last reason at the deadline. Upstream's <c>actionablePoint</c>.
     /// </summary>
-    public static async Task<Point> ActionablePointAsync(WaitTarget target, bool enabled)
+    public static async Task<Point> ActionablePointAsync(
+        WaitTarget target,
+        bool enabled,
+        bool scroll = true,
+        bool stable = false,
+        int? control = null
+    )
     {
         ArgumentNullException.ThrowIfNull(target);
         var (devtools, window, backendNodeId) = (target.DevTools, target.Window, target.BackendNodeId);
         var session = window.Page.Session;
-        var reason = "it never became actionable";
+        string? reason = null;
         Point? point = null;
         var covered = false;
 
@@ -95,13 +145,13 @@ internal static class Actionability
             }
 
             // After a read where something covered the element, it is scrolled to the window's centre, clear of sticky chrome at an edge.
-            if (covered)
+            if (scroll && covered)
             {
                 await devtools
                     .CallOnAsync<JsonElement>(window.Page, backendNodeId, NodeOps.ScrollIntoView)
                     .ConfigureAwait(false);
             }
-            else
+            else if (scroll)
             {
                 try
                 {
@@ -115,26 +165,79 @@ internal static class Actionability
                 }
             }
 
-            // A checkbox or radio a label draws has no box of its own: the click goes to the label, as on the web.
-            var box = await ContentBoxAsync(target).ConfigureAwait(false)
-                ?? PointBox(
-                    await devtools
-                        .CallOnAsync<LabelPointResult?>(window.Page, backendNodeId, NodeOps.LabelPoint)
+            // A checkbox or radio a label draws has no box of its own: the click goes to the label, as on the web. The label is
+            // scrolled into view before the waits below, so they read it where the touch finds it.
+            var own = await ContentBoxAsync(target).ConfigureAwait(false);
+            var label =
+                scroll && own is null
+                    ? await devtools
+                        .CallOnAsync<LabelPointResult?>(window.Page, backendNodeId, NodeOps.LabelPoint, true)
                         .ConfigureAwait(false)
+                    : null;
+            if (stable)
+            {
+                var still = await CheckStableAsync(target, reason).ConfigureAwait(false);
+                if (!still.Ok)
+                {
+                    return (null, still.Reason ?? "");
+                }
+
+                // A control can turn disabled while it scrolls in or settles: it is touched only if it is still enabled at rest.
+                var rested = await devtools
+                    .CallOnAsync<InPage.Readiness>(window.Page, backendNodeId, NodeOps.CheckEnabled, enabled)
+                    .ConfigureAwait(false);
+                if (!rested!.Ok)
+                {
+                    return (null, rested.Reason ?? "");
+                }
+
+                if (control is { } controlId)
+                {
+                    var controlRested = await devtools
+                        .CallOnAsync<InPage.Readiness>(window.Page, controlId, NodeOps.CheckControlEnabled)
+                        .ConfigureAwait(false);
+                    if (!controlRested!.Ok)
+                    {
+                        return (null, controlRested.Reason ?? "");
+                    }
+                }
+
+                own = await ContentBoxAsync(target).ConfigureAwait(false);
+                label = null;
+            }
+
+            var box = own
+                ?? PointBox(
+                    label
+                        ?? await devtools
+                            .CallOnAsync<LabelPointResult?>(window.Page, backendNodeId, NodeOps.LabelPoint, false)
+                            .ConfigureAwait(false)
                 );
             if (box is null)
             {
                 return (null, "it has no box on screen (hidden, or empty)");
             }
 
-            // A node wider or taller than the window is clicked in the middle of the part the window shows.
+            // A node wider or taller than the window is clicked in the middle of the part the window shows. One that is not
+            // scrolled to, in the middle of the part its scrolling ancestors show too.
             var metrics = await session.SendAsync("Page.getLayoutMetrics").ConfigureAwait(false);
             var viewport = metrics.GetProperty("cssVisualViewport");
-            var shown = Clip(
-                box.Value,
-                viewport.GetProperty("clientWidth").GetDouble(),
-                viewport.GetProperty("clientHeight").GetDouble()
-            );
+            Box? area;
+            if (scroll || own is null)
+            {
+                area = new Box(
+                    0,
+                    0,
+                    viewport.GetProperty("clientWidth").GetDouble(),
+                    viewport.GetProperty("clientHeight").GetDouble()
+                );
+            }
+            else
+            {
+                area = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
+            }
+
+            var shown = area is null ? null : Clip(box.Value, area.Value);
             if (shown is null)
             {
                 return (null, "it is outside the window");
@@ -162,18 +265,24 @@ internal static class Actionability
                         var found = await Probe().ConfigureAwait(false);
                         if (found.Point is null)
                         {
-                            reason = found.Reason ?? reason;
+                            reason = found.Reason;
                             return false;
                         }
 
                         point = found.Point;
                         return true;
                     },
-                    OnTimeout = _ => ElectronErrors.NotActionable($"the element cannot take the action: {reason}"),
+                    OnTimeout = _ =>
+                        ElectronErrors.NotActionable(
+                            $"the element cannot take the action: {reason ?? "it never became actionable"}"
+                        ),
                 }
             )
             .ConfigureAwait(false);
-        return point ?? throw ElectronErrors.NotActionable($"the element cannot take the action: {reason}");
+        return point
+            ?? throw ElectronErrors.NotActionable(
+                $"the element cannot take the action: {reason ?? "it never became actionable"}"
+            );
     }
 
     /// <summary>The node's first content box with an area, in viewport CSS pixels; null when it has none. A node that is gone fails. Upstream's <c>contentBox</c>.</summary>
@@ -250,13 +359,13 @@ internal static class Actionability
         return new Box(x, y, xs.Max() - x, ys.Max() - y);
     }
 
-    /// <summary>The part of a box inside a viewport of the given size, or null when none of it is.</summary>
-    private static Box? Clip(Box box, double width, double height)
+    /// <summary>The part of a box inside <paramref name="area"/>, or null when none of it is. Upstream's <c>clip</c>.</summary>
+    private static Box? Clip(Box box, Box area)
     {
-        var left = Math.Max(0, box.X);
-        var top = Math.Max(0, box.Y);
-        var right = Math.Min(width, box.X + box.Width);
-        var bottom = Math.Min(height, box.Y + box.Height);
+        var left = Math.Max(area.X, box.X);
+        var top = Math.Max(area.Y, box.Y);
+        var right = Math.Min(area.X + area.Width, box.X + box.Width);
+        var bottom = Math.Min(area.Y + area.Height, box.Y + box.Height);
         return right > left && bottom > top ? new Box(left, top, right - left, bottom - top) : null;
     }
 }

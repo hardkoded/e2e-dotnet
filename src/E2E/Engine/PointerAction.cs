@@ -23,7 +23,11 @@ public abstract record PointerAction
 {
     private PointerAction() { }
 
-    public sealed record Tap : PointerAction;
+    /// <summary>
+    /// A tap at the point. <see cref="Pointer"/> is <see cref="TapPointer.Mouse"/> when the test called <c>click({ position })</c> rather than
+    /// <c>tap({ position })</c> or <c>screen.tapAt()</c>. Upstream's <c>pointer?: 'mouse'</c>.
+    /// </summary>
+    public sealed record Tap(TapPointer? Pointer = null) : PointerAction;
 
     public sealed record DoubleTap : PointerAction;
 

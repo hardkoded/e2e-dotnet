@@ -431,6 +431,8 @@ public sealed partial class Agent
                 };
             }
 
+            RequireLiveModel(agent, api);
+
             var start = session?.Start;
             if (start is null && !custom)
             {

@@ -56,7 +56,67 @@ public sealed class CacheModelProvenanceTests
         return Assert.Single(session.StepRecords, step => step.Api == "agent.act");
     }
 
-    /// <summary>Partial: the port has no list reporter, so the "recorded with" line of the list is not checked; the trace page's line is checked in <c>TheStepsOnATracePageTests</c>.</summary>
+    private static IReadOnlyList<InMemoryTest> Suite() => [new InMemoryTest(Title, async session =>
+            {
+                await session.Screen.NavigateAsync("/");
+                await session.Agent.ActAsync(TwoTapCounter.Instruction);
+                await Expect.That(session.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("2");
+            })];
+
+    private static RunProjectOptions RunOptions(
+        IAgentModel? model = null,
+        string? cacheDir = null,
+        bool noCache = false
+    ) =>
+        new()
+        {
+            Tests = Suite(),
+            EngineHandle = CounterPage.Handle(CounterPage.World()),
+            CacheDir = cacheDir,
+            NoCache = noCache,
+            Agents = new Dictionary<string, AgentOptions>
+            {
+                ["default"] = model is null ? new AgentOptions() : new AgentOptions { Model = model },
+            },
+        };
+
+    private static E2E.Reports.ReportStep ActStep(RunOutcome outcome) =>
+        Assert.Single(RunProject.ResultByTitle(outcome, Title).Attempts[^1].Steps, step => step.Api == "agent.act");
+
+    [Fact]
+    public async Task Replays_a_recording_without_a_model_and_fails_before_replay_with_no_cache()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var recorded = await RunProject.RunExistingAsync(
+                project,
+                RunOptions(model: new NamedModel(TwoTapCounter.Model(), Source))
+            );
+            Assert.Equal(0, recorded.ExitCode);
+
+            var replayed = await RunProject.RunExistingAsync(project, RunOptions());
+            Assert.Equal(0, replayed.ExitCode);
+            Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, ActStep(replayed).Cache?.Mode);
+
+            var missed = await RunProject.RunExistingAsync(project, RunOptions(cacheDir: "empty-cache"));
+            var missedError = Assert.Single(missed.Report.Run.Errors);
+            Assert.Equal("MODEL_UNAVAILABLE", missedError.Code);
+            Assert.Contains("agent.act", missedError.Message, StringComparison.Ordinal);
+
+            var uncached = await RunProject.RunExistingAsync(project, RunOptions(noCache: true));
+            Assert.Equal(["MODEL_UNAVAILABLE"], uncached.Report.Run.Errors.Select(error => error.Code));
+            Assert.DoesNotContain(uncached.Report.Run.Results[0].Attempts[0].Steps, step => step.Api == "agent.act");
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    /// <summary>
+    /// Partial: the port has no list reporter, so the "recorded with" line of the list is not checked; the trace page's line is checked in <c>TheStepsOnATracePageTests</c>.
+    /// </summary>
     [Theory]
     [InlineData("same")]
     [InlineData("different")]

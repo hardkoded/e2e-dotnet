@@ -353,7 +353,7 @@ internal sealed class MadeContexts : IContextMaker
     {
         // The app's processes run for the test's own target already; this host only drives the app, so it has no command to start.
         var (opened, _) = await HostLifecycle
-            .OpenWithOutputAsync(null, "e2e-context-", output =>
+            .OpenWithOutputAsync(null, "e2e-context-", HostLifecycle.WarnToProcess, output =>
                 OpenSessionAsync(made, output, options, guest, destination)
             )
             .ConfigureAwait(false);

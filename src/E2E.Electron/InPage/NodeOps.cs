@@ -51,6 +51,30 @@ public sealed record LabelPointResult
     public double Y { get; init; }
 }
 
+/// <summary>What <c>scrollTarget</c> answers. Upstream's return shape of <c>scrollTarget</c>.</summary>
+public sealed record ScrollTargetResult
+{
+    /// <summary>The client size along the swipe axis of the container that scrolls there.</summary>
+    [JsonPropertyName("extent")]
+    public double Extent { get; init; }
+
+    /// <summary>The point the finger goes down at, or null when a page-only swipe cannot start there.</summary>
+    [JsonPropertyName("start")]
+    public LabelPointResult? Start { get; init; }
+
+    /// <summary>Whether a container scrolls at the anchor.</summary>
+    [JsonPropertyName("hasContainer")]
+    public bool HasContainer { get; init; }
+
+    /// <summary>Whether a frame takes the touch at the anchor.</summary>
+    [JsonPropertyName("inFrame")]
+    public bool InFrame { get; init; }
+
+    /// <summary>Whether a <c>touch-action</c> stops the pan where the finger starts.</summary>
+    [JsonPropertyName("blocked")]
+    public bool Blocked { get; init; }
+}
+
 /// <summary>What <c>viewportIntersection</c> answers.</summary>
 public sealed record NodeIntersection
 {
@@ -96,12 +120,20 @@ public static class NodeOps
     /// <summary>Whether a click at the viewport point lands on the element, a node inside it, or a label for it. Takes <c>x, y</c>; answers <see cref="Readiness"/>.</summary>
     public const string HitTest = "hitTest";
 
+    /// <summary>
+    /// Whether the box a pointer reaches the element through is the same in two animation frames in a row, as Playwright's <c>stable</c>
+    /// check reads it: not while it slides or resizes. That box is the element's, or for a checkbox or radio with no box, the label of its own
+    /// that draws it. Answers <see cref="Readiness"/>.
+    /// </summary>
+    public const string CheckStable = "checkStable";
+
     /// <summary>Scrolls the node's element into the centre of its scrollers.</summary>
     public const string ScrollIntoView = "scrollIntoView";
 
     /// <summary>
-    /// For a checkbox or radio with no box that a label of its own draws: the viewport point at that label's centre, scrolled into view,
-    /// which a click reaches the control through. Null for any other node. Answers <see cref="LabelPointResult"/> or null.
+    /// For a checkbox or radio with no box that a label of its own draws: the viewport point at that label's centre, scrolled into view when
+    /// <c>scroll</c> asks, which a click reaches the control through. Null for any other node. Takes <c>scroll: bool</c>; answers
+    /// <see cref="LabelPointResult"/> or null.
     /// </summary>
     public const string LabelPoint = "labelPoint";
 
@@ -143,6 +175,13 @@ public static class NodeOps
 
     /// <summary>A native checkbox's or radio's checked state, read whether or not it is still in the document; null for any other node.</summary>
     public const string ReadCheckedAsLeft = "readCheckedAsLeft";
+
+    /// <summary>
+    /// Watches the native box's checked state to become <c>want</c> on its change event after a trusted click, reporting through the page
+    /// binding <c>binding</c> with the id <c>id</c>. Takes <c>binding, watches, id, want, ms</c>; answers whether the watch was set up.
+    /// Upstream's <c>watchChecked</c>.
+    /// </summary>
+    public const string WatchChecked = "watchChecked";
 
     /// <summary>A <c>&lt;select&gt;</c> that is enabled and holds the option, enabled. Takes a <see cref="WantedOption"/>; answers <see cref="Readiness"/>.</summary>
     public const string CheckSelect = "checkSelect";
@@ -191,6 +230,25 @@ public static class NodeOps
           const live = () => {
             if (owner?.isConnected !== true) throw new Error('Node is detached: it is no longer in the document');
             return owner;
+          };
+          // The box an element is drawn in: its own, or for one that lays out no box of its own (`display: contents`), the box around what it holds.
+          const drawnBox = (element) => {
+            if (getComputedStyle(element).display !== 'contents') return element.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          // The visible label of its own that draws a checkbox or radio with no box; null for any other element.
+          const drawingLabel = (element) => {
+            if (!(element instanceof HTMLInputElement) || (element.type !== 'checkbox' && element.type !== 'radio')) return null;
+            const own = element.getBoundingClientRect();
+            if (own.width > 0 && own.height > 0) return null;
+            for (const label of element.labels ?? []) {
+              if (!label.checkVisibility({ visibilityProperty: true })) continue;
+              const box = label.getBoundingClientRect();
+              if (box.width > 0 && box.height > 0) return label;
+            }
+            return null;
           };
           const labelled = () => {
             const element = live();
@@ -279,18 +337,25 @@ public static class NodeOps
               if (label !== null && label.control === element && !label.contains(hit.closest(INTERACTIVE))) return { ok: true };
               return { ok: false, reason: `another element (${hit.tagName.toLowerCase()}${hit.id === '' ? '' : `#${hit.id}`}) would receive the click` };
             },
-            labelPoint() {
-              const element = live();
-              if (!(element instanceof HTMLInputElement) || (element.type !== 'checkbox' && element.type !== 'radio')) return null;
-              const own = element.getBoundingClientRect();
-              if (own.width > 0 && own.height > 0) return null;
-              for (const label of element.labels ?? []) {
-                if (!label.checkVisibility({ visibilityProperty: true })) continue;
-                label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-                const box = label.getBoundingClientRect();
-                if (box.width > 0 && box.height > 0) return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
-              }
-              return null;
+            async checkStable() {
+              const target = live();
+              const element = drawingLabel(target) ?? target;
+              const box = () => {
+                const { x, y, width, height } = drawnBox(element);
+                return `${x} ${y} ${width} ${height}`;
+              };
+              // A hidden document renders no frames: its animations still advance, so a frame's time stands in for one.
+              const frame = () =>
+                new Promise((resolve) => (document.visibilityState === 'hidden' ? setTimeout(() => resolve(box()), 16) : requestAnimationFrame(() => resolve(box()))));
+              const before = await frame();
+              return (await frame()) === before ? { ok: true } : { ok: false, reason: 'it is not stable (it is still moving)' };
+            },
+            labelPoint(scroll) {
+              const label = drawingLabel(live());
+              if (label === null) return null;
+              if (scroll) label.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              const box = label.getBoundingClientRect();
+              return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
             },
             scrollIntoView() {
               live().scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
@@ -383,6 +448,62 @@ public static class NodeOps
             readCheckedAsLeft() {
               return owner instanceof HTMLInputElement && (owner.type === 'checkbox' || owner.type === 'radio') ? owner.checked : null;
             },
+            watchChecked(binding, watches, id, want, ms) {
+              const target = live();
+              if (!(target instanceof HTMLInputElement) || (target.type !== 'checkbox' && target.type !== 'radio')) return false;
+              const report = Reflect.get(globalThis, binding);
+              if (typeof report !== 'function') throw new Error(`this world has no ${binding} binding to report through`);
+              const registry = Symbol.for(watches);
+              const stops = Reflect.get(globalThis, registry) ?? new Map();
+              Reflect.set(globalThis, registry, stops);
+              // A change in the document bubbles on to its window, the last stop. One in a shadow root stops at that root: the
+              // event is not composed.
+              const root = target.getRootNode();
+              const last = root instanceof Document ? (root.defaultView ?? root) : root;
+              // A window already closing as the click landed closed first, as on a box that closes it on mousedown: the click
+              // still lands, since the window closes only after it. A click from script, as a label handler's that cancels the
+              // engine's click, says nothing of the engine's click: every change waits for a trusted click on an open window.
+              let landedOpen = false;
+              const clicked = (event) => {
+                landedOpen = event.isTrusted && !window.closed;
+              };
+              // The change event fires after the click's own handlers and the input event, which can close the window as they
+              // take the change. It is read as it bubbles to its last stop, after the app's own change handlers, which can
+              // take the change back and close the window in one go. Only the browser's own change of the box counts: one a
+              // click handler dispatches itself reads the box before a click it then cancels is rolled back. An app that
+              // stops it on the way leaves no report, so a box whose window then closes is not taken as checked.
+              // A change handler can dispatch a change of its own on another control, as a "select all" box does on the boxes
+              // it sets, which bubbles past this listener before the box's own change does: the listener stays until the box's
+              // own change reports.
+              const changed = (event) => {
+                if (!landedOpen || !event.isTrusted || event.target !== target || target.checked !== want) return;
+                report(id);
+                stop();
+              };
+              // The DOM copies a target's listener list at the start of each phase on it, so a bubble listener added as the
+              // change arrives runs after every listener added before then, such as one a click handler adds to undo the box
+              // and close the window. It is removed first: adding a listener already there keeps its place, which a change
+              // that a second click sets off inside the first would leave ahead of a listener that click's handler adds. One a
+              // change handler adds during this same event still runs after it.
+              const arriving = (event) => {
+                if (!event.isTrusted || event.target !== target) return;
+                last.removeEventListener('change', changed);
+                last.addEventListener('change', changed);
+              };
+              let timer;
+              const stop = () => {
+                clearTimeout(timer);
+                stops.delete(id);
+                target.removeEventListener('click', clicked, true);
+                last.removeEventListener('change', arriving, true);
+                last.removeEventListener('change', changed);
+              };
+              target.addEventListener('click', clicked, true);
+              last.addEventListener('change', arriving, true);
+              stops.set(id, stop);
+              timer = setTimeout(stop, Math.min(Math.max(1, ms), 2 ** 31 - 1));
+              return true;
+            },
             checkSelect(wanted) {
               const element = live();
               if (!(element instanceof HTMLSelectElement)) return { ok: false, reason: 'it is not a <select>' };
@@ -438,30 +559,6 @@ public static class NodeOps
             isFileInput() {
               const target = live();
               return target instanceof HTMLInputElement && target.type === 'file';
-            },
-            viewportIntersection() {
-              const target = live();
-              const box = target.getBoundingClientRect();
-              if (box.width <= 0 || box.height <= 0) return { intersects: false, ratio: 0 };
-              let { left, top, right, bottom } = box;
-              const clip = (by, x, y) => {
-                if (x) [left, right] = [Math.max(left, by.left), Math.min(right, by.right)];
-                if (y) [top, bottom] = [Math.max(top, by.top), Math.min(bottom, by.bottom)];
-              };
-              let position = getComputedStyle(target).position;
-              for (let parent = target.parentElement ?? target.getRootNode().host ?? null; parent !== null && position !== 'fixed'; parent = parent.parentElement ?? parent.getRootNode().host ?? null) {
-                const style = getComputedStyle(parent);
-                if (position !== 'absolute' || style.position !== 'static') {
-                  const inner = parent.getBoundingClientRect();
-                  const edge = { left: inner.left + parent.clientLeft, top: inner.top + parent.clientTop, right: inner.left + parent.clientLeft + parent.clientWidth, bottom: inner.top + parent.clientTop + parent.clientHeight };
-                  if (parent !== document.documentElement && parent !== document.body) clip(edge, style.overflowX !== 'visible', style.overflowY !== 'visible');
-                  position = style.position;
-                }
-              }
-              clip({ left: 0, top: 0, right: innerWidth, bottom: innerHeight }, true, true);
-              const inside = Math.max(0, right - left) * Math.max(0, bottom - top);
-              const ratio = Math.min(1, inside / (box.width * box.height));
-              return { intersects: inside > 0, ratio };
             },
             takesText() {
               const active = live();
@@ -523,6 +620,126 @@ public static class NodeOps
     public const string ViewportSize = """
         function viewportSize() {
           return { width: innerWidth, height: innerHeight };
+        }
+        """;
+
+    /// <summary>
+    /// Upstream's <c>scrollTarget</c>: where a touch swipe in a direction goes, as the web engine's <c>scrollExtent</c> measures a swipe: the
+    /// client size along the swipe axis of the container a swipe at <c>anchor</c> scrolls, the part of that container's box the window shows,
+    /// and the point the finger goes down at. Sent as source text: self-contained.
+    /// </summary>
+    public const string ScrollTarget = """
+        function scrollTarget(direction, anchor, start, pageOnly = false, allowBlocked = false) {
+          const vertical = direction === 'up' || direction === 'down';
+          const axis = vertical ? 'overflowY' : 'overflowX';
+          // The root element scrolls the viewport, and `body` does too unless the root
+          // sets non-`visible` overflow on either axis (CSS Overflow 3, section 3.3)
+          // or either element has containment, which makes `body` scroll on its own.
+          const contained = (style) => style.contain !== 'none' || style.containerType.split(' ').some((type) => type !== 'normal' && type !== 'scroll-state');
+          const rootStyle = getComputedStyle(document.documentElement);
+          const bodyScrollsViewport = document.body !== null && rootStyle.overflowX === 'visible' && rootStyle.overflowY === 'visible' && !contained(rootStyle) && !contained(getComputedStyle(document.body));
+          const parentOf = (element) => {
+            if (element.assignedSlot !== null) return element.assignedSlot;
+            if (element.parentElement !== null) return element.parentElement;
+            const parent = element.getRootNode();
+            return parent instanceof ShadowRoot ? parent.host : null;
+          };
+          const hitAt = (x, y) => {
+            let node = document.elementFromPoint(x, y);
+            while (node?.shadowRoot != null) {
+              const inner = node.shadowRoot.elementFromPoint(x, y);
+              if (inner === null || inner === node) break;
+              node = inner;
+            }
+            return node;
+          };
+          // A pan direction names the way the content moves, as `direction` does: `pan-down` lets a swipe reveal content below.
+          const blocksPan = (touchAction) => {
+            if (touchAction === '') return false;
+            const tokens = touchAction.split(/\s+/);
+            if (tokens.includes('none')) return true;
+            if (tokens.includes('auto') || tokens.includes('manipulation')) return false;
+            return !tokens.includes(vertical ? 'pan-y' : 'pan-x') && !tokens.includes(`pan-${direction}`);
+          };
+          // The container a swipe at a point scrolls, whether a `touch-action` on the way up to it stops the pan, and the frame
+          // there, which takes the touch for its own document.
+          const targetAt = (x, y) => {
+            let node = hitAt(x, y);
+            const frame = node?.tagName === 'IFRAME' || node?.tagName === 'FRAME' ? node : null;
+            let blocked = false;
+            while (node !== null && node !== document.documentElement) {
+              const style = getComputedStyle(node);
+              if (blocksPan(style.touchAction)) blocked = true;
+              const clientExtent = vertical ? node.clientHeight : node.clientWidth;
+              const scrollSize = vertical ? node.scrollHeight : node.scrollWidth;
+              const scrolls = !(node === document.body && bodyScrollsViewport) && /auto|scroll|overlay/.test(style[axis]);
+              if (scrollSize > clientExtent && scrolls && clientExtent > 0) {
+                // A right-to-left container's `scrollLeft` runs from 0 at its right edge to negative values, so its end is to the left.
+                const offset = Math.abs(vertical ? node.scrollTop : node.scrollLeft);
+                const towardEnd = (direction === 'down' || direction === 'right') !== (!vertical && style.direction === 'rtl');
+                const room = towardEnd ? scrollSize - clientExtent - offset : offset;
+                if (room > 1 || style[vertical ? 'overscrollBehaviorY' : 'overscrollBehaviorX'] !== 'auto') return { container: node, blocked, frame };
+              }
+              node = parentOf(node);
+            }
+            if (blocksPan(rootStyle.touchAction)) blocked = true;
+            return { container: null, blocked, frame };
+          };
+
+          const expected = pageOnly ? { container: null, blocked: allowBlocked, frame: null } : targetAt(anchor.x, anchor.y);
+          const hasContainer = expected.container !== null;
+          const inFrame = expected.frame !== null;
+          const { blocked } = expected;
+          let extent = vertical ? innerHeight : innerWidth;
+          let box;
+          if (expected.container !== null) {
+            const rect = expected.container.getBoundingClientRect();
+            const x = Math.max(0, rect.left);
+            const y = Math.max(0, rect.top);
+            extent = vertical ? expected.container.clientHeight : expected.container.clientWidth;
+            box = { x, y, width: Math.min(innerWidth, rect.right) - x, height: Math.min(innerHeight, rect.bottom) - y };
+          }
+          if (start === null) return { extent, start: { x: anchor.x, y: anchor.y }, hasContainer, inFrame, blocked };
+
+          let candidate;
+          if ('share' in start) {
+            // The content scrolls down as the finger moves up.
+            const travel = Math.max(1, Math.round(extent * start.share)) + start.slop;
+            const sign = direction === 'down' || direction === 'right' ? -1 : 1;
+            const [dx, dy] = vertical ? [0, sign] : [sign, 0];
+            const area = box ?? { x: 0, y: 0, width: innerWidth, height: innerHeight };
+            const inside = (value, from, size) => Math.min(from + size - 1, Math.max(from + 1, value));
+            candidate = {
+              x: Math.round(inside(area.x + area.width / 2 - (dx * travel) / 2, area.x, area.width)),
+              y: Math.round(inside(area.y + area.height / 2 - (dy * travel) / 2, area.y, area.height)),
+            };
+          } else {
+            candidate = start;
+          }
+          // A widget that handles every touch itself (`touch-action: none` under `anchor`) takes the swipe as it is.
+          const matches = (x, y) => {
+            const found = targetAt(x, y);
+            return found.container === expected.container && found.frame === expected.frame && (!found.blocked || expected.blocked);
+          };
+          let best = { x: candidate.x, y: candidate.y };
+          if (!matches(candidate.x, candidate.y)) {
+            if (pageOnly && !matches(anchor.x, anchor.y)) return { extent, start: null, hasContainer, inFrame, blocked };
+            best = { x: anchor.x, y: anchor.y };
+            let low = 0;
+            let high = 1;
+            for (let step = 0; step < 8; step += 1) {
+              const mid = (low + high) / 2;
+              const x = Math.round(anchor.x + (candidate.x - anchor.x) * mid);
+              const y = Math.round(anchor.y + (candidate.y - anchor.y) * mid);
+              if (matches(x, y)) {
+                best = { x, y };
+                low = mid;
+              } else {
+                high = mid;
+              }
+            }
+          }
+          return { extent, start: best, hasContainer, inFrame, blocked };
         }
         """;
 }

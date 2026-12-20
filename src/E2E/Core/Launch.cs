@@ -261,12 +261,36 @@ public static class Launch
         var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
         var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
 
+        // One event at a time whichever path it came by (a notice of prepare, an app event of a session, a cleanup warning).
+        var hearing = new Lock();
+        var listener = options.OnEvent;
+        Action<SessionEvent>? onEvent = listener is null
+            ? null
+            : heard =>
+            {
+                lock (hearing)
+                {
+                    HeardEvents.Tell(listener, heard);
+                }
+            };
+        void Warn(string message)
+        {
+            if (onEvent is not null)
+            {
+                onEvent(new SessionEvent.Notice(message));
+            }
+            else
+            {
+                HostLifecycle.WarnToProcess(message);
+            }
+        }
+
         LaunchFamily? family = null;
         Action withdrawSecrets = static () => { };
         try
         {
             var (opened, _) = await HostLifecycle
-                .OpenWithOutputAsync(given, "e2e-core-", output => OpeningRedaction.RedactOpening(async () =>
+                .OpenWithOutputAsync(given, "e2e-core-", Warn, output => OpeningRedaction.RedactOpening(async () =>
                     {
                         var worker = await OpenWorkerAsync(
                                 engine,
@@ -276,6 +300,7 @@ public static class Launch
                                 projectRoot,
                                 secrets,
                                 signal,
+                                onEvent,
                                 shared => withdrawSecrets = shared,
                                 concurrent: true
                             )
@@ -337,25 +362,13 @@ public static class Launch
         string projectRoot,
         IReadOnlyDictionary<string, Secret> secrets,
         CancellationToken cancellation,
+        Action<SessionEvent>? onEvent,
         Action<Action> shared,
         bool concurrent = false
     )
     {
         // Before the engine prepares with it: a failure there can quote a key only this environment holds.
         Secrecy.RegisterProviderKeys(options.Env);
-        // One event at a time whichever path it came by (a notice of prepare, an app event of a session).
-        var hearing = new Lock();
-        var onEvent = options.OnEvent is { } listener
-            ? (Action<SessionEvent>)(
-                heard =>
-                {
-                    lock (hearing)
-                    {
-                        HeardEvents.Tell(listener, heard);
-                    }
-                }
-            )
-            : null;
         var target = definition?.Platform ?? engine?.Platform ?? handle!.Platform;
         var app = options.App;
         if (engine is not null)
