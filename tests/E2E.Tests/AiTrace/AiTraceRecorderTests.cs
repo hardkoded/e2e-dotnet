@@ -470,4 +470,33 @@ public sealed class AiTraceRecorderTests
         Assert.Empty(document.ResourceSpans);
         Assert.False(document.Failed);
     }
+
+    [Fact]
+    public async Task Keeps_the_generation_of_an_agent_loop_open_across_a_drain_between_its_turns()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        var between = new List<JsonObject>();
+        await InScope(Scope, () => Step("agent.act", "loop", async () =>
+            {
+                await Generate(recorder, new Turn { Key = key });
+                between.AddRange(SpansOf(recorder.Drain()));
+                Assert.DoesNotContain(between, span =>
+                    Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal)
+                );
+                await Generate(recorder, new Turn { Key = key });
+            }));
+
+        var spans = between.Concat(SpansOf(recorder.Drain())).ToList();
+
+        var generation = Assert.Single(spans, span => Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal));
+        Assert.Equal(200L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+        Assert.Equal(
+            ["step 1", "step 2"],
+            spans
+                .Where(span => Name(span).StartsWith("step ", StringComparison.Ordinal))
+                .Select(Name)
+                .Order(StringComparer.Ordinal)
+        );
+    }
 }

@@ -274,6 +274,12 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 if (start.GenerationKey is { } newKey)
                 {
                     _keyed.Add(newKey, generation);
+                    if (tool is null && active is { Scope.Api: not null })
+                    {
+                        // The loop's turns end one by one; the generation ends with the step, so no drain can export it between turns.
+                        generation.Scope = active;
+                        _deferred.Add(generation);
+                    }
                 }
             }
 
