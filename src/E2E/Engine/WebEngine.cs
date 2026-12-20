@@ -3982,6 +3982,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             });
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Documented Chromium error-page reload while offline resolves, as upstream catches and ignores"
+        )]
         public Task ReloadAsync(CancellationToken cancellationToken) =>
             GuardAsync("reload", cancellationToken, async () =>
             {

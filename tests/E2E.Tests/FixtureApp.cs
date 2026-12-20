@@ -242,6 +242,10 @@ internal static class FixtureApp
     }
 
     // An event stream that sends a tick every 50 ms until the client leaves, as upstream's /events.
+    [E2E.SlopwatchSuppress(
+        "SW003",
+        "The event-stream client closed or the site stopped; the fixture has nothing to report"
+    )]
     private static async Task RespondEventsAsync(HttpListenerContext context)
     {
         context.Response.ContentType = "text/event-stream";

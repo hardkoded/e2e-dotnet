@@ -422,6 +422,7 @@ internal static class AppLog
     /// Has <paramref name="session"/> cut or restore its page's network, which a page that closed meanwhile needs no longer
     /// (upstream's <c>emulateNetwork</c>).
     /// </summary>
+    [SlopwatchSuppress("SW003", "The page closed first, so the session has nothing left to tell, as upstream ignores")]
     private static async Task EmulateNetworkAsync(ICDPSession session, IPage page, bool offline)
     {
         try
