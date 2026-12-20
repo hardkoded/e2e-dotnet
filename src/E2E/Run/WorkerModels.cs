@@ -27,50 +27,53 @@ internal sealed class WorkerModels
 
     /// <summary>
     /// Checks an agent's model on its first use and rethrows a failure on every later one; <paramref name="name"/> is the agent's key, which a
-    /// missing model names. A custom executor with no model configured is exempt: its <c>act</c> steps need none, and judgment methods run on it
-    /// when it answers questions, else fail on first use.
+    /// missing model names. Replay and custom executors can run without a model. Leave those agents unchecked in case a later session has
+    /// caching disabled.
     /// </summary>
-    public void Preflight(ResolvedAgent agent, string name)
+    public void Preflight(ResolvedAgent agent, string name, bool canReplay = false)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        E2EException? raised = null;
-        E2EException? remembered;
+        E2EException? failure;
+        var report = false;
         lock (_gate)
         {
-            if (_checked.Add(agent) && (agent.Executor is null || agent.Model is not null))
+            if (_failure is not null)
+            {
+                failure = _failure;
+            }
+            else if (_checked.Contains(agent) || (agent.Model is null && (canReplay || agent.Executor is not null)))
+            {
+                return;
+            }
+            else
             {
                 try
                 {
                     // Same instance, same model: a judge that is the model costs nothing.
                     Build(agent.Model, name);
                     Build(agent.Judge, name);
+                    _checked.Add(agent);
+                    return;
                 }
                 catch (Exception cause) when (cause is not OperationCanceledException)
                 {
-                    var failure = Classify(cause);
-                    if (_onFailure is null)
+                    failure = Classify(cause);
+                    // A missing or refused model: reported to the run once, and every later preflight rethrows it.
+                    if (_failure is null && _onFailure is not null)
                     {
-                        _checked.Remove(agent);
-                        throw failure;
+                        _failure = failure;
+                        report = true;
                     }
-
-                    _failure = failure;
-                    raised = failure;
                 }
             }
-
-            remembered = _failure;
         }
 
-        if (raised is not null)
+        if (report)
         {
-            _onFailure!(raised);
+            _onFailure!(failure);
         }
 
-        if (remembered is not null)
-        {
-            throw remembered;
-        }
+        throw failure;
     }
 
     /// <summary>A model the provider refused, met by a step's call: reported to the run once, and every later preflight rethrows it; a program's is not remembered.</summary>

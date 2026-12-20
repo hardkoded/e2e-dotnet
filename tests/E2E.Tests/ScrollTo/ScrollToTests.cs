@@ -36,7 +36,8 @@ public sealed class ScrollToTests
             Func<LocatorAction, Task>? perform = null,
             Func<Task<IReadOnlyList<SemanticNode>>>? relocate = null,
             TimeSpan? timeout = null,
-            TimeSpan? observeFor = null
+            TimeSpan? observeFor = null,
+            Action<int>? onObserve = null
         )
         {
             var locates = 0;
@@ -44,6 +45,7 @@ public sealed class ScrollToTests
                 async _ =>
                 {
                     Observes++;
+                    onObserve?.Invoke(Observes);
                     if (observeFor is { } delay)
                     {
                         await Task.Delay(delay);
@@ -54,6 +56,7 @@ public sealed class ScrollToTests
                 async (node, action, _) =>
                 {
                     Received.Add((node.Ref.Id, action));
+                    Revisions.Add(Observes);
                     if (perform is not null)
                     {
                         await perform(action);
@@ -75,6 +78,7 @@ public sealed class ScrollToTests
                     ScrollBudget = operation.Timeout;
                     var action = new LocatorAction.ScrollTo(edge);
                     Received.Add(("root", action));
+                    Revisions.Add(Observes);
                     if (perform is not null)
                     {
                         await perform(action);
@@ -90,6 +94,9 @@ public sealed class ScrollToTests
         public Screen Screen { get; }
 
         public List<(string Ref, LocatorAction Action)> Received { get; } = [];
+
+        /// <summary>The observation that named the root each action was sent to, the port's read of upstream's <c>ref.revision</c>.</summary>
+        public List<int> Revisions { get; } = [];
 
         public int Locates { get; private set; }
 
@@ -108,6 +115,101 @@ public sealed class ScrollToTests
         Assert.Equal([("root", (LocatorAction)new LocatorAction.ScrollTo(ScrollEdge.Bottom))], feed.Received);
         var step = Assert.Single(feed.Screen.Steps!.All());
         Assert.Equal(("screen.scrollTo", "bottom", StepStatus.Passed), (step.Api, step.Label, step.Status));
+    }
+
+    [Fact]
+    public async Task Observes_again_and_scrolls_the_new_root_when_the_one_an_earlier_observation_named_went_stale()
+    {
+        var performs = 0;
+        var feed = new FeedScreen(perform: _ =>
+        {
+            performs++;
+            return performs == 2
+                ? throw new EngineException(EngineErrorCodes.NodeStale, "the page navigated", retryable: true)
+                : Task.CompletedTask;
+        });
+        await feed.Screen.ScrollToAsync(ScrollEdge.Bottom);
+        await feed.Screen.ScrollToAsync(ScrollEdge.Bottom);
+        Assert.Equal(2, feed.Observes);
+        Assert.Equal(["root", "root", "root"], feed.Received.Select(entry => entry.Ref));
+        Assert.Equal(feed.Revisions[0], feed.Revisions[1]);
+        Assert.NotEqual(feed.Revisions[1], feed.Revisions[2]);
+        Assert.Equal([StepStatus.Passed, StepStatus.Passed], feed.Screen.Steps!.All().Select(step => step.Status));
+    }
+
+    [Fact]
+    public async Task Keeps_the_remembered_root_without_observing_again_while_it_still_binds()
+    {
+        var feed = new FeedScreen();
+
+        await feed.Screen.ScrollToAsync(ScrollEdge.Bottom);
+        await feed.Screen.ScrollToAsync(ScrollEdge.Top);
+
+        Assert.Equal(1, feed.Observes);
+    }
+
+    [Theory]
+    [InlineData("a stale root the engine says not to retry")]
+    [InlineData("a retryable failure that is not a stale root")]
+    public async Task Fails_x_without_observing_again(string name)
+    {
+        var failure =
+            name == "a stale root the engine says not to retry"
+                ? new EngineException(EngineErrorCodes.NodeStale, "gone for good", retryable: false)
+                : new EngineException(EngineErrorCodes.FrameNotFound, "the frame went away", retryable: true);
+        var feed = new FeedScreen(perform: _ => throw failure);
+
+        var error = await Assert.ThrowsAsync<TestException>(() => feed.Screen.ScrollToAsync(ScrollEdge.Bottom));
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
+        Assert.Equal(1, feed.Observes);
+    }
+
+    [Fact]
+    public async Task Fails_as_the_observation_failed_when_observing_again_after_a_stale_root_fails()
+    {
+        var feed = new FeedScreen(
+            onObserve: count =>
+            {
+                if (count == 2)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        "reading the page timed out",
+                        retryable: false
+                    );
+                }
+            },
+            perform: _ => throw new EngineException(EngineErrorCodes.NodeStale, "the page navigated", retryable: true)
+        );
+
+        var error = await Assert.ThrowsAsync<TestException>(() => feed.Screen.ScrollToAsync(ScrollEdge.Bottom));
+
+        Assert.Equal("ACTION_FAILED", error.Code);
+        Assert.Equal("operation timed out", error.Message);
+        Assert.Single(feed.Received);
+        var step = Assert.Single(feed.Screen.Steps!.All());
+        var recorded = Assert.Single(step.Events);
+        Assert.Equal(
+            (StepEventKind.Engine, "scrollTo", StepEventStatus.Failed, "ACTION_FAILED"),
+            (recorded.Kind, recorded.Name, recorded.Status, recorded.Code)
+        );
+    }
+
+    [Fact]
+    public async Task Fails_as_stale_without_observing_again_when_the_stale_root_comes_back_after_the_timeout()
+    {
+        var feed = new FeedScreen(timeout: TimeSpan.FromMilliseconds(100), perform: async _ =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(120));
+            throw new EngineException(EngineErrorCodes.NodeStale, "the page navigated", retryable: true);
+        });
+
+        var error = await Assert.ThrowsAsync<TestException>(() => feed.Screen.ScrollToAsync(ScrollEdge.Bottom));
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
+        Assert.Single(feed.Received);
+        Assert.Equal(1, feed.Observes);
     }
 
     [Fact]
