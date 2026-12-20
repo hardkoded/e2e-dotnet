@@ -152,7 +152,7 @@ protected virtual bool AiTrace { get; }
 
 `E2E_AI_TRACE`: when set to `1` or `true`, the port's counterpart of `--ai-trace`. Each test records every model call
 in the AI SDK devtools shape. The process writes them to `ai-trace-<process id>.json` next to the results directory
-(`.e2e` by default); read it with `npx unbox-ai`. Override to turn it on in code.
+(`.e2e` by default); local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

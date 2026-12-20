@@ -664,6 +664,10 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         {
             span.Ended = false;
             span.EndNano = null;
+            // A failed turn that the loop asked again is not the generation's verdict.
+            span.StatusCode = AiTraceSpan.Ok;
+            span.StatusMessage = null;
+            span.Attributes.Remove("error.type");
             _open[span.SpanId] = span;
         }
     }

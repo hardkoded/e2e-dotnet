@@ -143,7 +143,7 @@ internal static class AiTraceModel
             );
             if (usage.CacheReadTokens is { } read && usage.CacheWriteTokens is { } write)
             {
-                details["noCacheTokens"] = usage.InputTokens - read - write;
+                details["noCacheTokens"] = Math.Max(0, usage.InputTokens - read - write);
             }
 
             value["inputTokenDetails"] = details;
