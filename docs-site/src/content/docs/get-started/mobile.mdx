@@ -331,6 +331,31 @@ Without `MobileOptions.Device`, a booted simulator or emulator that another tool
 
 Tag device tests, for example `[assembly: Category("Device")]`, so a machine without a device can skip them.
 
+## Run in an open agent-device session
+
+A run never takes a device another agent-device session holds. So when a coding agent already has your app open in a session of its own, name that session in `AGENT_DEVICE_SESSION` and the run works inside it:
+
+```bash
+npx agent-device session list                 # find the session's name
+AGENT_DEVICE_SESSION=qa dotnet test
+```
+
+The target runs on one worker, on the session's device, and leaves the session open when the run ends. `App.CloseAsync()` isn't available there, because it would end the session: it fails with `UNSUPPORTED_CAPABILITY`, so use `App.OpenAsync(new MobileAppOpenOptions { Restart = true })` for a fresh process. You can also name an open session in `MobileOptions.Session`, when `AGENT_DEVICE_SESSION` isn't set and the daemon has an open session of that name or address on the target's platform. Otherwise, or when no daemon is running, `Session` stays the prefix of the sessions the run opens for itself.
+
+- `AGENT_DEVICE_SESSION` wins over `Session`. A blank value is ignored. A target whose devices a provider leases never attaches.
+- Name the session by its address, such as `cwd:<hash>:default`, or by its name when only one open session has it (`npx agent-device session list`).
+- The target runs on the session's device, in place of `Device`. With `E2E_DEVICE` set too, it must name that device.
+- `App.OpenAsync()` relaunches the app inside the session. If the session's owner is already recording video, starting video fails without stopping theirs.
+- A second context opened beside it still takes another free device, under a session of its own.
+- Only one target or session in a process can attach to a given open session at once. Across processes nothing stops a second one, so attach one run at a time.
+- Unlike agent-device's own CLI, the port reaches the daemon in `AGENT_DEVICE_STATE_DIR`, or `~/.agent-device/e2e-dotnet` when it isn't set. It only lists a daemon that already runs there, and never starts one to attach, so open the session on that daemon.
+
+| Throws | When |
+| --- | --- |
+| `ENGINE_FAILURE` | `AGENT_DEVICE_SESSION` names a session that is not open or no daemon answers, or the requested name matches several open sessions. |
+| `INVALID_CONFIG` | The session is on the other platform, is a session e2e opened itself, or `E2E_DEVICE` names a device other than the session's. |
+| `UNSUPPORTED_CAPABILITY` | Another target in the same run already drives the session's device, or another target or session in the same process already attached to the session. |
+
 ## Run the app in another language
 
 `MobileContext.SetLocaleAsync` sets the device's language and region on an iOS simulator or an Android device, and e2e puts the old one back when the test ends. Call it before `App.OpenAsync()`, since an iOS app reads the locale when it launches.

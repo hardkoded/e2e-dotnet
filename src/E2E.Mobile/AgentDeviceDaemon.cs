@@ -691,6 +691,7 @@ public sealed record DeviceClientConfig
             DaemonBaseUrl = local ? "" : connection?.Daemon?.BaseUrl,
             DaemonAuthToken = local ? "" : connection?.Daemon?.AuthToken,
             DaemonTransport = local ? "auto" : null,
+            DaemonLifecycle = connection?.ReachesRunningDaemonOnly == true ? "attach" : null,
             CoordinateUnit = coordinateUnit,
         };
     }
@@ -753,12 +754,19 @@ public sealed record DeviceClientConfig
         }
 
         var stateDirectory = Settings["stateDir"]?.GetValue<string>();
-        if (DaemonLifecycle == "attach" && stateDirectory is not null)
+        if (DaemonLifecycle == "attach")
         {
+            var attachDirectory = stateDirectory
+                ?? (
+                    Environment.GetEnvironmentVariable("AGENT_DEVICE_STATE_DIR") is { } ambient
+                    && !string.IsNullOrWhiteSpace(ambient)
+                        ? ambient.Trim()
+                        : AgentDeviceDaemon.DefaultStateDirectory
+                );
             return new AgentDeviceRpcClient(
                 Session,
                 Settings,
-                _ => AgentDeviceDaemon.AttachAsync(stateDirectory),
+                _ => AgentDeviceDaemon.AttachAsync(attachDirectory),
                 AgentDeviceDaemon.SharedHttp
             )
             {

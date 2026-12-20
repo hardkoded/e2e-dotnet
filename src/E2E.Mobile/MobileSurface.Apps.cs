@@ -640,7 +640,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     public async Task CloseAppAsync(CancellationToken cancellationToken = default)
     {
-        if (Options.Provider is { AttachesToRunningApp: true })
+        if (Options.Provider is { AttachesToRunningApp: true } || IsAttached)
         {
             throw DeviceSupport.Unsupported(
                 $"app.close() would end agent-device session \"{_name}\", which this run attached to and does not own; relaunch with app.open({{ restart: true }}) instead"

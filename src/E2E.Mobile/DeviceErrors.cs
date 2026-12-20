@@ -458,6 +458,14 @@ public static partial class DeviceErrors
             : details.GetValueOrDefault("session") as string;
     }
 
+    /// <summary>Whether agent-device refused a command because no compatible daemon is running to attach to. Upstream's <c>isDaemonUnavailable</c>.</summary>
+    internal static bool IsDaemonUnavailable(Exception? error)
+    {
+        var cause = error?.InnerException is { } inner ? inner : error;
+        return cause is not null
+            && Details(cause).GetValueOrDefault("reason") is "daemon-not-running" or "daemon-incompatible";
+    }
+
     /// <summary>
     /// True when <see cref="DeviceHolder"/> reads a short-lived command's claim: agent-device writes <c>transient:&lt;command&gt;</c>
     /// only as a claim refusal's <c>owner.session</c>, and the claim ends with the command. A session of the same daemon or a

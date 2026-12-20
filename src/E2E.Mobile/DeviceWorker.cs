@@ -15,6 +15,12 @@ internal sealed class DeviceWorker
     /// <summary>The binding the worker's device came from. Its lease, when it has one, is what a reusable session keeps (upstream's <c>device.leaseId</c>).</summary>
     public SlotBinding? Binding { get; init; }
 
+    /// <summary>
+    /// Drops this worker's in-process claim on an attached session, once the worker is disposed and its commands have settled. Null for a
+    /// worker that is not on an attached session. Upstream's <c>MobileWorkerScope.releaseClaim</c>.
+    /// </summary>
+    public Action? ReleaseClaim { get; set; }
+
     /// <summary>The agent-device client the worker's session runs on (upstream's <c>client</c>). Null once the worker is disposed.</summary>
     public IDeviceClient? Client { get; set; }
 
