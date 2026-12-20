@@ -157,7 +157,10 @@ public sealed record MobileOptions
     /// agent-device session name prefix: worker <c>n</c> drives its device under
     /// <c>&lt;session&gt;-h&lt;host&gt;-p&lt;pid&gt;-&lt;run id&gt;-t&lt;target hash&gt;-&lt;n&gt;</c> (<c>e2e-</c> by default), and a second context
     /// beside it under the worker's session with <c>-ctx-&lt;id&gt;</c> added, owned by the worker's own pid. Every run and nested
-    /// <c>Launch.LaunchAsync</c> has its own run id, and a later run on the same machine closes sessions left by a killed pid.
+    /// <c>Launch.LaunchAsync</c> has its own run id, and a later run on the same machine closes sessions left by a killed pid. When an
+    /// agent-device session of exactly this name or address is already open, the target attaches to it instead: one worker on its device,
+    /// nothing booted, and the session left open. <c>AGENT_DEVICE_SESSION</c> in the environment attaches to the session it names, and
+    /// fails when it is not open. <c>app.close()</c> is refused on an attached session. Neither applies to a <see cref="IDeviceProvider"/>.
     /// </summary>
     public string? Session { get; init; }
 

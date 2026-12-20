@@ -185,6 +185,13 @@ public class App
             Time.CheckStepTimeout(options.Timeout, "app.open option");
         }
 
+        if (_session.App.HasOpen)
+        {
+            return RunStepAsync("app.open", options?.Restart == true ? "{ restart: true }" : "", () =>
+                OpenAppAsync(options, cancellationToken)
+            );
+        }
+
         if (options?.Restart == true)
         {
             return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
@@ -214,6 +221,40 @@ public class App
         return RunStepAsync("app.open", "", () =>
             OpenAtAsync(_baseUrl ?? "", Token(cancellationToken), failedOpen: !string.IsNullOrWhiteSpace(_baseUrl))
         );
+    }
+
+    /// <summary>
+    /// Opens the app through the engine's <see cref="ISessionApp.OpenAppAsync"/> hook: the web keeps a running page and brings the first
+    /// tab forward, and a device launches or foregrounds its pinned app (upstream's <c>open</c> through the engine's <c>openApp</c>).
+    /// </summary>
+    private async Task OpenAppAsync(AppOpenOptions? options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _session
+                .App.OpenAppAsync(
+                    OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
+                    options
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+            when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(_baseUrl ?? "")), UnreachableHint)
+                    is { } unreachable
+            )
+        {
+            throw unreachable;
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException && !string.IsNullOrWhiteSpace(_baseUrl))
+        {
+            var failed = FailedOpen(_baseUrl, LabelBase, _baseUrl, cause);
+            if (ReferenceEquals(failed, cause))
+            {
+                throw;
+            }
+
+            throw failed;
+        }
     }
 
     /// <summary>

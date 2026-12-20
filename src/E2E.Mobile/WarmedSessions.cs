@@ -348,7 +348,8 @@ internal sealed class WarmedSessions
                 deviceId,
                 $"agent-device session \"{holder}\"",
                 cause,
-                booted && DeviceErrors.IsShortLivedClaim(cause)
+                booted && DeviceErrors.IsShortLivedClaim(cause),
+                holder
             );
         }
         finally

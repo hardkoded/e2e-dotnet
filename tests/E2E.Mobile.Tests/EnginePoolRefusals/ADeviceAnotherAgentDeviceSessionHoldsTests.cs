@@ -20,6 +20,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     private const string NoneFree =
         "no other ios device in the pool is free for worker slot 0: boot another one, or name a free device";
 
+    /// <summary>The same, for a device a session the user opened holds, which a run can attach to.</summary>
+    private const string NoneFreeAttach =
+        "no other ios device in the pool is free for worker slot 0: boot another one, name a free device, or run inside a holding session with `AGENT_DEVICE_SESSION=<name>`";
+
     private static readonly JsonArray Free = [Device("A"), Device("B"), Device("C")];
 
     private static JsonObject Device(string id, bool booted = true, string? claimedBy = null)
@@ -572,7 +576,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         );
         Assert.Equal(
-            $"rejected: prepare ios-runner failed: Device is already in use by session \"e2e-other\"; {NoneFree}",
+            $"rejected: prepare ios-runner failed: Device is already in use by session \"e2e-other\"; {NoneFreeAttach}",
             await pinned.PrepareAsync(env: new Dictionary<string, string?> { ["E2E_DEVICE"] = "A" })
         );
 
@@ -588,7 +592,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             );
             Assert.Equal(EngineErrorCodes.EngineFailure, error.Code);
             Assert.Equal(
-                $"boot failed: ios device {last} is owned by session \"e2e-other\" in workspace \"/w\"; {NoneFree}",
+                $"boot failed: ios device {last} is owned by session \"e2e-other\" in workspace \"/w\"; {NoneFreeAttach}",
                 error.Message
             );
             Assert.StartsWith($"boot failed: ios device {last} is owned by", error.InnerException?.Message);

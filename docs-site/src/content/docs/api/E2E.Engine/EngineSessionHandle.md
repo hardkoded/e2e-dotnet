@@ -278,8 +278,8 @@ public Func<object?, EngineCall, Task>? OpenApp { get; init; }
 ```
 
 
-Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. The options object is the
-engine-specific options of `App.OpenAsync(options)`, as upstream's `openApp(options, call)` takes.
+Launches or foregrounds the app the handle drives, a pinned app or a browser's page, for `App.OpenAsync(options)`. The options
+object is the engine-specific options of `App.OpenAsync(options)`, as upstream's `openApp(options, call)` takes.
 
 **Value:** [Func&lt;object, EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 

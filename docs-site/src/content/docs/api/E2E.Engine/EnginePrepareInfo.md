@@ -125,6 +125,22 @@ Null leaves it to the working directory. Upstream's `projectRoot`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EnginePrepareInfo_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareInfo_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string> ReservedResources { get; init; }
+```
+
+
+Resource ids reserved for this engine across the run (device ids other targets or workers hold), so prepare picks none of them.
+Upstream's `reservedResources` of `EngineProvisionOptions`. Empty when nothing is reserved.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Engine_EnginePrepareInfo_RunId_"></a>
 <a id="E2E_Engine_EnginePrepareInfo_RunId"></a>
 

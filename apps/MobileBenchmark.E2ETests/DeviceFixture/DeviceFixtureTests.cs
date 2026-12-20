@@ -177,10 +177,6 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task ForegroundApp_after_closeApp_reports_the_closed_session_as_APP_NOT_OPEN()
     {
-        // The iOS run of this test fails: after closeApp the foregroundApp
-        // read fails with "appstate requires an active session" instead of
-        // reporting the lost session.
-        Assume.That(Platform, Is.Not.EqualTo(MobilePlatform.Ios), "the iOS run reports no lost session after closeApp");
         await App.CloseAsync();
         var lost = await Assert.ThrowsAsync<TestException>(async () => await MobileContext.ForegroundAppAsync());
         Assert.That(lost?.Code, Is.EqualTo("APP_NOT_OPEN"));
@@ -192,13 +188,6 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task OpenLink_opens_the_scenario_a_deep_link_names()
     {
-        // The iOS run of this test fails: the Control Inventory home list
-        // never opens, so the test's SetUp times out.
-        Assume.That(
-            Platform,
-            Is.Not.EqualTo(MobilePlatform.Ios),
-            "the iOS run never opens the Control Inventory home list"
-        );
         await Screen.NavigateAsync("e2e-benchmark://login-form");
         var prompt = Screen.GetByRole("button", "Open");
         var email = Screen.GetByTestId("email-input");
@@ -291,9 +280,6 @@ public sealed class DeviceFixtureTests : BenchmarkTest
     [Test]
     public async Task Device_back_pops_the_scenario()
     {
-        // The iOS run of this test fails: there is no in-app back control, so
-        // back fails with "in-app back control is not available".
-        Assume.That(Platform, Is.Not.EqualTo(MobilePlatform.Ios), "the iOS run has no in-app back control");
         await Screen.BackAsync();
         await Expect.That(Screen.GetByTestId("Control Inventory")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("inventory-header")).ToBeHiddenAsync();

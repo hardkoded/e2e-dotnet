@@ -86,6 +86,131 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
                 }
             );
         }
+
+        if (IsIosAllPermissions(method, options))
+        {
+            return await GrantOrDenyAllIosPermissionsAsync(method, options!, endpoint, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        return await SendAsync(method, command, endpoint, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// True for the <c>settings.update</c> that grants, denies, or resets every permission of an iOS app. agent-device 0.22 expands
+    /// <c>all</c> into one <c>simctl privacy</c> call per service in its daemon; the pinned 0.21.36 daemon hands <c>all</c> to simctl in
+    /// one call, which current iOS runtimes leave without some services (microphone among them), so the client does the expansion.
+    /// </summary>
+    private static bool IsIosAllPermissions(string method, JsonObject? options) =>
+        method == DeviceMethods.SettingsUpdate
+        && options?["setting"] is JsonValue setting
+        && setting.TryGetValue<string>(out var name)
+        && name == "permission"
+        && options["permission"] is JsonValue permission
+        && permission.TryGetValue<string>(out var target)
+        && target == "all"
+        && options["platform"] is JsonValue platform
+        && platform.TryGetValue<string>(out var platformName)
+        && platformName == "ios";
+
+    /// <summary>
+    /// The privacy services agent-device 0.22.6 sets for an iOS simulator <c>all</c> grant, in its order; <c>photos-add</c> joins on
+    /// revoke, and <c>reset</c> stays one simctl call.
+    /// </summary>
+    private static readonly string[] IosAllPermissions =
+    [
+        "calendar",
+        "camera",
+        "contacts",
+        "location-always",
+        "media-library",
+        "microphone",
+        "motion",
+        "notifications",
+        "photos",
+        "reminders",
+        "siri",
+    ];
+
+    private static readonly string[] IosAllRevokePermissions = [.. IosAllPermissions, "photos-add"];
+
+    /// <summary>
+    /// Grants or denies each iOS simulator privacy service one <c>settings.update</c> at a time, skipping a service the runtime refuses
+    /// (<c>notifications</c> on current runtimes), as agent-device 0.22.6 does for <c>all</c>. Resolves to the same
+    /// <c>{ permission: 'all', permissions, warnings }</c> shape its daemon returns.
+    /// </summary>
+    private async Task<JsonNode?> GrantOrDenyAllIosPermissionsAsync(
+        string method,
+        JsonObject options,
+        DaemonEndpoint endpoint,
+        CancellationToken cancellationToken
+    )
+    {
+        if (options["state"] is not JsonValue stateNode || !stateNode.TryGetValue<string>(out var state))
+        {
+            return await SendAsync(method, DeviceCommands.Translate(method, options), endpoint, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        var services =
+            state == "grant" ? IosAllPermissions
+            : state is "deny" or "revoke" ? IosAllRevokePermissions
+            : null;
+        if (services is null)
+        {
+            return await SendAsync(method, DeviceCommands.Translate(method, options), endpoint, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        var granted = new JsonArray();
+        var warnings = new JsonArray();
+        AgentDeviceError? last = null;
+        foreach (var service in services)
+        {
+            var single = (JsonObject)options.DeepClone();
+            single["permission"] = service;
+            try
+            {
+                await SendAsync(method, DeviceCommands.Translate(method, single), endpoint, cancellationToken)
+                    .ConfigureAwait(false);
+                granted.Add(service);
+            }
+            catch (AgentDeviceError error) when (DeviceErrors.IsIosSimulatorPrivacyRefusal(error))
+            {
+                last = error;
+                warnings.Add($"Skipped {service}: this iOS runtime does not let simctl privacy change it.");
+            }
+            catch (AgentDeviceError error) when (granted.Count > 0)
+            {
+                // The services already changed stay applied, as agent-device 0.22.6 reports on a partial failure.
+                var details = error.Details is null
+                    ? new Dictionary<string, object?>(StringComparer.Ordinal)
+                    : new Dictionary<string, object?>(error.Details, StringComparer.Ordinal);
+                details["permissions"] = granted.Select(item => item!.GetValue<string>()).ToArray();
+                throw new AgentDeviceError(error.Code, error.Message, details, error);
+            }
+        }
+
+        if (granted.Count == 0)
+        {
+            throw last ?? new AgentDeviceError("COMMAND_FAILED", "No iOS simulator privacy service could be changed.");
+        }
+
+        var result = new JsonObject { ["permission"] = "all", ["permissions"] = granted };
+        if (warnings.Count > 0)
+        {
+            result["warnings"] = warnings;
+        }
+
+        return result;
+    }
+
+    private async Task<JsonNode?> SendAsync(
+        string method,
+        DeviceCommand command,
+        DaemonEndpoint endpoint,
+        CancellationToken cancellationToken
+    )
+    {
         var flags = (JsonObject)_settings.DeepClone();
         foreach (var (key, value) in command.Flags)
         {

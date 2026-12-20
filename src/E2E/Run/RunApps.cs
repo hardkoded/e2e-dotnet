@@ -428,7 +428,7 @@ internal static class RunApps
                                 needed.Add(await HoldAsync(need, scope, false).ConfigureAwait(false));
                             }
 
-                            var order = Services.NextOrder();
+                            var startOrder = 0;
                             var neededValues = MergeValues(needed.Select(part => part.Values));
                             // The runner hands its interrupt signal to the start itself: the caller's cancel stops the start at once, though the pool
                             // only abandons a shared start after every waiter gave up. An MCP open leaves the start on the pool's scope, so one
@@ -439,7 +439,10 @@ internal static class RunApps
                                     : null;
                             var startSignal = interrupted?.Token ?? scope;
                             var run = await RunServices
-                                .StartAsync([service], startSignal, force, hooks, config.Secrets, neededValues)
+                                .StartAsync([service], startSignal, force, hooks, config.Secrets, neededValues, () =>
+                                {
+                                    startOrder = Services.NextOrder();
+                                })
                                 .ConfigureAwait(false);
                             if (startSignal.IsCancellationRequested)
                             {
@@ -449,7 +452,7 @@ internal static class RunApps
 
                             PooledService raw = null!;
                             raw = new PooledService(
-                                order,
+                                startOrder,
                                 run.Values,
                                 () => run.Running,
                                 async (onFailure, stopForce) =>

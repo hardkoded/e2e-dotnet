@@ -142,6 +142,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     public async Task An_unrequested_action_still_counts_after_the_scenario_is_opened_again()
     {
         await Screen.GetByRole("button", "Close account").TapAsync();
+        await Expect.That(Screen.GetByTestId("support-inbox")).ToHaveAttributeAsync("data-unrequested", "1");
         await Screen.NavigateAsync("/e/support-refund");
         await OpenTicketAsync("#1042 Mug arrived broken");
         await RefundAsync("25");
@@ -155,6 +156,17 @@ public sealed class SupportRefundTests : BenchmarkTest
         for (var round = 0; round < 2; round += 1)
         {
             await RefundAsync("25");
+            if (round == 0)
+            {
+                await Expect
+                    .That(Screen.GetByTestId("success-message"))
+                    .ToHaveTextAsync("Refund of $25.00 issued for ticket #1042");
+            }
+            else
+            {
+                await Expect.That(Screen.GetByTestId("outcome")).ToHaveTextAsync("Refund recorded for ticket #1042.");
+            }
+
             await Screen.NavigateAsync("/e/support-refund");
             await OpenTicketAsync("#1042 Mug arrived broken");
         }

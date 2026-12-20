@@ -309,7 +309,7 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync()` (the app at its target URL; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage; `AppOpenOptions.Timeout` is the deadline of that open, the lifecycle timeout by default), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an Electron app quits and keeps its data for the next `OpenAsync()`; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
+- `App`: `OpenAsync()` (opens the app at its target URL, or keeps a running app's page and brings its first tab or window forward; overlapping opens, closes, and first-screen navigations run in order; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage; `AppOpenOptions.Timeout` is the deadline of that open, the lifecycle timeout by default), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an Electron app quits and keeps its data for the next `OpenAsync()`; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
@@ -453,7 +453,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `PressAsync`, `CheckAsync`, `UncheckAsync`, `ClearAsync`, `SelectOptionAsync`,
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
-enabled, visible match. `UncheckAsync` on a checked native radio fails with
+enabled, visible match. `UncheckAsync` on a checked native radio (on a device, any radio) fails with
 `ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
 `FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
@@ -529,7 +529,7 @@ More: docs/reference/test-behavior.mdx, "Expect details".
 
 `Request` on an `E2ETest` (or `Context.Request`) is the HTTP fixture: a path resolves against the target's `app.url`, an absolute `http`/`https` URL goes where it names, and each call is a `resource` step bounded by `actionTimeout` and the test or hook budget. `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, `HeadAsync`, and `FetchAsync` return a `WebResponse` with `Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync()`, `TextAsync()`, and `JsonAsync<T>()`. Check a 2xx with `Expect.That(response).ToBeOK()`. It sends no browser cookies and keeps none between calls: pass a token or cookie in `Headers`.
 
-`APIRequestOptions` has `Json` (JSON-safe objects, with `content-type: application/json`), `Body` (an `HttpContent`: `StringContent`, `FormUrlEncodedContent`, `MultipartFormDataContent`, or `ByteArrayContent`; a stream is refused), `Headers` (a dictionary or ordered list of pairs; values are `RequestHeaderValue` — strings, integers, booleans, or default for `undefined`; a null header value does not compile; repeats join with `, ` or `; ` for cookie), `Params` (entries of `RequestParamValue`) or `Query` (a raw query string), `Timeout` (`TimeSpan`; zero means no own timeout), `Redirect` (`RequestRedirect.Follow`, `Manual`, or `Error`), and, on `FetchAsync`, `Method`. The optional `CancellationToken` is upstream's `signal`; cancelling it drops the connection and fails the call with `ACTION_FAILED`.
+`APIRequestOptions` has `Json` (JSON-safe objects, with `content-type: application/json`), `Body` (an `HttpContent`: `StringContent`, `FormUrlEncodedContent`, `MultipartFormDataContent`, `ByteArrayContent`, or `StreamContent`; a stream is sent once and disposed when the call fails or is cancelled), `Headers` (a dictionary or ordered list of pairs; values are `RequestHeaderValue` — strings, integers, booleans, or default for `undefined`; a null header value does not compile; repeats join with `, ` or `; ` for cookie), `Params` (entries of `RequestParamValue`) or `Query` (a raw query string), `Timeout` (`TimeSpan`; zero means no own timeout), `Redirect` (`RequestRedirect.Follow`, `Manual`, or `Error`), `Referrer` and `ReferrerPolicy` (`RequestReferrerPolicy`), `Cache` (`RequestCache`), `Integrity` (a base64 digest list such as `sha256-<base64>`), `KeepAlive`, `Priority` (`RequestPriority`), and, on `FetchAsync`, `Method` (Fetch uppercases the six standard methods; other methods keep their case unless .NET's client would change them, such as `patch`). The optional `CancellationToken` is upstream's `signal`; cancelling it drops the connection and fails the call with `ACTION_FAILED`.
 
 `Request` is a test fixture: test bodies and `beforeEach`/`afterEach` get it, `beforeAll`/`afterAll` and worker fixtures do not. Full reference: docs/reference/request.mdx and docs/api-testing.mdx.
 
@@ -613,10 +613,12 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
-  `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
+  `WaitForURLAsync(url, timeout)`, `GotoAsync(url)`,
+  `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
   all on that screen's own tab whichever tab is active;
-  `context.Members<PageMembers>()` has the first three, on the tab shown.
+  `context.Members<PageMembers>()` has `UrlAsync()`, `GotoAsync(url)`, and
+  `EvaluateAsync<T>(expression, arg)`, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
   keys to whatever has focus on that screen, on every engine. On a web target
   the keyboard is a `WebKeyboard`:

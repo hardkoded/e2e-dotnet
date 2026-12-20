@@ -14,7 +14,7 @@ namespace E2E.Engine;
 /// with <see cref="IEngine"/> and <see cref="EngineHandle"/>. Every member maps one to one; the differences are named where they are bridged:
 /// <list type="bullet">
 /// <item><description>One <see cref="EngineCall"/> replaces the <see cref="OperationContext"/>: its <see cref="EngineCall.ScreenId"/> is the context's <see cref="OperationContext.Screen"/>.</description></item>
-/// <item><description><see cref="EngineSessionHandle.Navigate"/> is the engine's <c>Open</c>, or its <c>OpenLink</c> when it opens no URL (a device engine). An engine with a restart and no <c>Open</c> launches a pinned app (upstream's <c>launchesPinnedApp</c>): its restart is also <see cref="EngineSessionHandle.OpenApp"/>, so a handle with an <c>OpenApp</c> is a pinned app and one with <c>Navigate</c> beside it opens links.</description></item>
+/// <item><description><see cref="EngineSessionHandle.Navigate"/> is the engine's <c>Open</c>, or its <c>OpenLink</c> when it opens no URL (a device engine). An engine that declares <see cref="EngineSessionSpec.OpenApp"/> opens or foregrounds the app through it. A pinned app (no <c>Open</c>) keeps its legacy restart as <see cref="EngineSessionHandle.OpenApp"/> when it declares no <c>OpenApp</c>, so a pinned engine with a navigate beside it opens links.</description></item>
 /// <item><description><see cref="EngineSessionHandle.Flush"/> settles the attempt and <see cref="EngineSessionHandle.Dispose"/> ends it, as <c>SettleAttempt</c> and <c>EndAttempt</c> do.</description></item>
 /// <item><description><see cref="EngineSessionHandle.Storage"/> is the engine's <c>State</c>; the viewport intersection, keyboard, screens and artifacts keep their shape.</description></item>
 /// <item><description><c>SwitchTab</c> and <c>CloseTab</c> take a tab index, which contract v2 does not have: its screens are addressed by id (<see cref="EngineScreens"/>). An engine that declares them is read as <see cref="EngineScreens.Focus"/> and <see cref="EngineScreens.Close"/>, so the handle declares them through its screens.</description></item>
@@ -74,9 +74,11 @@ public static class EngineHandleBridge
                     return navigate(options.Url, Operation(call));
                 },
             OpenApp =
-                pinned && session?.OpenApp is { } openApp ? (options, call) => openApp(options, Operation(call))
+                session?.OpenApp is { } openApp ? (options, call) => openApp(options, Operation(call))
                 : pinned && session?.Restart is { } legacyOpenApp ? (_, call) => legacyOpenApp(Operation(call))
                 : null,
+            LaunchesPinnedApp = pinned,
+            OpensLinks = session is { Open: null, OpenLink: not null },
             Back = session?.Back is { } back ? call => back(Operation(call)) : null,
             Resize = session?.Resize is { } resize ? (size, call) => resize(size, Operation(call)) : null,
             Restart = session?.Restart is { } restart ? call => restart(Operation(call)) : null,

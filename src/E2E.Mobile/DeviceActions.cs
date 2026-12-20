@@ -239,7 +239,7 @@ internal sealed class DeviceActions : IDeviceActions
                         {
                             target =
                                 context.Origin == OperationOrigin.Test
-                                    ? await session.SettledAsync(entry, input, token).ConfigureAwait(false)
+                                    ? await session.SettledAsync(entry, input, token, action).ConfigureAwait(false)
                                     : entry;
                             if (context.Origin == OperationOrigin.Test)
                             {
@@ -253,6 +253,7 @@ internal sealed class DeviceActions : IDeviceActions
                                 target,
                                 action,
                                 context,
+                                before,
                                 settle,
                                 MobileSurface.GestureStabilization(context),
                                 input,
@@ -281,8 +282,15 @@ internal sealed class DeviceActions : IDeviceActions
             session.NoteGesture(context);
         }
 
-        // Skip `markAction` when `scrollIntoView` sent no drag, so the next control doesn't wait on a no-op.
-        if (action is not LocatorAction.ScrollIntoView || input.Sent)
+        // A check or uncheck marks its tap itself, before it reads the state back, and one that found the control already set
+        // sent nothing to mark.
+        if (action is LocatorAction.Check or LocatorAction.Uncheck)
+        {
+            return;
+        }
+
+        // Keeping focus or finding the control already in view sends no input, so the next control doesn't wait on a no-op.
+        if (action is not (LocatorAction.Focus or LocatorAction.ScrollIntoView) || input.Sent)
         {
             session.MarkAction(before);
         }
@@ -299,6 +307,7 @@ internal sealed class DeviceActions : IDeviceActions
         NodeBinding target,
         LocatorAction action,
         OperationContext context,
+        ProjectedSnapshot? before,
         JsonObject settle,
         JsonObject stabilization,
         InputBudget input,
@@ -312,16 +321,9 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
-                // A touch surface focuses by tapping, and a tap on anything but an editable field activates it. Focus is
-                // offered for fields only.
-                if (target.Node.Role != "textbox")
-                {
-                    throw DeviceSupport.Unsupported(
-                        $"agent-device can only focus editable fields; node {target.Id} is {target.Node.Role ?? "unknown"}"
-                    );
-                }
-
-                await PressAsync(session, client, target, settle, [], input, cancellationToken).ConfigureAwait(false);
+                await session
+                    .FocusFieldAsync(client, target, context, settle, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
                 await PressAsync(
@@ -388,12 +390,31 @@ internal sealed class DeviceActions : IDeviceActions
                     );
                 }
 
-                if (isChecked != (action is LocatorAction.Check))
+                var wanted = action is LocatorAction.Check;
+                if (isChecked == wanted)
                 {
-                    await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
-                        .ConfigureAwait(false);
+                    break;
                 }
 
+                if (!wanted && target.Node.Role == "radio")
+                {
+                    throw DeviceSupport.NotActionable(
+                        "uncheck cannot clear a radio button; select another radio in its group"
+                    );
+                }
+
+                // The read the tap aims at, after any settle or steady read: lookalikes in `before` may have left since,
+                // and a toggle now alone is followed.
+                var pressed = session.LatestScreen;
+                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
+                    .ConfigureAwait(false);
+
+                // The tap went out whatever the reads find, and the next control's transition counts from it, not from the
+                // end of the reads.
+                session.MarkAction(before);
+                await session
+                    .ConfirmCheckedAsync(target, wanted, pressed, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.Press press:
                 await PressKeyAsync(session, client, target, press.Key, settle, input, cancellationToken)
@@ -903,7 +924,7 @@ internal sealed class DeviceActions : IDeviceActions
     /// Taps a node, falling back to its centre point when the iOS runner refuses a UIKit button whose own title label
     /// (<c>UIButtonLabel</c>) it counts as an interactive descendant of the button.
     /// </summary>
-    private static async Task PressAsync(
+    internal static async Task PressAsync(
         MobileSurface session,
         IDeviceClient client,
         NodeBinding target,

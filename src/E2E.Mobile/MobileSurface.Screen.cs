@@ -113,6 +113,12 @@ internal sealed partial class MobileSurface
     /// <summary>Pause between the reads that confirm a control stopped moving after a gesture. Upstream's <c>GESTURE_STEADY_POLL_MS</c>.</summary>
     private static readonly TimeSpan GestureSteadyPoll = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>Pause between the reads that confirm a toggle took the state a check or uncheck tapped it into. Upstream's <c>CHECKED_POLL_MS</c>.</summary>
+    private static readonly TimeSpan CheckedPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Time left below which a read-back stops, so the last read is not begun just to be cut off. Upstream's <c>CHECKED_MARGIN_MS</c>.</summary>
+    private static readonly TimeSpan CheckedMargin = TimeSpan.FromMilliseconds(50);
+
     /// <summary>The screen as the last look projected it. An action records it as the screen before the action.</summary>
     internal ProjectedSnapshot? LatestScreen => _latestScreen;
 
@@ -450,6 +456,184 @@ internal sealed partial class MobileSurface
             snapshot.Screen
         );
 
+    /// <summary>The nodes of a read that share the entry's role and test id (<c>Named</c>), and also its name and text (<c>Alike</c>). Upstream's <c>lookalikes</c>.</summary>
+    private static (
+        Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Named,
+        Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Alike
+    ) Lookalikes(NodeBinding entry)
+    {
+        var node = entry.Node;
+        List<ProjectedNode> Named(IReadOnlyList<ProjectedNode> nodes) =>
+            [.. nodes.Where(candidate => candidate.Node.Role == node.Role && candidate.Node.TestId == node.TestId)];
+        List<ProjectedNode> Alike(IReadOnlyList<ProjectedNode> nodes) =>
+            [.. Named(nodes).Where(candidate => candidate.Node.Name == node.Name && candidate.Node.Text == node.Text)];
+        return (Named, Alike);
+    }
+
+    /// <summary>Whether <see cref="FindTapped"/> can follow the entry at all: it stood alone in the read the tap aimed at. Upstream's <c>standsAlone</c>.</summary>
+    private static bool StandsAlone(NodeBinding entry, IReadOnlyList<ProjectedNode> before)
+    {
+        var (named, alike) = Lookalikes(entry);
+        return (entry.Node.TestId is not null && named(before).Count == 1) || alike(before).Count == 1;
+    }
+
+    /// <summary>
+    /// The toggle a check or uncheck tapped, in a read taken after the tap, or null when the screen cannot tell it (the caller counts
+    /// that as replaced and confirms nothing). The tree holds no identity, so only a toggle that stood alone before the tap is followed:
+    /// the one node with its role and test id, else the one with its role, test id, name and text. It is then looked up by its test id
+    /// when it has one, wherever it stands and whatever it reads, else by role, name and text at its old bounds. With lookalikes on the
+    /// screen nothing is confirmed, since a row that left, moved or was refilled cannot be told from the tapped one. Nor can a lookalike
+    /// that takes its place at its bounds, or a control on the next screen that has its test id. Upstream's <c>findTapped</c>.
+    /// </summary>
+    private static ProjectedNode? FindTapped(
+        NodeBinding entry,
+        IReadOnlyList<ProjectedNode> index,
+        IReadOnlyList<ProjectedNode> before
+    )
+    {
+        var (named, alike) = Lookalikes(entry);
+        if (entry.Node.TestId is not null && named(before).Count == 1)
+        {
+            var now = named(index);
+            return now.Count == 1 ? now[0] : null;
+        }
+
+        var here = alike(index);
+        if (alike(before).Count != 1 || here.Count != 1)
+        {
+            return null;
+        }
+
+        return SameRect(here[0].Node.Rect, entry.Node.Rect) ? here[0] : null;
+    }
+
+    /// <summary>
+    /// Re-reads a toggle after the tap of a check or uncheck until it reports the wanted state, as the web engine does after its click:
+    /// a tap the app ignores, or one that lands beside the control, fails at the end of the budget instead of passing. A control the
+    /// screen no longer shows (an app that replaces a picked option, removes a row, or navigates on change) took the tap, or cannot be
+    /// told from a lookalike, so nothing is confirmed and the action is done, as it was before the read-back; only a control found still
+    /// in its old state fails. Lookalikes are counted in <paramref name="pressed"/>, the screen the tap aimed at. Reads go on until the
+    /// budget is nearly spent, each bounded by what is left of it. When no read showed the control's state (every capture cut short,
+    /// unreadable, or failed), the tap's effect is unknown and the failure is <c>ACTION_MAY_HAVE_COMMITTED</c>, so a replay hands the
+    /// action off as uncertain instead of failed. Nothing here is retryable: the tap went out, and a retry reading a state the app has
+    /// not reported yet would tap it again and flip it back. Upstream's <c>confirmChecked</c>.
+    /// </summary>
+    internal async Task ConfirmCheckedAsync(
+        NodeBinding entry,
+        bool wanted,
+        ProjectedSnapshot? pressed,
+        InputBudget budget,
+        CancellationToken cancellationToken
+    )
+    {
+        var verb = wanted ? "check" : "uncheck";
+        var before = pressed?.Index ?? [];
+        EngineException Unchanged(string detail = "", Exception? cause = null) =>
+            new(
+                EngineErrorCodes.NotActionable,
+                $"{verb} tapped node {entry.Id} but its checked state did not change{detail}",
+                retryable: false,
+                cause
+            );
+        EngineException Unconfirmed(Exception? cause = null) =>
+            new(
+                EngineErrorCodes.ActionMayHaveCommitted,
+                $"{verb} tapped node {entry.Id} but no read after the tap showed its checked state; the tap may have changed it",
+                retryable: false,
+                cause
+            );
+
+        // A control that was ambiguous when tapped is never followed, so no read, truncated or not, can show its state: the action is
+        // done, as before the read-back.
+        if (!StandsAlone(entry, before))
+        {
+            return;
+        }
+
+        // Whether a read after the tap found the control still in its old state.
+        var seenUnchanged = false;
+        while (true)
+        {
+            ProjectedNode? found = null;
+            var truncated = false;
+            Exception? unreadable = null;
+            try
+            {
+                var raw = await SnapshotAsync(false, budget, cancellationToken).ConfigureAwait(false);
+                var index = Project(raw).Index;
+                truncated = IsTruncated(raw);
+                found = FindTapped(entry, index, before);
+            }
+            catch (EngineException cause)
+            {
+                if (cancellationToken.IsCancellationRequested || cause.Code == EngineErrorCodes.Cancelled)
+                {
+                    throw;
+                }
+
+                if (!DeviceErrors.IsUnreadableCapture(cause))
+                {
+                    if (!seenUnchanged)
+                    {
+                        throw Unconfirmed(cause);
+                    }
+
+                    if (cause.Code is EngineErrorCodes.ActionMayHaveCommitted or EngineErrorCodes.OperationTimeout)
+                    {
+                        throw Unchanged(" before the device answered the last read", cause);
+                    }
+
+                    throw;
+                }
+
+                // A capture the app is still drawing says nothing about the toggle.
+                unreadable = cause;
+                truncated = true;
+            }
+
+            var remaining = budget.Remaining;
+
+            // A truncated or sparse capture may simply omit the control, so a miss there says nothing about replacement: read again.
+            if (found is null && !truncated)
+            {
+                return;
+            }
+
+            bool? isChecked = found is not null && found.States.TryGetValue("checked", out var state) ? state : null;
+            if (isChecked == wanted)
+            {
+                return;
+            }
+
+            if (isChecked is not null)
+            {
+                seenUnchanged = true;
+            }
+
+            // Read again while a read can still start with a margin to spare: each read is bounded by the budget, so a slow one cannot
+            // overrun it, and the last one is not begun just to be cut off.
+            if (remaining <= CheckedMargin)
+            {
+                throw seenUnchanged ? Unchanged("", unreadable) : Unconfirmed(unreadable);
+            }
+
+            var sleep = remaining - CheckedMargin < CheckedPoll ? remaining - CheckedMargin : CheckedPoll;
+            try
+            {
+                await _runtime.Delay(sleep, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw DeviceSupport.Cancelled($"{verb} cancelled");
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled($"{verb} cancelled");
+            }
+        }
+    }
+
     /// <summary>The same control in the newest capture: the binding itself when it came from that capture, else found there again where it was.</summary>
     internal NodeBinding Current(NodeBinding entry)
     {
@@ -534,11 +718,96 @@ internal sealed partial class MobileSurface
     internal async Task<NodeBinding> SettledAsync(
         NodeBinding entry,
         InputBudget input,
-        CancellationToken cancellationToken
-    ) =>
-        await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
+        CancellationToken cancellationToken,
+        LocatorAction? action = null
+    )
+    {
+        if (action is LocatorAction.Focus && FieldFocus(entry) == FieldFocusState.Pending)
+        {
+            await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
+
+            // Only the locator knows the scope. An identical field can move into the old position.
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"recheck focus on node {entry.Id} after the transition",
+                retryable: true
+            );
+        }
+
+        return await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
             ? await RelocatedAsync(entry, input, cancellationToken).ConfigureAwait(false)
             : entry;
+    }
+
+    /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
+    internal async Task FocusFieldAsync(
+        IDeviceClient client,
+        NodeBinding field,
+        OperationContext context,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A touch surface focuses by tapping, and a tap on anything but an editable field activates it.
+        if (field.Node.Role != "textbox")
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device can only focus editable fields; node {field.Id} is {field.Node.Role ?? "unknown"}"
+            );
+        }
+
+        if (context.Origin == OperationOrigin.Test && FieldFocus(field) == FieldFocusState.Confirmed)
+        {
+            return;
+        }
+
+        await DeviceActions.PressAsync(this, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether the latest complete capture settles a field's focus. Only the latest complete capture can establish focus,
+    /// including with a hardware keyboard. Upstream's <c>fieldFocus</c>.
+    /// </summary>
+    internal FieldFocusState FieldFocus(NodeBinding field)
+    {
+        var states = field.Node.States;
+        if (
+            _unchangedCapture is not { } capture
+            || capture.Raw.FocusRead is null
+            || IsTruncated(capture.Raw)
+            || field.Ref.Length == 0
+            || field.Node.Role != "textbox"
+            || states?.Disabled == true
+            || states?.Hidden == true
+            || states?.Secure == true
+            || states?.Readonly == true
+        )
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Each capture mints new ids, even when the driver reuses a ref.
+        var index = capture.Projected.Index;
+        if (!index.Any(entry => entry.Id == field.Id))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Switching fields needs the usual tap. Only wait for focus that might belong to this field.
+        if (index.Any(entry => entry.Id != field.Id && entry.Node.States?.Focused == true))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // A placeholder tap can open the keyboard before the tree reports focus or moves the field.
+        if (capture.Raw.FocusRead == FocusRead.Transition)
+        {
+            return FieldFocusState.Pending;
+        }
+
+        return states?.Focused == true ? FieldFocusState.Confirmed : FieldFocusState.Unknown;
+    }
 
     /// <summary>
     /// The stabilization wait a gesture carries: none for a test's own step (<c>postGestureStabilization: false</c>),

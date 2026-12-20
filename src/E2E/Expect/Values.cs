@@ -520,13 +520,24 @@ public sealed class ValueExpectation<T>
         var label = string.Join('.', keys);
         object? actual = _actual;
         var present = true;
+        var privateCause = false;
         var found = actual;
         foreach (var key in keys)
         {
+            var holder = found;
             if (!ValueEquality.TryGetMember(found, key, out found))
             {
                 present = false;
                 break;
+            }
+
+            if (
+                holder is Exception error
+                && string.Equals(key, nameof(Exception.InnerException), StringComparison.OrdinalIgnoreCase)
+                && ErrorSerializer.HasCallerCause(error)
+            )
+            {
+                privateCause = true;
             }
         }
 
@@ -541,8 +552,19 @@ public sealed class ValueExpectation<T>
         }
 
         var value = expected[0];
+        var matches = present && ValueEquality.Equal(found, value);
+        if (privateCause)
+        {
+            Check(
+                matches,
+                () => $"expected private property \"{label}\" to match",
+                () => $"expected private property \"{label}\" not to match"
+            );
+            return;
+        }
+
         Check(
-            present && ValueEquality.Equal(found, value),
+            matches,
             () =>
                 present
                     ? $"expected property \"{label}\" of {ValueFormat.Of(actual)} to equal {ValueFormat.Of(value)}, got {ValueFormat.Of(found)}"
