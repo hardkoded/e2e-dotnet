@@ -1847,7 +1847,7 @@ internal sealed partial class ListReporter
         if (finished.AiTracePath is { } aiTrace)
         {
             var shown = DisplayPath(aiTrace);
-            Print(Format.PadTitle(_pc, "AI trace") + $"{shown} {_pc.Dim($"(open with: npx unbox-ai {shown})")}");
+            Print(Format.PadTitle(_pc, "AI trace") + $"{shown} {_pc.Dim("(OpenTelemetry, OTLP JSON)")}");
         }
 
         Print(string.Empty);
