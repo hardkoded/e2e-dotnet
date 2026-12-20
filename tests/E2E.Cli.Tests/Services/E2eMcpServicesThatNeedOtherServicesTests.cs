@@ -956,7 +956,7 @@ public sealed partial class E2eMcpTests
 
             var abandoned = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, cancelled.Token);
 
-            await loaded[1].Task;
+            await loaded[1].Task.WaitAsync(Patience);
             await Task.Delay(50);
             await cancelled.CancelAsync();
 
@@ -964,7 +964,7 @@ public sealed partial class E2eMcpTests
 
             var reopening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
 
-            await loaded[2].Task;
+            await loaded[2].Task.WaitAsync(Patience);
             await Task.Delay(50);
 
             Assert.Equal(["start a", "stopping a"], EventLines());
