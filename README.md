@@ -33,7 +33,7 @@ Docs and API reference: https://www.hardkoded.com/e2e-dotnet/
 A suite that gates a release must give the same result every time it runs on a commit. E2E for .NET can run that suite with no model call:
 
 - Tests written with exact locators and assertions need no model and no key.
-- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the recordings in `.e2e/cache/` and CI replays them with no model call. With `cache.strict`, `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails.
+- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the recordings in `.e2e/cache/`. With `cache.strict` set, CI replays them with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, such a step falls back to the live agent, which calls the model.
 - `Expect.That(locator)` calls no model. With the built-in agent, `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync` call the model on every run.
 
 See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/caching/) for what replays and when.
@@ -54,7 +54,7 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
    dotnet add package E2E.NUnit   # or E2E.XUnit.V3 for xUnit v3, or E2E.TUnit for TUnit
    ```
 
-   The library targets `net10.0` and `net11.0`. For xUnit v3 or TUnit, follow the [xUnit v3](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/xunit/) or [TUnit](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/tunit/) page; swapping the package name is not enough, because those frameworks need an executable project.
+   The library targets `net10.0` and `net11.0`. `E2E.NUnit` requires NUnit 5, so an existing project that pins an older NUnit needs `dotnet add package NUnit --version 5.0.0` first; otherwise restore reports `NU1605`. For xUnit v3 or TUnit, follow the [xUnit v3](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/xunit/) or [TUnit](https://www.hardkoded.com/e2e-dotnet/testing-frameworks/tunit/) page; swapping the package name is not enough, because those frameworks need an executable project.
 
 2. **Pick a model.** Sign in once to use a subscription:
 
@@ -65,7 +65,7 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
 
    Or use an API key, for example `"provider": "openai", "model": "gpt-4.1-mini"` with `OPENAI_API_KEY` set. See [Authentication](https://www.hardkoded.com/e2e-dotnet/features/signing-in/).
 
-3. **Point at your app.** Name the app in `e2e.config.json`. Add `app.command` to let E2E start the app and stop it when the run ends:
+3. **Point at your app.** Name the app in `e2e.config.json`. Add `app.command` to let E2E start the app and stop it when the run ends. The `agents.default` entry below is a Copilot example; keep the provider and model you chose in step 2.
 
    ```json
    {
