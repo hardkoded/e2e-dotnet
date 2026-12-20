@@ -142,7 +142,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Name` is 1 to
+  without `Session` or `Storage` the context starts signed out. `Target` opens
+  it on another configured target (its engine, app, and permissions; that
+  target may not declare `app.command`, and `Session` cannot be restored
+  there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that

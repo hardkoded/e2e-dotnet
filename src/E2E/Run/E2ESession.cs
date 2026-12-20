@@ -188,8 +188,14 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The attempt's step timeline as the report tells it. Upstream's <c>steps()</c>, which returns <c>StepRecord[]</c>.</summary>
     public IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
 
-    /// <summary>The scope the body's polls belong to; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
+    /// <summary>The attempt's body polls belong to this scope; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
     internal PollScope? BodyPolls => _publishedAttempt?.Polls;
+
+    /// <summary>The body attempt a deferred teardown republishes so a <c>Step</c> in a hook records into the test's report.</summary>
+    internal PublishedAttempt? BodyAttempt => _publishedAttempt;
+
+    /// <summary>How long a hook or cleanup step may take (upstream's <c>cleanupTimeout</c>).</summary>
+    internal TimeSpan CleanupTimeout => _scope.CleanupTimeout;
 
     /// <summary>The attempt's step timeline, which a program's agent reads the verified steps off (upstream's <c>attempt.steps</c>).</summary>
     internal StepRecorder Recorder => _scope.Steps;
@@ -417,13 +423,18 @@ public sealed class E2ESession : IAsyncDisposable
         );
         // The attempt's id is minted here, before the engine starts, so the start options and every call's context name the one id.
         var attemptId = Guid.CreateVersion7().ToString();
+        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var attemptDir = Path.Combine([
             Path.GetFullPath(options.ResultsDirectory ?? Path.Combine(projectRoot, ".e2e", "results")),
             .. options.Shared?.ArtifactSegments
                 ?? options.ArtifactSegments?.Invoke(attemptId)
                 ?? ArtifactPaths.AttemptSegments(
                     options.RerunDir,
-                    AttemptReport.ResultSegmentOf(options.TestFile, options.TestTitle),
+                    AttemptReport.ResultSegmentOf(
+                        options.TestFile,
+                        options.TestTitle,
+                        options.TargetScopedResults ? targetName : null
+                    ),
                     options.Attempt - 1
                 ),
         ]);
@@ -519,7 +530,6 @@ public sealed class E2ESession : IAsyncDisposable
             };
         }
 
-        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
@@ -744,6 +754,7 @@ public sealed class E2ESession : IAsyncDisposable
                 EnginePlatform = options.EnginePlatform,
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
+                TargetScopedResults = options.TargetScopedResults,
                 EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
@@ -1307,7 +1318,10 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.Sessions?.Listed ?? [],
                                     engineSessions,
                                     env,
-                                    (key, placed) => session._contextRecordings?.Cache(key, placed)
+                                    (key, placed, destination) =>
+                                        session._contextRecordings?.Cache(key, placed, destination?.CacheTarget),
+                                    options.ResolveTarget,
+                                    options.RunEnvironment ?? env
                                 ),
                                 () => session._failOnAppError
                             )
@@ -3584,6 +3598,21 @@ public sealed record E2ESessionOptions
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }
+
+    /// <summary>
+    /// The result id and artifact directory include <see cref="TargetName"/> (.NET-only: for a multi-target run, so two targets' attempts of one test keep
+    /// apart on disk as upstream's result id keeps them apart).
+    /// </summary>
+    internal bool TargetScopedResults { get; init; }
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine; a session receives them from the fixture or run).
+    /// </summary>
+    internal Func<string, SessionTargetRuntime?>? ResolveTarget { get; init; }
+
+    /// <summary>The run's own environment, before any engine prepare: a foreign target's context prepares on it (.NET-only; null falls back to the session's worker environment).</summary>
+    internal IReadOnlyDictionary<string, string?>? RunEnvironment { get; init; }
 
     public bool CacheEnabled { get; init; } = true;
 

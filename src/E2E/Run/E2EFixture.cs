@@ -162,6 +162,30 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
 
+    /// <summary>Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).</summary>
+    protected virtual bool TargetScopedResults => false;
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine). A target another than the fixture's runs on the engine its config declares, or on the
+    /// platform's engine; override to drive it as the fixture's own.
+    /// </summary>
+    internal virtual SessionTargetRuntime? ResolveSessionTarget(string name)
+    {
+        var target = Config.Targets.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal)
+        );
+        if (target is null)
+        {
+            return null;
+        }
+
+        var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var handle = definition is null ? target.EngineHandle : null;
+        var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+    }
+
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
     protected virtual string? AgentContext => HostedConfig.Agent.Context;
 
@@ -745,6 +769,9 @@ public abstract class E2EFixture
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
                     Sessions = sessions,
+                    ResolveTarget = ResolveSessionTarget,
+                    RunEnvironment = RunEnvironment,
+                    TargetScopedResults = TargetScopedResults,
                     Model = defaultModel,
                     Judge = defaultJudge,
                     AgentExecutor = AgentExecutor,

@@ -45,7 +45,7 @@ Upstream's deprecated aliases also kept `browser.tabs()`, `newTab()` and `waitFo
 
 ### CreateAsync
 
-Makes another context of the test on the same target: a second user, with cookies, storage, and app data of its own. Upstream's `context.create()`.
+Makes another context of the test: a second user, with cookies, storage, and app data of its own. It opens on the test's own target unless `Target` names another configured one. Upstream's `context.create()`.
 
 ```csharp
 [Test]
@@ -61,14 +61,16 @@ public async Task Two_users()
 | `ContextOptions` | Type | Default |
 | --- | --- | --- |
 | `Name` | `string` | `context-<n>` |
+| `Target` | `string` | the test's target |
 | `Session` | `string` | none |
 | `Storage` | `Blob` | none |
 | `Signal` | `CancellationToken` | none |
 
 - `Name` is what the report calls the context. Left out, the context is `context-1`, `context-2`, and so on, skipping names the test already used. A name is 1 to 64 ASCII letters, digits, `_`, `.`, or `-`, never only dots, and unique among the test's open contexts. Names are compared without case: `Reviewer` and `reviewer` are one name, and `default` and `video` are refused.
+- `Target` names the configured target the context opens on: left out, the test's own target. Another target opens the context on that target's engine, app, and permissions, on an engine worker of its own (the target may not declare `app.command`, and `Session` cannot be restored there). An unknown name throws `UNKNOWN_TARGET`. Like upstream's `launch({ target })`, it lets a test drive a client on another target, and with `failOnAppError` on it refuses a target whose engine reports no uncaught errors.
 - `Session` is a session a setup test saved. The test must list it with `[E2ESession]` or `[E2ESessions]` (see [signing in](/features/signing-in)), so the setup test runs first. Without `Session` or `Storage`, web, and Electron contexts start signed out; a mobile context takes another free device from the pool with whatever app data that device holds (mobile and Electron save no sessions, so `Session` does not apply there). Web, Electron, and mobile targets support `CreateAsync`. Desktop targets do not.
 - `Storage` restores a [storage Blob](/docs/core/#keep-a-signed-in-state) from the same engine and app into the context when it opens (`Blob.FromBytes(...)` for bytes). The bytes hold credentials in plaintext: keep them out of logs and version control. Passing both `Storage` and `Session` throws `INVALID_ARGUMENT`. `Signal` cancels opening the context and every operation on it; an already-cancelled signal refuses the create with `CANCELLED` before anything opens.
-- The context opens its own handle on the engine worker of the test, beside the test's. It uses the target's app as configured and starts no app command.
+- The context opens its own handle on the engine worker of the test, beside the test's, or on an engine worker of its own on a target named by `Target`. It uses the target's app as configured and starts no app command.
 - It has its own `App`, `Screen`, `Agent`, and engine members. Called on a made context, `CreateAsync` makes another sibling of the test's own.
 - The report lists its steps under `Name`. When the test records video, its video is kept as `video/<name>.webm`, with later parts as `video/<name>~part<n>.webm`.
 - What the context records is the test's own, whatever the test's `video` says: a recording from `Screen.StartRecordingAsync` is kept as `recordings/<name>-<n>-<recording>.webm`, a hosted recording as a link beside it, and a file the app downloads as `downloads/<name>-<n>.<ext>`. The context's [app log](/reference/config/#app-log-files) goes to `logs/<name>.jsonl`. Each is listed under `Name` and attached to the step that produced it, and stays in the report after the context closed.
@@ -83,7 +85,8 @@ public async Task Two_users()
 | `INVALID_ARGUMENT` | A `Name` that breaks the rules above or that an open context has, no options, a `Session` that is not a name, or both `Storage` and `Session`. |
 | `CANCELLED` | `Signal` is already cancelled when the context is created. |
 | `INVALID_CONFIG` | `Session` names a session the test lists in neither `[E2ESession]` nor `[E2ESessions]`. |
-| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. Also when `failOnAppError` is on for the test and the target's engine reports no errors. |
+| `UNKNOWN_TARGET` | `Target` names a target the config does not declare. |
+| `UNSUPPORTED_CAPABILITY` | Nothing would own the context: a suite hook, or a session no test runs. Also when `failOnAppError` is on for the test and the target's engine reports no errors, or when `Target` names another target that declares `app.command` or with `Session`. |
 
 ### CloseAsync
 

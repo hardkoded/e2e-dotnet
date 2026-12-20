@@ -93,3 +93,18 @@ The bytes hold credentials in plaintext: keep them out of logs and version contr
 Upstream's `storage`, whose `Blob` the port's [Blob](/api/E2E.Engine/Blob/) stands for.
 
 **Value:** [Blob](/api/E2E.Engine/Blob/)
+
+<a id="E2E_ContextOptions_Target_"></a>
+<a id="E2E_ContextOptions_Target"></a>
+
+### Target
+
+
+```csharp
+public string? Target { get; init; }
+```
+
+
+The configured target the context opens on (upstream's `launch()` `target` option): left out, the test's own target.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

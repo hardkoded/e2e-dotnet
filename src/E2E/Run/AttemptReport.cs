@@ -59,10 +59,18 @@ internal static class AttemptReport
     /// name. It hashes the test id, <see cref="Ids.TestId"/>, behind a NUL mark that no title-only hash input has (the digest is the port's own, as upstream hashes JSON), so two tests with one title in two files keep apart. A session started with no
     /// file hashes the title alone.
     /// </summary>
-    public static string ResultId(string? file, string title) =>
+    public static string ResultId(string? file, string title, string? target = null) =>
         Convert.ToHexStringLower(
             SHA256.HashData(
-                Encoding.UTF8.GetBytes(string.IsNullOrEmpty(file) ? title : TestIdMark + Ids.TestId(file, [title]))
+                Encoding.UTF8.GetBytes(
+                    string.IsNullOrEmpty(file)
+                        ? string.IsNullOrEmpty(target)
+                            ? title
+                            : target + "\u0000" + title
+                        : TestIdMark
+                            + Ids.TestId(file, [title])
+                            + (string.IsNullOrEmpty(target) ? "" : "\u0000" + target)
+                )
             )
         );
 
@@ -71,8 +79,8 @@ internal static class AttemptReport
     /// (<see cref="ArtifactPaths.ResultSegment"/>). A .NET test has no source file of its own, so the file is the test class: its simple
     /// name reads in the segment and its full name goes into the id.
     /// </summary>
-    public static string ResultSegmentOf(string? file, string title) =>
-        ArtifactPaths.ResultSegment(ResultId(file, title), file is null ? "" : SimpleName(file), [title]);
+    public static string ResultSegmentOf(string? file, string title, string? target = null) =>
+        ArtifactPaths.ResultSegment(ResultId(file, title, target), file is null ? "" : SimpleName(file), [title]);
 
     /// <summary>The name of a type without its namespace and its declaring types.</summary>
     private static string SimpleName(string typeName)
@@ -104,7 +112,8 @@ internal static class AttemptReport
     )
     {
         var steps = scope.Steps.All();
-        var id = ResultId(scope.TestFile, scope.TestTitle);
+        var targetScope = scope.TargetScopedResults ? scope.TargetName : null;
+        var id = ResultId(scope.TestFile, scope.TestTitle, targetScope);
         var located = steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
         var directory = Path.GetFileName(output.TestDir);
         var attemptSegment = output.AttemptPath;
@@ -332,7 +341,7 @@ internal static class AttemptReport
                 var located = entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
                 return new ReportResult
                 {
-                    Id = ResultId(scope.TestFile, entry.Title),
+                    Id = ResultId(scope.TestFile, entry.Title, scope.TargetScopedResults ? scope.TargetName : null),
                     File = located?.File ?? file,
                     Source = located ?? new SourceLocation(file, 0, 0),
                     TitlePath = [entry.Title],
