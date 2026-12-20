@@ -183,6 +183,8 @@ await ElectronContext.Mouse.MoveAsync(0, 0);
 - A shortcut the page handles works. A menu accelerator needs a native press, on macOS: see [Use the menu bar](#use-the-menu-bar).
 - `TypeAsync` takes plain text, never a `Secret`. Fill one with `FillAsync()`.
 
+To test touch handlers, enable [`ElectronOptions.Touchscreen`](/reference/electron/#touchscreen) — `new ElectronOptions { Touchscreen = true }` from `CreateElectronOptions()`, or passed to `ElectronEngine.Create()`. See the reference for which actions send touch input and which stay on the mouse.
+
 ## Use the menu bar
 
 On macOS, `ElectronContext.Menu` reads and clicks the app's menu bar with the menus closed, so nothing opens on screen and the app can stay in the background.

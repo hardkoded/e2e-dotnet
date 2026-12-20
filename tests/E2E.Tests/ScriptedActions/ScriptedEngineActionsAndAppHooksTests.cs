@@ -101,9 +101,9 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
             new (string, LocatorAction)[]
             {
                 ("submit", new LocatorAction.Tap()),
-                ("submit", new LocatorAction.Tap()),
+                ("submit", new LocatorAction.Tap(Pointer: TapPointer.Mouse)),
                 ("submit", new LocatorAction.DoubleTap()),
-                ("submit", new LocatorAction.DoubleTap()),
+                ("submit", new LocatorAction.DoubleTap(Pointer: TapPointer.Mouse)),
                 ("submit", new LocatorAction.SecondaryTap()),
                 ("submit", new LocatorAction.LongPress()),
                 ("submit", new LocatorAction.LongPress(TimeSpan.FromMilliseconds(800))),

@@ -190,6 +190,21 @@ public sealed class WebEngineOptions
     public string TestIdAttribute { get; init; } = "data-testid";
 
     /// <summary>
+    /// Emulates a touchscreen in every attempt's context. Defaults to <see langword="false"/>.
+    /// <para>
+    /// Touch operations (<c>tap()</c>, <c>doubleTap()</c>, <c>check()</c>, <c>uncheck()</c>, <c>longPress()</c>, <c>dragTo()</c>, <c>swipe()</c>,
+    /// <c>screen.tapAt()</c>, <c>screen.doubleTapAt()</c>, <c>screen.swipe()</c>, and file-chooser taps) dispatch touch input. <c>click()</c>,
+    /// <c>dblclick()</c>, <c>hover()</c>, <c>secondaryTap()</c>, and <c>screen.mouse</c> stay mouse input.
+    /// </para>
+    /// <para>
+    /// Chromium only: on Firefox or WebKit the config fails to load with <c>UNSUPPORTED_CAPABILITY</c>. <see langword="true"/> throws
+    /// <c>INVALID_CONFIG</c> on a persistent context (<see cref="WebConnectOptions.ReconnectEndpoint"/>, or a provider with
+    /// <see cref="BrowserProviderScope.Attempt"/>). Upstream's <c>touchscreen</c>.
+    /// </para>
+    /// </summary>
+    public bool? Touchscreen { get; init; }
+
+    /// <summary>
     /// Headers added to every request the browser starts at the app's origin (the
     /// scheme, host, and port of the session's base URL) or one in
     /// <see cref="CredentialOrigins"/>. A request that starts at any other origin (another port
@@ -1135,6 +1150,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
         }
 
+        if (options.Touchscreen == true && options.BrowserName != BrowserName.Chromium)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "web({ touchscreen: true }) is only supported on Chromium, got \""
+                    + BrowserConnection.NameOf(options.BrowserName)
+                    + "\". Use browser: 'chromium'"
+            );
+        }
+
         if (!AttributeNamePattern().IsMatch(options.TestIdAttribute ?? ""))
         {
             throw new EngineException(
@@ -1246,6 +1271,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             var creationOptions = new (string Name, bool Set)[]
             {
                 ("headers", options.Headers is not null),
+                ("touchscreen", options.Touchscreen == true),
                 ("userAgent", options.UserAgent is not null),
                 ("locale", options.Locale is not null),
                 ("timezoneId", options.TimezoneId is not null),
@@ -1864,6 +1890,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             TimezoneId = options.TimezoneId,
         };
 
+        // Playwright enables touch emulation for every document of the context when it has touch (`web({ touchscreen: true })`).
+        if (options.Touchscreen == true)
+        {
+            context.HasTouch = true;
+        }
+
         // A device scale only rides a viewport size: a null viewport leaves the window at its own scale.
         if (options.DeviceScaleFactor is { } deviceScaleFactor && viewport is not null)
         {
@@ -2350,7 +2382,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             viewport,
                             options?.FullPage == true,
                             options?.Scale,
-                            _seams.CapturePage,
+                            CaptureForScreenshot,
                             _captureDeviceScaleFactor
                         )
                         .ConfigureAwait(false);
@@ -2407,7 +2439,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         viewport,
                         fullPage,
                         scale,
-                        _seams.CapturePage,
+                        CaptureForScreenshot,
                         _captureDeviceScaleFactor
                     )
                     .ConfigureAwait(false);
@@ -3142,6 +3174,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             var (drop, dropPin) = await FindElementAsync(drag.Target, action, budget)
                                 .ConfigureAwait(false);
                             using var keepDrop = dropPin;
+                            if (_options.Touchscreen == true)
+                            {
+                                await budget
+                                    .WithinAsync(
+                                        WebTouch.DragToNodeAsync(
+                                            Page,
+                                            element,
+                                            drop,
+                                            () => RequireNoNewTwinAsync(drag.Target, budget),
+                                            budget,
+                                            () => _dialogs.HasOpenDialog
+                                        )
+                                    )
+                                    .ConfigureAwait(false);
+                                return;
+                            }
+
                             await budget
                                 .WithinAsync(DragAsync(element, drop, drag.Target, budget))
                                 .ConfigureAwait(false);
@@ -3344,23 +3393,102 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             PointerAction action,
             OperationContext context,
             CancellationToken cancellationToken
-        ) => ActedAsync(cancellationToken, () => GuardAsync("perform", cancellationToken, () =>
+        ) => ActedAsync(cancellationToken, () => GuardAsync("perform", cancellationToken, async () =>
                 {
                     ArgumentNullException.ThrowIfNull(action);
                     ArgumentNullException.ThrowIfNull(context);
                     RequireObservation();
                     var label = EngineActionKinds.Of(action) + " at point";
+                    if (
+                        _options.Touchscreen == true
+                        && action
+                            is PointerAction.Tap
+                                or PointerAction.DoubleTap
+                                or PointerAction.LongPress
+                                or PointerAction.DragTo
+                                or PointerAction.SwipeTo
+                                or PointerAction.Swipe
+                    )
+                    {
+                        var budget = Budget(label, cancellationToken, context.Timeout);
+                        try
+                        {
+                            await DispatchTouchPointerActionAsync(point, action, budget, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                        {
+                            throw WebErrors.ClassifyInput(ex, label);
+                        }
+
+                        return;
+                    }
+
                     if (action is PointerAction.SwipeTo or PointerAction.DragTo)
                     {
-                        return DragAtPointAsync(point, action, label, cancellationToken, context.Timeout);
+                        await DragAtPointAsync(point, action, label, cancellationToken, context.Timeout)
+                            .ConfigureAwait(false);
+                        return;
                     }
-                    return InputAsync(
-                        () => DispatchPointerActionAsync(point, action, cancellationToken),
-                        label,
-                        cancellationToken,
-                        context.Timeout
-                    );
+
+                    await InputAsync(
+                            () => DispatchPointerActionAsync(point, action, cancellationToken),
+                            label,
+                            cancellationToken,
+                            context.Timeout
+                        )
+                        .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// One touchscreen pointer action at a point (upstream's touch branches of <c>performAt</c>): taps, long presses, drags, swipes between
+        /// two points, and directional swipes. Pointer actions that stay the mouse's (a hover, a secondary tap, and a tap the test asked to
+        /// click) take the mouse path.
+        /// </summary>
+        private async Task DispatchTouchPointerActionAsync(
+            Point at,
+            PointerAction action,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            bool DialogOpen() => _dialogs.HasOpenDialog;
+            var page = Page;
+            switch (action)
+            {
+                case PointerAction.Tap tap:
+                    if (tap.Pointer == TapPointer.Mouse)
+                    {
+                        await DispatchPointerActionAsync(at, tap, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await WebTouch.TapPointAsync(page, at, 1, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.DoubleTap:
+                    await WebTouch.TapPointAsync(page, at, 2, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.LongPress press:
+                    await WebTouch
+                        .LongPressPointAsync(page, at, press.Duration ?? DefaultLongPress, budget, DialogOpen)
+                        .ConfigureAwait(false);
+                    break;
+                case PointerAction.DragTo drag:
+                    await WebTouch.DragPointAsync(page, at, drag.Target, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.SwipeTo swipe:
+                    await WebTouch
+                        .SwipeToPointAsync(page, at, swipe.Target, swipe.Duration, budget, DialogOpen)
+                        .ConfigureAwait(false);
+                    break;
+                case PointerAction.Swipe swipe:
+                    await WebTouch.SwipePointAsync(page, at, swipe, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                default:
+                    await DispatchPointerActionAsync(at, action, cancellationToken).ConfigureAwait(false);
+                    break;
+            }
+        }
 
         /// <summary>
         /// A pointer drag under the operation's budget (upstream's <c>dispatchPointerAction</c> takes the operation's signal). The drag ends with
@@ -5167,14 +5295,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
 
         public Task KeyboardDownAsync(string key, CancellationToken cancellationToken) =>
-            GuardAsync("keyboard.down", cancellationToken, () =>
-                InputAsync(() => Page.Keyboard.DownAsync(key), "keyboard.down " + key, cancellationToken)
-            );
+            GuardAsync("keyboard.down", cancellationToken, async () =>
+            {
+                var page = Page;
+                await InputAsync(() => page.Keyboard.DownAsync(key), "keyboard.down " + key, cancellationToken)
+                    .ConfigureAwait(false);
+                WebTouch.RecordKeyDown(page, key);
+            });
 
         public Task KeyboardUpAsync(string key, CancellationToken cancellationToken) =>
-            GuardAsync("keyboard.up", cancellationToken, () =>
-                InputAsync(() => Page.Keyboard.UpAsync(key), "keyboard.up " + key, cancellationToken)
-            );
+            GuardAsync("keyboard.up", cancellationToken, async () =>
+            {
+                var page = Page;
+                await InputAsync(() => page.Keyboard.UpAsync(key), "keyboard.up " + key, cancellationToken)
+                    .ConfigureAwait(false);
+                WebTouch.RecordKeyUp(page, key);
+            });
 
         public Task MouseMoveAsync(float x, float y, CancellationToken cancellationToken) =>
             GuardAsync("mouse.move", cancellationToken, () =>
@@ -5235,7 +5371,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     try
                     {
                         await budget
-                            .WithinAsync(PerformViewportSwipeAsync(swipe, budget, cancellationToken))
+                            .WithinAsync(
+                                _options.Touchscreen == true
+                                    ? WebTouch.SwipeViewportAsync(Page, swipe, budget, () => _dialogs.HasOpenDialog)
+                                    : PerformViewportSwipeAsync(swipe, budget, cancellationToken)
+                            )
                             .ConfigureAwait(false);
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
@@ -5317,7 +5457,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             cancellationToken.ThrowIfCancellationRequested();
             await Page.Mouse.MoveAsync((float)point.X, (float)point.Y).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var extent = await Page.EvaluateAsync<double>(
+            var measured = await Page.EvaluateAsync<WebTouch.ScrollExtentDto>(
                     PageScript.ScrollExtent,
                     new
                     {
@@ -5327,6 +5467,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 )
                 .ConfigureAwait(false);
+            var extent = measured?.Extent ?? 0;
             cancellationToken.ThrowIfCancellationRequested();
             var (deltaX, deltaY) = WheelDelta(
                 direction,
@@ -5431,7 +5572,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
                     var png = await ScreenshotCaret
                         .WithHiddenCaretAsync(page, () => budget.WithinAsync(
-                                page.ScreenshotAsync(
+                                CaptureWithTouchRestoreAsync(
+                                    page,
                                     new PageScreenshotOptions
                                     {
                                         Type = ScreenshotType.Png,
@@ -5440,7 +5582,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         Mask = masks,
                                         MaskColor = "#000000",
                                         Timeout = budget.PlaywrightTimeout,
-                                    }
+                                    },
+                                    static (candidate, options) => candidate.ScreenshotAsync(options)
                                 )
                             ))
                         .ConfigureAwait(false);
@@ -5454,6 +5597,41 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.NavigationStaleOr(ex, "screenshot");
                 }
             });
+
+        /// <summary>
+        /// The screenshot capture the attempt uses: the engine's own seam, or, under touchscreen emulation, one that restores touch
+        /// emulation after the capture, which Chromium can clear during a beyond-viewport screenshot (upstream's <c>restoreTouchEmulation</c>).
+        /// </summary>
+        private Func<IPage, PageScreenshotOptions, Task<byte[]>> CaptureForScreenshot =>
+            _options.Touchscreen == true ? CaptureRestoringTouchAsync : _seams.CapturePage;
+
+        private Task<byte[]> CaptureRestoringTouchAsync(IPage page, PageScreenshotOptions options) =>
+            CaptureWithTouchRestoreAsync(page, options, _seams.CapturePage);
+
+        private async Task<byte[]> CaptureWithTouchRestoreAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            Func<IPage, PageScreenshotOptions, Task<byte[]>> capture
+        )
+        {
+            if (_options.Touchscreen != true)
+            {
+                return await capture(page, options).ConfigureAwait(false);
+            }
+
+            try
+            {
+                var png = await capture(page, options).ConfigureAwait(false);
+                await WebTouch.RestoreTouchEmulationAsync(page, touchscreen: true).ConfigureAwait(false);
+                return png;
+            }
+            catch
+            {
+                // The capture's own failure is the one to report.
+                await WebTouch.RestoreTouchEmulationAsync(page, touchscreen: true, quiet: true).ConfigureAwait(false);
+                throw;
+            }
+        }
 
         // How many regions the masks cover, which a caller proves the image is at least as redacted as the tree with.
         private static async Task<int> CountMasksAsync(List<ILocator> masks, OperationBudget budget)
@@ -5563,7 +5741,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
                                     .ConfigureAwait(false);
                                 return await read.WithinAsync(
-                                        _seams.CapturePage(
+                                        CaptureForScreenshot(
                                             page,
                                             WebScreenshotRegion.Apply(
                                                 new PageScreenshotOptions
@@ -6055,8 +6233,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             switch (action)
             {
+                case LocatorAction.Tap tap when _options.Touchscreen == true && tap.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, 1, tap.Modifiers, budget, () => _dialogs.HasOpenDialog)
+                        .ConfigureAwait(false);
+                    break;
                 case LocatorAction.Tap tap:
                     await ClickControlAsync(element, "tap", budget, Held(tap.Modifiers)).ConfigureAwait(false);
+                    break;
+                case LocatorAction.DoubleTap doubleTap
+                    when _options.Touchscreen == true && doubleTap.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, 2, doubleTap.Modifiers, budget, () => _dialogs.HasOpenDialog)
+                        .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
                     await element
@@ -6067,6 +6256,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Modifiers = Held(doubleTap.Modifiers),
                             }
                         )
+                        .ConfigureAwait(false);
+                    break;
+                case LocatorAction.MultiTap multi
+                    when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, multi.Count, multi.Modifiers, budget, () => _dialogs.HasOpenDialog)
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.MultiTap multi:
@@ -6100,6 +6295,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Button = MouseButton.Right,
                                 Modifiers = Held(secondary.Modifiers),
                             }
+                        )
+                        .ConfigureAwait(false);
+                    break;
+                case LocatorAction.LongPress press when _options.Touchscreen == true:
+                    await WebTouch
+                        .LongPressNodeAsync(Page, element, press.Duration ?? DefaultLongPress, budget, () =>
+                            _dialogs.HasOpenDialog
                         )
                         .ConfigureAwait(false);
                     break;
@@ -6185,6 +6387,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ScrollIntoViewIfNeededAsync(
                             new ElementHandleScrollIntoViewIfNeededOptions { Timeout = budget.PlaywrightTimeout }
                         )
+                        .ConfigureAwait(false);
+                    break;
+                case LocatorAction.Swipe swipe when _options.Touchscreen == true:
+                    await WebTouch
+                        .SwipeNodeAsync(Page, element, swipe, budget, () => _dialogs.HasOpenDialog)
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.Swipe swipe:
@@ -7356,9 +7563,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default
             );
-            await element
-                .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
-                .ConfigureAwait(false);
+            if (_options.Touchscreen == true)
+            {
+                await WebTouch
+                    .TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await element
+                    .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
+                    .ConfigureAwait(false);
+            }
             IFileChooser chooser;
             try
             {
@@ -7492,7 +7708,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// shows it, as it does after a tap. The reads and the click share one element, so
         /// the state before and after the click is one control's.
         /// </summary>
-        private static async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
+        private async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
         {
             var verb = @checked ? "check" : "uncheck";
             if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
@@ -7512,7 +7728,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+            if (_options.Touchscreen == true)
+            {
+                await WebTouch
+                    .TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+            }
             var hint =
                 radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
             EngineException Unchanged(string detail = "") =>
@@ -8216,6 +8441,9 @@ internal sealed class OperationBudget
     /// <summary>The budget in milliseconds, as the messages that name it.</summary>
     public long TimeoutMs => (long)_timeout.TotalMilliseconds;
 
+    /// <summary>The operation's cancellation token (the caller's, ending with the phase's); .NET-only accessor for the touch gesture timers.</summary>
+    internal CancellationToken CancellationToken => _cancellationToken;
+
     /// <summary>The time left before the deadline, zero once it has passed. Unlike the other members it does not throw at the deadline.</summary>
     public TimeSpan Left
     {
@@ -8483,6 +8711,20 @@ internal static partial class WebErrors
         }
 
         var kind = EngineActionKinds.Of(action);
+
+        // A timeout the engine itself threw with its own timeout cause, before any input went out (as the touch swipe whose drags do not fit
+        // the timeout does), is not an input that may have been dispatched: keep it as the engine reported it.
+        if (
+            rawCause is EngineException
+            {
+                Code: EngineErrorCodes.OperationTimeout,
+                InnerException: EngineException { Code: EngineErrorCodes.OperationTimeout }
+            }
+        )
+        {
+            return (EngineException)rawCause;
+        }
+
         if (InputCutOff(rawCause, kind) is { } cut)
         {
             return cut;

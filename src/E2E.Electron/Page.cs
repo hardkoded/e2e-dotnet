@@ -24,16 +24,22 @@ public enum PageEvent
 
     /// <summary>The page has another document.</summary>
     Document,
+
+    /// <summary>The page's main frame went to another document. Upstream's <c>navigate</c>.</summary>
+    Navigate,
 }
 
 /// <summary>
 /// One page target of the app: a window's or a view's web contents, its DevTools session, the isolated world the engine's page-side code
-/// runs in, and its keyboard and mouse. Port of upstream's <c>page.ts</c>.
+/// runs in, and its keyboard, mouse, and touchscreen. Port of upstream's <c>page.ts</c>.
 /// </summary>
 public sealed class PageTarget : IInputTarget
 {
     /// <summary>The isolated world the engine's own page-side reads run in, apart from the app's globals. Upstream's <c>WORLD_NAME</c>.</summary>
     public const string WorldName = "__e2e_electron__";
+
+    /// <summary>The largest timer a timeout can ask for, in milliseconds (upstream's <c>MAX_TIMER_MS</c>).</summary>
+    public const long MaxTimerMs = 2_147_483_647;
 
     /// <summary>How long past its operation's end a gesture may still hold the page's input, to release what it pressed.</summary>
     private static readonly TimeSpan ReleaseDelay = TimeSpan.FromSeconds(1);
@@ -51,8 +57,17 @@ public sealed class PageTarget : IInputTarget
     private readonly Dictionary<PageEvent, List<Action>> _handlers = [];
     private string _address;
     private bool _closed;
+    private Func<Task<bool>>? _staysOpen;
+    private bool _rendererCrashed;
+
+    /// <summary>Why touchscreen emulation failed on the window's own session. Upstream's <c>windowTouchFailure</c>.</summary>
+    private EngineException? _windowTouchFailure;
+
+    /// <summary>Why touchscreen emulation failed on a frame of another site; kept until the page has another document. Upstream's <c>frameTouchFailure</c>.</summary>
+    private EngineException? _frameTouchFailure;
     private Task<int>? _isolated;
     private int _documents;
+    private int _toDocument;
     private long _nextNodeId = 1;
     private int _withinDocument;
     private int _inChildFrames;
@@ -61,6 +76,7 @@ public sealed class PageTarget : IInputTarget
     private int _captures;
     private bool _recording;
     private readonly Dictionary<string, (int? ContextId, Task<string> Handle)> _scripts = [];
+    private readonly Dictionary<string, Task> _bindings = [];
 
     /// <summary>Creates the page of <paramref name="targetId"/>.</summary>
     /// <param name="targetId">The DevTools target id.</param>
@@ -68,21 +84,25 @@ public sealed class PageTarget : IInputTarget
     /// <param name="url">The page's address.</param>
     /// <param name="opener">The window whose page opened this one with <c>window.open</c> or a link, when one did.</param>
     /// <param name="held">What is held down, shared across the app's pages. Default: the opener's, else a new one.</param>
+    /// <param name="emulatesTouch">Whether this target emulates a touchscreen (<c>electron({ touchscreen: true })</c>).</param>
     public PageTarget(
         string targetId,
         CdpSession session,
         string url,
         PageTarget? opener = null,
-        HeldInput? held = null
+        HeldInput? held = null,
+        bool emulatesTouch = false
     )
     {
         TargetId = targetId;
         Session = session;
         Opener = opener;
         _address = url;
+        EmulatesTouch = emulatesTouch;
         Held = held ?? opener?.Held ?? new HeldInput();
         Keyboard = new Cdp.Keyboard(this, Held);
         Mouse = new Mouse(this, Keyboard, Held);
+        Touchscreen = new Cdp.Touchscreen(this, Keyboard);
     }
 
     /// <summary>The DevTools target id.</summary>
@@ -99,6 +119,12 @@ public sealed class PageTarget : IInputTarget
 
     /// <summary>The page's mouse.</summary>
     public Mouse Mouse { get; }
+
+    /// <summary>The page's touchscreen. Upstream's <c>touchscreen</c>.</summary>
+    public Cdp.Touchscreen Touchscreen { get; }
+
+    /// <summary>Whether this target emulates a touchscreen (<c>electron({ touchscreen: true })</c>). Upstream's <c>emulatesTouch</c>.</summary>
+    public bool EmulatesTouch { get; }
 
     /// <summary>What is held down, shared across the app's pages.</summary>
     public HeldInput Held { get; }
@@ -118,6 +144,9 @@ public sealed class PageTarget : IInputTarget
     /// <summary>How many times a frame inside the page navigated, to another document or within its own.</summary>
     public int ChildFrameNavigations => Volatile.Read(ref _inChildFrames);
 
+    /// <summary>How many times the page's main frame went to another document: a window that closes tears its document down without one. Upstream's <c>documentNavigations</c>.</summary>
+    public int DocumentNavigations => Volatile.Read(ref _toDocument);
+
     /// <summary>Whether the current document has fired its load event.</summary>
     public bool HasLoaded => Volatile.Read(ref _loaded);
 
@@ -130,6 +159,9 @@ public sealed class PageTarget : IInputTarget
     /// <summary>Replaces what <see cref="BringToFrontAsync"/> does. .NET-only: upstream's integration test assigns <c>page.bringToFront</c> with <c>Object.assign</c>.</summary>
     internal Func<Task>? BringToFrontHook { get; set; }
 
+    /// <summary>Replaces what <see cref="EvaluateAsync{T}(string, object?[])"/> does. .NET-only: upstream's unit tests assign <c>page.evaluate</c> with a fake function.</summary>
+    internal Func<string, object?[], Task<object?>>? EvaluateHook { get; set; }
+
     /// <summary>The page's address. Upstream's <c>url()</c>.</summary>
     public string Url() => Volatile.Read(ref _address);
 
@@ -138,6 +170,45 @@ public sealed class PageTarget : IInputTarget
 
     /// <summary>Whether the page closed. Upstream's <c>isClosed</c>.</summary>
     public bool IsClosed() => Volatile.Read(ref _closed);
+
+    /// <summary>
+    /// The browser destroyed the page's own target, as it does when the window closes and when the app quits: <paramref name="staysOpen"/>
+    /// tells the two apart. A connection that drops closes the page without this. Upstream's <c>destroyed</c>.
+    /// </summary>
+    public void Destroyed(Func<Task<bool>> staysOpen)
+    {
+        ArgumentNullException.ThrowIfNull(staysOpen);
+        if (IsClosed())
+        {
+            return;
+        }
+
+        _staysOpen = staysOpen;
+        Emit(PageEvent.Close);
+    }
+
+    /// <summary>Whether the window closed while its app stays open: the browser destroyed the page's own target, and the app is not quitting. Upstream's <c>closedAlone</c>.</summary>
+    public async Task<bool> ClosedAloneAsync() => _staysOpen is not null && await _staysOpen().ConfigureAwait(false);
+
+    /// <summary>Whether the page's renderer crashed. Upstream's <c>isCrashed</c>.</summary>
+    public bool IsCrashed() => Volatile.Read(ref _rendererCrashed);
+
+    /// <summary>Failure recorded if touchscreen emulation could not be enabled or restored on this live page. Upstream's <c>touchEmulationError</c>.</summary>
+    public EngineException? TouchEmulationError => _windowTouchFailure ?? _frameTouchFailure;
+
+    /// <summary>Marks this page as failed for touchscreen emulation so subsequent steps fail closed instead of running half-emulated. Upstream's <c>failTouchEmulation</c>.</summary>
+    public void FailTouchEmulation(TouchEmulationScope scope, EngineException error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        if (scope == TouchEmulationScope.Window)
+        {
+            _windowTouchFailure ??= error;
+        }
+        else
+        {
+            _frameTouchFailure ??= error;
+        }
+    }
 
     /// <summary>Calls <paramref name="handler"/> at each <paramref name="pageEvent"/>; dispose the result to stop. Upstream's <c>on</c>.</summary>
     public IDisposable On(PageEvent pageEvent, Action handler)
@@ -229,6 +300,13 @@ public sealed class PageTarget : IInputTarget
     /// <summary>The page went to another entry of its document. Upstream's <c>navigatedWithinDocument</c>.</summary>
     public void NavigatedWithinDocument() => Interlocked.Increment(ref _withinDocument);
 
+    /// <summary>The page's main frame went to another document. Upstream's <c>navigatedToDocument</c>.</summary>
+    public void NavigatedToDocument()
+    {
+        Interlocked.Increment(ref _toDocument);
+        Emit(PageEvent.Navigate);
+    }
+
     /// <summary>A frame inside the page navigated. Upstream's <c>navigatedInChildFrame</c>.</summary>
     public void NavigatedInChildFrame() => Interlocked.Increment(ref _inChildFrames);
 
@@ -240,8 +318,9 @@ public sealed class PageTarget : IInputTarget
     }
 
     /// <summary>
-    /// The page has another document: the isolated world of the last one is dropped, and its nodes are no longer this page's. Upstream's
-    /// <c>documentChanged</c>.
+    /// The page has another document: the isolated world of the last one is dropped, and its nodes are no longer this page's. Neither are
+    /// its frames of other sites, so a frame's refusal to emulate a touchscreen goes too. A refusal on the window's own session stays: a
+    /// new document does not emulate a touchscreen the window refused. Upstream's <c>documentChanged</c>.
     /// </summary>
     public void DocumentChanged()
     {
@@ -251,6 +330,8 @@ public sealed class PageTarget : IInputTarget
             _scripts.Clear();
         }
 
+        _frameTouchFailure = null;
+        Volatile.Write(ref _rendererCrashed, false);
         Interlocked.Increment(ref _documents);
         Volatile.Write(ref _loaded, false);
         Emit(PageEvent.Document);
@@ -265,9 +346,11 @@ public sealed class PageTarget : IInputTarget
         DocumentChanged();
         lock (_gate)
         {
+            _bindings.Clear();
             _gestures = Task.CompletedTask;
         }
 
+        Volatile.Write(ref _rendererCrashed, true);
         Keyboard.Reset();
         Mouse.Reset();
     }
@@ -463,6 +546,52 @@ public sealed class PageTarget : IInputTarget
         }
     }
 
+    /// <summary>The execution context of the current document's isolated world if it has already been created. Upstream's <c>currentWorld</c>.</summary>
+    public Task<int>? CurrentWorld()
+    {
+        lock (_gate)
+        {
+            return _isolated;
+        }
+    }
+
+    /// <summary>Registers a DevTools runtime binding in the engine's isolated world once per session. Upstream's <c>ensureBinding</c>.</summary>
+    public Task EnsureBindingAsync(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        Task pending;
+        lock (_gate)
+        {
+            if (!_bindings.TryGetValue(name, out pending!))
+            {
+                pending = BindAsync(name);
+                _bindings[name] = pending;
+                _ = pending.ContinueWith(
+                    _ =>
+                    {
+                        lock (_gate)
+                        {
+                            if (_bindings.TryGetValue(name, out var current) && ReferenceEquals(current, pending))
+                            {
+                                _bindings.Remove(name);
+                            }
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted,
+                    TaskScheduler.Default
+                );
+            }
+        }
+
+        return pending;
+    }
+
+    private async Task BindAsync(string name) =>
+        await Session
+            .SendAsync("Runtime.addBinding", new { name, executionContextName = WorldName })
+            .ConfigureAwait(false);
+
     /// <summary>
     /// Runs test code in the page's own world, where the app's globals are: <paramref name="source"/> is a function expression called
     /// with <paramref name="arg"/>. Throws <see cref="EvaluateException"/> when the code throws. Upstream's <c>evaluateInPage</c>.
@@ -641,6 +770,18 @@ public sealed class PageTarget : IInputTarget
     /// </summary>
     public async Task<T?> EvaluateAsync<T>(string function, params object?[] args)
     {
+        if (EvaluateHook is { } hook)
+        {
+            var raw = await hook(function, args).ConfigureAwait(false);
+            return raw switch
+            {
+                T typed => typed,
+                JsonElement element when element.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) =>
+                    element.Deserialize<T>(),
+                _ => default,
+            };
+        }
+
         var contextId = await WorldAsync().ConfigureAwait(false);
         var expression = $"({function})(...{JsonSerializer.Serialize(args)})";
         var response = await Session
