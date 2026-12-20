@@ -510,7 +510,9 @@ child still showing (topic `mobile`).
 In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
 string; a bare `Regex` there expects a `Regex` with the same pattern and
 options. You can reuse an `Expect.StringMatching(...)` across fields and
-`Expect.Poll` reads: each comparison starts at the beginning.
+`Expect.Poll` reads: each comparison starts at the beginning. `ToEqual`
+compares a dictionary (`Map`) or set (`Set`) entry by entry: each entry needs
+its own match in the other collection, in any order.
 
 More: docs/reference/test-behavior.mdx, "Expect details".
 
