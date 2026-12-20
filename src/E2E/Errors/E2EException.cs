@@ -59,7 +59,7 @@ public sealed record ErrorDetails
 }
 
 /// <summary>A locator, expectation, or test failed.</summary>
-public sealed class TestException : E2EException
+public class TestException : E2EException
 {
     public TestException(string code, string message)
         : base(code, message) { }
