@@ -94,9 +94,13 @@ public sealed partial class WebEngine
 
             void MarkPending()
             {
-                if (page is not null && _options.BrowserName == BrowserName.Chromium)
+                if (
+                    page is not null
+                    && _options.BrowserName == BrowserName.Chromium
+                    && _pendingErrorPages.TryAdd(page, true)
+                )
                 {
-                    _pendingErrorPages[page] = true;
+                    page.Close += (_, _) => _pendingErrorPages.TryRemove(page, out _);
                 }
             }
 
@@ -119,7 +123,7 @@ public sealed partial class WebEngine
             }
             catch (Exception cause)
                 when (cause is not (E2EException or System.TimeoutException or OperationCanceledException)
-                    && NavigatedOffline()
+                    && NavigatedOffline(page)
                 )
             {
                 MarkPending();

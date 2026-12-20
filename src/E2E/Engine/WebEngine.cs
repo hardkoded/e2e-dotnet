@@ -2085,6 +2085,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // Whether a test took the attempt's browser offline (upstream's AttemptSession.offline).
         private volatile bool _offline;
 
+        // Orders network state changes with context publication, so a restore, reset, or reconnect never publishes a context configured before a toggle.
+        private readonly SemaphoreSlim _networkGate = new(1, 1);
+
         // Pages whose latest failed navigation's chrome-error:// commit may still be in flight when the next one starts (upstream's pendingErrorNavigation).
         private readonly System.Collections.Concurrent.ConcurrentDictionary<IPage, bool> _pendingErrorPages = new();
 
@@ -4165,40 +4168,48 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
             _ = RequireContext();
-            await VideoPageClosingAsync().ConfigureAwait(false);
-            var context = _context;
-            lock (_pageLock)
-            {
-                // Under the lock a page open publishes with: one that finishes after this belongs to the context being replaced,
-                // and the next open must not share it.
-                _context = null;
-                _page = null;
-                _pendingPage = null;
-                ForgetTabs();
-            }
-
-            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
-            Invalidate();
-
-            if (context is not null)
-            {
-                await Within(budget, context.CloseAsync()).ConfigureAwait(false);
-            }
-
+            await _networkGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                // A reset that could not replace the context leaves the surface without one: every later call reports why
-                // (upstream's `failure` in `replaceStorage`).
-                if (storageState is null && _context is null)
+                await VideoPageClosingAsync().ConfigureAwait(false);
+                var context = _context;
+                lock (_pageLock)
                 {
-                    _failure = ex;
+                    // Under the lock a page open publishes with: one that finishes after this belongs to the context being replaced,
+                    // and the next open must not share it.
+                    _context = null;
+                    _page = null;
+                    _pendingPage = null;
+                    ForgetTabs();
                 }
 
-                throw;
+                // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+                Invalidate();
+
+                if (context is not null)
+                {
+                    await Within(budget, context.CloseAsync()).ConfigureAwait(false);
+                }
+
+                try
+                {
+                    await Within(budget, NewContextCoreAsync(storageState)).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // A reset that could not replace the context leaves the surface without one: every later call reports why
+                    // (upstream's `failure` in `replaceStorage`).
+                    if (storageState is null && _context is null)
+                    {
+                        _failure = ex;
+                    }
+
+                    throw;
+                }
+            }
+            finally
+            {
+                _networkGate.Release();
             }
 
             // No page opens until the app does, as upstream's replace leaves `page: null`.
@@ -4291,43 +4302,55 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            var previous = _context;
-            // Seed only the unpublished context so a provider refusing a new context remains an engine error.
-            var candidate = await Within(
-                    budget,
-                    _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
-                )
-                .ConfigureAwait(false);
+            await _networkGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                await RestoreStorageAsync(candidate, StorageState.ToPlaywrightStorageState(data).ToJsonString(), budget)
+                var previous = _context;
+                // Seed only the unpublished context so a provider refusing a new context remains an engine error.
+                var candidate = await Within(
+                        budget,
+                        _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
+                    )
                     .ConfigureAwait(false);
-                await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
-            }
-            catch
-            {
-                // The candidate was never published, and a shared browser outlives this attempt.
-                await CloseDroppedAsync(() => candidate.CloseAsync())
-                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                throw;
-            }
+                try
+                {
+                    await RestoreStorageAsync(
+                            candidate,
+                            StorageState.ToPlaywrightStorageState(data).ToJsonString(),
+                            budget
+                        )
+                        .ConfigureAwait(false);
+                    await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The candidate was never published, and a shared browser outlives this attempt.
+                    await CloseDroppedAsync(() => candidate.CloseAsync())
+                        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    throw;
+                }
 
-            await VideoPageClosingAsync().ConfigureAwait(false);
+                await VideoPageClosingAsync().ConfigureAwait(false);
 
-            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
-            Invalidate();
-            lock (_pageLock)
-            {
-                // Swapped under the lock a page open publishes with, so one that finishes after this is refused as a page of the old context.
-                _page = null;
-                _context = candidate;
-                _pendingPage = null;
-                ForgetTabs();
+                // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+                Invalidate();
+                lock (_pageLock)
+                {
+                    // Swapped under the lock a page open publishes with, so one that finishes after this is refused as a page of the old context.
+                    _page = null;
+                    _context = candidate;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                if (previous is not null)
+                {
+                    await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
+                }
             }
-
-            if (previous is not null)
+            finally
             {
-                await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
+                _networkGate.Release();
             }
 
             // No page opens until the app does, as upstream's replace leaves `page: null`.
@@ -5335,14 +5358,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// Whether a navigation that just failed ran on a live browser a test holds offline. A browser that dropped or a page
         /// that closed is an engine fault whatever the network state (upstream's <c>AttemptSession.navigatedOffline</c>).
         /// </summary>
-        internal bool NavigatedOffline()
+        internal bool NavigatedOffline(IPage? page = null)
         {
             if (!_offline || _failure is not null || _context is null || _disposed)
             {
                 return false;
             }
 
-            return _browser.IsConnected && _page is { IsClosed: false };
+            return _browser.IsConnected && (page ?? _page) is { IsClosed: false };
         }
 
         /// <summary>Cuts or restores the network of every tab and service worker of the attempt's context, and of each one opened after (upstream's <c>AttemptSession.setOffline</c>).</summary>
@@ -5353,11 +5376,33 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // Set before the await, so a context or transport that replaces this one meanwhile takes the new state.
                 _offline = offline;
                 var budget = Budget("setNetwork", cancellationToken);
+                // Held until the context update settles, even if this call stops waiting: a later toggle must not overtake the writes.
+                await _networkGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                Task changing;
                 try
                 {
-                    await budget
-                        .WithinAsync(AppLog.SetContextOfflineAsync(RequireContext(), offline))
-                        .ConfigureAwait(false);
+                    changing = AppLog.SetContextOfflineAsync(RequireContext(), offline);
+                }
+                catch
+                {
+                    _networkGate.Release();
+                    throw;
+                }
+
+                _ = changing.ContinueWith(
+                    static (done, state) =>
+                    {
+                        _ = done.Exception;
+                        ((SemaphoreSlim)state!).Release();
+                    },
+                    _networkGate,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                try
+                {
+                    await budget.WithinAsync(changing).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -5537,6 +5582,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Opens a clean context at the current viewport. Its first page opens on the first navigation.</summary>
         public async Task NewContextAsync(string? storageState = null)
+        {
+            await _networkGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await NewContextCoreAsync(storageState).ConfigureAwait(false);
+            }
+            finally
+            {
+                _networkGate.Release();
+            }
+        }
+
+        private async Task NewContextCoreAsync(string? storageState = null)
         {
             var options = ContextOptions(_options, _viewport, _credentials);
             options.StorageState = storageState;
@@ -7540,85 +7598,93 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task ReconnectAsync(string label, long started, CancellationToken cancellationToken)
         {
-            var previous = (_contextId!, _target);
-            var size = _page?.ViewportSize is { } current
-                ? new ViewportSize { Width = current.Width, Height = current.Height }
-                : _viewport;
-            foreach (var tab in _tabs.Open)
-            {
-                tab.Observed = false;
-            }
-
-            Invalidate();
-            _strict.Clear();
+            await _networkGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                // The open documents keep their fake clock, but Playwright's clock script and state belonged to the old connection:
-                // replaying the calls would run their timers again, so the attempt fails instead.
-                if (_clockState.Used)
+                var previous = (_contextId!, _target);
+                var size = _page?.ViewportSize is { } current
+                    ? new ViewportSize { Width = current.Width, Height = current.Height }
+                    : _viewport;
+                foreach (var tab in _tabs.Open)
                 {
-                    throw RecoveryFailed("the page clock cannot be carried across a reconnect");
+                    tab.Observed = false;
                 }
 
-                await VideoPageClosingAsync().ConfigureAwait(false);
-                var binding = await AttachWithinAsync(
-                        _playwright,
-                        _seams,
-                        _persistent!.Reconnect,
-                        _actionTimeout,
-                        started,
-                        previous,
-                        label,
-                        cancellationToken,
-                        _lifetime.Token,
-                        async candidate =>
-                        {
-                            // What the pages a reconnect finds log waits, until `RemapTabsAsync` maps them.
-                            foreach (var existing in candidate.Context.Pages)
-                            {
-                                _pageLogs.Hold(existing);
-                            }
+                Invalidate();
+                _strict.Clear();
+                try
+                {
+                    // The open documents keep their fake clock, but Playwright's clock script and state belonged to the old connection:
+                    // replaying the calls would run their timers again, so the attempt fails instead.
+                    if (_clockState.Used)
+                    {
+                        throw RecoveryFailed("the page clock cannot be carried across a reconnect");
+                    }
 
-                            await ConfigureAsync(candidate.Context).ConfigureAwait(false);
-                            await RemapTabsAsync(candidate.Context).ConfigureAwait(false);
-                            if (candidate.Page is { } page)
+                    await VideoPageClosingAsync().ConfigureAwait(false);
+                    var binding = await AttachWithinAsync(
+                            _playwright,
+                            _seams,
+                            _persistent!.Reconnect,
+                            _actionTimeout,
+                            started,
+                            previous,
+                            label,
+                            cancellationToken,
+                            _lifetime.Token,
+                            async candidate =>
                             {
-                                page.SetDefaultTimeout(ActionMs);
-                                if (size is { } viewport)
+                                // What the pages a reconnect finds log waits, until `RemapTabsAsync` maps them.
+                                foreach (var existing in candidate.Context.Pages)
                                 {
-                                    await page.SetViewportSizeAsync(viewport.Width, viewport.Height)
-                                        .ConfigureAwait(false);
+                                    _pageLogs.Hold(existing);
                                 }
 
-                                // Emulation belongs to the CDP session that set it, so the new transport sets it again, on the app's own tabs too.
-                                await ApplyMediaAsync(page).ConfigureAwait(false);
-                                await EmulateOnOthersAsync(candidate.Context, page, ApplyMediaAsync)
-                                    .ConfigureAwait(false);
-                                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                                await ConfigureAsync(candidate.Context).ConfigureAwait(false);
+                                await RemapTabsAsync(candidate.Context).ConfigureAwait(false);
+                                if (candidate.Page is { } page)
+                                {
+                                    page.SetDefaultTimeout(ActionMs);
+                                    if (size is { } viewport)
+                                    {
+                                        await page.SetViewportSizeAsync(viewport.Width, viewport.Height)
+                                            .ConfigureAwait(false);
+                                    }
+
+                                    // Emulation belongs to the CDP session that set it, so the new transport sets it again, on the app's own tabs too.
+                                    await ApplyMediaAsync(page).ConfigureAwait(false);
+                                    await EmulateOnOthersAsync(candidate.Context, page, ApplyMediaAsync)
+                                        .ConfigureAwait(false);
+                                    await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                                }
                             }
-                        }
-                    )
-                    .ConfigureAwait(false);
-                _browser = binding.Browser;
-                _context = binding.Context;
-                _page = binding.Page;
-                _target = binding.Target;
+                        )
+                        .ConfigureAwait(false);
+                    _browser = binding.Browser;
+                    _context = binding.Context;
+                    _page = binding.Page;
+                    _target = binding.Target;
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
+                {
+                    _failure = TimeoutSignals.For(cancellationToken).IsCancellationRequested
+                        ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
+                        : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _failure =
+                        ex is EngineException ? ex
+                        : WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "connection")
+                        : ex;
+                    throw _failure;
+                }
             }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
+            finally
             {
-                _failure = TimeoutSignals.For(cancellationToken).IsCancellationRequested
-                    ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
-                    : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _failure =
-                    ex is EngineException ? ex
-                    : WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "connection")
-                    : ex;
-                throw _failure;
+                _networkGate.Release();
             }
         }
 

@@ -144,10 +144,15 @@ public sealed class ContextSetNetworkInTests
             var page = WebEngine.SurfaceOf(session)!.Page();
             await page.EvaluateAsync(
                 """
-                () => new Promise((resolve) => {
+                () => new Promise((resolve, reject) => {
                   const ticks = { count: 0 };
                   Object.assign(window, { ticks });
-                  new EventSource('/events').addEventListener('message', () => { ticks.count += 1; resolve(); });
+                  const timer = setTimeout(() => reject(new Error('the event stream sent no message')), 10000);
+                  new EventSource('/events').addEventListener('message', () => {
+                    ticks.count += 1;
+                    clearTimeout(timer);
+                    resolve();
+                  });
                 })
                 """
             );

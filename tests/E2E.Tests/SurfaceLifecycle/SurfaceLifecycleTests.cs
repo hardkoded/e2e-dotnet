@@ -302,6 +302,28 @@ public sealed class SurfaceLifecycleTests
         Assert.Contains("replacement failed", again.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Holds_an_offline_toggle_for_the_context_a_storage_restore_publishes()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        var video = new HeldVideo();
+        WebEngine.SetVideo(world.Session, video);
+        SurfaceLifecycleWorld.ContextModel? candidate = null;
+        world.OnNewContext = context => candidate = context;
+        var restoring = world.Session.RestoreStateAsync(StorageData(), OperationContext.Test, CancellationToken.None);
+        await video.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var offline = ((IBrowserSession)world.Session).SetOfflineAsync(true, CancellationToken.None);
+        Assert.False(offline.IsCompleted);
+        Assert.Empty(world.InitialContext.OfflineCalls);
+        video.Release();
+        await restoring;
+        await offline;
+        candidate = Assert.IsType<SurfaceLifecycleWorld.ContextModel>(candidate);
+        Assert.Empty(world.InitialContext.OfflineCalls);
+        Assert.NotEmpty(candidate.OfflineCalls);
+        Assert.All(candidate.OfflineCalls, Assert.True);
+    }
+
     /// <summary>Upstream's "guards keyboard input and removes credentials from screen.navigate labels".</summary>
     [Fact]
     public async Task Guards_keyboard_input_and_removes_credentials_from_screen_navigate_labels()

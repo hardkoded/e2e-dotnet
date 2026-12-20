@@ -1284,6 +1284,7 @@ public sealed partial class WebEngine
         private void ForgetTabs()
         {
             _tabs.DropAll();
+            _pendingErrorPages.Clear();
         }
 
         /// <summary>

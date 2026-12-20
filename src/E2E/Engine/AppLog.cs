@@ -359,6 +359,9 @@ internal static class AppLog
             set => _offline = value;
         }
 
+        /// <summary>Orders the context's network changes and the emulation of a session attached meanwhile.</summary>
+        public System.Threading.SemaphoreSlim Gate { get; } = new(1, 1);
+
         public System.Collections.Concurrent.ConcurrentDictionary<ICDPSession, IPage> Sessions { get; } = new();
     }
 
@@ -453,12 +456,22 @@ internal static class AppLog
     public static async Task SetContextOfflineAsync(IBrowserContext context, bool offline)
     {
         var record = SessionsOf(context);
-        record.Offline = offline;
-        await context.SetOfflineAsync(offline).ConfigureAwait(false);
-        // FIXME: Chromium keeps a page online for a document a service worker serves while any session attached to the page
-        // has not asked for it offline, so each session the app log opened is told as well as Playwright's own.
-        await Task.WhenAll(record.Sessions.ToArray().Select(pair => EmulateNetworkAsync(pair.Key, pair.Value, offline)))
-            .ConfigureAwait(false);
+        await record.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            record.Offline = offline;
+            await context.SetOfflineAsync(offline).ConfigureAwait(false);
+            // FIXME: Chromium keeps a page online for a document a service worker serves while any session attached to the page
+            // has not asked for it offline, so each session the app log opened is told as well as Playwright's own.
+            await Task.WhenAll(
+                    record.Sessions.ToArray().Select(pair => EmulateNetworkAsync(pair.Key, pair.Value, offline))
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            record.Gate.Release();
+        }
     }
 
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
@@ -662,11 +675,32 @@ internal static class AppLog
 
             var opening = session;
             var record = SessionsOf(context);
-            record.Sessions[opening] = page;
-            page.Close += (_, _) => record.Sessions.TryRemove(opening, out _);
-            if (record.Offline)
+            await record.Gate.WaitAsync().ConfigureAwait(false);
+            try
             {
-                await EmulateNetworkAsync(opening, page, true).ConfigureAwait(false);
+                if (page.IsClosed)
+                {
+                    return;
+                }
+
+                record.Sessions[opening] = page;
+                page.Close += (_, _) => record.Sessions.TryRemove(opening, out _);
+                if (record.Offline)
+                {
+                    try
+                    {
+                        await EmulateNetworkAsync(opening, page, true).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        record.Sessions.TryRemove(opening, out _);
+                        throw;
+                    }
+                }
+            }
+            finally
+            {
+                record.Gate.Release();
             }
         }
 
