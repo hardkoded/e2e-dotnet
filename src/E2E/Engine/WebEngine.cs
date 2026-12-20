@@ -2242,7 +2242,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             MutateAsync(operation, "app.open", cancellationToken, current =>
                 GuardAsync("app.open", cancellationToken, async () =>
                 {
-                    var restart = OpenAppRestart(options);
+                    Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
+                    var restart = options is AppOpenOptions { Restart: true };
                     var first = OpenTabs().FirstOrDefault(tab => IsFirst(tab) && IsOpen(tab));
                     if (!restart && first is { NeedsNavigation: false })
                     {
@@ -2264,7 +2265,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (restart)
                     {
                         await GuardAsync("close", cancellationToken, () =>
-                                CloseAllTabsAsync(current.Timeout, cancellationToken)
+                                CloseTabsAsync(current.Timeout, cancellationToken)
                             )
                             .ConfigureAwait(false);
                     }
@@ -2285,12 +2286,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                 })
             );
-
-        private static bool OpenAppRestart(object? options)
-        {
-            Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
-            return options is AppOpenOptions { Restart: true };
-        }
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             ObserveAsync(null, _actionTimeout, cancellationToken);
@@ -4063,11 +4058,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
         public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
             MutateAsync(operation, "close", cancellationToken, current =>
-                GuardAsync("close", cancellationToken, () => CloseAllTabsAsync(current.Timeout, cancellationToken))
+                GuardAsync("close", cancellationToken, () => CloseTabsAsync(current.Timeout, cancellationToken))
             );
 
         /// <summary>Closes every tab while retaining the context's storage; the next page the attempt opens is the first (upstream's <c>closeTabs</c>).</summary>
-        private async Task CloseAllTabsAsync(TimeSpan? timeout, CancellationToken cancellationToken)
+        private async Task CloseTabsAsync(TimeSpan? timeout, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
