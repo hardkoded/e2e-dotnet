@@ -809,7 +809,7 @@ The same package also holds an `IDeviceClient` that drives TestMu AI devices thr
 
 `apps/MobileBenchmark.E2ETests` ports upstream's suites; they are `RealModel`/`Device` tests that CI does not run. The agent suite `tests-agent` is #3501.
 
-Skipped on iOS until the port catches up: `SetLocale_relaunches_the_app_in_the_new_locale` waits for agent-device 0.22's `settings locale` (#3991), and the keyboard-dismissal tests (`IsKeyboardShown_follows_the_keyboard_up_and_through_a_dismissal`, `A_control_under_the_keyboard_reads_hidden_and_refuses_a_tap_until_the_keyboard_is_dismissed`, `Sequential_onboarding_echoes_the_exact_values`, `Onboarding_rejects_a_malformed_email_before_advancing`) wait for e2e-inc/e2e#3352 (#4001).
+Skipped on iOS until the port catches up: `SetLocale_relaunches_the_app_in_the_new_locale` waits for agent-device 0.22.6's `settings locale` (#3991, #4064), and `IsKeyboardShown_follows_the_keyboard_up_and_through_a_dismissal` runs through the dismissal but its final absent reading waits for 0.22.6's keyboard fact (#4064).
 
 ## WinAppBenchmark
 
