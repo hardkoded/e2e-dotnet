@@ -92,6 +92,21 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Aligns_raw_role_names_that_hold_a_presentational_icon_whose_alt_and_title_add_nothing()
+    {
+        await SetContentAsync(
+            """
+            <button data-testid="pres-alt"><img role="presentation" alt="icon">Dismiss</button>
+            <button data-testid="pres-title"><span role="none" title="Tip"></span>Open</button>
+            <button data-testid="pres-global"><img role="none" aria-hidden="false" alt="icon">Close</button>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"Dismiss\"]", ["pres-alt"]);
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"Open\"]", ["pres-title"]);
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"iconClose\"]", ["pres-global"]);
+    }
+
+    [Fact]
     public async Task Aligns_raw_role_shadow_host_accname_in_default_and_include_hidden_modes()
     {
         await SetContentAsync(

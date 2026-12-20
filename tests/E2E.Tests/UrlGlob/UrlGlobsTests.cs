@@ -54,6 +54,32 @@ public sealed class UrlGlobsTests
     }
 
     [Fact]
+    public void Normalizes_literal_suffixes_and_preserves_literal_host_characters()
+    {
+        Assert.True(Matches("http://*.example.com/x#t\tab ", "http://a.example.com/x#tab"));
+        Assert.False(Matches("https://%2a.example.test?q=*", "https://shop.example.test/?q=1"));
+        Assert.True(Matches("https://%2a.example.test?q=*", "https://*.example.test/?q=1"));
+    }
+
+    [Fact]
+    public void Matches_complete_URL_alternatives_with_different_schemes_and_ports()
+    {
+        var glob = "{http://a.test:8080/x,https://b.test/y}";
+        Assert.True(Matches(glob, "http://a.test:8080/x"));
+        Assert.True(Matches(glob, "https://b.test/y"));
+        Assert.False(Matches(glob, "http://a.test/x"));
+    }
+
+    [Fact]
+    public void Resolves_the_literal_URL_before_a_query_or_fragment_glob()
+    {
+        Assert.True(Matches("..?page=*", "https://shop.test/orders/?page=2", "https://shop.test/orders/archive/"));
+        Assert.True(Matches("/orders/%2e%2e#tab-*", "http://localhost:3000/#tab-2"));
+        Assert.True(Matches("https://bücher.test:443?q=*", "https://xn--bcher-kva.test/?q=one"));
+        Assert.False(Matches("https://shop.test:8443?q=*", "https://shop.test/?q=one"));
+    }
+
+    [Fact]
     public void Keeps_a_fragment_behind_its_hash_so_a_later_dot_dot_stays_in_the_fragment_and_the_host_keeps_its_case_rules()
     {
         Assert.True(Matches("/account#tab*/../orders", "http://localhost:3000/account#tab1/../orders"));
@@ -261,6 +287,27 @@ public sealed class UrlGlobsTests
     {
         Assert.True(Matches("http{,s}://LOCALHOST:3000/a", "https://localhost:3000/a"));
         Assert.True(Matches("http{,s}://localhost:3000/a/../b", "https://localhost:3000/b"));
+    }
+
+    [Fact]
+    public void Preserves_an_explicit_port_for_schemes_where_it_is_not_the_default()
+    {
+        foreach (var path in new[] { "/path", "?q=*" })
+        {
+            var glob = $"http{{,s}}://example.com:80{path}";
+            var urlPath = path.Replace("*", "value", StringComparison.Ordinal);
+            Assert.True(Matches(glob, $"http://example.com{urlPath}"));
+            Assert.True(Matches(glob, $"https://example.com:80{urlPath}"));
+            Assert.False(Matches(glob, $"https://example.com{urlPath}"));
+        }
+    }
+
+    [Fact]
+    public void Keeps_a_brace_alternative_when_a_dot_segment_would_split_the_group()
+    {
+        Assert.True(Matches("/{archive/..?page=*,current}", "http://localhost:3000/current"));
+        Assert.True(Matches("/{archive/%2e%2e#page=*,current}", "http://localhost:3000/current"));
+        Assert.True(Matches("/archive/..?page=*", "http://localhost:3000/?page=2"));
     }
 
     [Fact]

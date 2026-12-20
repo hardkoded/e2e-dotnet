@@ -575,14 +575,14 @@ internal sealed partial class MobileSurface
         var app = requested.App
             ?? PinnedApp
             ?? throw DeviceSupport.Unsupported($"app.open() needs the target's `app.bundleId`, or {UninstalledBuild}");
-        var relaunch = requested.Restart;
         var running = _appSession && (app == PinnedApp || app == _appIdentity);
+        var relaunch = !running || requested.Restart;
         var hasLaunchOptions =
             requested.LaunchArguments is not null
             || requested.LaunchArgumentValues is not null
             || requested.Permissions is not null
             || requested.AllPermissions;
-        if (running && !relaunch && hasLaunchOptions)
+        if (running && !requested.Restart && hasLaunchOptions)
         {
             var hint =
                 app == PinnedApp && Options.Provider is not { AttachesToRunningApp: true }

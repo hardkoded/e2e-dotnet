@@ -423,7 +423,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
   `visible`, `content-visibility: hidden`, a closed `details` body, and
-  everything inside a hidden `<iframe>`. An `aria-hidden` node that paints is
+  everything inside a hidden `<iframe>`. A `display: contents` element around a
+  `<slot>` is visible when an element assigned to the slot is, where Playwright
+  calls it hidden. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
   agent never see it. On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see

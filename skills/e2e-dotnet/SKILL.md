@@ -64,6 +64,9 @@ reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.
+A background `error` event can fail a call already in progress; otherwise the
+next call into that context fails before it reaches the engine, and one still
+pending at `CloseAsync()` fails the close.
 
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.
@@ -130,7 +133,8 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
-  local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next.
+  local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
+  `App.OpenAsync()` applies the configured permissions again.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `WebResponse` (`Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync`, `TextAsync`, `JsonAsync<T>`); check it with `Expect.That(response).ToBeOK()`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
