@@ -6,10 +6,13 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Internal;
 
 namespace E2E;
@@ -25,6 +28,72 @@ public enum RequestRedirect
 
     /// <summary>Fail the call with <c>ACTION_FAILED</c> when the server redirects.</summary>
     Error,
+}
+
+/// <summary>How much of <see cref="APIRequestOptions.Referrer"/> goes into the <c>Referer</c> header (upstream's <c>referrerPolicy</c> option).</summary>
+public enum RequestReferrerPolicy
+{
+    /// <summary>Fetch's default, <c>strict-origin-when-cross-origin</c>.</summary>
+    Default,
+
+    /// <summary>Send no referrer.</summary>
+    NoReferrer,
+
+    /// <summary>Send the full referrer URL unless the target downgrades from HTTPS.</summary>
+    NoReferrerWhenDowngrade,
+
+    /// <summary>Send the full referrer URL only for same-origin requests.</summary>
+    SameOrigin,
+
+    /// <summary>Send only the referrer's origin.</summary>
+    Origin,
+
+    /// <summary>Send the referrer's origin, except on a downgrade from HTTPS.</summary>
+    StrictOrigin,
+
+    /// <summary>Send the full URL for same-origin requests, the origin otherwise.</summary>
+    OriginWhenCrossOrigin,
+
+    /// <summary>Send the full URL for same-origin requests, the origin cross-origin unless it downgrades from HTTPS.</summary>
+    StrictOriginWhenCrossOrigin,
+
+    /// <summary>Send the full referrer URL always, including cross-origin requests and downgrades.</summary>
+    UnsafeUrl,
+}
+
+/// <summary>Fetch cache behavior for a <see cref="APIRequest"/> call (upstream's <c>cache</c> option).</summary>
+public enum RequestCache
+{
+    /// <summary>Adds no cache header. The default.</summary>
+    Default,
+
+    /// <summary>Adds <c>Cache-Control: no-cache</c> and <c>Pragma: no-cache</c>, as Node's Fetch does.</summary>
+    NoStore,
+
+    /// <summary>Accepted as Fetch's <c>reload</c>; adds no cache header.</summary>
+    Reload,
+
+    /// <summary>Adds <c>Cache-Control: max-age=0</c>, as Node's Fetch does.</summary>
+    NoCache,
+
+    /// <summary>Accepted as Fetch's <c>force-cache</c>; adds no cache header.</summary>
+    ForceCache,
+
+    /// <summary>Refused with <c>INVALID_ARGUMENT</c>: only <c>same-origin</c> mode can use it, and the fixture takes no <c>mode</c>.</summary>
+    OnlyIfCached,
+}
+
+/// <summary>Fetch's request priority hint (upstream's <c>priority</c> option). .NET's HTTP client has no wire setting for it, so the value is checked and kept without effect.</summary>
+public enum RequestPriority
+{
+    /// <summary>No priority hint. The default.</summary>
+    Auto,
+
+    /// <summary>A high-priority hint.</summary>
+    High,
+
+    /// <summary>A low-priority hint.</summary>
+    Low,
 }
 
 /// <summary>
@@ -139,22 +208,42 @@ public record APIRequestOptions
 
     /// <summary>
     /// A body sent as is: a <see cref="StringContent"/> (text), a <see cref="FormUrlEncodedContent"/> (a form), a
-    /// <see cref="MultipartFormDataContent"/> (a multipart form), or a <see cref="ByteArrayContent"/> (a blob or bytes). Not with <see cref="Json"/>.
-    /// The content is read when the call is made, so later changes to it change nothing; a stream is not supported.
+    /// <see cref="MultipartFormDataContent"/> (a multipart form), a <see cref="ByteArrayContent"/> (a blob or bytes), or a
+    /// <see cref="StreamContent"/> (a streamed upload). Not with <see cref="Json"/>. A text, form, multipart, or byte body is read when the call
+    /// is made, so later changes to it change nothing. A streamed body stays live, has no content type of its own, and can be sent once;
+    /// .NET needs no <c>duplex</c> option for a stream.
     /// </summary>
     public HttpContent? Body { get; init; }
 
-    /// <summary>How long to wait for the whole call; defaults to the action timeout. Zero sets no limit of its own, so only the running test's or hook's budget bounds the call.</summary>
+    /// <summary>How long to wait for the whole call, including any <see cref="Integrity"/> check; defaults to the action timeout. Zero sets no limit of its own, so only the running test's or hook's budget bounds the call.</summary>
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>How redirects are handled. Defaults to <see cref="RequestRedirect.Follow"/>.</summary>
     public RequestRedirect Redirect { get; init; } = RequestRedirect.Follow;
+
+    /// <summary>An absolute URL, <c>about:client</c>, or an empty string to omit the referrer. <see cref="ReferrerPolicy"/> decides how much of it the <c>Referer</c> header carries.</summary>
+    public string? Referrer { get; init; }
+
+    /// <summary>How much of <see cref="Referrer"/> goes into the <c>Referer</c> header. Defaults to <see cref="RequestReferrerPolicy.Default"/>, Fetch's <c>strict-origin-when-cross-origin</c>.</summary>
+    public RequestReferrerPolicy ReferrerPolicy { get; init; } = RequestReferrerPolicy.Default;
+
+    /// <summary>Fetch cache behavior. Defaults to <see cref="RequestCache.Default"/>. <see cref="RequestCache.OnlyIfCached"/> is refused with <c>INVALID_ARGUMENT</c>.</summary>
+    public RequestCache Cache { get; init; } = RequestCache.Default;
+
+    /// <summary>A digest such as <c>sha256-&lt;base64&gt;</c> that the response body must match; a mismatch fails the call with <c>ACTION_FAILED</c>. An invalid list fails with <c>INVALID_ARGUMENT</c> before the call is sent.</summary>
+    public string? Integrity { get; init; }
+
+    /// <summary>Fetch's keepalive flag. Cannot be used with a <see cref="StreamContent"/> body; .NET's HTTP client has no keepalive setting of its own.</summary>
+    public bool KeepAlive { get; init; }
+
+    /// <summary>Fetch's request priority hint. Validated and accepted; .NET's HTTP client has no wire setting for it.</summary>
+    public RequestPriority Priority { get; init; } = RequestPriority.Auto;
 }
 
 /// <summary><see cref="APIRequest.FetchAsync"/> options: the method beside the rest (upstream's <c>APIRequestFetchOptions</c>).</summary>
 public sealed record APIRequestFetchOptions : APIRequestOptions
 {
-    /// <summary>The HTTP method; <c>GET</c> by default. Any HTTP method name but <c>CONNECT</c>, <c>TRACE</c>, and <c>TRACK</c>; sent upper-cased.</summary>
+    /// <summary>The HTTP method; <c>GET</c> by default. Fetch uppercases <c>DELETE</c>, <c>GET</c>, <c>HEAD</c>, <c>OPTIONS</c>, <c>POST</c>, and <c>PUT</c>, and other methods keep their spelling. <c>CONNECT</c>, <c>TRACE</c>, and <c>TRACK</c> are refused in any case.</summary>
     public string? Method { get; init; }
 }
 
@@ -230,7 +319,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         "request: headers must be a plain object, a Headers, or an iterable of [name, value] entries";
 
     private const string BodiesMessage =
-        "request: body must be a StringContent, FormUrlEncodedContent, MultipartFormDataContent, or ByteArrayContent; a stream is not supported";
+        "request: body must be a StringContent, FormUrlEncodedContent, MultipartFormDataContent, ByteArrayContent, or StreamContent";
 
     private static readonly HashSet<string> OverwrittenHeaders = new(StringComparer.Ordinal)
     {
@@ -255,6 +344,40 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         "TRACE",
         "TRACK",
     };
+
+    /// <summary>Fetch normalizes only these six methods. Even <c>patch</c> is case-sensitive.</summary>
+    private static readonly HashSet<string> NormalizedMethods = new(StringComparer.Ordinal)
+    {
+        "DELETE",
+        "GET",
+        "HEAD",
+        "OPTIONS",
+        "POST",
+        "PUT",
+    };
+
+    /// <summary>
+    /// The methods .NET's HTTP client writes upper-cased on the wire (its <c>HttpMethod</c> known methods). Fetch normalizes six of them;
+    /// a custom spelling of the others is a method this runtime would change.
+    /// </summary>
+    private static readonly HashSet<string> RuntimeKnownMethods = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GET",
+        "PUT",
+        "POST",
+        "DELETE",
+        "HEAD",
+        "OPTIONS",
+        "TRACE",
+        "CONNECT",
+        "PATCH",
+        "QUERY",
+    };
+
+    private static readonly Regex IntegrityToken = new(
+        @"^sha(256|384|512)-([a-z0-9+/_-]+={0,2})(?:\?[!-~]*)?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    );
 
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {
@@ -323,7 +446,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     /// Sends one request inside a <c>resource</c> step and returns its buffered response. A refused call still opens the step and fails inside it;
     /// its label is <c>METHOD /path</c> once the method and URL passed, else empty, so nothing a refused URL holds is shown.
     /// </summary>
-    private Task<WebResponse> SendAsync(
+    private async Task<WebResponse> SendAsync(
         string api,
         Func<string> readMethod,
         string url,
@@ -332,58 +455,80 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     )
     {
         var prepared = Prepare(api, readMethod, url, options);
-        return wiring.Steps.RunAsync(StepKind.Resource, api, prepared.Label, async () =>
+        try
         {
-            if (prepared.Refused is { } refused)
-            {
-                ExceptionDispatchInfo.Capture(refused).Throw();
-            }
+            return await wiring
+                .Steps.RunAsync(StepKind.Resource, api, prepared.Label, async () =>
+                {
+                    if (prepared.Refused is { } refused)
+                    {
+                        ExceptionDispatchInfo.Capture(refused).Throw();
+                    }
 
-            return await ExchangeAsync(prepared, cancellationToken).ConfigureAwait(false);
-        });
+                    return await ExchangeAsync(prepared, cancellationToken).ConfigureAwait(false);
+                })
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // The step can be refused before exchange starts, for example during teardown.
+            prepared.Upload?.Cancel();
+            throw;
+        }
     }
 
     private Prepared Prepare(string api, Func<string> readMethod, string url, APIRequestOptions? options)
     {
-        string method;
-        WhatwgUrl parsed;
+        var label = "";
+        GuardedUpload? upload = null;
         try
         {
-            method = readMethod();
-            parsed = RequestUrl(url, wiring.Base);
-        }
-        catch (Exception refused)
-        {
-            return new Prepared("", refused);
-        }
+            if (options?.Body is StreamContent streamed)
+            {
+                upload = new GuardedUpload(streamed);
+            }
 
-        var label = $"{method} {ShownUrl(parsed, wiring.Base)}";
-        try
-        {
-            return PrepareOptions(api, method, label, parsed, options);
+            var method = readMethod();
+            var parsed = RequestUrl(url, wiring.Base);
+            label = $"{method} {ShownUrl(parsed, wiring.Base)}";
+            upload?.Claim();
+            return PrepareOptions(api, method, label, parsed, options, upload ?? options?.Body);
         }
         catch (Exception refused)
         {
+            upload?.Cancel();
             return new Prepared(label, refused);
         }
     }
 
-    private Prepared PrepareOptions(string api, string method, string label, WhatwgUrl url, APIRequestOptions? options)
+    private Prepared PrepareOptions(
+        string api,
+        string method,
+        string label,
+        WhatwgUrl url,
+        APIRequestOptions? options,
+        object? raw
+    )
     {
         var headers = BuildHeaders(options?.Headers);
         var json = options?.Json;
-        var raw = options?.Body;
         if (json is not null && raw is not null)
         {
             throw new TestException("INVALID_ARGUMENT", "request: pass json or body, not both");
         }
 
         byte[]? body = null;
+        var upload = raw as GuardedUpload;
         string? bodyContentType = null;
         var hasBody = false;
-        if (raw is not null)
+        if (raw is GuardedUpload guarded)
         {
-            (body, bodyContentType) = ReadBody(raw, headers);
+            bodyContentType = headers.Has("content-type") ? null : guarded.ContentType;
+            hasBody = true;
+        }
+        else if (raw is HttpContent content)
+        {
+            (body, bodyContentType) = ReadBody(content, headers);
             hasBody = true;
         }
         else if (json is not null)
@@ -399,6 +544,12 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             throw new TestException("INVALID_ARGUMENT", $"request: a {method} request takes no body");
         }
 
+        var integrity = FetchOptions(method, options, headers, url);
+        if (upload is not null && options?.KeepAlive == true)
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: keepalive cannot be used with a streamed body");
+        }
+
         var sent = WithParams(url, options);
         var timeout = ResolveTimeout(options?.Timeout, api);
         sent.RemoveFragment();
@@ -408,10 +559,252 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             Url = sent,
             Body = body,
             BodyContentType = bodyContentType,
+            Upload = upload,
+            Integrity = integrity,
             Headers = headers,
             Timeout = timeout,
             Redirect = options?.Redirect ?? RequestRedirect.Follow,
         };
+    }
+
+    /// <summary>
+    /// Checks that Fetch can send the method and options as requested and returns the canonical integrity metadata (upstream's
+    /// <c>fetchOptions</c>, <c>run/request.ts</c>). The referrer and cache headers Fetch would add are added to <paramref name="headers"/>.
+    /// </summary>
+    private static string FetchOptions(string method, APIRequestOptions? options, HeaderMap headers, WhatwgUrl url)
+    {
+        if (!string.Equals(MethodOnTheWire(method), method, StringComparison.Ordinal))
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: this runtime cannot send the method as written");
+        }
+
+        var policy = options?.ReferrerPolicy ?? RequestReferrerPolicy.Default;
+        if (
+            policy
+            is not (
+                RequestReferrerPolicy.Default
+                or RequestReferrerPolicy.NoReferrer
+                or RequestReferrerPolicy.NoReferrerWhenDowngrade
+                or RequestReferrerPolicy.SameOrigin
+                or RequestReferrerPolicy.Origin
+                or RequestReferrerPolicy.StrictOrigin
+                or RequestReferrerPolicy.OriginWhenCrossOrigin
+                or RequestReferrerPolicy.StrictOriginWhenCrossOrigin
+                or RequestReferrerPolicy.UnsafeUrl
+            )
+        )
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: invalid Fetch options");
+        }
+
+        var priority = options?.Priority ?? RequestPriority.Auto;
+        if (priority is not (RequestPriority.Auto or RequestPriority.High or RequestPriority.Low))
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: priority must be \"auto\", \"high\", or \"low\"");
+        }
+
+        var cache = options?.Cache ?? RequestCache.Default;
+        if (cache is RequestCache.OnlyIfCached)
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: only-if-cached requires same-origin mode");
+        }
+
+        if (
+            cache
+            is not (
+                RequestCache.Default
+                or RequestCache.NoStore
+                or RequestCache.Reload
+                or RequestCache.NoCache
+                or RequestCache.ForceCache
+            )
+        )
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: invalid Fetch options");
+        }
+
+        var integrity = IntegrityMetadata(options?.Integrity);
+        if (ReferrerOf(options?.Referrer) is { } referrer && ReferrerValue(referrer, policy, url) is { } value)
+        {
+            headers.Append("Referer", value);
+        }
+
+        if (cache is RequestCache.NoStore)
+        {
+            if (!headers.Has("pragma"))
+            {
+                headers.Append("Pragma", "no-cache");
+            }
+
+            if (!headers.Has("cache-control"))
+            {
+                headers.Append("Cache-Control", "no-cache");
+            }
+        }
+        else if (cache is RequestCache.NoCache && !headers.Has("cache-control"))
+        {
+            headers.Append("Cache-Control", "max-age=0");
+        }
+
+        return integrity;
+    }
+
+    /// <summary>The method .NET's HTTP client sends, checked as upstream's constructed <c>Request</c> checks <c>checked.method !== method</c>.</summary>
+    private static string MethodOnTheWire(string method) =>
+        RuntimeKnownMethods.Contains(method) ? method.ToUpperInvariant() : method;
+
+    /// <summary>The referrer URL, or null when nothing goes in the header: unset, empty, <c>about:client</c>, or <c>about:blank</c>.</summary>
+    private static Uri? ReferrerOf(string? referrer)
+    {
+        if (referrer is null or "" or "about:client" or "about:blank")
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(referrer, UriKind.Absolute, out var uri))
+        {
+            throw new TestException("INVALID_ARGUMENT", "request: invalid Fetch options");
+        }
+
+        return uri;
+    }
+
+    /// <summary>The <c>Referer</c> value Fetch's referrer policy gives, or null for none.</summary>
+    private static string? ReferrerValue(Uri referrer, RequestReferrerPolicy policy, WhatwgUrl target)
+    {
+        if (policy is RequestReferrerPolicy.NoReferrer)
+        {
+            return null;
+        }
+
+        var targetUri = Uri.TryCreate(target.Href, UriKind.Absolute, out var parsed) ? parsed : null;
+        var httpReferrer = referrer.Scheme is "http" or "https" && targetUri is { Scheme: "http" or "https" };
+        if (!httpReferrer)
+        {
+            return policy is RequestReferrerPolicy.UnsafeUrl ? FullReferrer(referrer) : null;
+        }
+
+        var sameOrigin = IsSameOrigin(referrer, targetUri!);
+        var downgrade =
+            string.Equals(referrer.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(targetUri!.Scheme, "https", StringComparison.OrdinalIgnoreCase)
+            && !targetUri.IsLoopback;
+        return policy switch
+        {
+            RequestReferrerPolicy.NoReferrerWhenDowngrade => downgrade ? null : FullReferrer(referrer),
+            RequestReferrerPolicy.SameOrigin => sameOrigin ? FullReferrer(referrer) : null,
+            RequestReferrerPolicy.Origin => OriginOf(referrer),
+            RequestReferrerPolicy.StrictOrigin => downgrade ? null : OriginOf(referrer),
+            RequestReferrerPolicy.OriginWhenCrossOrigin => sameOrigin ? FullReferrer(referrer) : OriginOf(referrer),
+            RequestReferrerPolicy.StrictOriginWhenCrossOrigin or RequestReferrerPolicy.Default => sameOrigin
+                ? FullReferrer(referrer)
+            : downgrade ? null
+            : OriginOf(referrer),
+            _ => FullReferrer(referrer),
+        };
+    }
+
+    /// <summary>The referrer URL without its fragment or credentials, as URL serialization gives it.</summary>
+    private static string FullReferrer(Uri referrer) =>
+        referrer.GetComponents(UriComponents.HttpRequestUrl, UriFormat.UriEscaped);
+
+    /// <summary>The origin a referrer header carries: <c>scheme://host[:port]/</c>.</summary>
+    private static string OriginOf(Uri uri) =>
+        uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped) + "/";
+
+    private static bool IsSameOrigin(Uri left, Uri right) =>
+        string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(left.IdnHost, right.IdnHost, StringComparison.OrdinalIgnoreCase)
+        && left.Port == right.Port;
+
+    /// <summary>Fetch can silently ignore unknown hashes. Send only supported digests in canonical base64 (upstream's <c>integrityMetadata</c>).</summary>
+    private static string IntegrityMetadata(string? value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return "";
+        }
+
+        var hashes = new List<string>();
+        foreach (var token in value.Split(['\t', '\n', '\f', '\r', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var match = IntegrityToken.Match(token);
+            if (!match.Success)
+            {
+                continue;
+            }
+
+            var bits = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            var digest = match.Groups[2].Value.Replace('-', '+').Replace('_', '/');
+            byte[] bytes;
+            try
+            {
+                var padded = digest.PadRight(digest.Length + ((4 - (digest.Length % 4)) % 4), '=');
+                bytes = Convert.FromBase64String(padded);
+            }
+            catch (FormatException)
+            {
+                continue;
+            }
+
+            if (bytes.Length * 8 != bits)
+            {
+                continue;
+            }
+
+            var canonical = Convert.ToBase64String(bytes);
+            if (digest == canonical || digest == canonical.TrimEnd('='))
+            {
+                hashes.Add($"sha{bits.ToString(CultureInfo.InvariantCulture)}-{canonical}");
+            }
+        }
+
+        if (hashes.Count == 0)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "request: integrity requires a base64 sha256, sha384, or sha512 digest"
+            );
+        }
+
+        return string.Join(' ', hashes);
+    }
+
+    /// <summary>Whether <paramref name="body"/> matches the strongest digest algorithm in canonical <paramref name="integrity"/> metadata.</summary>
+    private static bool IntegrityMatches(string integrity, byte[] body)
+    {
+        var entries = integrity.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var strongest = 256;
+        foreach (var entry in entries)
+        {
+            var dash = entry.IndexOf('-');
+            if (
+                dash > 3
+                && int.TryParse(
+                    entry.AsSpan(3, dash - 3),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var bits
+                )
+                && bits > strongest
+            )
+            {
+                strongest = bits;
+            }
+        }
+
+        byte[] hash = strongest switch
+        {
+            512 => SHA512.HashData(body),
+            384 => SHA384.HashData(body),
+            _ => SHA256.HashData(body),
+        };
+        var actual = Convert.ToBase64String(hash);
+        var prefix = $"sha{strongest.ToString(CultureInfo.InvariantCulture)}-";
+        return entries.Any(entry =>
+            entry.StartsWith(prefix, StringComparison.Ordinal)
+            && string.Equals(entry[prefix.Length..], actual, StringComparison.Ordinal)
+        );
     }
 
     private static HeaderMap BuildHeaders(IEnumerable<KeyValuePair<string, RequestHeaderValue>>? given)
@@ -764,12 +1157,13 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             );
         }
 
-        return upper;
+        return NormalizedMethods.Contains(upper) ? upper : method;
     }
 
     private async Task<WebResponse> ExchangeAsync(Prepared prepared, CancellationToken caller)
     {
         var label = prepared.Label;
+        var upload = prepared.Upload;
         var phase = wiring.Budget.Token;
         if (phase.IsCancellationRequested)
         {
@@ -793,24 +1187,42 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         try
         {
             using var message = BuildMessage(prepared);
-            var client = prepared.Redirect == RequestRedirect.Follow ? FollowClient : ManualClient;
+            var follow = prepared.Redirect == RequestRedirect.Follow;
+            // A streamed upload is not replayed by the client's redirect handling: a 303 follows as a GET without the body, the others fail.
+            var client = follow && upload is null ? FollowClient : ManualClient;
             using var response = await client
                 .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, linked.Token)
                 .ConfigureAwait(false);
-            if (prepared.Redirect == RequestRedirect.Error && IsRedirectStatus((int)response.StatusCode))
+            if (IsRedirectStatus((int)response.StatusCode))
             {
-                throw new TestException(
-                    "ACTION_FAILED",
-                    $"{label} failed: fetch failed: redirect mode is set to error"
-                );
+                if (prepared.Redirect == RequestRedirect.Error)
+                {
+                    throw new TestException(
+                        "ACTION_FAILED",
+                        $"{label} failed: fetch failed: redirect mode is set to error"
+                    );
+                }
+
+                if (follow && upload is not null)
+                {
+                    if ((int)response.StatusCode == 303 && response.Headers.Location is { } location)
+                    {
+                        var next = new Uri(response.RequestMessage?.RequestUri ?? new Uri(prepared.Url.Href), location);
+                        using var redirected = BuildRedirectGet(prepared, next);
+                        using var followed = await FollowClient
+                            .SendAsync(redirected, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+                            .ConfigureAwait(false);
+                        return await ReadResponseAsync(prepared, followed, label, linked.Token).ConfigureAwait(false);
+                    }
+
+                    throw new TestException(
+                        "ACTION_FAILED",
+                        $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
+                    );
+                }
             }
 
-            var bytes = response.Content is null
-                ? []
-                : await response.Content.ReadAsByteArrayAsync(linked.Token).ConfigureAwait(false);
-            var headers = ResponseHeadersOf(response);
-            var url = response.RequestMessage?.RequestUri?.GetLeftPart(UriPartial.Query) ?? prepared.Url.Href;
-            return new WebResponse(url, (int)response.StatusCode, response.ReasonPhrase ?? "", headers, bytes, label);
+            return await ReadResponseAsync(prepared, response, label, linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (phase.IsCancellationRequested)
         {
@@ -824,7 +1236,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         {
             throw TimeoutFailure(label, prepared.Timeout!.Value);
         }
-        catch (Exception cause) when (cause is HttpRequestException or IOException or SocketException)
+        catch (Exception cause)
+            when (cause is HttpRequestException or IOException or SocketException || upload?.Failure is not null)
         {
             if (phase.IsCancellationRequested)
             {
@@ -841,17 +1254,62 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                 throw TimeoutFailure(label, prepared.Timeout!.Value);
             }
 
+            if (upload?.Failure is { } fault)
+            {
+                throw ErrorSerializer.WithCallerCause(
+                    new TestException("ACTION_FAILED", $"{label} failed during a streamed upload", fault),
+                    fault
+                );
+            }
+
             throw new TestException("ACTION_FAILED", $"{label} failed: fetch failed: {NetworkReason(cause)}", cause);
         }
+    }
+
+    private static async Task<WebResponse> ReadResponseAsync(
+        Prepared prepared,
+        HttpResponseMessage response,
+        string label,
+        CancellationToken token
+    )
+    {
+        var bytes = response.Content is null
+            ? []
+            : await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
+        if (prepared.Integrity.Length > 0 && !IntegrityMatches(prepared.Integrity, bytes))
+        {
+            throw new TestException("ACTION_FAILED", $"{label} failed: fetch failed: integrity mismatch");
+        }
+
+        var headers = ResponseHeadersOf(response);
+        var url = response.RequestMessage?.RequestUri?.GetLeftPart(UriPartial.Query) ?? prepared.Url.Href;
+        return new WebResponse(url, (int)response.StatusCode, response.ReasonPhrase ?? "", headers, bytes, label);
+    }
+
+    /// <summary>A 303 redirect of a streamed upload becomes a GET without the body, keeping the other headers.</summary>
+    private static HttpRequestMessage BuildRedirectGet(Prepared prepared, Uri next)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Get, next);
+        foreach (var entry in prepared.Headers.Entries)
+        {
+            if (entry.Lower is "content-type" or "content-encoding" or "content-language" or "content-location")
+            {
+                continue;
+            }
+
+            AddHeader(message, entry);
+        }
+
+        return message;
     }
 
     private static HttpRequestMessage BuildMessage(Prepared prepared)
     {
         var message = new HttpRequestMessage(new HttpMethod(prepared.Method), new Uri(prepared.Url.Href));
         var hasContentType = prepared.Headers.TryGet("content-type", out var userContentType);
-        if (prepared.Body is not null || hasContentType)
+        if (prepared.Upload is not null || prepared.Body is not null || hasContentType)
         {
-            var content = new ByteArrayContent(prepared.Body ?? []);
+            HttpContent content = prepared.Upload is { } upload ? upload : new ByteArrayContent(prepared.Body ?? []);
             var contentType = hasContentType ? userContentType : prepared.BodyContentType;
             if (contentType is not null)
             {
@@ -868,32 +1326,35 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                 continue;
             }
 
-            if (entry.Lower == "connection")
-            {
-                if (string.Equals(entry.Value.Trim(), "close", StringComparison.OrdinalIgnoreCase))
-                {
-                    message.Headers.ConnectionClose = true;
-                }
-                else
-                {
-                    message.Headers.TryAddWithoutValidation("Connection", "keep-alive");
-                }
-
-                continue;
-            }
-
-            if (
-                !message.Headers.TryAddWithoutValidation(entry.Name, entry.Value)
-                && (
-                    message.Content is null || !message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value)
-                )
-            )
-            {
-                throw new TestException("INVALID_ARGUMENT", $"request: header \"{entry.Name}\" cannot be sent");
-            }
+            AddHeader(message, entry);
         }
 
         return message;
+    }
+
+    private static void AddHeader(HttpRequestMessage message, HeaderEntry entry)
+    {
+        if (entry.Lower == "connection")
+        {
+            if (string.Equals(entry.Value.Trim(), "close", StringComparison.OrdinalIgnoreCase))
+            {
+                message.Headers.ConnectionClose = true;
+            }
+            else
+            {
+                message.Headers.TryAddWithoutValidation("Connection", "keep-alive");
+            }
+
+            return;
+        }
+
+        if (
+            !message.Headers.TryAddWithoutValidation(entry.Name, entry.Value)
+            && (message.Content is null || !message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
+        )
+        {
+            throw new TestException("INVALID_ARGUMENT", $"request: header \"{entry.Name}\" cannot be sent");
+        }
     }
 
     private static IReadOnlyDictionary<string, string> ResponseHeadersOf(HttpResponseMessage response)
@@ -1030,6 +1491,168 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         return true;
     }
 
+    /// <summary>
+    /// Fetch can reject a response read if the upload fails after headers arrive. Give Fetch a safe error and keep the original for the
+    /// caller of the request (upstream's <c>GuardedUpload</c>, <c>run/request.ts</c>). .NET's streamed body is a <see cref="StreamContent"/>:
+    /// it can be sent once, and a failed, cancelled, or refused call disposes its stream.
+    /// </summary>
+    private sealed class GuardedUpload : HttpContent
+    {
+        private static readonly ConditionalWeakTable<HttpContent, object> Claims = new();
+        private static readonly Lock ClaimGate = new();
+        private static readonly object ClaimMark = new();
+
+        private readonly StreamContent _inner;
+        private readonly Lock _gate = new();
+        private readonly bool _owns;
+        private bool _done;
+        private Exception? _failure;
+
+        public GuardedUpload(StreamContent inner)
+        {
+            _inner = inner;
+            ContentType = inner.Headers.ContentType?.ToString();
+            // A body stream can be sent once. Leave an active upload to its owner.
+            lock (ClaimGate)
+            {
+                if (Claims.TryGetValue(inner, out _))
+                {
+                    return;
+                }
+
+                _owns = true;
+                Claims.Add(inner, ClaimMark);
+            }
+        }
+
+        public string? ContentType { get; }
+
+        public Exception? Failure
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _failure;
+                }
+            }
+        }
+
+        /// <summary>Check availability once the request has a step label.</summary>
+        public void Claim()
+        {
+            if (!_owns)
+            {
+                throw new TestException("INVALID_ARGUMENT", "request: a body stream must be unlocked and unread");
+            }
+        }
+
+        /// <summary>Stop a pending upload when the call is refused, fails, or is aborted; the stream is released.</summary>
+        public void Cancel() => Finish(completed: false);
+
+        [SlopwatchSuppress(
+            "SW003",
+            "A custom stream can throw synchronously during cleanup; the call's own failure is what gets reported"
+        )]
+        private void Finish(bool completed)
+        {
+            lock (_gate)
+            {
+                if (_done)
+                {
+                    return;
+                }
+
+                _done = true;
+            }
+
+            try
+            {
+                // A completed upload leaves the caller's stream as it is, as upstream's cancel() does on completion.
+                if (_owns && !completed)
+                {
+                    _inner.Dispose();
+                }
+            }
+#pragma warning disable CA1031 // A custom stream can throw synchronously during cleanup.
+            catch (Exception) { }
+#pragma warning restore CA1031
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            // A streamed upload has no length of its own: Fetch sends it chunked.
+            length = 0;
+            return false;
+        }
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            await SerializeToStreamAsync(stream, context, CancellationToken.None).ConfigureAwait(false);
+
+        protected override async Task SerializeToStreamAsync(
+            Stream stream,
+            TransportContext? context,
+            CancellationToken cancellationToken
+        )
+        {
+            lock (_gate)
+            {
+                if (_done)
+                {
+                    return;
+                }
+            }
+
+            var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellationToken.Register(() =>
+            {
+                Cancel();
+                cancelled.TrySetResult();
+            });
+            try
+            {
+                var copy = _inner.CopyToAsync(stream, context, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    Observe(copy);
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                if (await Task.WhenAny(copy, cancelled.Task).ConfigureAwait(false) != copy)
+                {
+                    Observe(copy);
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                await copy.ConfigureAwait(false);
+                Finish(completed: true);
+            }
+            catch (Exception ex)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                lock (_gate)
+                {
+                    _failure ??= ex;
+                }
+
+                Finish(completed: false);
+                throw new Exception("upload stream failed");
+            }
+        }
+
+        private static void Observe(Task task) =>
+            _ = task.ContinueWith(
+                static finished => _ = finished.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+    }
+
     /// <summary>One call, checked before it is sent: its step label, and what goes out or why it cannot.</summary>
     private sealed record Prepared(string Label, Exception? Refused)
     {
@@ -1037,6 +1660,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         public WhatwgUrl Url { get; init; } = null!;
         public byte[]? Body { get; init; }
         public string? BodyContentType { get; init; }
+        public GuardedUpload? Upload { get; init; }
+        public string Integrity { get; init; } = "";
         public HeaderMap Headers { get; init; } = new();
         public TimeSpan? Timeout { get; init; }
         public RequestRedirect Redirect { get; init; }

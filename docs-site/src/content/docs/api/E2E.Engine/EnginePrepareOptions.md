@@ -104,6 +104,21 @@ Directory relative paths in options resolve against.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EnginePrepareOptions_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareOptions_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string> ReservedResources { get; init; }
+```
+
+
+Resource ids reserved for this engine across the run. Upstream's `reservedResources` of `EngineProvisionOptions`.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Engine_EnginePrepareOptions_RunId_"></a>
 <a id="E2E_Engine_EnginePrepareOptions_RunId"></a>
 
