@@ -728,4 +728,18 @@ public sealed class SessionTestLinesTests
         Assert.Contains("Use these lines to continue the existing test", description, StringComparison.Ordinal);
         Assert.DoesNotContain("split the draft into tests", description, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task Refers_to_a_screen_rather_than_a_tab_when_the_observation_has_no_tabs()
+    {
+        var session = new TestLineHarness([Save], isPrimary: () => Task.FromResult<bool?>(false));
+
+        var note = (await session.RunAsync("tap", """{ "target": "n2" }""")).Split('\n')[1];
+
+        Assert.Equal(
+            "No test line: it ran on another screen, not the test's pinned screen. Find the screen with context.screens().",
+            note
+        );
+        Assert.DoesNotContain("tab", note, StringComparison.Ordinal);
+    }
 }
