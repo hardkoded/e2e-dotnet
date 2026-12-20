@@ -119,6 +119,12 @@ internal sealed class RawObservedNode
     /// <summary>Under <c>aria-hidden</c>, so out of the accessibility tree though it may paint; set only in an <c>all</c> read.</summary>
     public bool AriaHidden { get; set; }
 
+    /// <summary>
+    /// What a role query reads of this node when it differs from the listed role, name, and level: an editing host's tag role, or a name read
+    /// by the strict role-query rules (<c>nameAs</c> with <c>accnameOnly</c>); set only in an <c>all</c> read. Upstream's <c>ariaRead</c>.
+    /// </summary>
+    public RawAriaRead? AriaRead { get; set; }
+
     /// <summary>Unique CSS selector of this iframe element; set only for iframes.</summary>
     public string? FrameSelector { get; set; }
 
@@ -154,4 +160,17 @@ internal sealed class RawPoint
 
     /// <summary>The point as the contract carries it.</summary>
     public Point Point => new(X, Y);
+}
+
+/// <summary>The role, name, and level a role query reads a node by when they differ from the observation's. Upstream's <c>AriaRead</c> (<c>ariaRead</c> of <c>read-semantics.ts</c>).</summary>
+internal sealed class RawAriaRead
+{
+    /// <summary>The ARIA role, or null when the element has none.</summary>
+    public string? Role { get; set; }
+
+    /// <summary>The strict accessible name, or null when none.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>The level the role reads with, or null.</summary>
+    public int? Level { get; set; }
 }

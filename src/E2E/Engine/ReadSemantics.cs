@@ -418,6 +418,35 @@ internal static class ReadSemantics
             // Last: an element with no role of its own that is an empty painted rectangle is a `box`, so the walk and a re-read agree.
             return isVisibleEmptyBox(el) ? "box" : null;
           };
+          // Full HTML-AAM implicit role mapping for role queries, including text and structural roles omitted from tagRole to keep
+          // observation trees compact.
+          const ariaTagRole = (el) => {
+            switch (el.tagName.toLowerCase()) {
+              case "html": return el === el.ownerDocument.documentElement ? "document" : null;
+              case "address": return null;
+              case "area": return hasAttribute.call(el, "href") ? "link" : null;
+              case "blockquote": return "blockquote";
+              case "caption": return "caption";
+              case "code": return "code";
+              case "datalist": return "listbox";
+              case "dd": return "definition";
+              case "del":
+              case "s": return "deletion";
+              case "dfn":
+              case "dt": return "term";
+              case "em": return "emphasis";
+              case "ins": return "insertion";
+              case "mark": return "mark";
+              case "math": return "math";
+              case "p": return "paragraph";
+              case "search": return "search";
+              case "strong": return "strong";
+              case "sub": return "subscript";
+              case "sup": return "superscript";
+              case "time": return "time";
+              default: return tagRole(el);
+            }
+          };
           const computeRole = (el, editorHostIsTextbox) => {
             const explicit = explicitRole(el);
             const tagName = el.tagName.toLowerCase();
@@ -427,7 +456,7 @@ internal static class ReadSemantics
             }
             // Ahead of the tag: an editor's host is the control, whatever landmark or structure its tag would otherwise be.
             if (editorHostIsTextbox && isEditingHost(el)) return "textbox";
-            const role = tagRole(el);
+            const role = editorHostIsTextbox ? tagRole(el) : ariaTagRole(el);
             return role === null ? null : inheritedPresentationRole(el) ?? role;
           };
           const roleOf = (el) => computeRole(el, true);
@@ -751,21 +780,47 @@ internal static class ReadSemantics
             }
             return null;
           };
-          const accessibleName = (el, role) => {
+          const isButtonInput = (el) => el instanceof HTMLInputElement && (el.type === "button" || el.type === "submit" || el.type === "reset");
+          const associatedLabels = (el) => (el.labels ? Array.from(el.labels) : []);
+          // Whether ARIA prohibits author naming on the role, matching Playwright's role-name exclusion list (presentation, not none).
+          const prohibitsName = (role) => role === "definition" || role === "mark" || role === "term" || role === "time" || NAME_PROHIBITED_ROLES.indexOf(role) !== -1;
+          // The element's accessible name when it reads as role. With accnameOnly, only W3C accname name-from-content roles derive a name
+          // from text content, as a role query reads it.
+          const nameAs = (el, role, accnameOnly = false) => {
+            if (accnameOnly && role !== null && prohibitsName(role)) return null;
             // accname reads a labelledby reference (2B) before the element's own aria-label (2C).
             const referenced = referencedNamesOf(el, nameWalk([], true));
             if (referenced !== null) return referenced.join(" ");
             const ariaLabel = el.getAttribute("aria-label");
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
-            const labels = el.labels ? Array.from(el.labels) : [];
+            // Playwright / HTML-AAM: native submit, reset, and button inputs read their value / default name before associated labels.
+            if (accnameOnly && isButtonInput(el)) {
+              if (el.value.trim() !== "") return el.value.trim();
+              if (el.type === "submit") return "Submit";
+              if (el.type === "reset") return "Reset";
+              const buttonTitle = el.getAttribute("title");
+              if (buttonTitle !== null && buttonTitle.trim() !== "") return buttonTitle.trim();
+            }
+            const accnameOf = (target) =>
+              contentNameOf(target, styleOf(target), {
+                inReference: false,
+                hiddenAllowed: isReferenceHidden(target),
+                visited: new Set([el]),
+                accessible: true,
+                fromContent: false,
+              }).replace(/\s+/g, " ").trim();
+            const labels = associatedLabels(el);
             if (labels.length > 0) {
-              const joined = labels.map((label) => nameTextOf(label, true, el)).join(" ").trim();
+              const joined = accnameOnly
+                ? labels.map(accnameOf).filter((text) => text !== "").join(" ").trim()
+                : labels.map((label) => nameTextOf(label, true, el)).join(" ").trim();
               if (joined !== "") return joined;
             }
+            if (accnameOnly && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
             const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el));
             if (alternative !== null) return alternative;
             const caption = namingChildOf(el);
-            const captionText = caption === undefined ? "" : nameTextOf(caption, true);
+            const captionText = caption === undefined ? "" : accnameOnly ? accnameOf(caption) : nameTextOf(caption, true);
             if (captionText !== "") return captionText;
             if (el instanceof HTMLInputElement && (el.type === "button" || el.type === "submit" || el.type === "reset")) {
               if (el.value.trim() !== "") return el.value.trim();
@@ -773,22 +828,24 @@ internal static class ReadSemantics
               if (el.type === "submit") return "Submit";
               if (el.type === "reset") return "Reset";
             }
-            if (role !== null && nameFromContentRoles.has(role)) {
+            if (role !== null && (accnameOnly ? ACCNAME_CONTENT_ROLES : nameFromContentRoles).has(role)) {
               const text = nameTextOf(el, true, el, ACCNAME_CONTENT_ROLES.has(role));
               if (text !== "") return text;
             }
             const title = el.getAttribute("title");
             if (title !== null && title.trim() !== "") return title.trim();
-            // HTML-AAM names an unlabeled text control by its placeholder, after the title.
+            // HTML-AAM names an unlabeled text control by its placeholder, after the title. A role query's strict name takes neither
+            // aria-placeholder nor an editor's placeholder.
             if (isPlaceholderNamed(el, role)) {
               const placeholder = el.getAttribute("placeholder");
               if (placeholder !== null && placeholder.trim() !== "") return placeholder.trim();
               const ariaPlaceholder = el.getAttribute("aria-placeholder");
-              if (ariaPlaceholder !== null && ariaPlaceholder.trim() !== "") return ariaPlaceholder.trim();
-              if (isEditingHost(el)) return editorPlaceholderOf(el);
+              if (!accnameOnly && ariaPlaceholder !== null && ariaPlaceholder.trim() !== "") return ariaPlaceholder.trim();
+              if (!accnameOnly && isEditingHost(el)) return editorPlaceholderOf(el);
             }
             return null;
           };
+          const accessibleName = (el, role) => nameAs(el, role);
           // No name is null, as upstream reports it, so the snapshot shows the node's text instead.
           const nameOf = (el, role) => {
             const name = reportedName(el, accessibleName(el, role));
@@ -1242,6 +1299,40 @@ internal static class ReadSemantics
             const unreadTags = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "HEAD", "META", "LINK", "TITLE", "BASE", "PARAM",
               "SOURCE", "TRACK", "COL", "COLGROUP", "FRAME", "FRAMESET", "OBJECT", "EMBED", "NEXT-ROUTE-ANNOUNCER"]);
             const focused = focusedElementOf();
+            // A hidden or renamed label can supply a different accessible name for a role query.
+            const needsAccname = (target) =>
+              isReferenceHidden(target) || hasAttribute.call(target, "aria-label") || hasAttribute.call(target, "aria-labelledby")
+              || hasAttribute.call(target, "title") || (target.ariaLabelledByElements?.length ?? 0) > 0;
+            // Role queries use stricter naming rules than the observation tree.
+            const needsRoleName = (el, role) => {
+              if (prohibitsName(role)) return true;
+              if (isPlaceholderNamed(el, role)) {
+                if (hasAttribute.call(el, "aria-placeholder") || (isEditingHost(el) && editorPlaceholderOf(el) !== null)) return true;
+              }
+              if (nameFromContentRoles.has(role) && !ACCNAME_CONTENT_ROLES.has(role)) return true;
+              if (associatedLabels(el).some(needsAccname)) return true;
+              const caption = namingChildOf(el);
+              if (caption !== undefined && needsAccname(caption)) return true;
+              if (isButtonInput(el) || (el instanceof HTMLInputElement && el.type === "file")) return true;
+              return styleOf(el).display === "contents";
+            };
+            // Marks what a role query reads of a listed node beside its states: for an editing host its tag's role with the name and
+            // level that role reads (ariaRead), which Playwright's role selector finds it by though the tree lists it as a textbox, and
+            // the strict name of a role whose name the observation reads more loosely.
+            const markRoleRead = (node, el) => {
+              const ariaRole = ariaRoleOf(el);
+              if (ariaRole !== node.role) {
+                const raw = ariaRole === null ? null : nameAs(el, ariaRole, true);
+                node.ariaRead = { role: ariaRole, name: reportedName(el, raw), level: ariaRole === null ? null : levelOf(el, ariaRole) };
+                return;
+              }
+              if (node.role === null) return;
+              if (needsRoleName(el, node.role)) {
+                const name = reportedName(el, nameAs(el, node.role, true));
+                if (name !== node.name) node.ariaRead = { role: node.role, name, level: node.level };
+                return;
+              }
+            };
             // Each element read as node mode reads it, with the whole href kept in its attributes, as a locator read does.
             const fieldsFor = (el) => {
               const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null });
@@ -1320,6 +1411,7 @@ internal static class ReadSemantics
                 const index = include(el, parent, fieldsFor(el));
                 const node = nodes[index];
                 if (ariaHiddenNow) node.ariaHidden = true;
+                markRoleRead(node, el);
                 if (!node.hidden && style.display !== "contents" && isCheckable(el)) {
                   const box = boundingRectOf(el);
                   if (!(box.width > 0 && box.height > 0)) node.hidden = true;
@@ -1410,6 +1502,7 @@ internal static class ReadSemantics
                 index = include(el, parent, fieldsFor(el));
                 const node = nodes[index];
                 if (ariaHiddenNow) node.ariaHidden = true;
+                markRoleRead(node, el);
                 // A checkbox or radio with no size is no box on screen, as upstream's isHidden reads it: hidden, unless a label draws it (below).
                 if (!node.hidden && style.display !== "contents" && el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) {
                   const box = boundingRectOf(el);
@@ -1439,6 +1532,7 @@ internal static class ReadSemantics
               ariaHidden: ariaHidden(element),
             };
             if (root.ariaHidden) nodes[rootIndex].ariaHidden = true;
+            markRoleRead(nodes[rootIndex], element);
             for (const child of childrenOf(element)) walkAll(child, rootIndex, root);
             return observation();
           }
