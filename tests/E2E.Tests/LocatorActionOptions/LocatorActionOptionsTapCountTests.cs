@@ -107,7 +107,7 @@ public sealed class LocatorActionOptionsTapCountTests
     {
         var (screen, received, locates) = CountScreen(SpiV1Kinds);
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             screen.GetByLabel("Missing").TapAsync(new TapOptions { Count = 3 })
         );
 

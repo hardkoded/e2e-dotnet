@@ -65,15 +65,14 @@ public sealed class SwipePad : BoxView
         {
             var startX = 0.0;
             var startY = 0.0;
-            var pan = new UIKit.UIPanGestureRecognizer(recognizer =>
+            var pan = new StartAwarePanGestureRecognizer(recognizer =>
             {
                 var point = recognizer.LocationInView(view);
                 switch (recognizer.State)
                 {
                     case UIKit.UIGestureRecognizerState.Began:
-                        var translation = recognizer.TranslationInView(view);
-                        startX = point.X - translation.X;
-                        startY = point.Y - translation.Y;
+                        startX = recognizer.Start.X;
+                        startY = recognizer.Start.Y;
                         break;
                     case UIKit.UIGestureRecognizerState.Ended:
                         Raise(startX, startY, point.X, point.Y);
@@ -84,4 +83,27 @@ public sealed class SwipePad : BoxView
         }
 #endif
     }
+
+#if IOS
+    /// <summary>
+    /// A pan recognizer that keeps the point the touch went down at. UIKit only begins a pan after the finger has moved past
+    /// its slop, and its translation at that moment does not reliably subtract back to the touch-down point, so the start is
+    /// read from the touch itself, as React Native's PanResponder reports it.
+    /// </summary>
+    private sealed class StartAwarePanGestureRecognizer(Action<StartAwarePanGestureRecognizer> onChanged)
+        : UIKit.UIPanGestureRecognizer(recognizer => onChanged((StartAwarePanGestureRecognizer)recognizer))
+    {
+        public CoreGraphics.CGPoint Start { get; private set; }
+
+        public override void TouchesBegan(Foundation.NSSet touches, UIKit.UIEvent evt)
+        {
+            if (touches.AnyObject is UIKit.UITouch touch && View is { } view)
+            {
+                Start = touch.LocationInView(view);
+            }
+
+            base.TouchesBegan(touches, evt);
+        }
+    }
+#endif
 }

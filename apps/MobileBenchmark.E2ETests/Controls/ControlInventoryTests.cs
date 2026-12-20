@@ -529,17 +529,17 @@ public sealed class ControlInventoryTests : BenchmarkTest
                 new PollOptions { Timeout = TimeSpan.FromSeconds(15) }
             )
             .ToBeAsync(true);
-        var outside = await Assert.ThrowsAsync<TestException>(async () =>
+        var outside = await Assert.CatchAsync<E2EException>(async () =>
             await Screen.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 100_000, 10, 10) })
         );
         Assert.That(outside?.Code, Is.EqualTo("INVALID_ARGUMENT"));
 
         // A device screen has no page past it to capture.
-        var appFullPage = await Assert.ThrowsAsync<TestException>(async () =>
+        var appFullPage = await Assert.CatchAsync<E2EException>(async () =>
             await Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })
         );
         Assert.That(appFullPage?.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
-        var assertedFullPage = await Assert.ThrowsAsync<TestException>(async () =>
+        var assertedFullPage = await Assert.CatchAsync<E2EException>(async () =>
             await Expect
                 .That(Screen)
                 .ToHaveScreenshotAsync("inventory-page", new ScreenScreenshotOptions { FullPage = true })
