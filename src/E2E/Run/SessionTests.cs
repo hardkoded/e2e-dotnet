@@ -637,9 +637,14 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.Host;
+            }
+
             lock (Gate)
             {
-                return _current?.Host ?? Bound.Value?.Host;
+                return _current?.Host;
             }
         }
     }
@@ -652,9 +657,14 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.HostApp;
+            }
+
             lock (Gate)
             {
-                return _current?.HostApp ?? Bound.Value?.HostApp;
+                return _current?.HostApp;
             }
         }
     }
@@ -664,9 +674,14 @@ internal static class SessionHandover
     {
         get
         {
+            if (Bound.Value is { } bound)
+            {
+                return bound.Services;
+            }
+
             lock (Gate)
             {
-                return _current?.Services ?? Bound.Value?.Services;
+                return _current?.Services;
             }
         }
     }
