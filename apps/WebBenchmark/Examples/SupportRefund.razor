@@ -232,6 +232,8 @@
         catch (JSException)
         {
             // Storage blocked: the ledger lasts as long as this view.
+            _view = next;
+            return;
         }
 
         // Only reflect the record after it is stored, so a view that shows it means a reopen can read it.
