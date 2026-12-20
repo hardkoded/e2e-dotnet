@@ -163,7 +163,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `PressAsync(key)` | the same; modifiers join with `+` |
 | `ClearAsync()`, `FocusAsync()`, `BlurAsync()`, `HoverAsync()`, `SetInputFilesAsync()`, `DragToAsync()` | the same verbs, each with `Timeout` as the only option (`ActionOptions`): no `Force`, `Trial`, `Position`, `Modifiers`, or `SourcePosition`. `SetInputFilesAsync([])` clears the input |
 | `SetInputFilesAsync(new FilePayload { Name, MimeType, Buffer })` | `SetInputFilesAsync(new FilePayload(name, mimeType, buffer))`. Web only. Pass one payload or a list of them, not mixed with paths. The combined size must be under 50 MiB |
-| `CheckAsync()`, `UncheckAsync()` | the same, except when the state updates late or the click removes the control, see [What differs on purpose](#what-differs-on-purpose). `UncheckAsync()` on a checked native radio is `ACTION_FAILED` (`NOT_ACTIONABLE`); a `role=radio` is clicked, as in Playwright |
+| `CheckAsync()`, `UncheckAsync()` | the same, except when the state updates late or the click removes the control, see [What differs on purpose](#what-differs-on-purpose). `UncheckAsync()` on a checked native radio is `ACTION_FAILED` (`NOT_ACTIONABLE`); a `role=radio` is clicked, as in Playwright. A box the app sets to the wanted state while the check waits is not clicked |
 | `SelectOptionAsync("pro")` | `SelectOptionAsync("Pro")` selects the option whose value or label is the string |
 | `ScrollIntoViewIfNeededAsync()` | `ScrollIntoViewAsync()` |
 | `InnerTextAsync()` | `TextContentAsync()`, whitespace collapsed to single spaces |

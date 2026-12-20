@@ -7931,13 +7931,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Clicks a control with Playwright's actionability checks, through its own label when <c>PageScript.PickStandIn</c> names one
         /// (upstream's <c>clickControl</c>, <c>actions.ts</c>). The checks then run on the label, so anything else on top, such as a modal,
-        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline.
+        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
+        /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
         /// </summary>
         private static async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
-            IEnumerable<KeyboardModifier>? modifiers
+            IEnumerable<KeyboardModifier>? modifiers,
+            bool trial = false
         )
         {
             IElementHandle? label = null;
@@ -7982,7 +7984,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 budget.ThrowIfExpired();
                 await element
                     .ClickAsync(
-                        new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout, Modifiers = modifiers }
+                        new ElementHandleClickOptions
+                        {
+                            Timeout = budget.PlaywrightTimeout,
+                            Modifiers = modifiers,
+                            Trial = trial,
+                        }
                     )
                     .ConfigureAwait(false);
                 return;
@@ -7998,6 +8005,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Timeout = budget.PlaywrightTimeout,
                     Modifiers = modifiers,
+                    Trial = trial,
                 };
                 if (point is { ValueKind: System.Text.Json.JsonValueKind.Object } position)
                 {
@@ -8056,11 +8064,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             if (_options.Touchscreen == true)
             {
                 await WebTouch
-                    .TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                    .TapNodeAsync(
+                        Page,
+                        element,
+                        1,
+                        null,
+                        budget,
+                        () => _dialogs.HasOpenDialog,
+                        async () => await element.IsCheckedAsync().ConfigureAwait(false) == @checked
+                    )
                     .ConfigureAwait(false);
             }
             else
             {
+                // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
+                // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
+                await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
+                if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+                {
+                    return;
+                }
+
                 await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
             }
             var hint =
@@ -9015,6 +9039,13 @@ internal static partial class WebErrors
         return Translate(cause, label);
     }
 
+    /// <summary>
+    /// Whether a failed navigation got no document: Chromium aborts one that answers <c>204 No Content</c> or starts a download, Firefox
+    /// and WebKit say so in words (the match of upstream's <c>navigating</c>). Playwright for .NET writes the message bare, with no call prefix.
+    /// </summary>
+    public static bool IsNavigationWithoutDocument(Exception cause) =>
+        NavigationWithoutDocumentPattern().IsMatch(Message(cause));
+
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
     public static E2EException ClassifyInput(Exception cause, string label) =>
         InputCutOff(cause, label) ?? Translate(cause, label);
@@ -9119,7 +9150,25 @@ internal static partial class WebErrors
             );
         }
 
-        if (NotEditablePattern().IsMatch(text))
+        if (
+            action is LocatorAction.SetInputFiles or LocatorAction.SetInputFilePayloads
+            && text.Contains("Non-multiple file input can only accept single file", StringComparison.Ordinal)
+        )
+        {
+            return cause is null
+                ? new TestException("INVALID_ARGUMENT", text)
+                : new TestException("INVALID_ARGUMENT", text, cause);
+        }
+
+        // Firefox and WebKit word an incompatible fill as Playwright's own error: read from the raw message, as a sensitive value
+        // redacted from `text` cannot cut it short.
+        if (
+            NotEditablePattern().IsMatch(text)
+            || (
+                action is LocatorAction.Fill or LocatorAction.Clear
+                && IncompatibleFillPattern().IsMatch(Message(rawCause))
+            )
+        )
         {
             return new EngineException(EngineErrorCodes.NotActionable, text, retryable: false, cause);
         }
@@ -9235,6 +9284,14 @@ internal static partial class WebErrors
         RegexOptions.IgnoreCase
     )]
     private static partial Regex BlockerPattern();
+
+    [GeneratedRegex(
+        @"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b|Aborted: 204 No Content|Download is starting)"
+    )]
+    private static partial Regex NavigationWithoutDocumentPattern();
+
+    [GeneratedRegex(@"Input of type ""[^""]+"" cannot be filled|Cannot type text into input\[type=number\]")]
+    private static partial Regex IncompatibleFillPattern();
 
     [GeneratedRegex("not an? <?(input|checkbox|radio|select)|not editable|not checkable", RegexOptions.IgnoreCase)]
     private static partial Regex NotEditablePattern();

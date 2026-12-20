@@ -1281,8 +1281,8 @@ internal static class PageScript
         """;
 
     // Whether the focused element of this document, followed into shadow roots, takes keystrokes (upstream's requireEditableFocus): a text
-    // field, a contenteditable host, or any other focusable element the app made focusable. The body, a button, a link, a select, a
-    // frame, and a non-text input discard them.
+    // field, a contenteditable host, or any other focusable element the app made focusable. The body (unless it is editable, as an iframe
+    // editor's is), a button, a link, a select, a frame, and a non-text input discard them.
     public const string HasEditableFocus = """
         () => {
           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
@@ -1293,7 +1293,11 @@ internal static class PageScript
             if (leaf === undefined || leaf === null) break;
             active = leaf;
           }
-          if (active === null || active === document.body || active === document.documentElement) return false;
+          if (active === null) return false;
+          // Keys to the page itself are lost, unless the page is being edited: the body of an iframe editor is its editing host.
+          // A frame focus never entered, or has left, keeps its body as its active element, so the body counts only while
+          // the frame's document holds focus.
+          if (active === document.body || active === document.documentElement) return active instanceof HTMLElement && active.isContentEditable && document.hasFocus();
           if (active instanceof HTMLInputElement) {
             return !active.disabled && !active.readOnly && !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(active.type);
           }
