@@ -1,6 +1,6 @@
 ---
 title: "SessionEvent.Failure"
-description: "A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's { type: 'error', error }."
+description: "A failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that cont..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record SessionEvent.Failure : SessionEvent, IEquatable<SessionEven
 ```
 
 
-A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's `{ type: 'error', error }`.
+A failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine. If the error is still pending at [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), closing fails. Upstream's `{ type: 'error', error }`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [SessionEvent](/api/E2E/SessionEvent/)
 
@@ -40,7 +40,7 @@ public Failure(Exception Cause)
 ```
 
 
-A failure on a path no call awaited, such as a throwing route handler; the session's close fails with it. Upstream's `{ type: 'error', error }`.
+A failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine. If the error is still pending at [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), closing fails. Upstream's `{ type: 'error', error }`.
 
 **Parameters**
 
