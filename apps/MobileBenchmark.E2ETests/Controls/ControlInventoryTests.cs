@@ -307,6 +307,11 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Expect.That(medium).ToBeCheckedAsync();
         await Expect.That(small).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByTestId("size-status")).ToHaveTextAsync("size: Medium");
+        // Only another radio in the group clears one, so uncheck refuses it instead of tapping it and passing with the radio still checked.
+        var cleared = await Assert.ThrowsAsync<TestException>(async () => await medium.UncheckAsync());
+        Assert.That(cleared?.Code, Is.EqualTo("ACTION_FAILED"));
+        await Expect.That(medium).ToBeCheckedAsync();
+        await Expect.That(Screen.GetByTestId("size-status")).ToHaveTextAsync("size: Medium");
     }
 
     // React Native 0.86 gives the tab role no UIKit trait and, unlike checkbox and radio, spells nothing into the accessibility

@@ -453,7 +453,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `PressAsync`, `CheckAsync`, `UncheckAsync`, `ClearAsync`, `SelectOptionAsync`,
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
-enabled, visible match. `UncheckAsync` on a checked native radio fails with
+enabled, visible match. `UncheckAsync` on a checked native radio (on a device, any radio) fails with
 `ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
 `FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
