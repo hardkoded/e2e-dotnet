@@ -147,9 +147,10 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             {
                 Directory.Delete(root, recursive: true);
             }
-            catch (IOException)
+            catch (IOException ex)
             {
                 // A recording the browser still flushes (Windows) must not hide the test's own result.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
             }
         }
     }
