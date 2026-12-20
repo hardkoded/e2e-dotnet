@@ -125,12 +125,16 @@ public abstract class PresetsTestBase : IDisposable
     }
 
     /// <summary>The messages of the error one step fails with, causes included, one per line. Upstream's <c>stepFailure</c>.</summary>
-    internal static async Task<string> StepFailureAsync(IStepExecutor executor, string log)
+    internal static async Task<string> StepFailureAsync(IStepExecutor executor)
     {
+        // Upstream's stepFailure runs the executor directly: through a session, StepRecorder's modelFailure rebuilds a provider failure and drops its cause.
+        var captured = new CapturingExecutor();
+        await using var session = await StartAsync(captured, new TodoPage().World());
+        await session.Agent.ActAsync("add a todo");
         Exception? error = null;
         try
         {
-            await RunStepAsync(executor, new ScriptedAgent(executor, log));
+            await executor.RunStepAsync(captured.Context!, CancellationToken.None);
         }
         catch (Exception thrown)
         {
@@ -144,5 +148,18 @@ public abstract class PresetsTestBase : IDisposable
         }
 
         return string.Join("\n", messages);
+    }
+
+    private sealed class CapturingExecutor : IStepExecutor
+    {
+        public string Name => "capture";
+
+        public StepExecutorContext? Context { get; private set; }
+
+        public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
+        {
+            Context = context;
+            return Task.FromResult(new StepVerdict(StepVerdictStatus.Passed, "added"));
+        }
     }
 }
