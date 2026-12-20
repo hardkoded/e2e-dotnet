@@ -526,7 +526,9 @@ public sealed class ControlInventoryTests : BenchmarkTest
                     var matchedBytes = await File.ReadAllBytesAsync(matched);
                     return clippedBytes.SequenceEqual(matchedBytes);
                 },
-                new PollOptions { Timeout = TimeSpan.FromSeconds(15) }
+                // A device screenshot round-trip is much slower on CI than the 15 s upstream uses for its browser
+                // screenshot; the poll ends as soon as the two cuts match.
+                new PollOptions { Timeout = TimeSpan.FromSeconds(60) }
             )
             .ToBeAsync(true);
         var outside = await Assert.CatchAsync<E2EException>(async () =>
