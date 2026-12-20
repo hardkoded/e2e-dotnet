@@ -269,6 +269,7 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         {
             Assert.Equal("<secret:codex.api-key>", ProviderKeys.RedactSecrets(before));
             File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = during }));
+            return Task.CompletedTask;
         };
 
         await session.Agent.ActAsync("add a todo");

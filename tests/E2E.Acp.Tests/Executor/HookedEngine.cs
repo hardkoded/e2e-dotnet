@@ -16,7 +16,7 @@ internal sealed class HookedEngine(IEngine inner) : IEngine
     private Task? _hold;
 
     /// <summary>Runs on the observation that follows <see cref="After"/> others, before it answers.</summary>
-    public Action? OnObserve { get; set; }
+    public Func<Task>? OnObserve { get; set; }
 
     public int After { get; set; }
 
@@ -57,7 +57,7 @@ internal sealed class HookedEngine(IEngine inner) : IEngine
             if (Interlocked.Increment(ref engine._observations) > engine.After && engine.OnObserve is { } hook)
             {
                 engine.OnObserve = null;
-                hook();
+                await hook().ConfigureAwait(false);
             }
 
             if (engine.Hold is { } hold)

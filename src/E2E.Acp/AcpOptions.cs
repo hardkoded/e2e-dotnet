@@ -16,6 +16,13 @@ public record AcpAgentOptions
     /// </summary>
     public string? Model { get; init; }
 
+    /// <summary>
+    /// A value of the session's reasoning effort config option (category <c>thought_level</c>), set after <see cref="Model"/>. The session
+    /// fails to start with <c>INVALID_CONFIG</c>, listing the offered values, when the agent does not offer it. Unset, the agent's own default
+    /// effort runs.
+    /// </summary>
+    public string? Effort { get; init; }
+
     /// <summary>Appended to the built-in rules the agent gets with the first step.</summary>
     public string? System { get; init; }
 
