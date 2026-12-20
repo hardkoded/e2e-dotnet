@@ -74,7 +74,7 @@ public sealed partial class WebEngine
                     // The page opens first, so a provider's recording of the browser starts on the attempt's own tab.
                     if (_page is null || _page.IsClosed)
                     {
-                        await budget.WithinAsync(NewPageAsync(RequireContext())).ConfigureAwait(false);
+                        await budget.WithinAsync(NewPageAsync(RequireContext(), token)).ConfigureAwait(false);
                     }
 
                     var page = Page;
