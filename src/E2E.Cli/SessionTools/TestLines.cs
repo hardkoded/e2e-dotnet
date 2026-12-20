@@ -904,7 +904,8 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
     /// <summary>
     /// The locator a test line uses for a target ref: the first query from the node's own fields that matches it alone; else the
     /// query that matched it among its twins, kept to the nodes that render or scoped under a container that tells them apart;
-    /// else that query by position, with a comment saying so, when its place among the twins is certain.
+    /// else that query by position, with a comment saying so, when its place among the twins is certain. A node with no field
+    /// to query is found by its role the same way.
     /// </summary>
     private async Task<Found> LocatorAsync(string? reference, CancellationToken token, string? input = null)
     {
@@ -1038,6 +1039,7 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
 
         (Located Located, Probe Probe)? twins = null;
         var queries = NodeQueries(listed.Node, _options.Redact);
+        var matched = false;
         foreach (var query in queries)
         {
             var located = Located.Of(SessionCatalog.LocateQuery(query));
@@ -1052,10 +1054,47 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
                 return Found.Of(located);
             }
 
+            if (probe.Index >= 0)
+            {
+                matched = true;
+            }
+
             if (probe.Count > 1 && probe.Index >= 0 && (twins is null || (probe.Certain && !twins.Value.Probe.Certain)))
             {
                 twins = (located, probe);
             }
+        }
+
+        // A control nothing names is found by its role: alone when it is the only one, else told from the others of its role
+        // as named twins are.
+        (Located Located, Probe Probe)? byRole = null;
+        if (!matched && listed.Node.Role is { } nodeRole && Roles.Contains(nodeRole))
+        {
+            var located = Located.Of(SessionCatalog.LocateQuery(new LocateArgs { Role = nodeRole }));
+            var probe = await Attempt(located.Expression).ConfigureAwait(false);
+            if (probe is { Index: >= 0 })
+            {
+                byRole = (located, probe);
+            }
+        }
+
+        if (queries.Count == 0 && byRole is { } named)
+        {
+            if (named.Probe.Count == 1 && named.Probe.Index == 0)
+            {
+                var where = listed.Node.FramePath is { Count: > 0 } ? "in this frame" : "on the screen";
+                return new Found(
+                    named.Located,
+                    "the only "
+                        + listed.Node.Role
+                        + " "
+                        + where
+                        + ", found by its role alone; a name or test id holds up better",
+                    null
+                );
+            }
+
+            twins = named;
         }
 
         if (twins is not { } best)

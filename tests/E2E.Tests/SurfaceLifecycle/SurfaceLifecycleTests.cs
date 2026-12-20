@@ -389,7 +389,7 @@ public sealed class SurfaceLifecycleTests
 
         public bool IsArmed => true;
 
-        public Task ArmAsync(IPage page, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ArmAsync(IPage? page, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task PageOpenedAsync(IPage page) => Task.CompletedTask;
 

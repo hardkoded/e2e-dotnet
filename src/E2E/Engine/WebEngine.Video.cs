@@ -55,7 +55,10 @@ public sealed partial class WebEngine
         public Task StartVideoAsync(CancellationToken cancellationToken) =>
             StartVideoAsync(OperationContext.Test, cancellationToken);
 
-        /// <summary>Upstream's <c>artifacts.startVideo</c> bounded by <paramref name="context"/>'s timeout.</summary>
+        /// <summary>
+        /// Upstream's <c>artifacts.startVideo</c> bounded by <paramref name="context"/>'s timeout. Arms without opening a tab: the
+        /// first page the attempt opens attaches its recorder before navigation.
+        /// </summary>
         public Task StartVideoAsync(OperationContext context, CancellationToken cancellationToken) =>
             GuardAsync("video", cancellationToken, async () =>
             {
@@ -71,13 +74,7 @@ public sealed partial class WebEngine
                 var token = linked.Token;
                 try
                 {
-                    // The page opens first, so a provider's recording of the browser starts on the attempt's own tab.
-                    if (_page is null || _page.IsClosed)
-                    {
-                        await budget.WithinAsync(NewPageAsync(RequireContext(), token)).ConfigureAwait(false);
-                    }
-
-                    var page = Page;
+                    var page = _page;
 
                     // An attempt may start and stop more than once, never overlapping: the recorder the first start made records again.
                     if (_video is { } again)

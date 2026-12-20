@@ -624,14 +624,14 @@ internal sealed class LocatorEngine
         {
             if (action is LocatorAction.SetInputFilePayloads)
             {
-                throw new EngineException(
+                throw new ConfigurationException(
                     EngineErrorCodes.UnsupportedCapability,
                     "in-memory files for setInputFiles are not available on this target; update its engine"
                         + (declared.Contains("setInputFiles") ? " or pass a file path" : string.Empty)
                 );
             }
 
-            throw new EngineException(
+            throw new ConfigurationException(
                 EngineErrorCodes.UnsupportedCapability,
                 $"the \"{kind}\" action is not available on this target: its engine declares {(declared.Count == 0 ? "no actions" : string.Join(", ", declared))}"
             );
