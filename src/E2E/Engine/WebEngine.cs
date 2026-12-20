@@ -4168,7 +4168,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
             _ = RequireContext();
-            await _networkGate.WaitAsync().ConfigureAwait(false);
+            await _networkGate.WaitAsync(budget?.CancellationToken ?? CancellationToken.None).ConfigureAwait(false);
             try
             {
                 await VideoPageClosingAsync().ConfigureAwait(false);
@@ -4302,7 +4302,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            await _networkGate.WaitAsync().ConfigureAwait(false);
+            await _networkGate.WaitAsync(budget?.CancellationToken ?? CancellationToken.None).ConfigureAwait(false);
             try
             {
                 var previous = _context;
@@ -5369,15 +5369,44 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Cuts or restores the network of every tab and service worker of the attempt's context, and of each one opened after (upstream's <c>AttemptSession.setOffline</c>).</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A cancelled or timed-out gate waiter releases the gate only if it acquired it; the cancellation has no failure of its own"
+        )]
         public Task SetOfflineAsync(bool offline, CancellationToken cancellationToken) =>
             GuardAsync("setNetwork", cancellationToken, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                // Set before the await, so a context or transport that replaces this one meanwhile takes the new state.
-                _offline = offline;
                 var budget = Budget("setNetwork", cancellationToken);
-                // Held until the context update settles, even if this call stops waiting: a later toggle must not overtake the writes.
-                await _networkGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // Gate admission is part of the operation's deadline: a timed-out waiter is cancelled, never acquiring later.
+                Task? admission = null;
+                using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                try
+                {
+                    admission = _networkGate.WaitAsync(cancel.Token);
+                    await budget.WithinAsync(admission).ConfigureAwait(false);
+                }
+                catch
+                {
+                    await cancel.CancelAsync().ConfigureAwait(false);
+                    if (admission is not null)
+                    {
+                        try
+                        {
+                            await admission.ConfigureAwait(false);
+                            _networkGate.Release();
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // The cancelled wait never acquired the gate.
+                        }
+                    }
+
+                    throw;
+                }
+
+                // Recorded only once admitted, and held through the dispatched update, so a cancelled queued toggle changes nothing.
+                _offline = offline;
                 Task changing;
                 try
                 {
@@ -7598,7 +7627,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task ReconnectAsync(string label, long started, CancellationToken cancellationToken)
         {
-            await _networkGate.WaitAsync().ConfigureAwait(false);
+            var acquired = false;
             try
             {
                 var previous = (_contextId!, _target);
@@ -7614,6 +7643,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _strict.Clear();
                 try
                 {
+                    using var waiting = CancellationTokenSource.CreateLinkedTokenSource(
+                        cancellationToken,
+                        _lifetime.Token
+                    );
+                    await _networkGate.WaitAsync(waiting.Token).ConfigureAwait(false);
+                    acquired = true;
                     // The open documents keep their fake clock, but Playwright's clock script and state belonged to the old connection:
                     // replaying the calls would run their timers again, so the attempt fails instead.
                     if (_clockState.Used)
@@ -7684,7 +7719,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             finally
             {
-                _networkGate.Release();
+                if (acquired)
+                {
+                    _networkGate.Release();
+                }
             }
         }
 

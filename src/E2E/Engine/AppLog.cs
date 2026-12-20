@@ -687,15 +687,8 @@ internal static class AppLog
                 page.Close += (_, _) => record.Sessions.TryRemove(opening, out _);
                 if (record.Offline)
                 {
-                    try
-                    {
-                        await EmulateNetworkAsync(opening, page, true).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        record.Sessions.TryRemove(opening, out _);
-                        throw;
-                    }
+                    // Keep the session recorded on failure so a later toggle retries it.
+                    await EmulateNetworkAsync(opening, page, true).ConfigureAwait(false);
                 }
             }
             finally
