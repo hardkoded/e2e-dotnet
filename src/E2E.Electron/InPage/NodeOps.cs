@@ -139,7 +139,7 @@ public static class NodeOps
 
     /// <summary>
     /// Focuses the element: <c>held</c> when it holds focus after, <c>moved</c> when the app sent focus elsewhere, <c>none</c> when it cannot
-    /// take focus and focus stayed where it was.
+    /// take focus and focus stayed where it was, <c>closed</c> when the app closed the window as it took focus.
     /// </summary>
     public const string Focus = "focus";
 
@@ -369,6 +369,7 @@ public static class NodeOps
               target.addEventListener('focus', onFocus, { once: true });
               if (target instanceof HTMLElement || target instanceof SVGElement) target.focus();
               target.removeEventListener('focus', onFocus);
+              if (window.closed) return 'closed';
               if (holdsFocus(target)) return 'held';
               const root = target.getRootNode();
               const active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;

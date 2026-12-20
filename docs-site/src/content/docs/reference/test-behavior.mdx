@@ -242,7 +242,11 @@ A task the test body starts and never awaits fails the test when it faults, as u
   of its box (0 to 1), to be inside the viewport, without scrolling. `.Not`
   accepts zero matches. On a device `ratio > 0` fails with
   `UNSUPPORTED_CAPABILITY` once the node is on screen, as does an engine
-  without `ViewportIntersectionAsync`.
+  without `ViewportIntersectionAsync`. The web engine clips the box by the
+  viewport, scrolling or `overflow` ancestors, and frames, as Playwright does.
+  The Electron engine clips it by the viewport and scrolling or `overflow`
+  ancestors, though scrollers inside closed shadow roots don't clip slotted
+  elements. Both support `ratio`.
 - `ToBeEditableAsync()` waits for an enabled control that is not read-only;
   `ToBeEditableAsync(false)` waits for a disabled or read-only one. A node with
   no read-only state, such as a button, fails the matcher, negated too. On a
