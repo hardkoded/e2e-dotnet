@@ -597,6 +597,168 @@ public sealed class DeterministicActionsTests
 
     private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.pan");
 
+    /// <summary>iOS can report the same stationary text field on either side of the keyboard transition.</summary>
+    private static JsonObject Composer(bool focused, string reference = "@e7") =>
+        FakeDeviceClient.SnapshotOf(
+            RawNodes.SettingsNodes.Select(node =>
+                node.Label == "Search"
+                    ? node with
+                    {
+                        Identifier = "composer",
+                        Focused = focused,
+                        Ref = reference,
+                    }
+                    : node
+            )
+        );
+
+    private static LocatorExpression TestIdQuery(string testId) =>
+        LocatorExpression.For("testid", TextMatch.FromString(testId), new TextMatchOptions(), nameof(testId));
+
+    private static Task<IReadOnlyList<SemanticNode>> Located(DeviceSession session, LocatorExpression expression) =>
+        session.LocateAsync(expression, TimeSpan.FromSeconds(5), CancellationToken.None);
+
+    private static Task Focus(DeviceSession session, SemanticNode node) =>
+        session.PerformAsync(node, new LocatorAction.Focus(), OperationContext.Test, CancellationToken.None);
+
+    [Fact]
+    public async Task Keeps_the_iOS_caret_on_refocus_but_still_taps_and_switches_fields_without_a_second_wait()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf(
+                RawNodes
+                    .SettingsNodes.Select(node =>
+                        node.Label == "Search" ? node with { Identifier = "composer", Focused = true } : node
+                    )
+                    .Append(
+                        RawNodes.N(
+                            "@e20",
+                            index: 20,
+                            type: "text-field",
+                            label: "Subject",
+                            rect: new Rect(20, 185, 180, 30)
+                        )
+                    )
+            )
+        );
+        h.Clock.Advance(TimeSpan.FromMilliseconds(120));
+        var field = (await Located(session, TestIdQuery("composer")))[0];
+        await Focus(session, field);
+        await Focus(session, field);
+        Assert.Equal(0, Presses(h));
+        await Tap(session, field);
+        JsonAssert.Args("""{"ref":"@e7"}""", h.Fake.LastArgs("interactions.press"));
+
+        var subject = await Observed(session, "Subject");
+        var delays = h.Delays.Count;
+        await Focus(session, subject);
+        JsonAssert.Args("""{"ref":"@e20"}""", h.Fake.LastArgs("interactions.press"));
+        Assert.Equal(delays, h.Delays.Count);
+    }
+
+    [Fact]
+    public async Task Preserves_focus_acquired_after_tapping_a_placeholder_even_if_the_first_read_is_slow()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(false));
+        var placeholder = await Observed(session, "About");
+        await Tap(session, placeholder);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            return Composer(false);
+        });
+        var field = await Observed(session, "Search");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(true));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, field));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var current = await Observed(session, "Search");
+        await Focus(session, current);
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Refocuses_an_unmoved_field_that_lost_focus_while_the_previous_action_settled()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(true));
+        var other = await Observed(session, "About");
+        await Tap(session, other);
+        var field = await Observed(session, "Search");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(false, "@e42"));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, field));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var current = await Observed(session, "Search");
+        await Focus(session, current);
+        JsonAssert.Args("""{"ref":"@e42"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Lets_the_scoped_locator_find_a_second_row_when_another_identical_field_moves_into_its_place()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        static RawNode[] Row(int index, double y)
+        {
+            var rect = new Rect(40, y, 160, 40);
+            return
+            [
+                RawNodes.N(
+                    $"@e{index}",
+                    index: index,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "cell",
+                    identifier: $"row-{index}",
+                    rect: rect
+                ),
+                RawNodes.N(
+                    $"@e{index + 1}",
+                    index: index + 1,
+                    parentIndex: index,
+                    depth: 2,
+                    type: "text-field",
+                    label: "Quantity",
+                    rect: rect,
+                    focused: index == 9
+                ),
+            ];
+        }
+
+        double offset = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf([
+                .. RawNodes.SettingsNodes.Take(7),
+                .. Row(7, 220 + offset),
+                .. Row(9, 280 + offset),
+            ])
+        );
+        Task<IReadOnlyList<SemanticNode>> Quantity() =>
+            Located(
+                session,
+                LocatorExpression.ForRole("textbox", null, new RoleOptions()) with
+                {
+                    Parent = TestIdQuery("row-9"),
+                }
+            );
+        var before = await Observed(session, "About");
+        await Tap(session, before);
+        var target = (await Quantity())[0];
+        offset = 60;
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, target));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var next = (await Quantity())[0];
+        await Focus(session, next);
+        Assert.Equal(1, Presses(h));
+    }
+
     [Fact]
     public async Task Reports_mobile_debug_phases_without_device_arguments_counting_only_actual_waits_and_dispatches()
     {
