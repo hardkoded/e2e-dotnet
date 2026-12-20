@@ -170,6 +170,11 @@ names become identical, it adds ` (2)` to the second so both values survive. A
 step that replays from the cache makes no model call and leaves nothing; pair it
 with `"cache": { "mode": "off" }` to capture every call.
 
+A failed attempt marks its attempt span with `status.code` 2, `error.type` as
+the error code, and the first redacted line of its message. A provider failure
+sets `error.type` to the reply's HTTP status and `http.response.status_code` on
+the `chat`, `step <n>`, and `invoke_agent` spans.
+
 To list spans in order and read one model response, set `SPAN_ID` to the ID of a
 `chat` span from the first command.
 
