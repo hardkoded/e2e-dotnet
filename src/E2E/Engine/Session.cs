@@ -406,6 +406,9 @@ public static class EngineSessionFactory
 
         public bool TapModifiers { get; }
 
+        /// <summary>Whether the handle can launch or foreground an app (upstream's <c>session.app.hasOpen</c>).</summary>
+        internal bool HasOpen => _engine?.OpenApp is not null;
+
         public bool ReportsLogs => _engine?.Logs == true;
 
         public bool ReportsErrors => _engine?.Errors == true;
@@ -1369,6 +1372,8 @@ public static class EngineSessionFactory
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
+            public bool HasOpen => session.HasOpen;
+
             public Task OpenAppAsync(OperationContext operation, object? options = null) =>
                 session.Call(
                     operation,

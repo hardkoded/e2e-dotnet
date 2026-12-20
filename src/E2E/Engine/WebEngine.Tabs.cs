@@ -26,6 +26,9 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.Targe
     /// <summary>When the tab was last shown, in the attempt's order; 0 for never.</summary>
     public long ShownAt { get; set; }
 
+    /// <summary>A navigation created this tab but has not yet succeeded (upstream's <c>needsNavigation</c>).</summary>
+    public bool NeedsNavigation { get; set; }
+
     /// <summary>The nodes located and observed on this tab, which a call on another tab never resolves.</summary>
     public RefRegistry Refs { get; } = new(ids);
 
@@ -168,7 +171,8 @@ public sealed partial class WebEngine
         {
             if (openPage && (screen is null || screen == OperationContext.FirstScreen))
             {
-                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken).ConfigureAwait(false);
+                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken, needsNavigation: true)
+                    .ConfigureAwait(false);
             }
 
             var (target, ready) = Resolved(screen);
@@ -608,6 +612,7 @@ public sealed partial class WebEngine
                 // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
                 cancellationToken.ThrowIfCancellationRequested();
                 tab = Adopt(page, null, null, TabOrigin.First);
+                tab.NeedsNavigation = true;
             }
             catch
             {

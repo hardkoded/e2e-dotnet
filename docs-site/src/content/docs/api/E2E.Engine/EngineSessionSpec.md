@@ -115,7 +115,7 @@ public Func<object?, OperationContext, Task>? OpenApp { get; init; }
 ```
 
 
-Launches or foregrounds the pinned app for `App.OpenAsync(options)`: the options object is the test's options object (a
+Launches or foregrounds the app for `App.OpenAsync(options)`: the options object is the test's options object (a
 [AppOpenOptions](/api/E2E/AppOpenOptions/) or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
 `openApp` of the session handle.
 

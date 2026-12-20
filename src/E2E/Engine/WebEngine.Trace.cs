@@ -73,11 +73,17 @@ public sealed partial class WebEngine
         /// <summary>
         /// Runs one navigation the engine itself makes, so the app log leaves it to the step that asked for it. Tells the trace what the
         /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request failed because the
-        /// test aborted it: an action failure, not an engine fault.
+        /// test aborted it: an action failure, not an engine fault. With <paramref name="openPage"/>, marks the tab the first navigation
+        /// created as uncommitted until it succeeds; a tab whose first navigation fails is closed (upstream's <c>needsNavigation</c>).
         /// </summary>
-        private async Task NavigatingAsync(Func<Task> work)
+        private async Task NavigatingAsync(
+            Func<Task> work,
+            bool openPage = false,
+            CancellationToken cancellationToken = default
+        )
         {
             var watch = new RouteAbortWatch { Page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page };
+            var uncommitted = openPage && _scope.Value?.Tab is { NeedsNavigation: true } tab ? tab : null;
             lock (_navigationAborts)
             {
                 _navigationAborts.Add(watch);
@@ -86,6 +92,13 @@ public sealed partial class WebEngine
             try
             {
                 await work().ConfigureAwait(false);
+                if (uncommitted is not null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    uncommitted.NeedsNavigation = false;
+                    uncommitted = null;
+                }
+
                 _trace?.TellEnvironment();
             }
             catch (Exception cause)
@@ -104,6 +117,12 @@ public sealed partial class WebEngine
                 lock (_navigationAborts)
                 {
                     _navigationAborts.Remove(watch);
+                }
+
+                // Chromium leaves its error document, or the blank page it opened on, in a tab whose first navigation committed no app document.
+                if (uncommitted is not null)
+                {
+                    await CloseTabAsync(uncommitted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
         }

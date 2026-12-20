@@ -1512,6 +1512,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
         (session, context) => new PageMembers(PageMembersOrThrow(session), context, "context");
 
+    /// <summary>Upstream's web surface <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart.</summary>
+    Func<IEngineSession, object?, OperationContext, Task>? IEngine.OpenApp =>
+        (session, options, operation) =>
+            ((WebSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
+
     private static IPageMembers PageMembersOrThrow(IEngineSession session) =>
         PageMembersOf(session)
         ?? throw new EngineException(
@@ -2050,6 +2055,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private IPage? _page;
         private readonly object _pageLock = new();
         private Task<IPage>? _pendingPage;
+        private readonly OperationQueue _lifecycle = new();
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
 
@@ -2155,9 +2161,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>The app as the harness resolved it (<see cref="EngineStartOptions.BaseUrl"/>), normalized for <see cref="Urls.ResolveNavigationUrl"/>; null when the target declares no URL.</summary>
         internal NormalizedBaseUrl? AppBase => Urls.BaseOf(BaseUrl);
 
-        // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
+        // The operation's timeout bounds the navigation (upstream's navigate(options, operation)); a context with none leaves the action timeout.
         // The URL arrives as written: the engine resolves it against the app's base and enforces its scheme policy (upstream's `navigate`).
         public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken)
+        {
+            var run = (OperationContext current) => NavigateTabAsync(url, current, cancellationToken);
+            return operation.Screen is null or OperationContext.FirstScreen
+                ? MutateAsync(operation, "navigation", cancellationToken, run)
+                : run(operation);
+        }
+
+        /// <summary>Navigate to the app URL inside the lifecycle queue when this call can open the first tab (upstream's <c>navigateTab</c>).</summary>
+        private Task NavigateTabAsync(string url, OperationContext operation, CancellationToken cancellationToken)
         {
             var resolved = Urls.ResolveNavigationUrl(url, AppBase);
             return OnTabAsync(
@@ -2167,29 +2182,37 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
-                                await NavigatingAsync(async () =>
-                                    {
-                                        await EnsurePageAsync().ConfigureAwait(false);
-
-                                        // The budget is the navigation's: opening the first page does not spend it.
-                                        var budget = Budget(
-                                            "navigate to " + resolved,
-                                            cancellationToken,
-                                            operation.Timeout
-                                        );
-                                        await budget
-                                            .WithinAsync(
-                                                Page.GotoAsync(
-                                                    resolved,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.PlaywrightTimeout,
-                                                    }
+                                await NavigatingAsync(
+                                        async () =>
+                                        {
+                                            await EnsurePageAsync(
+                                                    operation.Screen == OperationContext.FirstScreen,
+                                                    cancellationToken
                                                 )
-                                            )
-                                            .ConfigureAwait(false);
-                                    })
+                                                .ConfigureAwait(false);
+
+                                            // The budget is the navigation's: opening the first page does not spend it.
+                                            var budget = Budget(
+                                                "navigate to " + resolved,
+                                                cancellationToken,
+                                                operation.Timeout
+                                            );
+                                            await budget
+                                                .WithinAsync(
+                                                    Page.GotoAsync(
+                                                        resolved,
+                                                        new PageGotoOptions
+                                                        {
+                                                            WaitUntil = WaitUntilState.Load,
+                                                            Timeout = budget.PlaywrightTimeout,
+                                                        }
+                                                    )
+                                                )
+                                                .ConfigureAwait(false);
+                                        },
+                                        openPage: true,
+                                        cancellationToken: cancellationToken
+                                    )
                                     .ConfigureAwait(false);
                             }
                             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -2209,6 +2232,64 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 openPage: true,
                 cancellationToken: cancellationToken
             );
+        }
+
+        /// <summary>
+        /// Upstream's web <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart. A running
+        /// app keeps its page and brings its first tab forward.
+        /// </summary>
+        public Task OpenAppAsync(object? options, OperationContext operation, CancellationToken cancellationToken) =>
+            MutateAsync(operation, "app.open", cancellationToken, current =>
+                GuardAsync("app.open", cancellationToken, async () =>
+                {
+                    var restart = OpenAppRestart(options);
+                    var first = OpenTabs().FirstOrDefault(tab => IsFirst(tab) && IsOpen(tab));
+                    if (!restart && first is { NeedsNavigation: false })
+                    {
+                        if (!ReferenceEquals(first, ShownTab()))
+                        {
+                            await GuardAsync("tab", cancellationToken, () => ShowTabAsync(first)).ConfigureAwait(false);
+                        }
+
+                        return;
+                    }
+
+                    var url = AppBase?.Href ?? Urls.ResolveNavigationUrl("", AppBase);
+                    var deadline = new OperationBudget(
+                        current.Timeout ?? _actionTimeout,
+                        "app.open",
+                        cancellationToken,
+                        _seams.Clock
+                    );
+                    if (restart)
+                    {
+                        await GuardAsync("close", cancellationToken, () =>
+                                CloseAllTabsAsync(current.Timeout, cancellationToken)
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    else if (first is { NeedsNavigation: true })
+                    {
+                        await GuardAsync("tab", cancellationToken, () => CloseTabAsync(first)).ConfigureAwait(false);
+                    }
+
+                    await NavigateTabAsync(
+                            url,
+                            current with
+                            {
+                                Screen = OperationContext.FirstScreen,
+                                Timeout = deadline.Left,
+                            },
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                })
+            );
+
+        private static bool OpenAppRestart(object? options)
+        {
+            Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
+            return options is AppOpenOptions { Restart: true };
         }
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
@@ -3877,26 +3958,34 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    await NavigatingAsync(async () =>
-                        {
-                            await EnsurePageAsync().ConfigureAwait(false);
-
-                            var budget = Budget("goto " + url, cancellationToken, timeout);
-                            var until = waitUntil switch
+                    await NavigatingAsync(
+                            async () =>
                             {
-                                GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
-                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
-                                _ => WaitUntilState.Load,
-                            };
-                            await budget
-                                .WithinAsync(
-                                    Page.GotoAsync(
-                                        url,
-                                        new PageGotoOptions { WaitUntil = until, Timeout = budget.PlaywrightTimeout }
+                                await EnsurePageAsync().ConfigureAwait(false);
+
+                                var budget = Budget("goto " + url, cancellationToken, timeout);
+                                var until = waitUntil switch
+                                {
+                                    GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
+                                    GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
+                                    _ => WaitUntilState.Load,
+                                };
+                                await budget
+                                    .WithinAsync(
+                                        Page.GotoAsync(
+                                            url,
+                                            new PageGotoOptions
+                                            {
+                                                WaitUntil = until,
+                                                Timeout = budget.PlaywrightTimeout,
+                                            }
+                                        )
                                     )
-                                )
-                                .ConfigureAwait(false);
-                        })
+                                    .ConfigureAwait(false);
+                            },
+                            openPage: true,
+                            cancellationToken: cancellationToken
+                        )
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -3947,72 +4036,80 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The operation's timeout bounds closing the old page and opening the new one (upstream's restart(operation)).
         public Task RestartAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            GuardAsync("restart", cancellationToken, async () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                var budget = Budget("restart", cancellationToken, operation.Timeout);
-                await VideoPageClosingAsync().ConfigureAwait(false);
-
-                // The old page's nodes are gone with it: refs observed there read as stale, not as a closed target.
-                Invalidate();
-                _page = null;
-                ForgetTabs();
-                foreach (var page in context.Pages.ToList())
+            MutateAsync(operation, "restart", cancellationToken, current =>
+                GuardAsync("restart", cancellationToken, async () =>
                 {
-                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var context = RequireContext();
+                    var budget = Budget("restart", cancellationToken, current.Timeout);
+                    await VideoPageClosingAsync().ConfigureAwait(false);
 
-                await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
-            });
+                    // The old page's nodes are gone with it: refs observed there read as stale, not as a closed target.
+                    Invalidate();
+                    _page = null;
+                    ForgetTabs();
+                    foreach (var page in context.Pages.ToList())
+                    {
+                        await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+                    }
+
+                    await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
+                })
+            );
 
         public Task CloseAppAsync(CancellationToken cancellationToken) =>
             CloseAppAsync(OperationContext.Test, cancellationToken);
 
         // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
         public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            GuardAsync("close", cancellationToken, async () =>
+            MutateAsync(operation, "close", cancellationToken, current =>
+                GuardAsync("close", cancellationToken, () => CloseAllTabsAsync(current.Timeout, cancellationToken))
+            );
+
+        /// <summary>Closes every tab while retaining the context's storage; the next page the attempt opens is the first (upstream's <c>closeTabs</c>).</summary>
+        private async Task CloseAllTabsAsync(TimeSpan? timeout, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var context = RequireContext();
+            var budget = Budget("close", cancellationToken, timeout);
+            await VideoPageClosingAsync().ConfigureAwait(false);
+
+            Invalidate();
+            lock (_pageLock)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                var budget = Budget("close", cancellationToken, operation.Timeout);
-                await VideoPageClosingAsync().ConfigureAwait(false);
+                _page = null;
+                _pendingPage = null;
+                ForgetTabs();
+            }
 
-                Invalidate();
-                lock (_pageLock)
-                {
-                    _page = null;
-                    _pendingPage = null;
-                    ForgetTabs();
-                }
-
-                foreach (var page in context.Pages.ToList())
-                {
-                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
-                }
-            });
+            foreach (var page in context.Pages.ToList())
+            {
+                await Within(budget, page.CloseAsync()).ConfigureAwait(false);
+            }
+        }
 
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
             ClearStateAsync(OperationContext.Test, cancellationToken);
 
-        public async Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_persistent is not null)
+        public Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken) =>
+            MutateAsync(context, "state reset", cancellationToken, async current =>
             {
-                // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
-                var remedy = _persistent.Provider is null
-                    ? ""
-                    : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
-                throw new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
-                );
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_persistent is not null)
+                {
+                    // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
+                    var remedy = _persistent.Provider is null
+                        ? ""
+                        : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
+                    throw new EngineException(
+                        EngineErrorCodes.UnsupportedCapability,
+                        $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
+                    );
+                }
 
-            await ReplaceContextAsync(null, Budget("context.storage.clear", cancellationToken, context.Timeout))
-                .ConfigureAwait(false);
-        }
+                await ReplaceContextAsync(null, Budget("context.storage.clear", cancellationToken, current.Timeout))
+                    .ConfigureAwait(false);
+            });
 
         // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
         // by its operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
@@ -4086,34 +4183,37 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken) =>
             RestoreStateAsync(state, OperationContext.Test, cancellationToken);
 
-        /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout.</summary>
-        public async Task RestoreStateAsync(
+        /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout, inside the lifecycle queue (upstream's <c>storage.set</c>).</summary>
+        public Task RestoreStateAsync(
             EngineStorageData state,
             OperationContext context,
             CancellationToken cancellationToken
         )
         {
             ArgumentNullException.ThrowIfNull(state);
-            cancellationToken.ThrowIfCancellationRequested();
-            var data = StorageStateOf(state.Data);
+            return MutateAsync(context, "storage write", cancellationToken, async current =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var data = StorageStateOf(state.Data);
 
-            if (_persistent is not null)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
-                );
-            }
+                if (_persistent is not null)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.UnsupportedCapability,
+                        $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
+                    );
+                }
 
-            var budget = Budget("state restore", cancellationToken, context.Timeout);
-            try
-            {
-                await RestoreContextAsync(data, budget).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-            {
-                throw WebErrors.Translate(ex, "state restore");
-            }
+                var budget = Budget("state restore", cancellationToken, current.Timeout);
+                try
+                {
+                    await RestoreContextAsync(data, budget).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    throw WebErrors.Translate(ex, "state restore");
+                }
+            });
         }
 
         /// <summary>
@@ -6135,6 +6235,54 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>
+        /// Runs one lifecycle mutation inside the lifecycle queue, whose budget covers queue admission too (upstream's <c>mutate</c>
+        /// through <c>withConnectionBudget</c>): a waiter past its deadline skips its turn, and an operation already running keeps its
+        /// turn until it settles.
+        /// </summary>
+        private async Task MutateAsync(
+            OperationContext operation,
+            string label,
+            CancellationToken cancellationToken,
+            Func<OperationContext, Task> work
+        )
+        {
+            var budget = Budget(label, cancellationToken, operation.Timeout);
+            try
+            {
+                await budget
+                    .WithinAsync(
+                        _lifecycle.RunAsync(
+                            () =>
+                            {
+                                if (budget.Expired)
+                                {
+                                    throw new EngineException(
+                                        EngineErrorCodes.OperationTimeout,
+                                        label + " timed out",
+                                        retryable: false
+                                    );
+                                }
+
+                                return work(operation with { Timeout = budget.Left });
+                            },
+                            cancellationToken
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
+                if (_persistent is not null)
+                {
+                    throw;
+                }
+
+                throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
+            }
+        }
+
         /// <summary>One operation's budget: the action timeout, shared by every page call in the operation.</summary>
         private OperationBudget Budget(string label, CancellationToken cancellationToken, TimeSpan? timeout = null) =>
             new(timeout ?? _actionTimeout, label, cancellationToken, _seams.Clock, _operationStart.Value);
@@ -6609,7 +6757,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// Opens the active page once; concurrent callers share it. With <paramref name="first"/>, a missing first tab is replaced while other tabs
         /// are open, and the call stops at <paramref name="cancellationToken"/> (upstream's <c>ensurePage(first, signal)</c>).
         /// </summary>
-        internal Task<IPage> EnsurePageAsync(bool first = false, CancellationToken cancellationToken = default)
+        internal Task<IPage> EnsurePageAsync(
+            bool first = false,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
             lock (_pageLock)
             {
@@ -6625,14 +6777,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 return _pendingPage is { IsCompleted: false } pending
                     ? pending
-                    : _pendingPage = NewPageAsync(RequireContext());
+                    : _pendingPage = NewPageAsync(RequireContext(), cancellationToken, needsNavigation);
             }
         }
 
         private async Task<IPage> OpenReplacementFirstTabAsync(CancellationToken cancellationToken) =>
             (await OpenFirstTabAsync(cancellationToken).ConfigureAwait(false)).Page;
 
-        private async Task<IPage> NewPageAsync(IBrowserContext context)
+        private async Task<IPage> NewPageAsync(
+            IBrowserContext context,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
             var page = await NextPageAsync(context).ConfigureAwait(false);
             page.SetDefaultTimeout(ActionMs);
@@ -6680,7 +6836,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (!replaced)
                 {
                     _page = page;
-                    Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
+                    var tab = Adopt(page, null, _target, TabOrigin.Attempt);
+                    tab.NeedsNavigation = needsNavigation;
+                    tab.ShownAt = Interlocked.Increment(ref _shownCount);
                 }
             }
 

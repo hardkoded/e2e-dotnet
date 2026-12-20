@@ -503,7 +503,7 @@ public interface IEngine
     Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend => null;
 
     /// <summary>
-    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
+    /// Launches or foregrounds the app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
     /// the in-tree adapter knows it only then. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
     /// </summary>
     Func<IEngineSession, object?, OperationContext, Task>? OpenApp => null;
