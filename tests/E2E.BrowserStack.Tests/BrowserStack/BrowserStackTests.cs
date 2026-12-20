@@ -55,7 +55,8 @@ public sealed class BrowserStackTests
         int slots = 2,
         string? appPath = null,
         IReadOnlyDictionary<string, string?>? env = null,
-        Action<string>? log = null
+        Action<string>? log = null,
+        string agentDeviceVersion = AgentDeviceVersion.Pinned
     ) =>
         new()
         {
@@ -66,7 +67,7 @@ public sealed class BrowserStackTests
             Slots = slots,
             App = "com.example.app",
             AppPath = appPath,
-            AgentDeviceVersion = AgentDeviceVersion.Pinned,
+            AgentDeviceVersion = agentDeviceVersion,
             ProjectRoot = Root,
             Env = env ?? Env,
             Log = log ?? (_ => { }),
@@ -107,11 +108,11 @@ public sealed class BrowserStackTests
         var provider = Provider(Options);
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            provider.AcquireAsync(Request(), CancellationToken.None)
+            provider.AcquireAsync(Request(agentDeviceVersion: "0.21.30"), CancellationToken.None)
         );
 
         Assert.Matches("Install matching versions", failure.Message);
-        Assert.Equal([AgentDeviceVersion.Pinned], _plugin.Versions);
+        Assert.Equal(["0.21.30"], _plugin.Versions);
         Assert.Empty(_api.Calls);
         Assert.Empty(_leases.Acquired);
     }
