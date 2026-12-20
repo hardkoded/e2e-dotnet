@@ -13,7 +13,11 @@ internal static class SinceLastRunKit
     public static readonly string Digest = new('d', 64);
 
     /// <summary>The config of the project at <paramref name="cwd"/>: its output at <c>.e2e</c> and its cache at <c>.e2e/cache</c> there.</summary>
-    public static ResolvedConfig ConfigOf(string cwd, bool ignoreSnapshots = false)
+    public static ResolvedConfig ConfigOf(
+        string cwd,
+        bool ignoreSnapshots = false,
+        IReadOnlyList<ResolvedTarget>? targets = null
+    )
     {
         var output = Path.Combine(cwd, ".e2e");
         return new ResolvedConfig
@@ -24,7 +28,7 @@ internal static class SinceLastRunKit
             Cache = new CacheConfig { Mode = CacheMode.Off, Directory = Path.Combine(output, "cache") },
             ConfigDigest = Digest,
             IgnoreSnapshots = ignoreSnapshots,
-            Targets = [],
+            Targets = targets ?? [],
         };
     }
 

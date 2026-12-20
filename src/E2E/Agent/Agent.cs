@@ -2001,6 +2001,11 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     public void Implicate() => ImplicatesUnconfirmed = true;
 
+    /// <summary>Whether an uncaught app error was found at the end of this attempt's body: a passing check after it confirms nothing before it.</summary>
+    public bool AppErrorNoted { get; private set; }
+
+    public void NoteAppError() => AppErrorNoted = true;
+
     /// <summary>The worker's models: a model the provider refused is reported through it once (upstream's <c>runtime.reportUnservedModel</c>).</summary>
     public WorkerModels Models { get; init; } = new();
 
@@ -2730,7 +2735,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     public void MarkVerified()
     {
-        if (TestFailed())
+        if (TestFailed() || AppErrorNoted)
         {
             return;
         }

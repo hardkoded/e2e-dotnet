@@ -42,6 +42,38 @@ internal static class RunnerLifecycleResults
     }
 }
 
+/// <summary>.NET-only: a body that passes while the app threw an uncaught error, failed by <see cref="E2E.FailOnAppErrorAttribute"/>.</summary>
+public sealed class FailOnAppErrorFixture : E2ETest
+{
+    private static readonly E2EConfig FixtureConfig = E2EConfig.Parse(
+        """{ "cache": { "mode": "off" } }""",
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
+    protected override E2EConfig Config => FixtureConfig;
+
+    protected override string? BaseUrl => E2E.Playground.Testbed.Url;
+
+    protected override string? ResultsDirectory => RunnerLifecycleResults.Of(GetType());
+
+    [Fact(Explicit = true)]
+    [FailOnAppError]
+    public async Task Throws()
+    {
+        await Screen.NavigateAsync(Content("<script>throw new Error('failed /boom');</script>"));
+        await Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+    }
+
+    private static string Content(string html) =>
+        "/content?html="
+        + Convert
+            .ToBase64String(System.Text.Encoding.UTF8.GetBytes(html))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+}
+
 /// <summary>The runtime <c>test.fixme</c> tests of upstream's <c>runner-lifecycle.test.ts</c>, as an xUnit body would write them.</summary>
 public sealed class FixmeFixture : E2ETest
 {

@@ -26,12 +26,19 @@ internal sealed class AppLogStore
     /// <summary>Entries each buffer keeps, its oldest dropped first (upstream's <c>LOG_STREAM_LIMIT</c>).</summary>
     internal const int LogStreamLimit = 500;
 
+    /// <summary>Uncaught errors kept from the first, whatever the cap drops: the ones a <c>failOnAppError</c> failure quotes (upstream's <c>FIRST_UNCAUGHT</c>).</summary>
+    internal const int FirstUncaught = 3;
+
     private readonly Func<string, string> _redact;
     private readonly Func<string, string> _redactCut;
     private readonly Lock _gate = new();
     private readonly List<Kept<LogEntry>> _errorsAndWarnings = [];
     private readonly List<Kept<LogEntry>> _infoAndDebug = [];
     private readonly List<Kept<AppError>> _uncaught = [];
+
+    // How many errors nothing caught arrived, the ones the cap dropped among them.
+    private int _uncaughtCount;
+    private readonly List<Kept<AppError>> _firstUncaught = [];
     private readonly Kind<LogEntry> _logs;
     private readonly Kind<AppError> _errors;
 
@@ -184,7 +191,14 @@ internal sealed class AppLogStore
             }
 
             _last++;
-            Keep(_errors, _uncaught, new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen, cut));
+            var kept = new Kept<AppError>(_last, error, entry.ScreenId, entry.FirstScreen, cut);
+            _uncaughtCount++;
+            if (_firstUncaught.Count < FirstUncaught)
+            {
+                _firstUncaught.Add(kept);
+            }
+
+            Keep(_errors, _uncaught, kept);
         }
 
         Deliver();
@@ -243,8 +257,24 @@ internal sealed class AppLogStore
             _errorsAndWarnings.Clear();
             _infoAndDebug.Clear();
             _uncaught.Clear();
+            _uncaughtCount = 0;
+            _firstUncaught.Clear();
             _last = 0;
             _ended = false;
+        }
+    }
+
+    /// <summary>
+    /// How many errors nothing caught arrived before the store closed, and the first few, redacted with what the attempt knows now
+    /// (upstream's <c>uncaughtErrors</c>).
+    /// </summary>
+    public (int Count, IReadOnlyList<AppError> First) UncaughtErrors()
+    {
+        // A test may set a provider key after the error arrived, as before a step.
+        Secrecy.RegisterProviderKeys();
+        lock (_gate)
+        {
+            return (_uncaughtCount, [.. _firstUncaught.Select(kept => _errors.Redact(kept.Value, kept.Cut))]);
         }
     }
 

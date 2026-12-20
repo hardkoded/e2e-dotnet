@@ -45,7 +45,8 @@ internal static partial class Runner
                 ["default"],
                 null,
                 true,
-                Retries: config.Retries
+                Retries: config.Retries,
+                FailOnAppError: InMemoryRegistration.FailOnAppErrorOptionOf(options.Tests.Tests[index])
             );
             members.Add(
                 new TestTargetPair

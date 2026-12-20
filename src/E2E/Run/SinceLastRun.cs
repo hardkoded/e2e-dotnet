@@ -88,9 +88,26 @@ internal static class SinceLastRunRecord
                 var tree = await treeTask.ConfigureAwait(false);
 
                 // A pass with the screenshots ignored compared none of them, so it is a record of its own: it settles no test for a run that compares.
-                var configDigest = config.IgnoreSnapshots
-                    ? Ids.Sha256Hex($"{config.ConfigDigest}\nignoreSnapshots")
-                    : config.ConfigDigest;
+                // So is a pass that let the app's uncaught errors by, on each target failOnAppError turns on; the config digest leaves that setting out.
+                var failing = config
+                    .Targets.Where(target => target.FailOnAppError)
+                    .Select(target => target.Name)
+                    .ToList();
+                var marks = new List<string>();
+                if (config.IgnoreSnapshots)
+                {
+                    marks.Add("ignoreSnapshots");
+                }
+
+                if (failing.Count > 0)
+                {
+                    marks.Add($"failOnAppError {JsonSerializer.Serialize(failing)}");
+                }
+
+                var configDigest =
+                    marks.Count == 0
+                        ? config.ConfigDigest
+                        : Ids.Sha256Hex(string.Join('\n', [config.ConfigDigest, .. marks]));
                 var configFile = config.ConfigPath is null
                     ? null
                     : Path.GetRelativePath(config.ProjectRoot, config.ConfigPath)

@@ -107,7 +107,7 @@ public sealed class AgentToolPackTests
         Assert.Equal("Alert dismissed.", await Run(tools, "alert", """{"action":"dismiss"}"""));
         Assert.Equal(["devices.boot", "apps.open", "capture.snapshot", "command.alert"], androidHarness.Fake.Methods());
         JsonAssert.Args(
-            """{"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
+            """{"snapshot":false,"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
             androidHarness.Fake.LastArgs("apps.open")
         );
 
@@ -121,7 +121,10 @@ public sealed class AgentToolPackTests
 
         await iosHarness.Boot("ios");
         Assert.Equal("Opened Reminders.", await Run(tools, "open_app", """{"app":"Reminders"}"""));
-        JsonAssert.Args("""{"app":"Reminders","platform":"ios"}""", iosHarness.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Reminders","platform":"ios"}""",
+            iosHarness.Fake.LastArgs("apps.open")
+        );
     }
 
     // Partial: upstream also hands unstable_deviceSession an engine handle that mobile() did not return and expects INVALID_STATE. The port
@@ -201,7 +204,10 @@ public sealed class AgentToolPackTests
             "Opened com.apple.Preferences.",
             await Run(tools, "open_app", """{"app":"com.apple.Preferences"}""")
         );
-        JsonAssert.Args("""{"app":"com.apple.Preferences","platform":"ios"}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"com.apple.Preferences","platform":"ios"}""",
+            h.Fake.LastArgs("apps.open")
+        );
     }
 
     private static async Task<(Harness Harness, Func<string, Task<string>> Open)> AttemptTools(
@@ -221,10 +227,13 @@ public sealed class AgentToolPackTests
         var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appBundleId"] = "dev.e2e.benchmark" });
         Assert.Equal("Opened the app under test (dev.e2e.benchmark).", await open("{}"));
-        JsonAssert.Args("""{"app":"dev.e2e.benchmark","platform":"ios"}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"dev.e2e.benchmark","platform":"ios"}""",
+            h.Fake.LastArgs("apps.open")
+        );
         Assert.Equal("Opened the app under test (dev.e2e.benchmark).", await open("""{"relaunch":true}"""));
         JsonAssert.Args(
-            """{"app":"dev.e2e.benchmark","platform":"ios","relaunch":true}""",
+            """{"snapshot":false,"app":"dev.e2e.benchmark","platform":"ios","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
     }

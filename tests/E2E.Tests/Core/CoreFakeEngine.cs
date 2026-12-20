@@ -19,6 +19,8 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     private readonly List<EngineStorageData> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
     private readonly bool _fills;
+    private readonly bool _counter;
+    private int _taps;
     private readonly Dictionary<string, string> _filled = [];
     private int _starts;
     private int _disposes;
@@ -43,15 +45,19 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         IReadOnlyList<string>? videoLinks = null,
         bool fills = false,
         bool locate = false,
+        string platform = "fake",
+        string version = "1",
         bool logs = false,
         bool errors = false,
-        string platform = "fake",
-        string version = "1"
+        bool trackUrl = false,
+        bool counter = false
     )
     {
         Platform = platform;
         Version = version;
         _fills = fills;
+        _counter = counter;
+        _trackUrl = trackUrl;
         VideoLinks = videoLinks ?? [];
         Scene = scene ?? [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")];
         Capabilities =
@@ -66,6 +72,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             | (logs ? EngineCapabilities.Logs : 0)
             | (errors ? EngineCapabilities.Errors : 0);
     }
+
+    private readonly bool _trackUrl;
+
+    /// <summary>Runs when a session opens a relative or absolute URL, after its tracked route changes: a throw fails the open. Upstream's fake <c>onNavigate</c> when it also emits.</summary>
+    public Func<int, string, Task>? OnOpenUrl { get; init; }
 
     /// <summary>Links <c>StopVideoAsync</c> reports before its file, as <c>video/mp4</c> segments starting with it. Upstream's <c>videoLinks</c>.</summary>
     public IReadOnlyList<string> VideoLinks { get; }
@@ -244,25 +255,21 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     {
         lock (_performed)
         {
-            if (_filled.Count == 0)
-            {
-                return Scene;
-            }
-
-            return
-            [
-                .. Scene.Select(node =>
-                    _filled.TryGetValue(node.Ref.Id, out var value)
-                        ? new SemanticNode(
-                            new NodeRef(node.Ref.Id, ""),
-                            Role: node.Role,
-                            Name: node.Name,
-                            Text: node.Text,
-                            Value: value
-                        )
-                        : node
-                ),
-            ];
+            var shown = Scene.Select(node =>
+                _filled.TryGetValue(node.Ref.Id, out var value)
+                    ? new SemanticNode(
+                        new NodeRef(node.Ref.Id, ""),
+                        Role: node.Role,
+                        Name: node.Name,
+                        Text: node.Text,
+                        Value: value
+                    )
+                    : node
+            );
+            var taps = Volatile.Read(ref _taps);
+            return _counter && taps > 0
+                ? [.. shown, new SemanticNode(new NodeRef("taps", ""), Role: "status", Name: $"Tapped {taps}")]
+                : [.. shown];
         }
     }
 
@@ -406,7 +413,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             owner.OnFixturesAt?.Invoke(Index);
         }
 
-        public string Route => "/";
+        public string Route => _route;
+
+        private string _route = "/";
+
+        private string? _location;
 
         public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken)
         {
@@ -420,16 +431,31 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.CompletedTask;
         }
 
-        public Task OpenAsync(string url, CancellationToken cancellationToken)
+        public async Task OpenAsync(string url, CancellationToken cancellationToken)
         {
             owner.OnNavigateAt?.Invoke(url, Index);
-            return Open(url);
-        }
+            if (owner.OnNavigate?.Invoke(url) is { } failure)
+            {
+                throw failure;
+            }
 
-        private Task Open(string url) =>
-            owner.OnNavigate?.Invoke(url) is { } failure
-                ? Task.FromException(failure)
-                : owner.OnNavigateTask?.Invoke(url) ?? Task.CompletedTask;
+            if (owner.OnNavigateTask?.Invoke(url) is { } task)
+            {
+                await task.ConfigureAwait(false);
+            }
+
+            if (owner._trackUrl)
+            {
+                var absolute = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null;
+                _route = absolute?.PathAndQuery ?? url;
+                _location = absolute?.ToString() ?? url;
+            }
+
+            if (owner.OnOpenUrl is { } onOpenUrl)
+            {
+                await onOpenUrl(Index, url).ConfigureAwait(false);
+            }
+        }
 
         public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken)
         {
@@ -475,7 +501,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 await observe().ConfigureAwait(false);
             }
 
-            return new Observation { Route = "/", Roots = [.. (owner.Observed()).Select(n => n)] };
+            return new Observation
+            {
+                Route = Route,
+                Location = _location,
+                Roots = [.. (owner.Observed()).Select(n => n)],
+            };
         }
 
         public Task<Observation> ObserveAsync(OperationContext context, CancellationToken cancellationToken)
@@ -513,6 +544,11 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                 if (owner._fills && action is LocatorAction.Fill fill)
                 {
                     owner._filled[node.Ref.Id] = fill.Value;
+                }
+
+                if (owner._counter && action is LocatorAction.Tap)
+                {
+                    Interlocked.Increment(ref owner._taps);
                 }
             }
 

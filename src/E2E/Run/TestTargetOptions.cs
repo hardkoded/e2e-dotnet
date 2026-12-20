@@ -18,6 +18,25 @@ internal sealed record TestTargetOptions(
     IReadOnlyList<string>? Sessions = null
 )
 {
+    /// <summary>The test's <c>failOnAppError</c> option (upstream's <c>failOnAppError</c>): the innermost layer that sets it, or null to leave it to the target.</summary>
+    public bool? FailOnAppError { get; init; }
+
+    /// <summary>The closest <see cref="FailOnAppErrorAttribute"/> on the test or a class around it, or null when none sets it.</summary>
+    public static bool? FailOnAppErrorOf(Type type, MethodBase? method)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        bool? value = null;
+        foreach (var layer in TestAgentOptions.Layers(type, method))
+        {
+            if (layer.GetCustomAttribute<FailOnAppErrorAttribute>(false) is { } option)
+            {
+                value = option.Value;
+            }
+        }
+
+        return value;
+    }
+
     /// <summary>
     /// Resolves <see cref="PlatformsAttribute"/> and <see cref="TargetsAttribute"/> from the method, its class, and the classes around it, the closest
     /// winning (upstream's <c>resolveOptions</c> merge), and checks them as upstream's registry does (<c>validateTargetsOption</c>, and the serial rule of
@@ -30,6 +49,7 @@ internal sealed record TestTargetOptions(
         IReadOnlyList<string>? platforms = null;
         IReadOnlyList<string>? targets = null;
         IReadOnlyList<string> sessions = [];
+        bool? failOnAppError = null;
         var insideSerial = false;
         foreach (var layer in TestAgentOptions.Layers(type, method))
         {
@@ -37,6 +57,11 @@ internal sealed record TestTargetOptions(
             var label = isTest ? "test options" : "describe options";
             var layerPlatforms = layer.GetCustomAttribute<PlatformsAttribute>(false)?.Names;
             var layerTargets = layer.GetCustomAttribute<TargetsAttribute>(false)?.Names;
+            if (layer.GetCustomAttribute<FailOnAppErrorAttribute>(false) is { } layerAppError)
+            {
+                // A member of a serial group keeps its own, as upstream's failOnAppError does.
+                failOnAppError = layerAppError.Value;
+            }
             if (layerTargets is not null)
             {
                 if (layerTargets.Count == 0)
@@ -122,6 +147,6 @@ internal sealed record TestTargetOptions(
             sessions = [];
         }
 
-        return new(platforms, targets, Sessions: sessions);
+        return new(platforms, targets, Sessions: sessions) { FailOnAppError = failOnAppError };
     }
 }

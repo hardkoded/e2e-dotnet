@@ -542,7 +542,8 @@ internal static class HostTestFilters
                                 Redactor.For(secrets).Redact,
                                 TextRules.MaxSkipReasonBytes
                             ),
-                        false
+                        false,
+                        FailOnAppError: test.Scope?.FailOnAppError
                     )
                     {
                         Sessions = test.Scope?.Sessions ?? [],
