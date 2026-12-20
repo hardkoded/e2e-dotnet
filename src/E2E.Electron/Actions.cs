@@ -1091,11 +1091,21 @@ internal static class Actions
         var chord = KeyChordOf(action.Key);
         await Actionability.WaitReadyAsync(step, NodeOps.CheckConnected).ConfigureAwait(false);
         // The key goes to what holds focus after the node is focused, as on the web: a node that cannot take focus (a plain div) leaves it where it was.
-        await step
+        // A focus handler can close the window, which takes effect a moment later: the key would reach a window on its way out.
+        var focused = await step
             .Budget.SendAsync(() =>
                 step.DevTools.CallOnAsync<string>(step.Window.Page, step.BackendNodeId, NodeOps.Focus)
             )
             .ConfigureAwait(false);
+        if (focused == "closed")
+        {
+            throw new EngineException(
+                "ACTION_MAY_HAVE_COMMITTED",
+                "focusing the element closed its window before the key was sent",
+                retryable: false
+            );
+        }
+
         await ClosingOwnWindowAsync(step.Budget, step.Window, () =>
                 WithModifiersAsync(step.Budget, step.Window, chord.Modifiers, () =>
                     step.Budget.SendAsync(() => step.Window.Page.Keyboard.PressAsync(chord.Key))

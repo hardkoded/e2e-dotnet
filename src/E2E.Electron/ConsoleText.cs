@@ -48,8 +48,10 @@ public static class ConsoleTexts
             return "null";
         }
 
-        // An error prints as its stack does; a plain object or array as the preview the protocol sends with it.
-        if (subtype == "error" || !arg.TryGetProperty("preview", out var preview))
+        // A plain object or array prints as the preview the protocol sends with it. Anything else (an error, a date,
+        // a map, a node, a class instance) prints as V8 describes it, since its preview lists internals, not its value.
+        var plain = subtype == "array" || (subtype is null && String(arg, "className") == "Object");
+        if (!plain || !arg.TryGetProperty("preview", out var preview))
         {
             return String(arg, "description") ?? type ?? "";
         }

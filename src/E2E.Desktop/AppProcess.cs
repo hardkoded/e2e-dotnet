@@ -143,7 +143,7 @@ internal sealed class AppProcess(IAppProcessHost host)
     /// </summary>
     public async Task CloseAsync(bool quit)
     {
-        var leftRunning = !quit && (Pid is not null || _pending is not null);
+        var leftRunning = !quit && (Pid is not null || _token is not null || _pending is not null);
         if (Home is { } home)
         {
             try
@@ -589,21 +589,23 @@ internal sealed class AppProcess(IAppProcessHost host)
         var current = Pid;
         var launchToken = _token;
         _host.OnGone();
-        if (current is not { } running)
+        // An app that exited on its own leaves only its token, which the processes it started still carry.
+        if (current is null && launchToken is null)
         {
             return;
         }
 
         // A copy the user started is theirs: the session lets it go and leaves it running.
-        if (Attached)
+        if (Attached && current is { } attachedPid)
         {
-            _host.Driver()?.ForgetProcess(running);
+            _host.Driver()?.ForgetProcess(attachedPid);
             Drop();
             return;
         }
 
+        var app = current is { } named ? $"the app (process {named})" : "the app";
         var ownedNow = new List<int>();
-        if (await RunningAsync(running).ConfigureAwait(false))
+        if (current is { } running && await RunningAsync(running).ConfigureAwait(false))
         {
             ownedNow.Add(running);
         }
@@ -614,7 +616,7 @@ internal sealed class AppProcess(IAppProcessHost host)
             : await _host.RequireDriver().ProcessesCarryingAsync(launchToken).ConfigureAwait(false)
                 ?? throw new EngineException(
                     "ENGINE_FAILURE",
-                    $"could not tell which processes the app (process {running}) started: looking for its launch token failed; quitting tries again",
+                    $"could not tell which processes {app} started: looking for its launch token failed; quitting tries again",
                     retryable: false
                 );
         foreach (var carrier in startedByApp)
@@ -629,12 +631,16 @@ internal sealed class AppProcess(IAppProcessHost host)
         {
             throw new EngineException(
                 "ENGINE_FAILURE",
-                $"the app (process {running}) or a process it started did not exit",
+                $"{app} or a process it started did not exit",
                 retryable: false
             );
         }
 
-        _host.Driver()?.ForgetProcess(running);
+        if (current is { } forgotten)
+        {
+            _host.Driver()?.ForgetProcess(forgotten);
+        }
+
         Drop();
         if (Home is not null)
         {
@@ -753,6 +759,17 @@ internal sealed class AppProcess(IAppProcessHost host)
         }
 
         return carriers.Contains(pid);
+    }
+
+    /// <summary>
+    /// Forgets the process, which exited on its own, but keeps its launch token: a process it started may still run, and the next quit ends it.
+    /// Upstream's <c>exited</c>.
+    /// </summary>
+    public void Exited()
+    {
+        var token = _token;
+        Drop();
+        _token = token;
     }
 
     /// <summary>Forgets the launched or attached process, once it is gone or let go.</summary>

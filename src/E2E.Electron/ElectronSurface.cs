@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Desktop;
@@ -267,6 +268,7 @@ internal sealed partial class ElectronSurface
             }
         }
 
+        ExceptionDispatchInfo? failure = null;
         try
         {
             await _app.SerializedAsync(async () =>
@@ -276,26 +278,42 @@ internal sealed partial class ElectronSurface
                 })
                 .ConfigureAwait(false);
         }
-        finally
+#pragma warning disable CA1031 // Held back until every directory is removed: the first failure is the one reported.
+        catch (Exception cause)
+#pragma warning restore CA1031
         {
-            var userDataDir = _userDataDir;
-            _userDataDir = null;
-            _attempt = null;
-            // Its handlers go with the attempt.
-            _dialogs.Reset();
-            var scratch = _scratchDir;
-            _scratchDir = null;
-            _downloads = 0;
-            if (scratch is not null)
+            failure = ExceptionDispatchInfo.Capture(cause);
+        }
+
+        var userDataDir = _userDataDir;
+        _userDataDir = null;
+        _attempt = null;
+        // Its handlers go with the attempt.
+        _dialogs.Reset();
+        var scratch = _scratchDir;
+        _scratchDir = null;
+        _downloads = 0;
+        // Each directory is removed even when an earlier step failed; the first failure is the one reported.
+        foreach (var directory in new[] { userDataDir, scratch })
+        {
+            if (directory is null)
             {
-                await RemoveDirectoryAsync(scratch).ConfigureAwait(false);
+                continue;
             }
 
-            if (userDataDir is not null)
+            try
             {
-                await RemoveDirectoryAsync(userDataDir).ConfigureAwait(false);
+                await RemoveDirectoryAsync(directory).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // As above.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                failure ??= ExceptionDispatchInfo.Capture(cause);
             }
         }
+
+        failure?.Throw();
     }
 
     /// <summary>Waits for the dialog handlers running now, within the call's budget: what they fail with goes out as <c>error</c> events. Upstream's <c>settleAttempt</c>.</summary>
@@ -1382,7 +1400,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>A directory of the attempt's own for the copies of downloads core keeps, removed when the attempt ends. Upstream's <c>scratch</c>.</summary>
-    private string Scratch()
+    internal string Scratch()
     {
         if (ScratchHook is { } hook)
         {
