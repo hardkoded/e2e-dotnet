@@ -1512,6 +1512,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
         (session, context) => new PageMembers(PageMembersOrThrow(session), context, "context");
 
+    /// <summary>
+    /// What this engine adds over an attempt: each screen's <c>screen.Keyboard</c> as a <see cref="WebKeyboard"/>, whose
+    /// <c>TypeAsync</c> takes <see cref="WebTypeOptions.Delay"/> and types paced on the test's budget. Upstream's <c>extend.keyboard</c>.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? IEngine.Extend =>
+        (session, _, _) =>
+        {
+            var web =
+                EngineSession.Unwrap(session) as WebSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a web engine builds its extension from the web session it started"
+                );
+            return new EngineExtension
+            {
+                Keyboard = (core, _, screenStep) =>
+                    WebKeyboard.Create(core, screenStep, (text, delay, operation, token) =>
+                        web.TypeTextAsync(text, false, delay, operation, token)
+                    ),
+            };
+        };
+
     private static IPageMembers PageMembersOrThrow(IEngineSession session) =>
         PageMembersOf(session)
         ?? throw new EngineException(
@@ -3683,13 +3705,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) =>
             OnTabAsync(
                 context,
-                () => TypeTextOnTabAsync(text, replace, context, cancellationToken),
+                () => TypeTextOnTabAsync(text, replace, TimeSpan.Zero, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        /// <summary><see cref="TypeTextAsync(string, bool, OperationContext, CancellationToken)"/> with <paramref name="delay"/> between keys: upstream's web screen keyboard <c>type</c>.</summary>
+        public Task TypeTextAsync(
+            string text,
+            bool replace,
+            TimeSpan delay,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => TypeTextOnTabAsync(text, replace, delay, context, cancellationToken),
                 cancellationToken: cancellationToken
             );
 
         private Task TypeTextOnTabAsync(
             string text,
             bool replace,
+            TimeSpan delay,
             OperationContext context,
             CancellationToken cancellationToken
         ) => ActedAsync(cancellationToken, () => GuardAsync("keyboard.type", cancellationToken, async () =>
@@ -3712,7 +3749,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 }
 
                                 await PageTyping
-                                    .TypeTextAsync(page.Keyboard, text, 0, cancellationToken)
+                                    .TypeTextAsync(page.Keyboard, text, delay.TotalMilliseconds, cancellationToken)
                                     .ConfigureAwait(false);
                             },
                             "keyboard.type",

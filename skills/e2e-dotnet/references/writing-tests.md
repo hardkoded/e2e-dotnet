@@ -605,8 +605,12 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   all on that screen's own tab whichever tab is active;
   `context.Members<PageMembers>()` has the first three, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
-  keys to whatever has focus on that screen, on every engine. `DismissAsync()`
-  hides the on-screen keyboard where the engine has one (`CanDismiss`).
+  keys to whatever has focus on that screen, on every engine. On a web target
+  the keyboard is a `WebKeyboard`:
+  `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = ... })`
+  types a character at a time on the test's budget (`screen.keyboard.type`).
+  `DismissAsync()` hides the on-screen keyboard where the engine has one
+  (`CanDismiss`).
 - The agent acts on the active screen, which a popup does not become. Call
   `ActivateAsync()` on the popup before an `Agent.ActAsync` that works in it.
 - A device target has one screen: a plain `Context`, and none of the screen

@@ -1,0 +1,143 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using E2E.Engine;
+
+namespace E2E.Tests.ChromiumPageRegressions;
+
+/// <summary>
+/// <c>describe('CdpPage regressions on real Chromium')</c> of upstream's <c>packages/web/tests/unit/chromium-page.test.ts</c>: the ported
+/// <c>it</c> 'types with one delay per character, on and off the key layout', run through the public web screen keyboard
+/// (<see cref="WebKeyboard"/>) because the port drives Chromium through Playwright and has no direct-CDP page. The other tests cover the web
+/// keyboard extension's delay validation, step label and test budget (.NET-only: upstream has no <c>it</c> for them). The directory is
+/// <c>ChromiumPageRegressions</c> because <see cref="ChromiumPage"/> is the port's Playwright page fixture.
+/// </summary>
+[Collection(BrowserCollection.Name)]
+public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
+{
+    private const string Page = """<!doctype html><body><input id="t" autofocus></body>""";
+
+    private TinySite _site = null!;
+
+    public async Task InitializeAsync() => _site = await TinySite.StartAsync(Page);
+
+    public Task DisposeAsync()
+    {
+        _site.Dispose();
+        return Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Types_with_one_delay_per_character_on_and_off_the_key_layout()
+    {
+        await AttemptAsync(async session =>
+        {
+            var keyboard = Assert.IsType<WebKeyboard>(session.Screen.Keyboard);
+            var options = new WebTypeOptions { Delay = TimeSpan.FromMilliseconds(100) };
+            async Task<TimeSpan> TimedAsync(string text)
+            {
+                await FocusEmptyAsync(session);
+                var started = Stopwatch.GetTimestamp();
+                await keyboard.TypeAsync(text, options);
+                return Stopwatch.GetElapsedTime(started);
+            }
+
+            var ascii = await TimedAsync("abcd");
+            var other = await TimedAsync("éüßø");
+            Assert.Equal("éüßø", await ValueAsync(session));
+            foreach (var elapsed in new[] { ascii, other })
+            {
+                Assert.True(
+                    elapsed >= TimeSpan.FromMilliseconds(390),
+                    $"typing took {elapsed.TotalMilliseconds}ms, under the 390ms a 100ms delay for four characters takes"
+                );
+                Assert.True(
+                    elapsed < TimeSpan.FromMilliseconds(700),
+                    $"typing took {elapsed.TotalMilliseconds}ms, over the 700ms a 100ms delay for four characters takes"
+                );
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Refuses_a_negative_delay_before_any_step_or_engine_call()
+    {
+        await AttemptAsync(async session =>
+        {
+            var keyboard = Assert.IsType<WebKeyboard>(session.Screen.Keyboard);
+            var before = session.StepRecords.Count;
+
+            var error = await Assert.ThrowsAsync<TestException>(() =>
+                keyboard.TypeAsync("abc", new WebTypeOptions { Delay = TimeSpan.FromMilliseconds(-1) })
+            );
+
+            Assert.Equal("INVALID_ARGUMENT", error.Code);
+            Assert.Contains(
+                "screen.keyboard.type({ delay }) takes a number of milliseconds",
+                error.Message,
+                StringComparison.Ordinal
+            );
+            Assert.Equal(before, session.StepRecords.Count);
+        });
+    }
+
+    [Fact]
+    public async Task Paced_typing_runs_on_the_test_budget_and_records_screen_keyboard_type_labelled_by_code_point()
+    {
+        await AttemptAsync(
+            async session =>
+            {
+                var keyboard = Assert.IsType<WebKeyboard>(session.Screen.Keyboard);
+
+                // Eight characters 200 ms apart take 1.6 s: more than the one-second action timeout, within the test's.
+                await FocusEmptyAsync(session);
+                await keyboard.TypeAsync("abcdefgh", new WebTypeOptions { Delay = TimeSpan.FromMilliseconds(200) });
+                var paced = session.StepRecords.Last(step => step.Api == "screen.keyboard.type");
+                Assert.Equal("abcdefgh", await ValueAsync(session));
+                Assert.Equal(
+                    ("screen.keyboard.type", "8 chars", StepStatus.Passed),
+                    (paced.Api, paced.Label, paced.Status)
+                );
+
+                await FocusEmptyAsync(session);
+                await keyboard.TypeAsync("a💡");
+                var unpaced = session.StepRecords.Last(step => step.Api == "screen.keyboard.type");
+                Assert.Equal("a💡", await ValueAsync(session));
+                Assert.Equal(
+                    ("screen.keyboard.type", "2 chars", StepStatus.Passed),
+                    (unpaced.Api, unpaced.Label, unpaced.Status)
+                );
+            },
+            actionTimeout: TimeSpan.FromSeconds(1)
+        );
+    }
+
+    private static Task FocusEmptyAsync(E2ESession session) =>
+        session
+            .Web()
+            .EvaluateAsync<object>("() => { const t = document.querySelector('#t'); t.value = ''; t.focus(); }");
+
+    private static async Task<string> ValueAsync(E2ESession session) =>
+        await session.Web().EvaluateAsync<string>("document.querySelector('#t').value") ?? string.Empty;
+
+    private async Task AttemptAsync(Func<E2ESession, Task> body, TimeSpan? actionTimeout = null)
+    {
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                BaseUrl = _site.Url,
+                TestTitle = "web > WebKeyboard",
+                AssertionTimeout = TimeSpan.FromSeconds(5),
+                ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(10),
+                StepTimeout = TimeSpan.FromSeconds(20),
+                TestTimeout = TimeSpan.FromSeconds(30),
+            }
+        );
+        await session.Screen.NavigateAsync("/");
+        await body(session);
+        session.Complete(null);
+    }
+}
