@@ -50,6 +50,9 @@ internal sealed record RunProjectOptions
     /// <summary>Upstream's <c>runOptions.noCache</c>.</summary>
     public bool NoCache { get; init; }
 
+    /// <summary>Upstream's <c>runOptions.cacheDir</c>.</summary>
+    public string? CacheDir { get; init; }
+
     /// <summary>Upstream's <c>runOptions.strictCache</c>.</summary>
     public bool StrictCache { get; init; }
 
@@ -103,6 +106,7 @@ internal static class RunProject
                 Tests = new InMemoryTests(SuiteFile, options.Tests),
                 Env = options.Env ?? new Dictionary<string, string?> { ["CI"] = "" },
                 NoCache = options.NoCache,
+                CacheDir = options.CacheDir,
                 StrictCache = options.StrictCache,
                 MaxFailures = options.MaxFailures,
                 ActionTimeout = options.ActionTimeout,

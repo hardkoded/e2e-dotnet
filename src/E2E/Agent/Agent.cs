@@ -81,6 +81,19 @@ public sealed partial class Agent
     // Upstream's `select` of the agent context: the agent a call runs as.
     private ResolvedAgent Select(string? name) => _scope.Select(name);
 
+    /// <summary>A replay can defer the built-in agent's model check until the first live call. Upstream's <c>requireLiveModel</c>.</summary>
+    internal static void RequireLiveModel(ResolvedAgent agent, string api)
+    {
+        ArgumentNullException.ThrowIfNull(agent);
+        if (agent.Executor is not null || agent.Model is not null)
+        {
+            return;
+        }
+
+        var error = ResolvedAgent.MissingModelError(agent.Name, api + " requires a live model");
+        throw UnservedModel.MarkUnservedModel(error, error.Message);
+    }
+
     public Task<ActResult> ActAsync(
         string instruction,
         ActOptions? options = null,
@@ -209,6 +222,7 @@ public sealed partial class Agent
             while (true)
             {
                 var verdict = await JudgeOnceAsync(
+                        "agent.waitFor",
                         statement,
                         parameters,
                         look,
@@ -402,6 +416,7 @@ public sealed partial class Agent
         for (; ; )
         {
             var answer = await AskAsync(
+                    "agent.extract",
                     AgentProtocol.ExtractSchemaName,
                     envelope,
                     ReadExtract,
@@ -503,6 +518,7 @@ public sealed partial class Agent
         for (; ; )
         {
             var answer = await AskAsync(
+                    "agent.extract",
                     AgentProtocol.PlanSchemaName,
                     schema,
                     ReadPlan,
@@ -608,6 +624,7 @@ public sealed partial class Agent
             )
             .ConfigureAwait(false);
         var verdict = await JudgeOnceAsync(
+                "agent.assert",
                 statement,
                 parameters,
                 look,
@@ -632,6 +649,7 @@ public sealed partial class Agent
 
     // One judgment, with a repair round when the judge did not answer with an agent-judgment-2 object and the budget has a call left.
     private async Task<Verdict> JudgeOnceAsync(
+        string api,
         string statement,
         string? parameters,
         Look look,
@@ -642,6 +660,7 @@ public sealed partial class Agent
     )
     {
         var judgment = await AskAsync(
+                api,
                 AgentProtocol.JudgmentSchemaName,
                 AgentProtocol.JudgmentSchema,
                 ReadJudgment,
@@ -684,6 +703,7 @@ public sealed partial class Agent
     /// same prompt with the rejection in it, not a transcript. Exhaustion is MODEL_OUTPUT_INVALID, never a guessed success.
     /// </summary>
     private async Task<TValue> AskAsync<TValue>(
+        string api,
         string schemaName,
         JsonElement schema,
         Func<ModelResponse, ProtocolValidation<TValue>> read,
@@ -698,6 +718,7 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
+        RequireLiveModel(agent, api);
         for (; ; )
         {
             calls.Made++;
@@ -2640,7 +2661,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
         name ??= AgentName;
         if (Agents.TryGetValue(name, out var agent))
         {
-            Models.Preflight(agent, name);
+            Models.Preflight(agent, name, ActCache() is not null);
             return EngineAgentTools is { } engineTools ? agent.WithEngineTools(engineTools(), EngineName) : agent;
         }
 

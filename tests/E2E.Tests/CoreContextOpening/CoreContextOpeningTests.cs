@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Tests.Core;
 using E2E.Tests.StepRecorderKit;
@@ -367,6 +368,110 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
 
         await pending.WaitAsync(Bound);
         Assert.Equal((2, 1), (fake.Disposes, fake.WorkerDisposes));
+    }
+
+    /// <summary>The temporary artifacts directory a launch made: the ancestor named after its prefix of the attempt's artifact directory.</summary>
+    private static string OutputDirectoryOf(Context context)
+    {
+        var at = Path.GetFullPath(context.Screen.ArtifactsDir!);
+        while (!Path.GetFileName(at).StartsWith("e2e-core-", StringComparison.Ordinal))
+        {
+            at = Path.GetDirectoryName(at)
+                ?? throw new InvalidOperationException("the context has no temporary output directory");
+        }
+
+        return at;
+    }
+
+    [Theory]
+    [InlineData("onEvent", false)]
+    [InlineData("process", false)]
+    [InlineData("onEvent", true)]
+    public async Task Warns_via_channel_when_removal_fails_and_preserves_the_disposal_result(
+        string channel,
+        bool engineFails
+    )
+    {
+        var onEvent = new List<SessionEvent>();
+        var fake = new CoreFakeEngine
+        {
+            OnDispose = async () =>
+            {
+                if (engineFails)
+                {
+                    throw new InvalidOperationException("runtime cleanup failed");
+                }
+
+                await Task.CompletedTask;
+            },
+        };
+        var context = await Host(
+            fake,
+            new LaunchOptions { App = FakeApp, OnEvent = channel == "onEvent" ? onEvent.Add : null }
+        );
+        var directory = OutputDirectoryOf(context);
+        var blocked = Directory.CreateDirectory(Path.Combine(directory, "blocked")).FullName;
+        var held = Path.Combine(blocked, "held.txt");
+        await File.WriteAllTextAsync(held, "held");
+        var handle = new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(blocked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            if (engineFails)
+            {
+                var failure = await Assert.ThrowsAsync<AggregateException>(() => context.CloseAsync());
+                Assert.Contains(
+                    "runtime cleanup failed",
+                    string.Join(' ', failure.InnerExceptions.Select(error => error.Message)),
+                    StringComparison.Ordinal
+                );
+            }
+            else
+            {
+                await context.CloseAsync();
+            }
+
+            if (channel == "onEvent")
+            {
+                var notice = Assert.Single(onEvent.OfType<SessionEvent.Notice>());
+                Assert.Contains(directory, notice.Message, StringComparison.Ordinal);
+                Assert.Matches(@"^Could not remove temporary artifacts directory "".+"" \(.+\)\z", notice.Message);
+                Assert.DoesNotContain(directory, stderr.ToString(), StringComparison.Ordinal);
+            }
+            else
+            {
+                var warning = stderr.ToString();
+                Assert.Contains(directory, warning, StringComparison.Ordinal);
+                Assert.Matches(
+                    $@"Could not remove temporary artifacts directory ""{Regex.Escape(directory)}"" \(.+\)",
+                    warning
+                );
+            }
+        }
+        finally
+        {
+            Console.SetError(original);
+            handle.Dispose();
+            if (!OperatingSystem.IsWindows() && Directory.Exists(blocked))
+            {
+                File.SetUnixFileMode(
+                    blocked,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                );
+            }
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
     }
 
     [Fact]

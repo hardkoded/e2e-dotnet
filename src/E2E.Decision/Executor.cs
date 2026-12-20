@@ -477,6 +477,7 @@ internal sealed class DecisionStep
     /// </summary>
     private void Settle(Acting acting)
     {
+        var first = _previousFingerprint is null;
         var changed = acting.Space.Fingerprint != _previousFingerprint;
         _previousFingerprint = acting.Space.Fingerprint;
         if (_pendingTurn is { } pending)
@@ -488,7 +489,8 @@ internal sealed class DecisionStep
             _pendingTurn = null;
         }
 
-        if (_history.Count > 0)
+        // The first look has no earlier screen to compare, so a replayed action's effect stays unknown.
+        if (_history.Count > 0 && !first)
         {
             _history[^1] = _history[^1] with { PageChanged = changed };
         }

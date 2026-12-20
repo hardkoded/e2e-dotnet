@@ -1290,34 +1290,71 @@ internal sealed class LocatorEngine
             }
         }
 
-        if (deadline.Expired(Clock.GetUtcNow()))
+        for (; ; )
         {
-            var late = LateAction("scrollTo", "the screen", token);
-            Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
-            throw late;
-        }
-
-        try
-        {
-            await AppNotOpen
-                .GuardAsync(() =>
-                    scroll(action.Edge, OperationWithin(deadline), token == default ? _options.Cancellation() : token)
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
-            Record(
-                token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
-                ErrorSerializer.Classify(failure).Code
-            );
-            if (ReferenceEquals(failure, ex))
+            if (deadline.Expired(Clock.GetUtcNow()))
             {
-                throw;
+                var late = LateAction("scrollTo", "the screen", token);
+                Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
+                throw late;
             }
 
-            throw failure;
+            try
+            {
+                await AppNotOpen
+                    .GuardAsync(() =>
+                        scroll(
+                            action.Edge,
+                            OperationWithin(deadline),
+                            token == default ? _options.Cancellation() : token
+                        )
+                    )
+                    .ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex)
+            {
+                // A remembered root that went stale, as after a navigation, a reload, or a reconnect, is observed again to name the
+                // current one; any other failure, or one after the deadline, fails as before.
+                if (
+                    ex is not EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true }
+                    || token.IsCancellationRequested
+                    || deadline.Expired(Clock.GetUtcNow())
+                )
+                {
+                    var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
+                    Record(
+                        token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                        ErrorSerializer.Classify(failure).Code
+                    );
+                    if (ReferenceEquals(failure, ex))
+                    {
+                        throw;
+                    }
+
+                    throw failure;
+                }
+            }
+
+            // The remembered root no longer binds, as after a navigation, a reload, or a reconnect: observe to name the current one.
+            try
+            {
+                await ObserveAsync(OperationWithin(deadline).Timeout!.Value, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var failure = token.IsCancellationRequested ? ex : TranslateLocatorError(ex);
+                Record(
+                    token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                    ErrorSerializer.Classify(failure).Code
+                );
+                if (ReferenceEquals(failure, ex))
+                {
+                    throw;
+                }
+
+                throw failure;
+            }
         }
 
         Record(StepEventStatus.Passed, null);
