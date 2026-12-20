@@ -64,6 +64,23 @@ answers the innermost matches. Upstream's `ResolveExpressionOptions.labels`.
 
 **Value:** [Func&lt;SemanticNode, IReadOnlyList&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_ResolveExpressionOptions_Mixed_"></a>
+<a id="E2E_Engine_ResolveExpressionOptions_Mixed"></a>
+
+### Mixed
+
+
+```csharp
+public Func<SemanticNode, bool>? Mixed { get; init; }
+```
+
+
+Whether a node's `checked` or `pressed` state is mixed, as an indeterminate checkbox's is on the web. A `role` query
+that requires either state matches a mixed node with neither `true` nor `false`, as a browser's role selector does.
+Without it every node reads as its boolean state. Upstream's `ResolveExpressionOptions.mixed`.
+
+**Value:** [Func&lt;SemanticNode, bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_ResolveExpressionOptions_OffTree_"></a>
 <a id="E2E_Engine_ResolveExpressionOptions_OffTree"></a>
 

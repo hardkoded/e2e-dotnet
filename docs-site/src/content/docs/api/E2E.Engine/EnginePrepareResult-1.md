@@ -50,6 +50,21 @@ Called after the last worker is gone, on every exit path.
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EnginePrepareResult_1_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareResult_1_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string>? ReservedResources { get; init; }
+```
+
+
+Resource ids this prepare reserved for the engine across the run. Upstream's `reservedResources` of `EngineProvisionResult`.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Engine_EnginePrepareResult_1_Workers_"></a>
 <a id="E2E_Engine_EnginePrepareResult_1_Workers"></a>
 

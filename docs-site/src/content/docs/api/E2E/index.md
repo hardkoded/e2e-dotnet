@@ -306,7 +306,10 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [ReportExploreFindingKind](/api/E2E/ReportExploreFindingKind/) | Whether a finding fails the exploration. |
 | [ReportExploreStepStatus](/api/E2E/ReportExploreStepStatus/) | How an exploration step ended. |
 | [ReportRunStatus](/api/E2E/ReportRunStatus/) | How a run ended (upstream's BuildReportOptions['status'] \| 'blocked'). |
+| [RequestCache](/api/E2E/RequestCache/) | Fetch cache behavior for a APIRequest call (upstream's cache option). |
+| [RequestPriority](/api/E2E/RequestPriority/) | Fetch's request priority hint (upstream's priority option). .NET's HTTP client has no wire setting for it, so the value is checked and kept without effect. |
 | [RequestRedirect](/api/E2E/RequestRedirect/) | How a APIRequest call handles a redirect (upstream's redirect option). |
+| [RequestReferrerPolicy](/api/E2E/RequestReferrerPolicy/) | How much of Referrer goes into the Referer header (upstream's referrerPolicy option). |
 | [RunStatus](/api/E2E/RunStatus/) | How a run ended. Upstream's RunStatus, with the values a single run in the port can have. |
 | [ScreenshotScale](/api/E2E/ScreenshotScale/) | Pixel density of a ToHaveScreenshotAsync capture: Css for one image pixel per CSS pixel or coordinate unit, Device for native device pixels. |
 | [StepVerdictStatus](/api/E2E/StepVerdictStatus/) | Upstream's StepVerdict.status. |

@@ -23,7 +23,7 @@ public sealed class UsersApiTests : E2ETest
 }
 ```
 
-Each call is a step in the report, such as `GET /api/users`, and fails the test when it runs past `actionTimeout`. On a test class the fixture is `Request` (the same object as `Context.Request`).
+Each call is a step in the report, such as `GET /api/users`, and fails the test when it runs past `actionTimeout`. With `Integrity`, the call checks the response body against the digest. On a test class the fixture is `Request` (the same object as `Context.Request`).
 
 [`Expect.That(response).ToBeOK()`](/features/assertions/#value-checks) requires a 2xx status. When it fails, it names the status and the response's origin and path.
 
@@ -37,7 +37,7 @@ When the API writes state after it answers, use [`Expect.Poll`](#polling) to rea
 
 ## Query parameters, forms, and uploads
 
-`Params` adds query parameters to the URL; `Query` adds a raw query string. `Body` takes an `HttpContent`: text, a form, a multipart form, a `Blob`, or bytes. Forms set their own content type. A `ByteArrayContent` with a content type in its `Headers.ContentType` sends that type; bytes otherwise have no content type unless you set one in `Headers`.
+`Params` adds query parameters to the URL; `Query` adds a raw query string. `Body` takes an `HttpContent`: text, a form, a multipart form, bytes, or a `StreamContent` stream. Set no `duplex` for a stream in .NET. Forms set their own content type. A `ByteArrayContent` with a content type in its `Headers.ContentType` sends that type; bytes otherwise have no content type unless you set one in `Headers`. A `StreamContent` sends its `Headers.ContentType`, or none, and is sent once: with `Redirect = RequestRedirect.Follow`, a 301, 302, 307, or 308 redirect fails the call, and only a 303 follows as a GET without a body.
 
 ```csharp title="tests/reports-api.e2e.cs"
 [Test]

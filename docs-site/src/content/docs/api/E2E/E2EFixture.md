@@ -658,6 +658,21 @@ The name of the target: the only one the config declares, and the target part of
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2EFixture_TargetScopedResults_"></a>
+<a id="E2E_E2EFixture_TargetScopedResults"></a>
+
+### TargetScopedResults
+
+
+```csharp
+protected virtual bool TargetScopedResults { get; }
+```
+
+
+Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EFixture_TestTimeout_"></a>
 <a id="E2E_E2EFixture_TestTimeout"></a>
 

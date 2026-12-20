@@ -141,12 +141,13 @@ Checks a checkbox, switch, or `role="radio"` with one click. On a device, give a
 
 ### ClearAsync(ActionOptions?, CancellationToken)
 
-Empties a text field. On the web, calling it on a checkbox fails with `ACTION_FAILED`.
 
 ```csharp
 public Task ClearAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
+
+Empties a text field. On the web, calling it on a checkbox fails with `ACTION_FAILED`.
 
 **Parameters**
 
@@ -391,13 +392,14 @@ six code points fails the step with `AUTH_CREDENTIAL_UNAVAILABLE` (a password) o
 
 ### FillAsync(string, ActionOptions?, CancellationToken)
 
-Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
-`ACTION_FAILED`.
 
 ```csharp
 public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
+
+Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
+`ACTION_FAILED`.
 
 **Parameters**
 

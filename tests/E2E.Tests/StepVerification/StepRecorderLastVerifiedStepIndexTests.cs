@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Tests.StepRecorderKit;
 
 namespace E2E.Tests.StepVerification;
@@ -102,6 +103,37 @@ public sealed class StepRecorderLastVerifiedStepIndexTests
         Assert.DoesNotContain("hunter2", caught.ToString(), StringComparison.Ordinal);
         // The test's own error is not rewritten.
         Assert.Contains("hunter2", thrown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Omits_private_request_causes_from_the_step_record_and_the_redacted_error_copy()
+    {
+        var reason = new InvalidOperationException("the caller stopped at hunter2");
+        var thrown = ErrorSerializer.WithCallerCause(
+            new TestException("ACTION_FAILED", "GET /x printed hunter2", reason),
+            reason
+        );
+        var steps = new StepRecorder(
+            "attempt",
+            new StepRecorderOptions
+            {
+                Redact = text => text.Replace("hunter2", "[SECRET]", StringComparison.Ordinal),
+                RedactThrown = true,
+            }
+        );
+
+        var caught = await Assert.ThrowsAsync<TestException>(() =>
+            steps.RunAsync(StepKind.Resource, "request.get", "GET /x", () => Task.FromException(thrown))
+        );
+
+        Assert.NotSame(thrown, caught);
+        Assert.Null(caught.InnerException);
+        Assert.Equal("GET /x printed [SECRET]", caught.Message);
+        Assert.Same(reason, thrown.InnerException);
+        Assert.Equal("the caller stopped at hunter2", reason.Message);
+        var recorded = JsonSerializer.Serialize(steps.All());
+        Assert.Contains("GET /x printed [SECRET]", recorded, StringComparison.Ordinal);
+        Assert.DoesNotContain("the caller stopped", recorded + (caught.StackTrace ?? ""), StringComparison.Ordinal);
     }
 
     [Theory]
