@@ -5,7 +5,7 @@
 using E2E.Engine;
 using E2E.Reports;
 
-namespace E2E.NUnit.Tests.McpTestRun;
+namespace E2E.NUnit.Tests.FailOnAppError;
 
 /// <summary>
 /// The fake engine of the <c>failOnAppError</c> MCP tests (upstream's <c>throwingEngine</c> in

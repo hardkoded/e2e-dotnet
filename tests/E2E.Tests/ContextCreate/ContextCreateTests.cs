@@ -4,6 +4,7 @@
 
 using System.Text;
 using E2E.Engine;
+using E2E.Tests.Core;
 using E2E.Tests.FailOnAppError;
 using E2E.Tests.ScreenPinning;
 using R = E2E.Reports;
@@ -69,8 +70,8 @@ public sealed class ContextCreateTests
     [Fact]
     public async Task Rejects_duplicate_names_and_unsupported_destinations_before_provisioning()
     {
-        var other = new FailOnAppErrorKit.ThrowingEngine();
-        var managed = new FailOnAppErrorKit.ThrowingEngine();
+        var other = new CoreFakeEngine(state: true);
+        var managed = new CoreFakeEngine(state: true);
         var project = RunProject.CreateProject();
         try
         {
@@ -78,7 +79,11 @@ public sealed class ContextCreateTests
                 project,
                 new RunProjectOptions
                 {
-                    Tests = [new("invalid destinations", async session =>
+                    Tests = [new("author setup", async session =>
+                        {
+                            await session.App.OpenAsync();
+                            await session.SaveSessionAsync("author");
+                        }) { Saves = ["author"], Targets = ["site"] }, new("invalid destinations", async session =>
                         {
                             var context = session.Context.Context!;
                             async Task<string> Refusal(ContextOptions options)
@@ -120,12 +125,12 @@ public sealed class ContextCreateTests
                                 "UNSUPPORTED_CAPABILITY: ",
                                 await Refusal(new ContextOptions { Name = "server", Target = "managed" })
                             );
-                        }) { Targets = ["site"] }],
+                        }) { Targets = ["site"], Sessions = ["author"] }],
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
-                        ["site"] = new(Handle: new FailOnAppErrorKit.ThrowingEngine().Handle),
-                        ["other"] = new(Handle: other.Handle),
-                        ["managed"] = new(Handle: managed.Handle),
+                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
+                        ["other"] = new(Engine: other),
+                        ["managed"] = new(Engine: managed),
                     },
                     Config = """
                     {
@@ -144,8 +149,8 @@ public sealed class ContextCreateTests
             Assert.Equal(0, outcome.ExitCode);
             var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "invalid destinations").Attempts[0];
             Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
-            Assert.Equal((0, 0, 0, 0), other.Engine.Stats());
-            Assert.Equal((0, 0, 0, 0), managed.Engine.Stats());
+            Assert.Equal(0, other.Stats().AttemptsStarted);
+            Assert.Equal(0, managed.Stats().AttemptsStarted);
         }
         finally
         {

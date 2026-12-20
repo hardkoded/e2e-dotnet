@@ -22,13 +22,15 @@ namespace E2E;
 /// test's. Null when the attempt's cache is off.
 /// </param>
 /// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
+/// <param name="RunEnvironment">The run's own environment, before any engine prepare; a foreign target's context prepares on it (null falls back to <paramref name="Env"/>).</param>
 internal sealed record ContextHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
     EngineSessions Worker,
     IReadOnlyDictionary<string, string?>? Env,
-    Func<string, Func<int, int?>, AgentCacheContext?> Cache,
-    Func<string, SessionTargetRuntime?>? Target = null
+    Func<string, Func<int, int?>, SessionTargetRuntime?, AgentCacheContext?> Cache,
+    Func<string, SessionTargetRuntime?>? Target = null,
+    IReadOnlyDictionary<string, string?>? RunEnvironment = null
 );
 
 /// <summary>The runtime of a configured target a context <c>Context.CreateAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
@@ -38,7 +40,8 @@ internal sealed record SessionTargetRuntime(
     EngineHandle? Handle,
     Engine<object>? Definition,
     EngineAppInfo? HookApp,
-    string? AppIdentity
+    string? AppIdentity,
+    CacheTargetIdentity? CacheTarget = null
 )
 {
     /// <summary>Builds the runtime of <paramref name="target"/> on the engine or handle it holds, with its app identity and hook facts resolved.</summary>
@@ -67,7 +70,15 @@ internal sealed record SessionTargetRuntime(
             definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
             : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
             : Sessions.TargetIdentity(target.Name, target.Platform, engine!, resolvedApp);
-        return new SessionTargetRuntime(target, engine, handle, definition, hookApp, identity.AppIdentity);
+        return new SessionTargetRuntime(
+            target,
+            engine,
+            handle,
+            definition,
+            hookApp,
+            identity.AppIdentity,
+            new CacheTargetIdentity(identity.TargetId, identity.Platform, identity.EngineName, identity.AppIdentity)
+        );
     }
 }
 
@@ -536,7 +547,7 @@ internal sealed class MadeContexts : IContextMaker
                         BorrowsWorker = own || destination is not null ? null : _hosting.Worker,
                         TargetName = targetName,
                         ProjectRoot = environment.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                        Env = _hosting.Env,
+                        Env = destination is not null ? _hosting.RunEnvironment ?? _hosting.Env : _hosting.Env,
                         CleanupTimeout = environment.CleanupTimeout,
                         LaunchTimeout = environment.LaunchTimeout,
                         Headed = environment.Headed,
@@ -556,7 +567,8 @@ internal sealed class MadeContexts : IContextMaker
                         () => attempt,
                         sibling,
                         siblingDefinition,
-                        Hold
+                        Hold,
+                        destination
                     ),
                     openingSignal,
                     hosted: true
@@ -624,7 +636,8 @@ internal sealed class MadeContexts : IContextMaker
         Func<StandaloneAttempt?> attempt,
         EngineHandle? sibling,
         Engine<object>? siblingDefinition,
-        Action<Action> holdSecrets
+        Action<Action> holdSecrets,
+        SessionTargetRuntime? destination
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -668,7 +681,7 @@ internal sealed class MadeContexts : IContextMaker
             Cache = null,
             CacheEnabled = false,
             CacheMode = CacheMode.Off,
-            AgentCache = _hosting.Cache(key, guest.Placed),
+            AgentCache = _hosting.Cache(key, guest.Placed, destination),
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
             // A check that passed here confirms what the test's other contexts did before it, as one of the test's own does.

@@ -611,9 +611,8 @@ internal sealed class SessionHost : IDisposable
                     apps = testHold;
                     var liveRun = ran.Run;
                     var unload = loadedTests;
-                    var deferred = ran.Teardown;
                     attempt = new StandaloneAttempt(ranSession, async () =>
-                        await CloseRanAsync(ranSession, liveRun, unload, deferred).ConfigureAwait(false)
+                        await CloseRanAsync(ranSession, liveRun, unload).ConfigureAwait(false)
                     );
                     if (CapabilitiesOf(engine, handle, ranSession).HasFlag(EngineCapabilities.PinnedApp))
                     {
@@ -795,6 +794,7 @@ internal sealed class SessionHost : IDisposable
             )
             {
                 TestFailure = ran?.Failure,
+                Teardown = ran?.Teardown,
                 Opened = opened,
                 OpenedApp = openedApp,
                 CleanupTimeout = config.CleanupTimeout,
@@ -972,26 +972,11 @@ internal sealed class SessionHost : IDisposable
     private static async Task<IReadOnlyList<Exception>> CloseRanAsync(
         E2ESession session,
         LiveRun? run,
-        SessionTests.TestAssembly? tests,
-        DeferredTeardown? teardown = null
+        SessionTests.TestAssembly? tests
     )
     {
-        // What the test left rejected lands now; it is reported once, with the close's own failures and the teardown it deferred.
+        // What the test left rejected lands now; it is reported once, with the close's own failures.
         List<Exception> failures = [];
-        if (teardown is not null)
-        {
-            try
-            {
-                failures.AddRange(await teardown.RunAsync().ConfigureAwait(false));
-            }
-#pragma warning disable CA1031 // The close reports it.
-            catch (Exception cause)
-#pragma warning restore CA1031
-            {
-                failures.Add(cause);
-            }
-        }
-
         try
         {
             await session.DisposeAsync().ConfigureAwait(false);
@@ -1068,22 +1053,47 @@ internal sealed class SessionHost : IDisposable
                 }
             }
 
+            // Deferred teardown runs while the attempt is still open, so its hooks keep an active attempt token and replay state finalizes with its outcome.
+            List<Exception> failures = [];
+            if (live.Teardown is { } teardown)
+            {
+                try
+                {
+                    failures.AddRange(await teardown.RunAsync().ConfigureAwait(false));
+                }
+#pragma warning disable CA1031 // The close reports it.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    failures.Add(cause);
+                }
+            }
+
+            var effectiveFailure = live.TestFailure;
+            if (effectiveFailure is null && failures.Count > 0)
+            {
+                effectiveFailure = failures[0] is TeardownFailure { InnerException: { } cause } ? cause : failures[0];
+                live.Session.FailurePhase = "afterEach";
+            }
+
             try
             {
-                live.Session.Complete(live.TestFailure);
+                live.Session.Complete(effectiveFailure);
                 await live.Attempt.DisposeAsync().ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // A failed cleanup is reported to the agent, never thrown past the close.
             catch (Exception cause)
 #pragma warning restore CA1031
             {
-                foreach (var failure in CleanupFailures(cause))
-                {
-                    var hook = failure is TeardownFailure { Phase: "afterEach" or "afterAll" } phased
-                        ? $" ({phased.Phase})"
-                        : string.Empty;
-                    lines.Add($"Cleanup{hook}: " + Tools.CodedMessage(failure));
-                }
+                failures.AddRange(CleanupFailures(cause));
+            }
+
+            foreach (var failure in failures)
+            {
+                var hook = failure is TeardownFailure { Phase: "afterEach" or "afterAll" } phased
+                    ? $" ({phased.Phase})"
+                    : string.Empty;
+                lines.Add($"Cleanup{hook}: " + Tools.CodedMessage(failure));
             }
 
             // The app command stops with the last session that holds it, after the engine is done with it.
@@ -1691,6 +1701,9 @@ internal sealed class SessionHost : IDisposable
 
         /// <summary>The failure of the test the session ran first, null when it passed or none ran; the cache settles with it at close.</summary>
         public Exception? TestFailure { get; init; }
+
+        /// <summary>The teardown the test deferred to its session's close, or null when none was.</summary>
+        public DeferredTeardown? Teardown { get; init; }
 
         public int Calls { get; set; }
 

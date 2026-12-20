@@ -639,7 +639,7 @@ internal static class SessionHandover
         {
             lock (Gate)
             {
-                return _current?.Host;
+                return _current?.Host ?? Bound.Value?.Host;
             }
         }
     }
@@ -654,7 +654,7 @@ internal static class SessionHandover
         {
             lock (Gate)
             {
-                return _current?.HostApp;
+                return _current?.HostApp ?? Bound.Value?.HostApp;
             }
         }
     }
@@ -666,9 +666,29 @@ internal static class SessionHandover
         {
             lock (Gate)
             {
-                return _current?.Services;
+                return _current?.Services ?? Bound.Value?.Services;
             }
         }
+    }
+
+    /// <summary>
+    /// Restores the host binding a deferred teardown reads after its test's session turn ended (<c>BaseUrl</c>, the hosted config and services),
+    /// as if the test's turn were still active (.NET-only). Null values leave the binding unset.
+    /// </summary>
+    internal static IDisposable BindHost(E2EConfig? host, TargetConfig? hostApp, ServiceValues? services)
+    {
+        var previous = Bound.Value;
+        Bound.Value = new HostBinding(host, hostApp, services);
+        return new HostBindingScope(() => Bound.Value = previous);
+    }
+
+    private static readonly AsyncLocal<HostBinding?> Bound = new();
+
+    private sealed record HostBinding(E2EConfig? Host, TargetConfig? HostApp, ServiceValues? Services);
+
+    private sealed class HostBindingScope(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
     }
 
     /// <summary>

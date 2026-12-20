@@ -162,6 +162,9 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
 
+    /// <summary>Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).</summary>
+    protected virtual bool TargetScopedResults => false;
+
     /// <summary>
     /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
     /// upstream's config holds each target's engine). A target another than the fixture's runs on the engine its config declares, or on the
@@ -767,6 +770,8 @@ public abstract class E2EFixture
                     AppIdentity = identity,
                     Sessions = sessions,
                     ResolveTarget = ResolveSessionTarget,
+                    RunEnvironment = RunEnvironment,
+                    TargetScopedResults = TargetScopedResults,
                     Model = defaultModel,
                     Judge = defaultJudge,
                     AgentExecutor = AgentExecutor,

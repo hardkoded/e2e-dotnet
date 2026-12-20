@@ -91,6 +91,8 @@ public sealed class FailOnAppErrorOnTargetsTests
             );
 
             Assert.Equal(2, outcome.ExitCode);
+            Assert.Equal(RunStatus.Failed, outcome.Status);
+            Assert.Equal(E2E.ReportRunStatus.Error, outcome.Report.Run.Status);
             Assert.Equal(
                 [
                     "plain asks for it UNSUPPORTED_CAPABILITY",
@@ -174,6 +176,72 @@ public sealed class FailOnAppErrorOnTargetsTests
                 E2E.Reports.ResultStatus.Passed,
                 ResultOf(outcome, "reporting", "launches it with the option off").Status
             );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_a_multi_target_runs_result_ids_apart_per_target()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests =
+                    [
+                        new("first", session => session.Screen.NavigateAsync("/quiet")),
+                        new("second", session => session.Screen.NavigateAsync("/quiet")),
+                    ],
+                    TargetEngines = Targets(errors: true),
+                    Config = TargetsConfig,
+                    BaseUrl = "https://counter.test",
+                }
+            );
+
+            Assert.Equal(0, outcome.ExitCode);
+            var results = outcome.Report.Run.Results;
+            Assert.Equal(4, results.Count);
+            Assert.Equal(4, results.Select(result => result.Id).Distinct(StringComparer.Ordinal).Count());
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Carries_the_failure_limit_across_targets()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests =
+                    [
+                        new("fails", session => session.Screen.NavigateAsync("/boom")) { FailOnAppError = true },
+                        new("later", session => session.Screen.NavigateAsync("/quiet")),
+                    ],
+                    TargetEngines = Targets(errors: true),
+                    Config = TargetsConfig,
+                    BaseUrl = "https://counter.test",
+                    MaxFailures = 1,
+                }
+            );
+
+            Assert.Equal(1, outcome.ExitCode);
+            Assert.Equal(E2E.Reports.ResultStatus.Failed, ResultOf(outcome, "plain", "fails").Status);
+            Assert.Equal(E2E.Reports.SkipCause.FailureLimit, ResultOf(outcome, "plain", "later").Skip?.Cause);
+            Assert.Equal(E2E.Reports.SkipCause.FailureLimit, ResultOf(outcome, "strict", "fails").Skip?.Cause);
+            Assert.Equal(E2E.Reports.SkipCause.FailureLimit, ResultOf(outcome, "strict", "later").Skip?.Cause);
         }
         finally
         {

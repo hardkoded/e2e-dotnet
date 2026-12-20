@@ -23,6 +23,7 @@ internal static partial class Runner
     )
     {
         var outcomes = new List<(TargetConfig Target, InMemoryTargetEngine? Runtime, RunOutcome Outcome)>();
+        var failed = options.FailuresBefore;
         for (var index = 0; index < config.Targets.Count; index++)
         {
             var target = config.Targets[index];
@@ -39,30 +40,35 @@ internal static partial class Runner
                 EngineHandle = runtime?.Handle ?? (options.TargetEngines is null ? options.EngineHandle : null),
                 EngineFixtures = runtime?.Fixtures ?? (options.TargetEngines is null ? options.EngineFixtures : null),
                 AllTargets = config.Targets,
+                TargetScopedResults = true,
+                FailuresBefore = failed,
             };
             var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
+            failed = outcome.Failures;
             outcomes.Add((target, runtime, outcome));
         }
 
         var models = outcomes.Select(entry => entry.Outcome.Model!).ToList();
         var interrupted = outcomes.Any(entry => entry.Outcome.Status == RunStatus.Interrupted);
-        var results = outcomes
-            .SelectMany(entry =>
-                entry.Outcome.Model!.Run.Results.Select(result =>
-                    result with
-                    {
-                        Id = ScopedResultId(
-                            result.Id,
-                            result.TargetId.Length > 0 ? result.TargetId : entry.Target.Name
-                        ),
-                    }
-                )
-            )
-            .ToList();
+        var results = outcomes.SelectMany(entry => entry.Outcome.Model!.Run.Results).ToList();
         var serialGroups = models.SelectMany(model => model.Run.SerialGroups).ToList();
         var runErrors = models.SelectMany(model => model.Run.Errors).ToList();
         var first = models[0];
         var (reportStatus, exitCode) = ReportStatusOf(results, interrupted);
+        var statuses = outcomes.Select(entry => entry.Outcome.Status).ToList();
+        if (interrupted || statuses.Contains(RunStatus.Interrupted))
+        {
+            reportStatus = ReportRunStatus.Interrupted;
+        }
+        else if (statuses.Contains(RunStatus.Failed) && reportStatus == ReportRunStatus.Passed)
+        {
+            reportStatus = ReportRunStatus.Failed;
+        }
+        else if (statuses.Contains(RunStatus.Blocked) && reportStatus == ReportRunStatus.Passed)
+        {
+            reportStatus = ReportRunStatus.Blocked;
+        }
+
         exitCode = ErrorSerializer.CombineExitCodes([.. outcomes.Select(entry => entry.Outcome.ExitCode), exitCode]);
         if (exitCode is not (0 or 1 or 130))
         {
@@ -79,7 +85,10 @@ internal static partial class Runner
         var engines = new Dictionary<string, ReportEngine>(StringComparer.Ordinal);
         foreach (var entry in outcomes)
         {
-            engines[entry.Target.Name] = EngineDescription(entry.Target, entry.Runtime);
+            var reported = entry
+                .Outcome.Model!.Run.Targets.FirstOrDefault(target => target.Id == entry.Target.Name)
+                ?.Engine;
+            engines[entry.Target.Name] = reported ?? EngineDescription(entry.Target, entry.Runtime);
         }
 
         var resolved = HostTestFilters.Resolve(config, [], options.Agents, config.Targets[0]);
@@ -103,7 +112,12 @@ internal static partial class Runner
             }
         );
         var wire = ReportWire.Document(report, resultsRoot);
-        return new RunOutcome(exitCode, runStatus, ReportSerializer.Read(wire)) { Document = wire, Model = report };
+        return new RunOutcome(exitCode, runStatus, ReportSerializer.Read(wire))
+        {
+            Document = wire,
+            Model = report,
+            Failures = failed,
+        };
     }
 
     private static (ReportRunStatus Status, int ExitCode) ReportStatusOf(
@@ -148,8 +162,6 @@ internal static partial class Runner
             yield return ErrorSerializer.ExitCodeForCategory(cleanup.Category);
         }
     }
-
-    private static string ScopedResultId(string id, string target) => Ids.Sha256Hex(id + "\u0000" + target);
 
     private static InMemoryTargetEngine? RuntimeForTarget(RunOptions options, TargetConfig target)
     {

@@ -194,7 +194,9 @@ framework owns both).
   that turns it on for a target whose engine reports no errors (or creates a
   context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens. In
   the in-memory runner every configured target runs, and a test or class
-  `targets` option keeps it to the targets it names.
+  `targets` option keeps it to the targets it names; the closest option wins
+  (a test's overrides its enclosing describe's, so a test naming B runs on B
+  even when its group names A).
 - `open_session {test}` in `e2e mcp` runs the test's `[TearDown]` and final app
   error check at `close_session`, not when the test stops; their failures show
   as `Cleanup (afterEach)` lines.

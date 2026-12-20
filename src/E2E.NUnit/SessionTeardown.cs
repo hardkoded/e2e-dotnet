@@ -34,6 +34,13 @@ internal sealed class DeferredTeardownState(
 
     public MethodInfo? TestMethod { get; } = testMethod;
 
+    /// <summary>The host binding the deferred teardown reads, captured while the test's turn was active.</summary>
+    public E2EConfig? HostConfig { get; init; }
+
+    public TargetConfig? HostTarget { get; init; }
+
+    public ServiceValues? HostServices { get; init; }
+
     /// <summary>The teardown methods to run, level by level in their normal order (derived first); within a level, in execution order.</summary>
     public IReadOnlyList<IReadOnlyList<IMethodInfo>> Levels { get; } = levels;
 }
@@ -136,7 +143,12 @@ internal sealed class DeferredTeardownCommand(TestCommand inner) : DelegatingTes
             context,
             context.CurrentTest.Method?.MethodInfo,
             levels
-        );
+        )
+        {
+            HostConfig = SessionHandover.HostConfig,
+            HostTarget = SessionHandover.HostTarget,
+            HostServices = SessionHandover.HostServices,
+        };
         try
         {
             return innerCommand.Execute(context);

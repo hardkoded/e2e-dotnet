@@ -335,6 +335,12 @@ internal sealed record RunOptions
 
     /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
     internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
+
+    /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
+    internal bool TargetScopedResults { get; init; }
+
+    /// <summary>How many tests failed before this target's run began, so the run's failure limit carries across targets.</summary>
+    internal int FailuresBefore { get; init; }
 }
 
 /// <summary>What one target of an in-memory run runs on (.NET-only: upstream's config holds the engine itself).</summary>
@@ -370,6 +376,9 @@ internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
 
     /// <summary>The report's model before it was written as JSON, when the run built one (a multi-target run merges the targets' models into one report).</summary>
     internal Report1Document? Model { get; init; }
+
+    /// <summary>How many tests failed in this run, so a multi-target coordinator carries the failure limit to the next target.</summary>
+    internal int Failures { get; init; }
 }
 
 /// <summary>How a run ended. Upstream's <c>RunStatus</c>, with the values a single run in the port can have.</summary>
@@ -490,18 +499,6 @@ internal static partial class Runner
             nodes[skipped.Id] = node;
         }
 
-        void AddInterrupted(InMemoryTest test, int index) =>
-            AddSkipped(
-                new ReportResult
-                {
-                    Id = Guid.CreateVersion7().ToString(),
-                    File = test.File ?? options.Tests.File,
-                    TitlePath = [test.Title],
-                    DeclarationIndex = index,
-                    Status = ResultStatus.Interrupted,
-                }
-            );
-
         ResolvedConfig? resolvedConfig = null;
         var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
@@ -517,7 +514,7 @@ internal static partial class Runner
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         var signal = stopped.Token;
         var interrupted = false;
-        var failed = 0;
+        var failed = options.FailuresBefore;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform
@@ -536,6 +533,26 @@ internal static partial class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        string ResultIdOf(InMemoryTest test, string title) =>
+            AttemptReport.ResultId(
+                test.File ?? options.Tests.File,
+                title,
+                options.TargetScopedResults ? workerTarget.Name : null
+            );
+
+        void AddInterrupted(InMemoryTest test, int index) =>
+            AddSkipped(
+                new ReportResult
+                {
+                    Id = Guid.CreateVersion7().ToString(),
+                    File = test.File ?? options.Tests.File,
+                    TitlePath = [test.Title],
+                    DeclarationIndex = index,
+                    TargetId = workerTarget.Name,
+                    Platform = workerTarget.Platform,
+                    Status = ResultStatus.Interrupted,
+                }
+            );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
         // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts. It is
@@ -638,6 +655,12 @@ internal static partial class Runner
             || declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
         );
         TargetConfig[] activeTargets = targetHasTests && config.Targets.Count > 0 ? [config.Targets[0]] : [];
+        if (options.MaxFailures is { } beforeLimit && failed >= beforeLimit)
+        {
+            // The failure limit was reached on an earlier target: report this target's runnable tests as left out, and start no service or app.
+            interrupt.Cancel();
+        }
+
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
@@ -651,7 +674,7 @@ internal static partial class Runner
             // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
             // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
             E2EException? factoryFailure = null;
-            if (options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+            if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
             {
                 try
                 {
@@ -715,6 +738,8 @@ internal static partial class Runner
                         File = test.File ?? options.Tests.File,
                         TitlePath = [test.Title],
                         DeclarationIndex = index,
+                        TargetId = workerTarget.Name,
+                        Platform = workerTarget.Platform,
                         Status = ResultStatus.Skipped,
                         Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
                     }
@@ -735,7 +760,7 @@ internal static partial class Runner
                     AddSkipped(
                         new ReportResult
                         {
-                            Id = AttemptReport.ResultId(test.File ?? options.Tests.File, test.Title),
+                            Id = ResultIdOf(test, test.Title),
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
@@ -898,6 +923,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "failure-limit",
@@ -1035,6 +1062,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "hook-failed",
@@ -1247,7 +1276,12 @@ internal static partial class Runner
             serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
-        return new RunOutcome(exitCode, status, merged) { Document = wire, Model = runReport };
+        return new RunOutcome(exitCode, status, merged)
+        {
+            Document = wire,
+            Model = runReport,
+            Failures = failed,
+        };
     }
 
     /// <summary>
@@ -1648,6 +1682,8 @@ internal static partial class Runner
 
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
+
+        protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
 

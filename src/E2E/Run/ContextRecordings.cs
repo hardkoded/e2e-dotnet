@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
+using E2E.Internal;
+
 namespace E2E;
 
 /// <summary>What keys the attempt's recordings: the arguments of <see cref="CacheContexts.CreateAgentCacheContext"/> but for the context's name. Upstream's <c>AttemptCacheIdentity</c> (<c>run/context-recordings.ts</c>).</summary>
@@ -26,17 +29,37 @@ internal sealed class ContextRecordings(AttemptCacheIdentity identity)
 
     /// <summary>
     /// The replay cache of a context the test just made, whose key is <paramref name="key"/> (<see cref="MadeContexts"/>): its name, told apart from a
-    /// context that had the name before it, which counted its own calls. Null when caching is off.
+    /// context that had the name before it, which counted its own calls. <paramref name="destination"/> is the target another configured target opened it on,
+    /// null for the test's own target: as upstream's <c>ContextRecordings.cache</c>, the parent stays in the cache key. Null when caching is off.
     /// </summary>
-    public AgentCacheContext? Cache(string key, Func<int, int?> placed)
+    public AgentCacheContext? Cache(string key, Func<int, int?> placed, CacheTargetIdentity? destination = null)
     {
+        var parent = identity.Target;
+        var target = destination is { } resolved
+            ? resolved.TargetId == parent.TargetId
+                ? resolved
+                : resolved with
+                {
+                    AppIdentity = Ids.CanonicalDigest(
+                        new System.Text.Json.Nodes.JsonObject
+                        {
+                            ["parent"] = new System.Text.Json.Nodes.JsonObject
+                            {
+                                ["targetId"] = parent.TargetId,
+                                ["appIdentity"] = parent.AppIdentity,
+                            },
+                            ["destination"] = resolved.AppIdentity,
+                        }
+                    ),
+                }
+            : parent;
         var cache = CacheContexts.CreateAgentCacheContext(
             identity.Cache,
             identity.ProjectRoot,
             identity.AttemptIndex,
             identity.ProjectId,
             identity.TestId,
-            identity.Target,
+            target,
             key
         );
         if (cache is not null)

@@ -41,11 +41,15 @@ public abstract partial class E2ETest
         CurrentContextSetter?.Invoke(null, [state.Context]);
         var fixture = state.Fixture as E2ETest;
         fixture?.AdoptSession(session);
+        using var hostBinding = SessionHandover.BindHost(state.HostConfig, state.HostTarget, state.HostServices);
+        using var teardownAttempt = session.BodyAttempt is { } body ? Attempts.PublishAttempt(body) : null;
+        session.EnterTeardownBudget(CancellationToken.None);
         try
         {
             state.Context.TestObject = state.Fixture;
             state.Context.CurrentTest.Fixture = state.Fixture;
-            await RunDeferredTearDownsAsync(state, errors).ConfigureAwait(false);
+            await RunDeferredTearDownsAsync(session, state, errors).ConfigureAwait(false);
+            session.EnterTeardownBudget(CancellationToken.None);
 
             try
             {
@@ -92,24 +96,38 @@ public abstract partial class E2ETest
         return errors;
     }
 
-    private static async Task RunDeferredTearDownsAsync(DeferredTeardownState state, List<Exception> errors)
+    private static async Task RunDeferredTearDownsAsync(
+        E2ESession session,
+        DeferredTeardownState state,
+        List<Exception> errors
+    )
     {
         foreach (var level in state.Levels)
         {
             foreach (var method in level)
             {
+                var timedOut = CancellationToken.None;
                 try
                 {
+                    using var hookBudget = session.EnterHookBudget(CancellationToken.None, out timedOut);
                     var invoked = method.Invoke(method.IsStatic ? null : state.Fixture, null);
-                    switch (invoked)
+                    Task awaiting = invoked switch
                     {
-                        case Task task:
-                            await task.ConfigureAwait(false);
-                            break;
-                        case ValueTask valueTask:
-                            await valueTask.ConfigureAwait(false);
-                            break;
-                    }
+                        Task task => task,
+                        ValueTask valueTask => valueTask.AsTask(),
+                        _ => Task.CompletedTask,
+                    };
+                    await awaiting.WaitAsync(timedOut).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (timedOut.IsCancellationRequested
+                        && (ex is OperationCanceledException || ex is E2EException { Code: "CANCELLED" })
+                    )
+                {
+                    errors.Add(
+                        new TeardownFailure(new TestException("TEST_TIMEOUT", $"{method.Name} timed out"), "afterEach")
+                    );
+                    break;
                 }
 #pragma warning disable CA1031 // Each level stops at its first failure, as NUnit's teardown does, and the next level still runs.
                 catch (Exception ex)
