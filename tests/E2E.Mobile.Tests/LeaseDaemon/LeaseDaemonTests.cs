@@ -532,6 +532,7 @@ public sealed class LeaseDaemonTests : IDisposable
                                     ProviderApp = "bs://app",
                                 },
                                 Summary = "Pixel 9, android 15.0",
+                                PrepareHome = new AgentDevicePlugin("@agent-device/browserstack").PrepareHomeAsync,
                             },
                             cancellation.Token
                         )

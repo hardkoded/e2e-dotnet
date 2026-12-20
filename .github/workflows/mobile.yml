@@ -191,8 +191,8 @@ jobs:
           set -euo pipefail
           # The suite starts its own daemon: stop this one afterwards so it
           # does not keep the prepared runner lease.
-          trap 'npx --yes agent-device@0.21.36 daemon stop || true' EXIT
-          npx --yes agent-device@0.21.36 prepare ios-runner --platform ios --udid "$E2E_MOBILE_DEVICE" --timeout 840000
+          trap 'npx --yes agent-device@0.22.6 daemon stop || true' EXIT
+          npx --yes agent-device@0.22.6 prepare ios-runner --platform ios --udid "$E2E_MOBILE_DEVICE" --timeout 840000
 
       # Report-only until the failures the first device run found are fixed
       # (the tests still run and their results are uploaded and shown): see
