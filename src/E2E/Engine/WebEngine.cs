@@ -3136,6 +3136,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken: cancellationToken
             );
 
+        [SlopwatchSuppress("SW003", "Input that closed its own tab succeeded, as upstream catches and ignores")]
         private Task PerformOnTabAsync(
             SemanticNode node,
             LocatorAction action,

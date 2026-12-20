@@ -311,6 +311,10 @@ internal static class WebTouch
     /// app never reads the failed gesture as a tap. The finger lifts once; a cancel is sent before the call fails. Then, unless
     /// <paramref name="waitFrame"/> is false, it waits for the touched frame's next frame.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "A failed lift or cancel is secondary to the gesture error, as upstream catches and ignores"
+    )]
     private static async Task TouchGestureAsync(
         IPage page,
         OperationBudget budget,
@@ -444,6 +448,7 @@ internal static class WebTouch
         }
     }
 
+    [SlopwatchSuppress("SW003", "A timer stop callback runs best-effort after the gesture, and its failure is ignored")]
     private static async Task StopAfterAsync(TimeSpan delay, Action stop)
     {
         try
@@ -454,6 +459,7 @@ internal static class WebTouch
         catch (Exception) { }
     }
 
+    [SlopwatchSuppress("SW003", "A failed touch cancel is superseded by the original lift failure being rethrown")]
     private static async Task EndThenCancelAsync(TouchPageState state, object id, OperationBudget budget)
     {
         try
@@ -1573,6 +1579,7 @@ internal static class WebTouch
         };
 
     /// <summary>The page's zoom: how many window pixels one CSS pixel spans (upstream's <c>zoomOf</c>).</summary>
+    [SlopwatchSuppress("SW003", "Reading page zoom is best-effort and falls back to scale 1 when the page is gone")]
     private static async Task<double> ZoomOfAsync(IPage page, OperationBudget budget)
     {
         try

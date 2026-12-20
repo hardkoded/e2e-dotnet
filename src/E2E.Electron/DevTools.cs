@@ -194,6 +194,10 @@ internal class DevTools
         );
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "A cross-origin frame that went away has nothing to report, as upstream catches and ignores"
+    )]
     private static async Task EmulateFrameAsync(CdpSession frame, Action<Exception, TouchEmulationScope> touchFailed)
     {
         try
@@ -399,6 +403,7 @@ internal class DevTools
         _ = UnwatchAsync(page, world, watches, id, generation);
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort watch teardown: the document may already be gone, as upstream ignores")]
     private static async Task UnwatchAsync(PageTarget page, Task<int> world, string watches, string id, int generation)
     {
         try

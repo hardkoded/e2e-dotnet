@@ -1647,6 +1647,7 @@ internal static class Actions
     /// earlier gesture of the step touched, it sends nothing and answers false when the window closed or left that document before the finger
     /// goes down, which the earlier gesture can have caused; otherwise it answers true. Upstream's <c>touchGesture</c>.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A failed cancel never replaces the gesture failure, as upstream catches and ignores")]
     private static async Task<bool> TouchGestureAsync(
         Budget budget,
         AppWindow window,
