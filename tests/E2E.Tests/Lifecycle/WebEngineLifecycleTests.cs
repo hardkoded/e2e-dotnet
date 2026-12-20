@@ -775,18 +775,21 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
-    public async Task Opens_the_attempt_page_when_the_video_starts()
+    public async Task Waits_for_a_navigation_to_attach_video_to_the_first_page()
     {
         using var site = await FixtureApp.StartAsync();
         using var dir = new TempDirectory();
         await using var session = await StartWithArtifactsAsync(site.Url, dir.Path);
         await session.StartVideoAsync(CancellationToken.None);
-        // The page exists before any navigation: the recording owns its screencast.
-        Assert.Equal("about:blank", WebEngine.SurfaceOf(session)!.Page().Url);
+        // No tab opens before a navigation: the first page attaches its recorder as it opens.
+        Assert.Empty(WebEngine.SurfaceOf(session)!.Context().Pages);
         await session.OpenAsync(site.Url, CancellationToken.None);
+        await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));
-        Assert.Equal(["video/video.webm"], segments.Select(segment => segment.Relative()));
-        Assert.True(new FileInfo(Path.Combine(dir.Path, "engine", "video", "video.webm")).Length > 0);
+        var file = new FileInfo(Path.Combine(dir.Path, "engine", "video", "video.webm"));
+        var video = Assert.Single(segments);
+        Assert.Equal(file.Length, (await video.Data.ToArrayAsync(CancellationToken.None)).Length);
+        Assert.True(file.Length > 0);
     }
 
     [Fact]

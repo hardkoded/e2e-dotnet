@@ -664,6 +664,7 @@ The harness calls `StartVideoAsync` for an attempt whose video mode records, and
 - `StopVideoAsync` runs before `DisposeAsync`, within the cleanup timeout.
 - When the video mode is set on a target or a test, a start that fails fails the launch and a stop that fails fails cleanup. With a default mode, a failure of either drops the video quietly.
 - The harness decides which recordings are kept and deletes a file an attempt does not keep.
+- A surface that has nothing to show yet, such as one with no page open, may defer the capture until it does. Each segment says when it began.
 
 ```csharp
 public abstract record VideoSegment { public required string StartedAt { get; init; } }

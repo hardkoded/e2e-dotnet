@@ -5,13 +5,13 @@
 using System.Net;
 using System.Text;
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E.Tests.AppOpenClose;
 
 /// <summary>
 /// Upstream's <c>describe('app.open() and app.close() on web')</c> of <c>app-open-close.test.ts</c>. The video test runs one session instead of
-/// upstream's <c>runProject</c> (the port has no project runner). Not ported: "arms automatic video without opening the app, including
-/// after storage.clear()", which needs video armed on the context instead of on a page (see the pull request).
+/// upstream's <c>runProject</c> (the port has no project runner).
 /// </summary>
 public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
 {
@@ -75,6 +75,84 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             new WebEngine(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = new LaunchApp { Url = _url } }
         );
+
+    [Fact]
+    public async Task Arms_automatic_video_without_opening_the_app_including_after_storage_clear()
+    {
+        var root = Directory.CreateTempSubdirectory("e2e-app-open-video-").FullName;
+        var results = Path.Combine(root, "results");
+        try
+        {
+            var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine()),
+                    BaseUrl = _url,
+                    TestTitle = "closed while recording",
+                    Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Test),
+                    ResultsDirectory = results,
+                    ProjectRoot = results,
+                    CacheEnabled = false,
+                }
+            );
+            try
+            {
+                var app = session.App;
+                var context = Assert.IsType<WebContext>(session.Context.Context);
+                var screen = context.Screen;
+                async Task AssertClosedAsync()
+                {
+                    foreach (
+                        var read in new Func<Task>[]
+                        {
+                            () => screen.TitleAsync(),
+                            () => screen.TreeAsync(),
+                            () => context.NewScreenAsync(),
+                        }
+                    )
+                    {
+                        Assert.Equal("APP_NOT_OPEN", (await Assert.ThrowsAsync<TestException>(read)).Code);
+                    }
+                }
+
+                await AssertClosedAsync();
+                await app.OpenAsync();
+                Assert.Equal("Page /", await screen.TitleAsync());
+                await context.Storage.ClearAsync();
+                await AssertClosedAsync();
+                await app.OpenAsync();
+                Assert.Equal("Page /", await screen.TitleAsync());
+                session.Complete();
+            }
+            finally
+            {
+                await session.DisposeAsync();
+            }
+
+            var attempt = Assert.Single(Assert.Single(session.Report()!.Run.Results).Attempts);
+            Assert.Equal(Reports.AttemptStatus.Passed, attempt.Status);
+            Assert.Equal(Reports.AttemptCleanup.Complete, attempt.Cleanup);
+            var videos = attempt.Artifacts.Where(artifact => artifact.Kind == ArtifactKind.Video).ToList();
+            Assert.Equal(2, videos.Count);
+            foreach (var video in videos)
+            {
+                var file = new FileInfo(Path.Combine(results, video.Path!));
+                Assert.True(file.Exists && file.Length > 0, video.Path);
+            }
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException ex)
+            {
+                // A recording the browser still flushes (Windows) must not hide the test's own result.
+                System.Diagnostics.Debug.WriteLine(ex.Message);
+            }
+        }
+    }
 
     [Fact]
     public async Task Serializes_overlapping_opens_and_first_screen_navigations()

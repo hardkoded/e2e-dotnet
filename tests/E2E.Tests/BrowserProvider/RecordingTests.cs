@@ -87,6 +87,7 @@ public sealed class RecordingTests : IAsyncLifetime
     {
         var (session, artifactsDir) = await RecordingWorker(new ToyCloud());
         await session.StartVideoAsync(None);
+        await WebEngine.EnsurePageAsync(session);
         var segments = await session.StopVideoAsync(None);
         var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("video/webm", recorded.Data.Type);

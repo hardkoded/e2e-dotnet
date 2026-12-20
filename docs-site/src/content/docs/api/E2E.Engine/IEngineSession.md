@@ -1282,10 +1282,10 @@ Task StartVideoAsync(CancellationToken cancellationToken)
 ```
 
 
-Starts recording the surface, once its page can be recorded. Engines that declare
-[Video](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Video) implement it. An attempt may start and stop more than once, never overlapping: the
-runner calls it for the attempt's video and for each `Screen.StartRecordingAsync()`, and moves the files a stop returns
-before the next start. Upstream's `startVideo`.
+Starts recording the surface. Engines that declare [Video](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Video) implement it. An attempt may
+start and stop more than once, never overlapping: the runner calls it for the attempt's video and for each
+`Screen.StartRecordingAsync()`, and moves the files a stop returns before the next start. A surface with nothing
+to show yet, such as one with no page open, may defer the capture until it does. Upstream's `startVideo`.
 
 **Parameters**
 

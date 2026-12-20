@@ -952,10 +952,10 @@ public interface IEngineSession : IAsyncDisposable
     ) => Task.FromResult<Blob?>(null);
 
     /// <summary>
-    /// Starts recording the surface, once its page can be recorded. Engines that declare
-    /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
-    /// runner calls it for the attempt's video and for each <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns
-    /// before the next start. Upstream's <c>startVideo</c>.
+    /// Starts recording the surface. Engines that declare <see cref="EngineCapabilities.Video"/> implement it. An attempt may
+    /// start and stop more than once, never overlapping: the runner calls it for the attempt's video and for each
+    /// <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns before the next start. A surface with nothing
+    /// to show yet, such as one with no page open, may defer the capture until it does. Upstream's <c>startVideo</c>.
     /// </summary>
     Task StartVideoAsync(CancellationToken cancellationToken) => Unsupported("video recording");
 

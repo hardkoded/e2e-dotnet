@@ -25,9 +25,6 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
     /// <summary>Set by <see cref="AbandonAsync"/>, as the handle closes: a start that lands after it is never kept.</summary>
     private bool _abandoned;
 
-    /// <summary>The recording covers the browser, so no page starts a segment of its own.</summary>
-    public bool IsArmed => false;
-
     /// <summary>
     /// True once the provider is recording. A provider that cannot record this browser answers its start with nothing
     /// (<see cref="IBrowserProvider.RecordAsync"/> returns null), where upstream's provider leaves <c>record</c> out; the
@@ -40,7 +37,7 @@ internal sealed class ProviderVideo(Func<CancellationToken, Task<LeaseRecording?
     /// that outlived its budget) is stopped at once and never kept, and never replaces the handle of a recording started
     /// after it.
     /// </summary>
-    public async Task ArmAsync(IPage page, CancellationToken cancellationToken)
+    public async Task ArmAsync(IPage? page, CancellationToken cancellationToken)
     {
         var started = await record(cancellationToken).ConfigureAwait(false);
         if (!cancellationToken.IsCancellationRequested && !_abandoned)

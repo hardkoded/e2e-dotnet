@@ -180,6 +180,9 @@ E2E_VIDEO=retain-on-failure dotnet test --filter ...    # keep the failures
 target, or in a fixture's `Video` property (`off`, `on`, `retain-on-failure`,
 `on-first-retry`, `on-all-retries`). `Screen.StartRecordingAsync` and
 `Screen.StopRecordingAsync` record one span. A video masks nothing: secrets show.
+Automatic video starts without opening the app: on the web engine, the first page
+`App.OpenAsync()` opens begins the recording, and the page after
+`Context.Storage.ClearAsync()` starts a new segment.
 
 `Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
 runner sets a hold a pause could wait at, so it returns right away in a test
