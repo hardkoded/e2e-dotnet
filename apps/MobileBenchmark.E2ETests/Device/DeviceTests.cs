@@ -21,13 +21,6 @@ public sealed class DeviceTests : BenchmarkTest
     [Category("RealModel")]
     public async Task Permissions_all_grants_the_microphone_without_a_system_dialog()
     {
-        // The iOS run of this test fails: the Permission Prompt scenario shows a
-        // system dialog instead of the request-permission row.
-        Assume.That(
-            Platform,
-            Is.Not.EqualTo(MobilePlatform.Ios),
-            "the iOS run shows a system dialog instead of the request-permission row"
-        );
         await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Reset);
         await App.OpenAsync(
             new MobileAppOpenOptions

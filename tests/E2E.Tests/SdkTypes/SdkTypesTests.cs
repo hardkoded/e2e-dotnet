@@ -239,4 +239,86 @@ public sealed class SdkTypesTests
         Assert.Same(optional, new APIRequestOptions { Headers = optional }.Headers);
         Assert.Same(entries, new APIRequestFetchOptions { Headers = entries }.Headers);
     }
+
+    // The streamed uploads and Fetch options lines of the request commit (e2e-inc/e2e#3415) in upstream's "request" test. Upstream checks
+    // them with the type checker; here they are reflection checks of the public API. Not portable: C# has no async iterable body (the
+    // port streams a StreamContent), no duplex option (a stream needs none), and no credentials or mode options to reject at compile time.
+    [Fact]
+    public void Partial_request_accepts_streamed_bodies_and_fetch_options()
+    {
+        Assert.True(typeof(StreamContent).IsSubclassOf(typeof(HttpContent)));
+        var options = typeof(APIRequestOptions)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[]
+            {
+                nameof(APIRequestOptions.Body),
+                nameof(APIRequestOptions.Cache),
+                nameof(APIRequestOptions.Headers),
+                nameof(APIRequestOptions.Integrity),
+                nameof(APIRequestOptions.Json),
+                nameof(APIRequestOptions.KeepAlive),
+                nameof(APIRequestOptions.Params),
+                nameof(APIRequestOptions.Priority),
+                nameof(APIRequestOptions.Query),
+                nameof(APIRequestOptions.Redirect),
+                nameof(APIRequestOptions.Referrer),
+                nameof(APIRequestOptions.ReferrerPolicy),
+                nameof(APIRequestOptions.Timeout),
+            }
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray(),
+            options
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Referrer))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestReferrerPolicy),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.ReferrerPolicy))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestCache),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Cache))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Integrity))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(bool),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.KeepAlive))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestPriority),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Priority))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestFetchOptions).GetProperty(nameof(APIRequestFetchOptions.Method))!.PropertyType
+        );
+
+        var created = new APIRequestOptions
+        {
+            Body = new StreamContent(new MemoryStream()),
+            Referrer = "https://example.com/",
+            ReferrerPolicy = RequestReferrerPolicy.Origin,
+            Cache = RequestCache.NoStore,
+            Integrity = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            KeepAlive = true,
+            Priority = RequestPriority.High,
+        };
+        Assert.IsType<StreamContent>(created.Body);
+        Assert.Equal(RequestReferrerPolicy.Origin, created.ReferrerPolicy);
+        Assert.Equal(RequestCache.NoStore, created.Cache);
+        Assert.Equal(RequestPriority.High, created.Priority);
+        Assert.True(created.KeepAlive);
+        var fetched = new APIRequestFetchOptions { Method = "pAtCh", Cache = RequestCache.NoStore };
+        Assert.Equal("pAtCh", fetched.Method);
+        Assert.Equal(RequestCache.OnlyIfCached, RequestCache.OnlyIfCached);
+    }
 }

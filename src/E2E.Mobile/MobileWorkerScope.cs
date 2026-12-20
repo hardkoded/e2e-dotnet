@@ -145,6 +145,30 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             return null;
         }
 
+        // An open session the target attaches to is the user's: this worker drives it in place of a device of its own.
+        if (runtime.Pool.DrivesLocalDevices)
+        {
+            var attached = await MobileAttach
+                .AttachTargetAsync(
+                    runtime,
+                    context.Signal,
+                    new AttachContext
+                    {
+                        ReservedDevices = runtime.Pool.Reservations(runtime.Pool.ReservedDevices(owner, env)),
+                        TargetName = _target,
+                        Env = env,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (attached is not null)
+            {
+                (_init?.Log ?? (static _ => { }))(
+                    $"running inside agent-device session \"{attached.Requested}\" on {attached.DeviceName}, which stays open when this worker ends"
+                );
+                return (MobileAttach.AttachedBinding(attached), attached.Address);
+            }
+        }
+
         var session = runtime.Pool.Session(owner, 0);
         var binding = await runtime
             .Pool.AcquireAsync(
@@ -157,10 +181,13 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 context.Signal
             )
             .ConfigureAwait(false);
+        var attach = runtime.Pool.DrivesLocalDevices
+            ? "; to drive a device a session you opened holds, run inside it with `AGENT_DEVICE_SESSION=<name>`"
+            : "";
         return binding is null
             ? throw new EngineException(
                 "ENGINE_FAILURE",
-                $"no free {runtime.Options.Platform.WireName()} device for this worker: every device the target may drive is held by another session, or a device provider leases only when the run prepares the target",
+                $"no free {runtime.Options.Platform.WireName()} device for this worker: every device the target may drive is held by another session, or a device provider leases only when the run prepares the target{attach}",
                 retryable: false
             )
             : (binding, session);

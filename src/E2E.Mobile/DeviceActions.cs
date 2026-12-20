@@ -253,6 +253,7 @@ internal sealed class DeviceActions : IDeviceActions
                                 target,
                                 action,
                                 context,
+                                before,
                                 settle,
                                 MobileSurface.GestureStabilization(context),
                                 input,
@@ -281,6 +282,13 @@ internal sealed class DeviceActions : IDeviceActions
             session.NoteGesture(context);
         }
 
+        // A check or uncheck marks its tap itself, before it reads the state back, and one that found the control already set
+        // sent nothing to mark.
+        if (action is LocatorAction.Check or LocatorAction.Uncheck)
+        {
+            return;
+        }
+
         // Keeping focus or finding the control already in view sends no input, so the next control doesn't wait on a no-op.
         if (action is not (LocatorAction.Focus or LocatorAction.ScrollIntoView) || input.Sent)
         {
@@ -299,6 +307,7 @@ internal sealed class DeviceActions : IDeviceActions
         NodeBinding target,
         LocatorAction action,
         OperationContext context,
+        ProjectedSnapshot? before,
         JsonObject settle,
         JsonObject stabilization,
         InputBudget input,
@@ -381,12 +390,31 @@ internal sealed class DeviceActions : IDeviceActions
                     );
                 }
 
-                if (isChecked != (action is LocatorAction.Check))
+                var wanted = action is LocatorAction.Check;
+                if (isChecked == wanted)
                 {
-                    await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
-                        .ConfigureAwait(false);
+                    break;
                 }
 
+                if (!wanted && target.Node.Role == "radio")
+                {
+                    throw DeviceSupport.NotActionable(
+                        "uncheck cannot clear a radio button; select another radio in its group"
+                    );
+                }
+
+                // The read the tap aims at, after any settle or steady read: lookalikes in `before` may have left since,
+                // and a toggle now alone is followed.
+                var pressed = session.LatestScreen;
+                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
+                    .ConfigureAwait(false);
+
+                // The tap went out whatever the reads find, and the next control's transition counts from it, not from the
+                // end of the reads.
+                session.MarkAction(before);
+                await session
+                    .ConfirmCheckedAsync(target, wanted, pressed, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.Press press:
                 await PressKeyAsync(session, client, target, press.Key, settle, input, cancellationToken)

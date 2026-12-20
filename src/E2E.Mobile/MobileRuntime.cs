@@ -67,6 +67,13 @@ internal sealed partial class MobileRuntime
         }
     } = TimeProvider.System;
 
+    /// <summary>
+    /// How the engine reads the environment variables <c>AGENT_DEVICE_SESSION</c>, <c>E2E_DEVICE</c>, and the daemon's own. .NET-only: tests
+    /// script it, where upstream's stub the process environment (<c>vi.stubEnv</c>), which parallel test classes here must not share.
+    /// </summary>
+    internal Func<string, string?> ReadEnvironment { get; set; } =
+        static name => Environment.GetEnvironmentVariable(name);
+
     /// <summary>The wait between two attempts at a sparse snapshot. Tests replace it to spend no time.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } =
         static (span, token) => Task.Delay(span, token);
@@ -180,6 +187,15 @@ internal sealed partial class MobileRuntime
 
     /// <summary>A worker slot of its own for a context opened beside a worker's, which no prepared slot takes.</summary>
     internal int NextContextSlot() => int.MaxValue / 2 + Interlocked.Increment(ref _contextSlots);
+
+    /// <summary>Whether the runtime keeps a worker for a slot already.</summary>
+    internal bool HasWorker(string targetName, int slot)
+    {
+        lock (_workersGate)
+        {
+            return _workers.ContainsKey((targetName, slot));
+        }
+    }
 
     /// <summary>Takes the worker a slot keeps off the runtime, so it is disposed once.</summary>
     internal DeviceWorker? TakeWorker(string targetName, int slot)
@@ -315,21 +331,84 @@ internal sealed partial class MobileRuntime
 
         // Together, as upstream's pool finish runs its session closes beside the source release under the one budget: a hung close does
         // not delay the release.
-        await Task.WhenAll(
-                DisposeWorkersAsync(info.CleanupTimeout, null, cancellationToken),
-                Pool.FinishAsync(info, cancellationToken)
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(
+                    DisposeWorkersAsync(info.CleanupTimeout, null, cancellationToken),
+                    Pool.FinishAsync(info, cancellationToken)
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            // The run's end only drops the in-process claim: the user's session stays open.
+            ReleaseAttachedHold(info.TargetName, info.HostId);
+        }
     }
 
-    /// <summary>The core hook of upstream's <c>prepare</c>: <see cref="DevicePool.PrepareAsync"/> for this runtime's app.</summary>
+    /// <summary>The in-process holds <see cref="PrepareAsync"/> took on attached sessions, per target and host, which the target's finish drops. Upstream's <c>dispose</c> of <c>prepareAttached</c>.</summary>
+    private readonly Dictionary<(string Target, string? Host), Action> _attachedHolds = [];
+
+    /// <summary>
+    /// Binds the devices of a target once per run: the open agent-device session the target attaches to when it names one
+    /// (<see cref="MobileAttach.AttachTargetAsync"/>), else the pool's. A session the user opened is the user's, and so is the daemon that
+    /// holds it. Upstream's <c>provision</c> in <c>buildEngine</c> (<c>engine.ts</c>).
+    /// </summary>
+    internal async Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        if (info.Slots > 0 && Pool.DrivesLocalDevices)
+        {
+            var attached = await MobileAttach
+                .AttachTargetAsync(
+                    this,
+                    cancellationToken,
+                    new AttachContext
+                    {
+                        ReservedDevices = info.ReservedDevices,
+                        TargetName = info.TargetName,
+                        Env = info.Env,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (attached is not null)
+            {
+                var (result, release) = MobileAttach.PrepareAttached(this, attached, info);
+                Action? earlier;
+                lock (_attachedHolds)
+                {
+                    _attachedHolds.TryGetValue((info.TargetName, info.HostId), out earlier);
+                    _attachedHolds[(info.TargetName, info.HostId)] = release;
+                }
+
+                earlier?.Invoke();
+                return result;
+            }
+        }
+
+        return await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Drops the hold <see cref="PrepareAsync"/> took on an attached session for the target, if it took one.</summary>
+    private void ReleaseAttachedHold(string targetName, string? hostId)
+    {
+        Action? release;
+        lock (_attachedHolds)
+        {
+            _attachedHolds.Remove((targetName, hostId), out release);
+        }
+
+        release?.Invoke();
+    }
+
+    /// <summary>The core hook of upstream's <c>prepare</c>: <see cref="PrepareAsync"/> for this runtime's app.</summary>
     internal async Task<EnginePrepareResult> PrepareEngineAsync(
         EnginePrepareInfo info,
         CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(info);
-        var prepared = await Pool.PrepareAsync(
+        var prepared = await PrepareAsync(
                 new MobilePrepareInfo
                 {
                     RunId = info.RunId,

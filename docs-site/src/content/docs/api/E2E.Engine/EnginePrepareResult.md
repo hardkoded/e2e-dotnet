@@ -45,6 +45,22 @@ Variables every worker of this target is started with, on top of the run's envir
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EnginePrepareResult_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareResult_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string>? ReservedResources { get; init; }
+```
+
+
+Resource ids this prepare reserved for the engine, which every later prepare of the same engine receives as
+[ReservedResources](/api/E2E.Engine/EnginePrepareInfo/#E2E_Engine_EnginePrepareInfo_ReservedResources). Upstream's `reservedResources` of `EngineProvisionResult`.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Engine_EnginePrepareResult_Workers_"></a>
 <a id="E2E_Engine_EnginePrepareResult_Workers"></a>
 

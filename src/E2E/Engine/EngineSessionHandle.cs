@@ -187,10 +187,16 @@ public sealed record EngineSessionHandle
     public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
 
     /// <summary>
-    /// Launches or foregrounds the app the handle drives, a pinned app (a device or desktop app) that no URL opens. The options object is the
-    /// engine-specific options of <c>App.OpenAsync(options)</c>, as upstream's <c>openApp(options, call)</c> takes.
+    /// Launches or foregrounds the app the handle drives, a pinned app or a browser's page, for <c>App.OpenAsync(options)</c>. The options
+    /// object is the engine-specific options of <c>App.OpenAsync(options)</c>, as upstream's <c>openApp(options, call)</c> takes.
     /// </summary>
     public Func<object?, EngineCall, Task>? OpenApp { get; init; }
+
+    /// <summary>.NET-only: whether the bridge built this handle for a pinned app (no <c>Open</c>); null when the handle decides from its members.</summary>
+    internal bool? LaunchesPinnedApp { get; init; }
+
+    /// <summary>.NET-only: whether the bridge built this handle for an engine whose navigate opens a link (a device); null when the handle decides from its members.</summary>
+    internal bool? OpensLinks { get; init; }
 
     /// <summary>Navigates back once in the surface's history.</summary>
     public Func<EngineCall, Task>? Back { get; init; }
@@ -288,7 +294,7 @@ public sealed record EngineSessionHandle
             flags |= EngineCapabilities.Video;
         }
 
-        if (OpenApp is not null)
+        if (OpenApp is not null && (LaunchesPinnedApp ?? true))
         {
             flags |= EngineCapabilities.PinnedApp;
         }
@@ -313,8 +319,8 @@ public sealed record EngineSessionHandle
             flags |= EngineCapabilities.SwitchTab | EngineCapabilities.CloseTab;
         }
 
-        // The bridge's read of an in-tree engine: a handle with an OpenApp is a pinned app, and one with a navigate beside it opens links.
-        if (Navigate is not null && OpenApp is not null)
+        // The bridge's read of an in-tree engine: a pinned app's navigate opens a link; a URL engine's openApp opens its page.
+        if (Navigate is not null && OpenApp is not null && (OpensLinks ?? true))
         {
             flags |= EngineCapabilities.OpenLink;
         }

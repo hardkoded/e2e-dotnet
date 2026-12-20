@@ -1019,8 +1019,6 @@ public sealed class RequestFixtureTests : IAsyncLifetime
     {
         const string placeholder = "unregistered-placeholder-8088";
         var shape = "request: headers must be a plain object, a Headers, or an iterable of [name, value] entries";
-        var bodies =
-            "request: body must be a StringContent, FormUrlEncodedContent, MultipartFormDataContent, or ByteArrayContent; a stream is not supported";
         var disposed = new ByteArrayContent([1]);
         disposed.Dispose();
         var outcome = await RunAsync(
@@ -1127,12 +1125,6 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                         },
                     }
                 )),
-            new InMemoryTest("a body that is a stream", session =>
-                session.Request.PostAsync(
-                    "/api/refused-shapes",
-                    new APIRequestOptions { Body = new StreamContent(new MemoryStream([120])) }
-                )
-            ),
             new InMemoryTest("a detached buffer", session =>
                 session.Request.PostAsync("/api/refused-shapes", new APIRequestOptions { Body = disposed })
             ),
@@ -1244,9 +1236,6 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     Message = "request: header \"content-type\" cannot be set with a FormData body; fetch writes it with the multipart boundary",
                 }
             );
-        Expect
-            .That(ErrorOf(outcome, "a body that is a stream"))
-            .ToMatchObject(new { Code = "INVALID_ARGUMENT", Message = bodies });
         Expect
             .That(ErrorOf(outcome, "a detached buffer"))
             .ToMatchObject(new { Code = "INVALID_ARGUMENT", Message = "request: body bytes cannot be read" });

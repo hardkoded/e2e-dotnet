@@ -40,6 +40,6 @@ public string? Method { get; init; }
 ```
 
 
-The HTTP method; `GET` by default. Any HTTP method name but `CONNECT`, `TRACE`, and `TRACK`; sent upper-cased.
+The HTTP method; `GET` by default. Fetch uppercases `DELETE`, `GET`, `HEAD`, `OPTIONS`, `POST`, and `PUT`, and other methods keep their spelling. `CONNECT`, `TRACE`, and `TRACK` are refused in any case.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

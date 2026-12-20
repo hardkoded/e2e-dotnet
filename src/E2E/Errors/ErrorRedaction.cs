@@ -78,7 +78,9 @@ internal static class ErrorRedaction
             return null;
         }
 
-        var inner = Cause(cause.InnerException, redact);
+        // The caller's own reason is kept as it is and stays private when the outer error is rebuilt.
+        var hidden = ErrorSerializer.HasCallerCause(cause);
+        var inner = hidden ? cause.InnerException : Cause(cause.InnerException, redact);
         var message = redact(cause.Message);
         // A value in the details alone is a secret that stays: the cause is rebuilt for it too.
         var redactedDetails = cause is E2EException e2eCause ? Detail(e2eCause, redact) : null;
@@ -91,7 +93,7 @@ internal static class ErrorRedaction
             return cause;
         }
 
-        return cause switch
+        Exception rebuilt = cause switch
         {
             EngineException engine => new EngineException(engine.Code, message, engine.Retryable, inner)
             {
@@ -126,6 +128,7 @@ internal static class ErrorRedaction
             _ when inner is null => new TestException("ERROR", message),
             _ => new TestException("ERROR", message, inner),
         };
+        return hidden && inner is not null ? ErrorSerializer.WithCallerCause(rebuilt, inner) : rebuilt;
     }
 
     private static ErrorDetails? Detail(E2EException error, Func<string, string> redact) =>

@@ -27,7 +27,7 @@ public sealed record EngineSessionSpec
     public Func<string, OperationContext, Task>? Open { get; init; }
 
     /// <summary>
-    /// Launches or foregrounds the pinned app for <c>App.OpenAsync(options)</c>: the options object is the test's options object (a
+    /// Launches or foregrounds the app for <c>App.OpenAsync(options)</c>: the options object is the test's options object (a
     /// <see cref="E2E.AppOpenOptions"/> or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
     /// <c>openApp</c> of the session handle.
     /// </summary>
