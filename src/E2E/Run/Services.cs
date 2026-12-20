@@ -283,6 +283,10 @@ internal sealed class RunServices : IAppProcesses
     /// <summary>Empty <see cref="RunServices"/> used when no services were started (upstream's <c>NO_SERVICES</c>).</summary>
     public static RunServices None { get; } = new([], []);
 
+    // Takes a pooled service's order and runs the first synchronous part of its start under one gate (upstream runs both in one turn of
+    // its event loop), so the order a service stops in matches the order the services' start code ran.
+    private static readonly object StartOrderGate = new();
+
     private readonly List<StartedService> _started;
     private readonly Secrets? _registry;
     private StartedService[] _stopping = [];
@@ -391,7 +395,8 @@ internal sealed class RunServices : IAppProcesses
         CancellationToken force,
         ServiceHooks hooks,
         Secrets? registry = null,
-        ServiceValues? needed = null
+        ServiceValues? needed = null,
+        Action? takeOrder = null
     )
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -421,7 +426,8 @@ internal sealed class RunServices : IAppProcesses
 
                 // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
                 var available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
-                var value = await StartServiceAsync(name, service, available, signal, started).ConfigureAwait(false);
+                var value = await StartServiceAsync(name, service, available, signal, started, takeOrder)
+                    .ConfigureAwait(false);
                 if (value is null)
                 {
                     break;
@@ -465,7 +471,8 @@ internal sealed class RunServices : IAppProcesses
         Service service,
         ServiceValues needed,
         CancellationToken signal,
-        List<StartedService> started
+        List<StartedService> started,
+        Action? takeOrder = null
     )
     {
         var limit = service.StartupTimeout ?? DefaultStartupTimeout;
@@ -483,17 +490,12 @@ internal sealed class RunServices : IAppProcesses
             throw StartFailure(name, cause);
         }
 
-        var first = Task.Run(async () =>
+        Task<bool> first;
+        lock (StartOrderGate)
         {
-            try
-            {
-                return await enumerator.MoveNextAsync().ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                throw StartFailure(name, cause);
-            }
-        });
+            takeOrder?.Invoke();
+            first = MoveFirstAsync(name, enumerator);
+        }
         var entry = new StartedService(
             name,
             enumerator,
@@ -682,6 +684,18 @@ internal sealed class RunServices : IAppProcesses
                     TaskScheduler.Default
                 );
             }
+        }
+    }
+
+    private static async Task<bool> MoveFirstAsync(string name, IAsyncEnumerator<object> enumerator)
+    {
+        try
+        {
+            return await enumerator.MoveNextAsync().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw StartFailure(name, cause);
         }
     }
 
