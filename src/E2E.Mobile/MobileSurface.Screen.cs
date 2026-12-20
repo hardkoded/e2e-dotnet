@@ -555,6 +555,32 @@ internal sealed partial class MobileSurface
             : entry;
     }
 
+    /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
+    internal async Task FocusFieldAsync(
+        IDeviceClient client,
+        NodeBinding field,
+        OperationContext context,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A touch surface focuses by tapping, and a tap on anything but an editable field activates it.
+        if (field.Node.Role != "textbox")
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device can only focus editable fields; node {field.Id} is {field.Node.Role ?? "unknown"}"
+            );
+        }
+
+        if (context.Origin == OperationOrigin.Test && FieldFocus(field) == FieldFocusState.Confirmed)
+        {
+            return;
+        }
+
+        await DeviceActions.PressAsync(this, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Whether the latest complete capture settles a field's focus. Only the latest complete capture can establish focus,
     /// including with a hardware keyboard. Upstream's <c>fieldFocus</c>.

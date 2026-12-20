@@ -312,7 +312,8 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
-                await FocusFieldAsync(session, client, target, context, settle, input, cancellationToken)
+                await session
+                    .FocusFieldAsync(client, target, context, settle, input, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
@@ -891,41 +892,11 @@ internal sealed class DeviceActions : IDeviceActions
         return args;
     }
 
-    /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
-    private static async Task FocusFieldAsync(
-        MobileSurface session,
-        IDeviceClient client,
-        NodeBinding field,
-        OperationContext context,
-        JsonObject settle,
-        InputBudget input,
-        CancellationToken cancellationToken
-    )
-    {
-        // A touch surface focuses by tapping, and a tap on anything but an editable field activates it.
-        if (field.Node.Role != "textbox")
-        {
-            throw DeviceSupport.Unsupported(
-                $"agent-device can only focus editable fields; node {field.Id} is {field.Node.Role ?? "unknown"}"
-            );
-        }
-
-        if (
-            context.Origin == OperationOrigin.Test
-            && session.FieldFocus(field) == MobileSurface.FieldFocusState.Confirmed
-        )
-        {
-            return;
-        }
-
-        await PressAsync(session, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Taps a node, falling back to its centre point when the iOS runner refuses a UIKit button whose own title label
     /// (<c>UIButtonLabel</c>) it counts as an interactive descendant of the button.
     /// </summary>
-    private static async Task PressAsync(
+    internal static async Task PressAsync(
         MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
