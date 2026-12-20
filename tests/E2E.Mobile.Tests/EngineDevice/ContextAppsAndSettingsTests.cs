@@ -1132,6 +1132,48 @@ public sealed class ContextAppsAndSettingsTests
     }
 
     [Fact]
+    public async Task Leaves_the_first_Android_launch_after_a_storage_clear_to_the_test_with_its_own_extras()
+    {
+        var h = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android },
+            app: app =>
+                app with
+                {
+                    BundleId = "dev.e2e.examples.maui",
+                    LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["deviceId"] = "default" },
+                }
+        );
+        var session = await h.Boot();
+        var before = h.Fake.Calls.Count;
+        await session.ClearStateAsync(CancellationToken.None);
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            (
+                "settings.update",
+                """{"platform":"android","setting":"clear-app-state","state":"clear","app":"dev.e2e.examples.maui"}"""
+            )
+        );
+        await session.Surface.OpenRequestedAppAsync(
+            new MobileAppOpenOptions
+            {
+                LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>
+                {
+                    ["e2e"] = true,
+                    ["deviceId"] = "test-device",
+                },
+            },
+            OperationContext.Test,
+            CancellationToken.None
+        );
+        var launch = Assert.Single(h.Fake.Calls, call => call.Method == DeviceMethods.AppsOpen);
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"android","app":"dev.e2e.examples.maui","relaunch":true,"launchArgs":["--ez","e2e","true","--es","deviceId","test-device"]}""",
+            launch.Args
+        );
+    }
+
+    [Fact]
     public async Task Passes_configured_Android_launch_arguments_as_extras_when_restarting_the_pinned_app()
     {
         var h = Harness.Create(
