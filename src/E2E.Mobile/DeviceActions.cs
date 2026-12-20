@@ -239,7 +239,7 @@ internal sealed class DeviceActions : IDeviceActions
                         {
                             target =
                                 context.Origin == OperationOrigin.Test
-                                    ? await session.SettledAsync(entry, input, token).ConfigureAwait(false)
+                                    ? await session.SettledAsync(entry, input, token, action).ConfigureAwait(false)
                                     : entry;
                             if (context.Origin == OperationOrigin.Test)
                             {
@@ -281,8 +281,8 @@ internal sealed class DeviceActions : IDeviceActions
             session.NoteGesture(context);
         }
 
-        // Skip `markAction` when `scrollIntoView` sent no drag, so the next control doesn't wait on a no-op.
-        if (action is not LocatorAction.ScrollIntoView || input.Sent)
+        // Keeping focus or finding the control already in view sends no input, so the next control doesn't wait on a no-op.
+        if (action is not (LocatorAction.Focus or LocatorAction.ScrollIntoView) || input.Sent)
         {
             session.MarkAction(before);
         }
@@ -319,6 +319,12 @@ internal sealed class DeviceActions : IDeviceActions
                     throw DeviceSupport.Unsupported(
                         $"agent-device can only focus editable fields; node {target.Id} is {target.Node.Role ?? "unknown"}"
                     );
+                }
+
+                // Tapping a focused field a second time can select the last word before typing.
+                if (context.Origin == OperationOrigin.Test && session.FieldFocus(target) == MobileSurface.FieldFocusState.Confirmed)
+                {
+                    break;
                 }
 
                 await PressAsync(session, client, target, settle, [], input, cancellationToken).ConfigureAwait(false);

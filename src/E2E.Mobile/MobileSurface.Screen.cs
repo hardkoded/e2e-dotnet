@@ -534,11 +534,70 @@ internal sealed partial class MobileSurface
     internal async Task<NodeBinding> SettledAsync(
         NodeBinding entry,
         InputBudget input,
-        CancellationToken cancellationToken
-    ) =>
-        await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
+        CancellationToken cancellationToken,
+        LocatorAction? action = null
+    )
+    {
+        if (action is LocatorAction.Focus && FieldFocus(entry) == FieldFocusState.Pending)
+        {
+            await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
+
+            // Only the locator knows the scope. An identical field can move into the old position.
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"recheck focus on node {entry.Id} after the transition",
+                retryable: true
+            );
+        }
+
+        return await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
             ? await RelocatedAsync(entry, input, cancellationToken).ConfigureAwait(false)
             : entry;
+    }
+
+    /// <summary>
+    /// Whether the latest complete capture settles a field's focus. Only the latest complete capture can establish focus,
+    /// including with a hardware keyboard. Upstream's <c>fieldFocus</c>.
+    /// </summary>
+    internal FieldFocusState FieldFocus(NodeBinding field)
+    {
+        var states = field.Node.States;
+        if (
+            _unchangedCapture is not { } capture
+            || capture.Raw.FocusRead is null
+            || IsTruncated(capture.Raw)
+            || field.Ref.Length == 0
+            || field.Node.Role != "textbox"
+            || states?.Disabled == true
+            || states?.Hidden == true
+            || states?.Secure == true
+            || states?.Readonly == true
+        )
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Each capture mints new ids, even when the driver reuses a ref.
+        var index = capture.Projected.Index;
+        if (!index.Any(entry => entry.Id == field.Id))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Switching fields needs the usual tap. Only wait for focus that might belong to this field.
+        if (index.Any(entry => entry.Id != field.Id && entry.Node.States?.Focused == true))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // A placeholder tap can open the keyboard before the tree reports focus or moves the field.
+        if (capture.Raw.FocusRead == FocusRead.Transition)
+        {
+            return FieldFocusState.Pending;
+        }
+
+        return states?.Focused == true ? FieldFocusState.Confirmed : FieldFocusState.Unknown;
+    }
 
     /// <summary>
     /// The stabilization wait a gesture carries: none for a test's own step (<c>postGestureStabilization: false</c>),
