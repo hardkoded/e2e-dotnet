@@ -601,7 +601,14 @@ public sealed class DeterministicActionsTests
     private static JsonObject Composer(bool focused, string reference = "@e7") =>
         FakeDeviceClient.SnapshotOf(
             RawNodes.SettingsNodes.Select(node =>
-                node.Label == "Search" ? node with { Identifier = "composer", Focused = focused, Ref = reference } : node
+                node.Label == "Search"
+                    ? node with
+                    {
+                        Identifier = "composer",
+                        Focused = focused,
+                        Ref = reference,
+                    }
+                    : node
             )
         );
 
@@ -619,26 +626,22 @@ public sealed class DeterministicActionsTests
     {
         var h = WithTransition(120);
         var session = await OpenAttempt(h);
-        h.Fake.Respond(
-            DeviceMethods.CaptureSnapshot,
-            _ =>
-                FakeDeviceClient.SnapshotOf(
-                    RawNodes
-                        .SettingsNodes.Select(node =>
-                            node.Label == "Search"
-                                ? node with { Identifier = "composer", Focused = true }
-                                : node
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf(
+                RawNodes
+                    .SettingsNodes.Select(node =>
+                        node.Label == "Search" ? node with { Identifier = "composer", Focused = true } : node
+                    )
+                    .Append(
+                        RawNodes.N(
+                            "@e20",
+                            index: 20,
+                            type: "text-field",
+                            label: "Subject",
+                            rect: new Rect(20, 185, 180, 30)
                         )
-                        .Append(
-                            RawNodes.N(
-                                "@e20",
-                                index: 20,
-                                type: "text-field",
-                                label: "Subject",
-                                rect: new Rect(20, 185, 180, 30)
-                            )
-                        )
-                )
+                    )
+            )
         );
         h.Clock.Advance(TimeSpan.FromMilliseconds(120));
         var field = (await Located(session, TestIdQuery("composer")))[0];
@@ -663,14 +666,11 @@ public sealed class DeterministicActionsTests
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(false));
         var placeholder = await Observed(session, "About");
         await Tap(session, placeholder);
-        h.Fake.Respond(
-            DeviceMethods.CaptureSnapshot,
-            _ =>
-            {
-                h.Clock.Advance(TimeSpan.FromMilliseconds(150));
-                return Composer(false);
-            }
-        );
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            return Composer(false);
+        });
         var field = await Observed(session, "Search");
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(true));
         var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, field));
@@ -732,15 +732,21 @@ public sealed class DeterministicActionsTests
         }
 
         double offset = 0;
-        h.Fake.Respond(
-            DeviceMethods.CaptureSnapshot,
-            _ =>
-                FakeDeviceClient.SnapshotOf(
-                    [.. RawNodes.SettingsNodes.Take(7), .. Row(7, 220 + offset), .. Row(9, 280 + offset)]
-                )
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf([
+                .. RawNodes.SettingsNodes.Take(7),
+                .. Row(7, 220 + offset),
+                .. Row(9, 280 + offset),
+            ])
         );
         Task<IReadOnlyList<SemanticNode>> quantity() =>
-            Located(session, LocatorExpression.ForRole("textbox", null, new RoleOptions()) with { Parent = TestIdQuery("row-9") });
+            Located(
+                session,
+                LocatorExpression.ForRole("textbox", null, new RoleOptions()) with
+                {
+                    Parent = TestIdQuery("row-9"),
+                }
+            );
         var before = await Observed(session, "About");
         await Tap(session, before);
         var target = (await quantity())[0];

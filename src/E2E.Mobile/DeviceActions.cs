@@ -322,7 +322,10 @@ internal sealed class DeviceActions : IDeviceActions
                 }
 
                 // Tapping a focused field a second time can select the last word before typing.
-                if (context.Origin == OperationOrigin.Test && session.FieldFocus(target) == MobileSurface.FieldFocusState.Confirmed)
+                if (
+                    context.Origin == OperationOrigin.Test
+                    && session.FieldFocus(target) == MobileSurface.FieldFocusState.Confirmed
+                )
                 {
                     break;
                 }
