@@ -67,8 +67,10 @@ public sealed class ContextCreateTests
     }
 
     [Fact]
-    public async Task Rejects_a_missing_target_and_another_target_that_declares_app_command_or_restores_a_session()
+    public async Task Rejects_duplicate_names_and_unsupported_destinations_before_provisioning()
     {
+        var other = new FailOnAppErrorKit.ThrowingEngine();
+        var managed = new FailOnAppErrorKit.ThrowingEngine();
         var project = RunProject.CreateProject();
         try
         {
@@ -93,9 +95,15 @@ public sealed class ContextCreateTests
                                 }
                             }
 
+                            var first = context.CreateAsync(new ContextOptions { Name = "Alice" });
+                            Assert.StartsWith(
+                                "INVALID_ARGUMENT: ",
+                                await Refusal(new ContextOptions { Name = "alice", Target = "other" })
+                            );
+                            await first;
                             Assert.StartsWith(
                                 "UNKNOWN_TARGET: ",
-                                await Refusal(new ContextOptions { Name = "missing", Target = "missing" })
+                                await Refusal(new ContextOptions { Name = "buyer", Target = "missing" })
                             );
                             Assert.StartsWith(
                                 "UNSUPPORTED_CAPABILITY: ",
@@ -116,8 +124,8 @@ public sealed class ContextCreateTests
                     TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
                     {
                         ["site"] = new(Handle: new FailOnAppErrorKit.ThrowingEngine().Handle),
-                        ["other"] = new(Handle: new FailOnAppErrorKit.ThrowingEngine().Handle),
-                        ["managed"] = new(Handle: new FailOnAppErrorKit.ThrowingEngine().Handle),
+                        ["other"] = new(Handle: other.Handle),
+                        ["managed"] = new(Handle: managed.Handle),
                     },
                     Config = """
                     {
@@ -136,6 +144,8 @@ public sealed class ContextCreateTests
             Assert.Equal(0, outcome.ExitCode);
             var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "invalid destinations").Attempts[0];
             Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            Assert.Equal((0, 0, 0, 0), other.Engine.Stats());
+            Assert.Equal((0, 0, 0, 0), managed.Engine.Stats());
         }
         finally
         {
