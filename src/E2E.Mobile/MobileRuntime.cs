@@ -340,11 +340,17 @@ internal sealed partial class MobileRuntime
                     Env = info.Env,
                     App = Options.App,
                     Log = info.Log,
+                    ReservedDevices = Pool.Reservations(info.ReservedResources),
                 },
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return new EnginePrepareResult { Workers = prepared.Workers, Env = prepared.Env };
+        return new EnginePrepareResult
+        {
+            Workers = prepared.Workers,
+            Env = prepared.Env,
+            ReservedResources = prepared.ReservedResources,
+        };
     }
 
     /// <summary>The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.</summary>
