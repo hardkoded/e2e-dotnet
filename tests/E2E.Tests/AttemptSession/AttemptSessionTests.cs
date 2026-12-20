@@ -312,9 +312,7 @@ public sealed class AttemptSessionTests
     {
         public List<IPage> Opened { get; } = [];
 
-        public bool IsArmed => true;
-
-        public Task ArmAsync(IPage page, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task ArmAsync(IPage? page, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task PageOpenedAsync(IPage page)
         {
