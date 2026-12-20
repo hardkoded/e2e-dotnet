@@ -15,7 +15,7 @@ public sealed class AKeyTheAgentRepeatsWhereItsTextIsCutTests : PresetsTestBase
     private async Task<string> FailureOfAsync(Dictionary<string, string> env)
     {
         var agent = Scripted(Project(), new[] { Pass }, env: env);
-        return await StepFailureAsync(agent.Executor, "agent.jsonl");
+        return await StepFailureAsync(agent.Executor);
     }
 
     private async Task<AgentException> NoVerdictAsync(object turn)
