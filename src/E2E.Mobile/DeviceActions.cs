@@ -23,6 +23,16 @@ internal sealed class DeviceActions : IDeviceActions
     /// </summary>
     public static readonly TimeSpan DefaultLongPress = TimeSpan.FromSeconds(1);
 
+    /// <summary>The iOS runner's recovery interval gives a live formatter time to commit each digit before the next edit. Upstream's <c>IOS_DIGIT_DELAY_MS</c>.</summary>
+    private static readonly TimeSpan IosDigitDelay = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>Digit-only text of two or more digits: the strings a formatter can drop digits from while typing.</summary>
+    private static readonly System.Text.RegularExpressions.Regex IosPacedDigits = new(
+        @"^[0-9]{2,}\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
     /// <summary>The most presses agent-device's <c>press</c> sends in one <c>count</c>; it refuses more. Upstream's <c>MAX_TAP_COUNT</c>.</summary>
     public const int MaxTapCount = 200;
 
@@ -330,38 +340,37 @@ internal sealed class DeviceActions : IDeviceActions
                     )
                     .ConfigureAwait(false);
                 break;
-            case LocatorAction.Fill fill:
+            case LocatorAction.Fill or LocatorAction.Clear:
+            {
+                var text = action is LocatorAction.Fill typed ? typed.Value : "";
+
+                // iOS doesn't expose the formatter. Pace raw digits in one bound replacement because a formatted read-back can't
+                // distinguish lost digits from an app edit.
+                var paced =
+                    session.Options.Platform == MobilePlatform.Ios
+                    && (
+                        session.LeaseProvider is not { } provider
+                        || !MobileSurface.ProviderTextBackends.Contains(provider)
+                    )
+                    && action is LocatorAction.Fill { Sensitive: false }
+                    && !(target.States.TryGetValue("secure", out var secure) && secure)
+                    && IosPacedDigits.IsMatch(text);
+                var fillArgs = Args(
+                    settle,
+                    MobileSurface.ActionTarget(target),
+                    ("text", JsonValue.Create(text)),
+                    ("delayMs", paced ? JsonValue.Create((int)IosDigitDelay.TotalMilliseconds) : null)
+                );
                 await MobileSurface
                     .SendInputAsync(
                         input,
-                        () =>
-                            client.CallAsync(
-                                DeviceMethods.InteractionsFill,
-                                Args(
-                                    settle,
-                                    MobileSurface.ActionTarget(target),
-                                    ("text", JsonValue.Create(fill.Value))
-                                ),
-                                cancellationToken
-                            ),
-                        cancellationToken
+                        () => client.CallAsync(DeviceMethods.InteractionsFill, fillArgs, cancellationToken),
+                        cancellationToken,
+                        paced ? IosDigitDelay * (text.Length - 1) : null
                     )
                     .ConfigureAwait(false);
                 break;
-            case LocatorAction.Clear:
-                await MobileSurface
-                    .SendInputAsync(
-                        input,
-                        () =>
-                            client.CallAsync(
-                                DeviceMethods.InteractionsFill,
-                                Args(settle, MobileSurface.ActionTarget(target), ("text", JsonValue.Create(""))),
-                                cancellationToken
-                            ),
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
-                break;
+            }
             case LocatorAction.Check or LocatorAction.Uncheck:
                 // A toggle whose state the tree does not expose (a radio or checkbox the app gives no checked state)
                 // cannot be set, only flipped. Flipping blind could undo a correct state.
@@ -614,7 +623,7 @@ internal sealed class DeviceActions : IDeviceActions
                     token
                 ),
             token,
-            hold: duration ?? DefaultLongPress
+            minimum: duration ?? DefaultLongPress
         );
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>

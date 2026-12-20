@@ -77,7 +77,7 @@ public sealed class SupportHelpersTests
         );
         Assert.Equal("NOT_ACTIONABLE", hold.Code);
         Assert.StartsWith(
-            "longPress holds for 3000 ms, but only 2000 ms of its timeout are left",
+            "longPress needs more than 3000 ms, but only 2000 ms of its timeout are left",
             hold.Message,
             StringComparison.Ordinal
         );

@@ -233,6 +233,249 @@ public sealed class VideoTests : IDisposable
         AssertStop(h, selection);
     }
 
+    /// <summary>How agent-device's daemon answers a stop when the session holds no recording.</summary>
+    private static AgentDeviceError NoActiveRecording() => new("INVALID_ARGS", "no active recording");
+
+    /// <summary>The client's transport gave up on a request it had sent: the daemon never answered, and may still be starting the recorder.</summary>
+    private static AgentDeviceError TimedOutAfterSend() =>
+        new(
+            "COMMAND_FAILED",
+            "Daemon request timed out",
+            new Dictionary<string, object?> { ["reason"] = "daemon_transport_timeout", ["daemonRequestSent"] = true }
+        );
+
+    /// <summary>
+    /// Failures agent-device 0.22.0 raises for a request it had sent, with no <c>daemonRequestSent</c> on them: a reply it could not read or
+    /// parse, which it stamps <c>dispatched: 'no'</c> for a <c>record</c>, and a request it cancelled after writing it.
+    /// </summary>
+    private static AgentDeviceError ReplyUnread() =>
+        new(
+            "COMMAND_FAILED",
+            "Failed to read daemon response",
+            new Dictionary<string, object?> { ["reason"] = "daemon_response_read_failure", ["dispatched"] = "no" }
+        );
+
+    private static AgentDeviceError ReplyInvalid() =>
+        new(
+            "COMMAND_FAILED",
+            "Invalid daemon response",
+            new Dictionary<string, object?> { ["reason"] = "daemon_response_invalid", ["dispatched"] = "no" }
+        );
+
+    private static AgentDeviceError CancelledAfterSend() =>
+        new(
+            "COMMAND_FAILED",
+            "request canceled",
+            new Dictionary<string, object?> { ["reason"] = "request_canceled", ["dispatched"] = "unknown" }
+        );
+
+    /// <summary>
+    /// A device whose first start fails with <paramref name="failure"/>, recording or not as <paramref name="adopted"/> says, and whose later
+    /// starts succeed. A stop answers as the daemon does: the file when it holds a recording, a refusal when not.
+    /// </summary>
+    private static void FailingFirstStart(Harness h, Func<AgentDeviceError> failure, bool adopted)
+    {
+        var live = false;
+        var failStart = true;
+        h.Fake.Respond(DeviceMethods.RecordingRecord, options =>
+        {
+            if (options!["action"]!.GetValue<string>() == "stop")
+            {
+                if (!live)
+                {
+                    throw NoActiveRecording();
+                }
+
+                live = false;
+                File.WriteAllText(Requested(h), "mp4 bytes");
+                return new JsonObject
+                {
+                    ["recording"] = "stopped",
+                    ["outPath"] = Requested(h),
+                    ["artifacts"] = new JsonArray(),
+                    ["durationMs"] = 1,
+                    ["showTouches"] = true,
+                };
+            }
+
+            if (failStart)
+            {
+                failStart = false;
+                live = adopted;
+                throw failure();
+            }
+
+            live = true;
+            return new JsonObject
+            {
+                ["recording"] = "started",
+                ["outPath"] = options["path"]!.GetValue<string>(),
+                ["sessionStateDir"] = "/tmp",
+                ["showTouches"] = true,
+            };
+        });
+    }
+
+    private static int StopCalls(Harness h) =>
+        h.Fake.Calls.Count(call =>
+            call.Method == DeviceMethods.RecordingRecord && call.Args!["action"]!.GetValue<string>() == "stop"
+        );
+
+    private static async Task<VideoFile> OnlySegment(Task<IReadOnlyList<VideoSegment>> stopping) =>
+        Assert.IsType<VideoFile>(Assert.Single(await stopping));
+
+    [Fact]
+    public async Task Forgets_a_start_the_device_refused_once_a_stop_finds_nothing_recording_and_starts_a_later_recording()
+    {
+        var h = Harness.Create();
+        FailingFirstStart(h, () => new AgentDeviceError("COMMAND_FAILED", "recorder unavailable"), adopted: false);
+        var session = await OpenAttempt(h, _artifactsDir);
+        var refused = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Contains("recorder unavailable", refused.Message, StringComparison.Ordinal);
+
+        // The stop core sends after a failed start asks the device, which confirms the refusal.
+        Assert.Empty(await session.StopVideoAsync(CancellationToken.None));
+        Assert.Equal(1, StopCalls(h));
+        await session.StartVideoAsync(CancellationToken.None);
+        await OnlySegment(session.StopVideoAsync(CancellationToken.None));
+        Assert.Equal(4, Records(h));
+
+        // Nothing is left marked for the handle's close to stop.
+        await session.DisposeAsync();
+        Assert.Equal(4, Records(h));
+    }
+
+    [Fact]
+    public async Task Forgets_a_start_whose_request_never_left_the_client_with_no_stop_spent_on_it()
+    {
+        var h = Harness.Create();
+        FailingFirstStart(
+            h,
+            () =>
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "Failed to communicate with daemon",
+                    new Dictionary<string, object?>
+                    {
+                        ["reason"] = "daemon_transport_failure",
+                        ["daemonRequestSent"] = false,
+                    }
+                ),
+            adopted: false
+        );
+        var session = await OpenAttempt(h, _artifactsDir);
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Contains("Failed to communicate with daemon", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(await session.StopVideoAsync(CancellationToken.None));
+        Assert.Equal(0, StopCalls(h));
+        await session.StartVideoAsync(CancellationToken.None);
+        await OnlySegment(session.StopVideoAsync(CancellationToken.None));
+    }
+
+    public static TheoryData<string, Func<AgentDeviceError>> AdoptedFailures =>
+        new()
+        {
+            {
+                "the daemon failed after it adopted the recording",
+                () =>
+                    new AgentDeviceError(
+                        "COMMAND_FAILED",
+                        "ENOENT: no such file or directory, mkdir '/state/sessions/default'"
+                    )
+            },
+            { "the request timed out after it was sent", TimedOutAfterSend },
+            { "the reply to a sent request could not be read", ReplyUnread },
+        };
+
+    [Theory]
+    [MemberData(nameof(AdoptedFailures))]
+    public async Task Stops_a_recording_the_device_began_when_its_start_failed_with_a_live_signal(
+        string why,
+        Func<AgentDeviceError> failure
+    )
+    {
+        _ = why;
+        var h = Harness.Create();
+        FailingFirstStart(h, failure, adopted: true);
+        var session = await OpenAttempt(h, _artifactsDir);
+        var failed = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Equal(EngineErrorCodes.EngineFailure, failed.Code);
+
+        // Still marked: a second recording cannot start over the one the device may hold.
+        var second = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Equal(EngineErrorCodes.InvalidState, second.Code);
+        await OnlySegment(session.StopVideoAsync(CancellationToken.None));
+        AssertStop(h, """{"platform":"ios"}""");
+
+        // Stopped, so the recorder is free again.
+        await session.StartVideoAsync(CancellationToken.None);
+        await OnlySegment(session.StopVideoAsync(CancellationToken.None));
+
+        // The handle's close stops one no caller stopped.
+        var closed = Harness.Create();
+        FailingFirstStart(closed, failure, adopted: true);
+        var closing = await OpenAttempt(closed, _artifactsDir);
+        var closedFailure = await Assert.ThrowsAsync<EngineException>(() =>
+            closing.StartVideoAsync(CancellationToken.None)
+        );
+        Assert.Equal(EngineErrorCodes.EngineFailure, closedFailure.Code);
+        await closing.DisposeAsync();
+        Assert.Equal(1, StopCalls(closed));
+    }
+
+    public static TheoryData<string, Func<AgentDeviceError>, string> UnansweredFailures =>
+        new()
+        {
+            { "the request timed out", TimedOutAfterSend, "Daemon request timed out" },
+            { "the reply could not be read", ReplyUnread, "Failed to read daemon response" },
+            { "the reply was not valid", ReplyInvalid, "Invalid daemon response" },
+            { "the request was cancelled after it was written", CancelledAfterSend, "request canceled" },
+        };
+
+    [Theory]
+    [MemberData(nameof(UnansweredFailures))]
+    public async Task Keeps_a_start_left_unanswered_after_it_was_sent_marked_while_a_stop_finds_nothing_recording_yet(
+        string why,
+        Func<AgentDeviceError> failure,
+        string message
+    )
+    {
+        _ = why;
+        var h = Harness.Create();
+        FailingFirstStart(h, failure, adopted: false);
+        var session = await OpenAttempt(h, _artifactsDir);
+        var failed = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Contains(message, failed.Message, StringComparison.Ordinal);
+
+        // The daemon never answered the start, so it may land after this stop: the stop proves nothing.
+        var stop = await Assert.ThrowsAsync<EngineException>(() => session.StopVideoAsync(CancellationToken.None));
+        Assert.Contains("no active recording", stop.Message, StringComparison.Ordinal);
+        var again = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(CancellationToken.None));
+        Assert.Equal(EngineErrorCodes.InvalidState, again.Code);
+        await h.Engine.EndAttemptAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        Assert.Equal(2, StopCalls(h));
+
+        // Still unconfirmed at close, so the next handle resets the session before it opens.
+        var closes = h.Fake.Methods().Count(method => method == DeviceMethods.SessionsClose);
+        await OpenAttempt(h, _artifactsDir);
+        Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == DeviceMethods.SessionsClose));
+    }
+
+    [Fact]
+    public async Task Forgets_a_start_whose_signal_was_already_aborted()
+    {
+        var h = Harness.Create();
+        Recorder(h);
+        var session = await OpenAttempt(h, _artifactsDir);
+        using var aborted = new CancellationTokenSource();
+        await aborted.CancelAsync();
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.StartVideoAsync(aborted.Token));
+        Assert.Equal(EngineErrorCodes.Cancelled, failure.Code);
+        Assert.Equal(0, Records(h));
+        await session.StartVideoAsync(CancellationToken.None);
+        await OnlySegment(session.StopVideoAsync(CancellationToken.None));
+    }
+
     [Fact]
     public async Task Draws_the_touch_indicator_only_when_videoTouches_is_true()
     {
