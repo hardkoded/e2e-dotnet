@@ -12,7 +12,9 @@ namespace E2E.Tests.ChromiumSelectorParity;
 /// <c>packages/web/tests/integration/chromium-selector-parity.test.ts</c>. The port drives Chromium through Playwright, so a raw
 /// selector is Playwright's own; each case runs the engine and Playwright side by side and compares the <c>data-testid</c> of every
 /// match. The direct <c>querySelectorAllDeep</c> check of upstream's last <c>it</c> has no counterpart here, since the port has no
-/// CDP node-ops engine, so that test is <c>Partial_</c> and checks the same page through the engine.
+/// CDP node-ops engine, so that test is <c>Partial_</c> and checks the same page through the engine. The raw role accname test
+/// is <c>Partial_</c> too: Playwright names a native option by its text until Microsoft.Playwright 1.66.0, so upstream's
+/// option-label name assertions wait on #4169.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
@@ -99,11 +101,13 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             <button data-testid="pres-alt"><img role="presentation" alt="icon">Dismiss</button>
             <button data-testid="pres-title"><span role="none" title="Tip"></span>Open</button>
             <button data-testid="pres-global"><img role="none" aria-hidden="false" alt="icon">Close</button>
+            <button data-testid="pres-svg"><svg role="presentation" width="10" height="10"><title>Star</title></svg>Save</button>
             """
         );
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Dismiss\"]", ["pres-alt"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Open\"]", ["pres-title"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"iconClose\"]", ["pres-global"]);
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"Save\"]", ["pres-svg"]);
     }
 
     [Fact]
@@ -127,7 +131,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Aligns_raw_role_accname_descendant_exclusions_table_figure_captions_aria_owns_block_separators_placeholder_types_and_prohibited_roles()
+    public async Task Partial_Aligns_raw_role_accname_descendant_exclusions_table_figure_captions_aria_owns_block_separators_placeholder_types_and_prohibited_roles()
     {
         await SetContentAsync(
             """
@@ -136,7 +140,9 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
               <optgroup hidden label="Hidden"><option data-testid="opt-hidden">One</option></optgroup>
               <optgroup hidden class="show-og" label="Shown"><option data-testid="opt-shown-override">Override</option></optgroup>
               <option data-testid="opt-vis">Two</option>
+              <option data-testid="opt-label" label="Compact layout">Compact</option>
             </select>
+            <button data-testid="opt-label-btn">Pick <select><option label="Large" data-testid="opt-label-inner">L</option></select></button>
             <div role="button" data-testid="status-btn">Inbox <span role="status" aria-labelledby="counter">3</span></div><span id="counter">Unread</span>
             <div role="button" data-testid="empty-block">Alpha<div></div>Beta</div>
             <input type="text" placeholder="Hello" data-testid="ph-text">
@@ -157,7 +163,12 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             <div role="button" aria-owns="owned-fig" data-testid="fig-owns-btn">Open <figure id="owned-fig" aria-label="Snap"></figure></div>
             """
         );
-        await ExpectSameAsPlaywrightAsync("role=option", ["opt-shown-override", "opt-vis"]);
+        await ExpectSameAsPlaywrightAsync(
+            "role=option",
+            ["opt-shown-override", "opt-vis", "opt-label", "opt-label-inner"]
+        );
+        // Not ported (#4169): Playwright's role selector names native options by their text until Microsoft.Playwright 1.66.0,
+        // so `role=option[name="Compact layout"]` and `role=button[name="Pick Large"]` have no counterpart here yet.
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Inbox Unread\"]", ["status-btn"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Alpha Beta\"]", ["empty-block"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"AlphaBeta\"]", []);
@@ -237,6 +248,25 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             ["sec-a", "sec-b"],
             (await _engine.LocateAsync(filtered, Timeout, CancellationToken.None)).Select(node => node.TestId!)
         );
+    }
+
+    [Fact]
+    public async Task Reads_XPath_fills_and_types_on_a_page_that_replaced_the_global_Document_as_MooTools_does()
+    {
+        await SetContentAsync(
+            """
+            <input data-testid="name"><ul><li data-testid="a">a</li><li data-testid="b">b</li></ul>
+            """,
+            "() => { Reflect.set(window, 'Document', function Document() {}); }"
+        );
+        await ExpectSameAsPlaywrightAsync("//li", ["a", "b"]);
+
+        var input = Assert.Single(
+            await _engine.LocateAsync(RawSelector("[data-testid=\"name\"]"), Timeout, CancellationToken.None)
+        );
+        await _engine.PerformAsync(input, new LocatorAction.Fill("Ada"), CancellationToken.None);
+        await _engine.TypeTextAsync("!", replace: false, CancellationToken.None);
+        Assert.Equal("Ada!", await _page.EvaluateAsync<string>("() => document.querySelector('input').value"));
     }
 
     [Fact]

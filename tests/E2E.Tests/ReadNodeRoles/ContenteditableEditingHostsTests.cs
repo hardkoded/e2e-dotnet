@@ -54,7 +54,7 @@ public sealed class ContenteditableEditingHostsTests
     }
 
     [Fact]
-    public async Task Keeps_the_whitespace_an_editor_renders_as_its_value_and_reads_an_empty_editor_as_an_empty_value()
+    public async Task Keeps_the_whitespace_and_blank_lines_an_editor_renders_as_its_value_and_reads_an_empty_editor_as_an_empty_value()
     {
         using var site = await TinySite.StartAsync(
             Page(
@@ -66,6 +66,7 @@ public sealed class ContenteditableEditingHostsTests
                 <div contenteditable aria-label="Empty" data-testid="empty"><p><br></p></div>
                 <div contenteditable style="white-space: pre-wrap" aria-label="Empty pre" data-testid="empty-pre"><p><br></p></div>
                 <div contenteditable aria-label="Blank" data-testid="blank"></div>
+                <div contenteditable style="white-space: pre-wrap" aria-label="Blank lines" data-testid="blank-lines"><div><br></div><div><br></div></div>
                 <div contenteditable style="white-space: pre-wrap" aria-label="Slate" data-testid="slate"><div><span>&#xFEFF;<br></span></div></div>
                 <div contenteditable style="white-space: pre-wrap" aria-label="Slate lines" data-testid="slate-lines"><div><span>hi</span></div><div><span>&#xFEFF;<br></span></div></div>
                 <input aria-label="Field" value="  keep spaces  " data-testid="field">
@@ -85,6 +86,7 @@ public sealed class ContenteditableEditingHostsTests
             Assert.Equal("", nodes["empty"].Value);
             Assert.Equal("", nodes["empty-pre"].Value);
             Assert.Equal("", nodes["blank"].Value);
+            Assert.Equal("\n\n\n", nodes["blank-lines"].Value);
             Assert.Equal("", nodes["slate"].Value);
             Assert.Equal("hi\n\n", nodes["slate-lines"].Value);
             Assert.Equal("  keep spaces  ", nodes["field"].Value);
@@ -131,6 +133,38 @@ public sealed class ContenteditableEditingHostsTests
             );
             Assert.Equal("Post", nodes["article"].Value);
             Assert.Equal(("Notes", ""), (nodes["section"].Name, nodes["section"].Value));
+        });
+    }
+
+    [Fact]
+    public async Task Reads_an_editor_adopted_from_another_frame_which_keeps_that_frames_prototypes_as_a_textbox_with_its_value()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <iframe></iframe>
+                <script>
+                  const source = document.querySelector('iframe').contentDocument;
+                  source.body.innerHTML = '<article contenteditable aria-label="Draft" data-testid="adopted"><p>Ship the</p><p>handoff.</p></article>';
+                  document.body.append(source.body.firstChild);
+                </script>
+                """
+            )
+        );
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            Assert.False(
+                await session
+                    .Web()
+                    .EvaluateAsync<bool>(
+                        "() => document.querySelector('[data-testid=\"adopted\"]') instanceof HTMLElement"
+                    )
+            );
+            var nodes = await NodesAsync(session);
+            AssertTextbox(nodes["adopted"], "Draft", "Ship the\n\nhandoff.");
+            Assert.False(nodes["adopted"].States?.Readonly);
         });
     }
 

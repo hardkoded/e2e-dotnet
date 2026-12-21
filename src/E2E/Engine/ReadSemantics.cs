@@ -117,8 +117,8 @@ internal static class ReadSemantics
           // Named and shaped as upstream's OPAQUE_TAGS and NON_HOST_TAGS in read-semantics.ts.
           const OPAQUE_TAGS = ["svg", "math", "canvas", "video", "audio"];
           const NON_HOST_TAGS = [...OPAQUE_TAGS, "iframe", "img", "hr", "br", "wbr", "area", "a", "button", "input", "textarea", "select"];
-          const isEditingHost = (el) => el instanceof HTMLElement && el.isContentEditable && NON_HOST_TAGS.indexOf(tagOf(el).toLowerCase()) === -1
-            && !(parentElOf(el) instanceof HTMLElement && parentElOf(el).isContentEditable)
+          const isEditingHost = (el) => isHtml(el) && el.isContentEditable && NON_HOST_TAGS.indexOf(tagOf(el).toLowerCase()) === -1
+            && !((parentElOf(el)?.isContentEditable) === true)
             // Port only: a document in designMode makes <html> editable, and the page is not a control.
             && el !== ownerDocOf(el).documentElement;
           // The text selected inside a focused field: the slice between a field's
@@ -133,7 +133,23 @@ internal static class ReadSemantics
             }
             if (!isEditingHost(el)) return null;
             const selection = ownerDocOf(el).getSelection();
-            if (selection === null || selection.rangeCount === 0 || selection.isCollapsed || !el.contains(selection.getRangeAt(0).commonAncestorContainer)) return null;
+            if (selection === null || selection.rangeCount === 0) return null;
+            const roots = [];
+            for (let root = rootNodeOf(el); root instanceof ShadowRoot; root = rootNodeOf(root.host)) roots.push(root);
+            if (roots.length === 0) {
+              if (selection.isCollapsed || !el.contains(selection.getRangeAt(0).commonAncestorContainer)) return null;
+            } else {
+              // The document's range is retargeted to the outermost host, where it reads collapsed; a composed range given
+              // the shadow roots on the way keeps its ends inside the editor.
+              let range;
+              try {
+                range = selection.getComposedRanges({ shadowRoots: roots })[0];
+              } catch {
+                // A browser without `getComposedRanges`, or with its older form that takes the roots as arguments.
+                return null;
+              }
+              if (range === undefined || !el.contains(range.startContainer) || !el.contains(range.endContainer)) return null;
+            }
             const text = selection.toString();
             return text === "" ? null : text;
           };
@@ -144,7 +160,8 @@ internal static class ReadSemantics
           // Upstream's BOXES_THAT_SKIP_NOTHING: display values on which content-visibility: hidden skips nothing (checked against
           // checkVisibility() in Chromium).
           const BOXES_THAT_SKIP_NOTHING = new Set(["contents", "inline", "inline list-item", "table", "inline-table", "table-row", "table-row-group", "table-header-group", "table-footer-group", "ruby", "ruby-text"]);
-          // Upstream's isHtml: an HTML element; an SVG slot or a foreign summary does nothing.
+          // Upstream's isHtml: an HTML element; an SVG slot or a foreign summary does nothing. Known by namespace, not
+          // `instanceof`: an element adopted from another frame or window keeps that realm's prototype.
           const isHtml = (node) => namespaceOf(node) === "http://www.w3.org/1999/xhtml";
           // Upstream's skipsContents: whether an element with this style renders nothing under it. In SVG only an outermost svg, one whose
           // parent is not SVG or is a foreignObject, has a box for content-visibility to act on, and as a replaced element it skips whatever
@@ -728,7 +745,7 @@ internal static class ReadSemantics
           const isUnrendered = (el) => isUndisplayed(el) || isSkippedContent(el) || isInClosedDetails(el);
           // Rendered text as a person sees it: innerText, aria-hidden glyphs included.
           const textOf = (el) => {
-            if (el instanceof HTMLElement) return el.innerText;
+            if (isHtml(el)) return el.innerText;
             return textContentOf(el);
           };
           // Text in the case its text-transform draws it in, by the rules of the language set on it or above it. before is
@@ -842,9 +859,13 @@ internal static class ReadSemantics
             const alt = named ? getAttr(el, "alt") : null;
             return alt !== null && alt.trim() !== "" ? alt.trim() : null;
           };
+          // HTML-AAM: a native option's `label` names it in place of its content.
+          const optionLabelOf = (el) => {
+            const label = el instanceof HTMLOptionElement ? getAttr(el, "label") : null;
+            return label !== null && label.trim() !== "" ? label.trim() : null;
+          };
           // The <title> child an svg is named by (SVG-AAM), as Playwright reads
-          // it. An svg marked presentation or none takes no name of its own from
-          // it, though the title still names a link or button around it.
+          // it. An svg marked presentation or none takes no name from it, and adds none to a link or button around it.
           const svgTitleOf = (el) => {
             if (!(el instanceof SVGElement)) return null;
             const title = childrenOf(el).find((child) => child instanceof SVGTitleElement);
@@ -947,8 +968,10 @@ internal static class ReadSemantics
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
             // A presentation or none element has no text alternative of its own: an icon's alt or title never names the button around it.
             const presentational = isPresentational(el);
-            const alternative = (presentational ? null : altOf(el)) ?? svgTitleOf(el);
+            const alternative = presentational ? null : (altOf(el) ?? svgTitleOf(el));
             if (alternative !== null) return alternative;
+            const optionLabel = optionLabelOf(el);
+            if (optionLabel !== null) return optionLabel;
             const native = walk.accessible ? nativeControlNameOf(el, walk) : null;
             if (native !== null) return native;
             if (nameOpaqueTags.has(tagOf(el))) return "";
@@ -1020,7 +1043,8 @@ internal static class ReadSemantics
                 out += child.nodeValue ?? "";
                 continue;
               }
-              if (!(child instanceof Element)) continue;
+              // An SVG `<title>` or `<desc>` never renders: it names its parent, not what holds it.
+              if (!(child instanceof Element) || child instanceof SVGTitleElement || child instanceof SVGDescElement) continue;
               const style = styleOf(child);
               const token = contentNameOf(child, style, walk);
               const block = tagOf(child) === "BR" || style.display !== "inline";
@@ -1161,7 +1185,7 @@ internal static class ReadSemantics
               if (joined !== "") return joined;
             }
             if (accnameOnly && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
-            const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el));
+            const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el)) ?? optionLabelOf(el);
             if (alternative !== null) return alternative;
             const caption = namingChildOf(el);
             const captionText = caption === undefined ? "" : accnameOnly ? accnameOf(caption) : nameTextOf(caption, true);
@@ -1234,7 +1258,7 @@ internal static class ReadSemantics
             if (ariaRole !== null && ARIA_READONLY_ROLES.indexOf(ariaRole) !== -1) {
               return (getAttr(el, "aria-readonly") || "").toLowerCase() === "true";
             }
-            if (el instanceof HTMLElement && el.isContentEditable) return false;
+            if (isHtml(el) && el.isContentEditable) return false;
             return null;
           };
           const disabledOf = (el, role) => {
@@ -1242,14 +1266,17 @@ internal static class ReadSemantics
             if (getAttr(el, "aria-disabled") === "true") return true;
             return !!role && ariaDisabledRoles.has(role) && ariaDisabledInChain(el);
           };
+          // A native checkbox or radio, known by tag and namespace, not `instanceof`: a control adopted from another
+          // frame keeps that frame's prototypes.
+          const isNativeCheckable = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && (el.type === "checkbox" || el.type === "radio");
           // A native checkbox or radio reports its own state; aria-checked
           // fills in only where the element has no native state.
           const checkedOf = (el) => {
-            if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) return el.checked;
+            if (isNativeCheckable(el)) return el.checked;
             return getAttr(el, "aria-checked") === "true";
           };
           // Whether the element reports a checked state at all: a native checkbox or radio, or an aria-checked attribute.
-          const checkedReportedOf = (el) => (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) || getAttr(el, "aria-checked") !== null;
+          const checkedReportedOf = (el) => isNativeCheckable(el) || getAttr(el, "aria-checked") !== null;
           // The roles Playwright's role selector reads `aria-checked` on.
           const ARIA_CHECKED_ROLES = ["checkbox", "menuitemcheckbox", "option", "radio", "switch", "menuitemradio", "treeitem"];
           // Whether the element's `checked` or `pressed` state is mixed, as
@@ -1451,15 +1478,22 @@ internal static class ReadSemantics
             // An editor's document is its value, as a textarea's text is: kept as
             // rendered, spaces and newlines included. An empty editor renders
             // <p><br></p>, which innerText reads as a newline, so a document with
-            // no text nodes, or with only markup whitespace that renders as that one
-            // newline, is an empty value; typed spaces are text nodes and stay. The
-            // zero-width no-break space Slate and Quill pad an empty line with
-            // renders nothing, so it is no text either.
-            let editorValue = null;
-            if (isEditingHost(el)) {
+            // no text, or with only markup whitespace, that renders as that one
+            // newline or as nothing is an empty value; typed spaces are text nodes
+            // and stay, and so do the blank lines Enter adds. The zero-width
+            // no-break space Slate and Quill pad an empty line with renders
+            // nothing, so it is no text either.
+            let value = null;
+            // Known by tag, not `instanceof`: a control adopted from another frame keeps that frame's prototypes.
+            const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
+            if (control === "input" || control === "textarea" || control === "select") {
+              value = String(el.value ?? "");
+            } else if (control === "option") {
+              if (textLimit === null) value = String(el.value ?? "");
+            } else if (isEditingHost(el)) {
               const rendered = textOf(el).replace(/\uFEFF/g, "");
               const text = (textContentOf(el) || "").replace(/\uFEFF/g, "");
-              editorValue = text === "" || (text.trim() === "" && rendered === "\n") ? "" : rendered;
+              value = text.trim() === "" && (rendered === "" || rendered === "\n") ? "" : rendered;
             }
             const type = (getAttr(el, "type") || "").toLowerCase();
             const secure = type === "password" || getAttr(el, "autocomplete") === "current-password";
@@ -1484,7 +1518,7 @@ internal static class ReadSemantics
                   : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : shadowTextOf(el), textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
-              value: secure ? null : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (textLimit === null && el instanceof HTMLOptionElement) ? String(el.value ?? "") : editorValue,
+              value: secure ? null : value,
               selection: el === focused && !secure ? selectedTextOf(el)?.slice(0, textLimit ?? Infinity) ?? null : null,
               testId: getAttr(el, testIdAttribute),
               placeholder: getAttr(el, "placeholder"),
@@ -1498,7 +1532,7 @@ internal static class ReadSemantics
               empty: !secure && ((localOf(el) === "input" || localOf(el) === "textarea") && isHtml(el) ? el.value === "" : (textContentOf(el) ?? "").trim() === ""),
               expandedAbsent: !["true", "false"].includes(getAttr(el, "aria-expanded") || ""),
               expanded: getAttr(el, "aria-expanded") === "true",
-              selected: tagOf(el) === "OPTION" ? !!el.selected : (getAttr(el, "aria-selected") || "").toLowerCase() === "true",
+              selected: control === "option" ? !!el.selected : (getAttr(el, "aria-selected") || "").toLowerCase() === "true",
               pressed: getAttr(el, "aria-pressed") === "true",
               focused: el === focused,
               hidden: isHidden,
