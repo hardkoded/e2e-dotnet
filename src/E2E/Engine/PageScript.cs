@@ -1208,12 +1208,78 @@ internal static class PageScript
         }
         """;
 
-    // Which kind of radio a checkable element is, if any (upstream's radioKind). A native radio can be selected but never cleared by a click.
-    // An ARIA radio is clicked like any control, as Playwright does: its script decides what a click does.
-    public const string RadioKind = """
+    // The state of a check or uncheck's control (upstream's checkedState, actions.ts): "detached" once it left the DOM, "uncheckable" when it is no
+    // checkbox, switch, or radio, else its checked state and which kind of radio it is, if any. A native radio can be selected but never cleared
+    // by a click. An ARIA radio is clicked like any control, as Playwright does: its script decides what a click does. A custom control reads
+    // its own aria-checked, never the native box of its label.
+    public const string CheckedState = """
+        (control) => {
+          if (!control.isConnected) return "detached";
+          if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) {
+            return { checked: control.checked, radio: control.type === "radio" ? "native" : null };
+          }
+          const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
+          const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+            ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ?? "";
+          if (role === "") return "uncheckable";
+          return { checked: (attr(control, "aria-checked") ?? "").toLowerCase() === "true", radio: role === "radio" ? "aria" : null };
+        }
+        """;
+
+    // The control a check or uncheck acts on (upstream's checkControl, actions.ts): the node itself for a form control, else its nearest button or
+    // checkbox-like ancestor, else the control of its label.
+    public const string CheckControl = """
         (node) => {
-          if (node instanceof HTMLInputElement && node.type === "radio") return "native";
-          return node.getAttribute("role") === "radio" ? "aria" : null;
+          const matches = (element, selector) => Element.prototype.matches.call(element, selector);
+          const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
+          const closest = (element, selector) => Element.prototype.closest.call(element, selector);
+          const role = (element) =>
+            (attr(element, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+              ["button", "checkbox", "link", "radio", "switch"].includes(token)) ?? "";
+          const editable = (element) => element instanceof HTMLElement && element.isContentEditable;
+          const parentGetter = Object.getOwnPropertyDescriptor(Node.prototype, "parentElement")?.get;
+          const parentOf = (element) => (parentGetter === undefined ? element.parentElement : parentGetter.call(element));
+          let control = node;
+          if (!matches(control, "input, textarea, select") && !editable(control)) {
+            for (let at = control; at !== null; at = parentOf(at)) {
+              if (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(role(at))) {
+                control = at;
+                break;
+              }
+            }
+          }
+          if (matches(control, "a, input, textarea, button, select, option, optgroup") || editable(control)) return control;
+          if (["link", "button", "checkbox", "switch", "radio"].includes(role(control))) return control;
+          const label = closest(control, "label");
+          return label instanceof HTMLLabelElement ? (label.control ?? control) : control;
+        }
+        """;
+
+    // Reports the state a native checkbox or radio ends in, from the trusted change event it fires, before its page closes (upstream's
+    // watchChange, actions.ts). Returns null for any other control. The entry's promise resolves with the box's checked state, or null at `ms`
+    // or when stopped. The event is listened for on the window, or on the shadow root of a box inside one, with the timers the page's clock keeps.
+    public const string WatchChange = """
+        (control, ms) => {
+          if (!(control instanceof HTMLInputElement)) return null;
+          const input = control;
+          const root = input.getRootNode();
+          const scope = root instanceof ShadowRoot ? root : window;
+          const timers = window.__pwClock?.builtins ?? window;
+          let resolve = () => undefined;
+          const promise = new Promise((r) => {
+            resolve = r;
+          });
+          const done = (state) => {
+            scope.removeEventListener("change", changed);
+            timers.clearTimeout(timer);
+            resolve(state);
+          };
+          const changed = (event) => {
+            if (event.isTrusted && event.target === input) done(input.checked);
+          };
+          scope.addEventListener("change", changed);
+          const timer = timers.setTimeout(() => done(null), ms);
+          return { promise, stop: () => done(null) };
         }
         """;
 
