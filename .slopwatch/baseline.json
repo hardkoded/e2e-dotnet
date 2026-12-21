@@ -365,13 +365,13 @@
       "baselinedAt": "2026-11-18T15:41:48.2140252+00:00"
     },
     {
-      "hash": "c2d042fac581904f",
+      "hash": "e8b997a76a6d6cd4",
       "ruleId": "SW003",
       "filePath": "src/E2E/Engine/WebEngine.cs",
-      "lineNumber": 685,
+      "lineNumber": 923,
       "codeSnippet": "catch (Exception)\n#pragma warning restore CA1031\n                { }",
       "message": "Empty catch block swallows exceptions without handling",
-      "baselinedAt": "2026-11-18T15:41:48.2140279+00:00"
+      "baselinedAt": "2026-12-21T01:26:26.954112+00:00"
     },
     {
       "hash": "3695c934213d8125",
