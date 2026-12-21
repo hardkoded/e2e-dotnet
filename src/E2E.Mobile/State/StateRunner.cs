@@ -353,13 +353,18 @@ internal sealed class DefaultStateCommandRunner : IStateCommandRunner
         var io = Task.WhenAll(ReadStdout(), ReadStderr(), WriteStdin());
         try
         {
-            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-            await io.ConfigureAwait(false);
+            await process.WaitForExitAsync(options.Signal).ConfigureAwait(false);
+            await io.WaitAsync(options.Signal).ConfigureAwait(false);
         }
         catch (Exception) when (options.Signal.IsCancellationRequested)
         {
             Kill(process);
             throw new OperationCanceledException(options.Signal);
+        }
+        catch
+        {
+            Kill(process);
+            throw;
         }
 
         if (exceeded)

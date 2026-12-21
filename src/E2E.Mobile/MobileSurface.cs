@@ -413,6 +413,12 @@ internal sealed partial class MobileSurface
             }
             catch
             {
+                started.EndNow();
+                if (ReferenceEquals(worker.ActiveSurface, started))
+                {
+                    worker.ActiveSurface = null;
+                }
+
                 runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
                 throw;
             }
