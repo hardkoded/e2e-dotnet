@@ -505,6 +505,7 @@ internal static partial class Runner
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = new PreparedEngines();
+        var reservations = new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -619,7 +620,7 @@ internal static partial class Runner
                     );
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
                 }
-            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
+            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, reservations, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout,
             config.AssertionTimeout,
             config.ToPass
@@ -812,6 +813,7 @@ internal static partial class Runner
                         config,
                         options,
                         prepared,
+                        reservations,
                         serialTarget,
                         realms,
                         workers,
@@ -974,6 +976,7 @@ internal static partial class Runner
                             options,
                             test.File ?? options.Tests.File,
                             prepared,
+                            reservations,
                             test
                         );
                         IReadOnlyList<Exception> cleanup;
@@ -1593,6 +1596,7 @@ internal static partial class Runner
         RunOptions options,
         string file,
         PreparedEngines prepared,
+        HostReservations reservations,
         InMemoryTest registered
     ) : E2EFixture
     {
@@ -1672,6 +1676,8 @@ internal static partial class Runner
             new InMemorySuiteSession(session, AttemptBuiltIns(workerTarget, "a suite hook", session));
 
         internal override PreparedEngines Prepared => prepared;
+
+        internal override HostReservations Reservations => reservations;
 
         // The sessions of a test registered in memory are the ones it says; the run schedules their setup tests itself.
         internal override (string? Restore, IReadOnlyList<string>? Saves, IReadOnlyList<string> Consumed) SessionNames(
