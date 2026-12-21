@@ -33,31 +33,35 @@ internal static partial class Runner
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
                 .ConfigureAwait(false);
-        for (var index = 0; index < config.Targets.Count; index++)
-        {
-            var target = config.Targets[index];
-            var runtime = RuntimeForTarget(options, target);
-            var narrowed = NarrowConfig(config.RawConfig, index, target);
-            var env = options.Env is null
-                ? null
-                : new Dictionary<string, string?>(options.Env, StringComparer.Ordinal) { ["E2E_TARGET"] = target.Name };
-            var perTarget = options with
+            for (var index = 0; index < config.Targets.Count; index++)
             {
-                RawConfig = narrowed,
-                Env = env,
-                Engine = runtime?.Engine ?? (options.TargetEngines is null ? options.Engine : null),
-                EngineHandle = runtime?.Handle ?? (options.TargetEngines is null ? options.EngineHandle : null),
-                EngineFixtures = runtime?.Fixtures ?? (options.TargetEngines is null ? options.EngineFixtures : null),
-                AllTargets = config.Targets,
-                TargetScopedResults = true,
-                FailuresBefore = failed,
-                SharedPrepared = prepared,
-                SharedReservations = reservations,
-            };
-            var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
-            failed = outcome.Failures;
-            outcomes.Add((target, runtime, outcome));
-        }
+                var target = config.Targets[index];
+                var runtime = RuntimeForTarget(options, target);
+                var narrowed = NarrowConfig(config.RawConfig, index, target);
+                var env = options.Env is null
+                    ? null
+                    : new Dictionary<string, string?>(options.Env, StringComparer.Ordinal)
+                    {
+                        ["E2E_TARGET"] = target.Name,
+                    };
+                var perTarget = options with
+                {
+                    RawConfig = narrowed,
+                    Env = env,
+                    Engine = runtime?.Engine ?? (options.TargetEngines is null ? options.Engine : null),
+                    EngineHandle = runtime?.Handle ?? (options.TargetEngines is null ? options.EngineHandle : null),
+                    EngineFixtures = runtime?.Fixtures
+                        ?? (options.TargetEngines is null ? options.EngineFixtures : null),
+                    AllTargets = config.Targets,
+                    TargetScopedResults = true,
+                    FailuresBefore = failed,
+                    SharedPrepared = prepared,
+                    SharedReservations = reservations,
+                };
+                var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
+                failed = outcome.Failures;
+                outcomes.Add((target, runtime, outcome));
+            }
         }
         finally
         {
@@ -101,7 +105,11 @@ internal static partial class Runner
             reportStatus = ReportRunStatus.Blocked;
         }
 
-        exitCode = ErrorSerializer.CombineExitCodes([.. outcomes.Select(entry => entry.Outcome.ExitCode), .. finishCodes, exitCode]);
+        exitCode = ErrorSerializer.CombineExitCodes([
+            .. outcomes.Select(entry => entry.Outcome.ExitCode),
+            .. finishCodes,
+            exitCode,
+        ]);
         if (exitCode is not (0 or 1 or 130))
         {
             reportStatus = ReportRunStatus.Error;
@@ -191,7 +199,10 @@ internal static partial class Runner
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
                 // Forgotten by the prepared engines: the target's own run prepares again and reports the failure.
-                scope.Notice(target.Name, $"prepare failed before the run, trying again with the target: {cause.Message}");
+                scope.Notice(
+                    target.Name,
+                    $"prepare failed before the run, trying again with the target: {cause.Message}"
+                );
             }
         }
     }

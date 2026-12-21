@@ -514,8 +514,7 @@ internal static partial class Runner
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = options.SharedPrepared ?? new PreparedEngines();
-        var reservations =
-            options.SharedReservations
+        var reservations = options.SharedReservations
             ?? new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
@@ -1207,21 +1206,23 @@ internal static partial class Runner
             if (options.SharedPrepared is null)
             {
                 await prepared
-                .FinishAsync(
-                    new FinishScope
-                    {
-                        RunId = AttemptReport.RunId,
-                        Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
-                        CleanupTimeout = E2EDefaults.CleanupTimeout,
-                        Notice = (target, line) =>
-                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
-                        OnFailure = failure =>
-                            exitCodes.Add(
-                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                            ),
-                    }
-                )
-                .ConfigureAwait(false);
+                    .FinishAsync(
+                        new FinishScope
+                        {
+                            RunId = AttemptReport.RunId,
+                            Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                            Notice = (target, line) =>
+                                Console.Error.WriteLine(
+                                    $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
+                                ),
+                            OnFailure = failure =>
+                                exitCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                ),
+                        }
+                    )
+                    .ConfigureAwait(false);
             }
         }
 
