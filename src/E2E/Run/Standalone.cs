@@ -64,6 +64,12 @@ internal sealed record StandaloneHostOptions
 
     /// <summary>Whether the engine shows its surface, a browser window; <c>--headed</c>. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
+
+    /// <summary>
+    /// Where the host reserves its place on the target's engine, so a host beside it sees the ids it reserved until it closes. Upstream's
+    /// <c>reserveHost</c>; null uses the process's (<see cref="Standalone.DefaultReservations"/>).
+    /// </summary>
+    public ReserveHost? ReserveHost { get; init; }
 }
 
 /// <summary>
@@ -121,6 +127,12 @@ internal sealed class StandaloneAttempt(E2ESession session, Func<Task<IReadOnlyL
 /// </summary>
 internal static class Standalone
 {
+    /// <summary>
+    /// The process's live hosts, for a host that names no <see cref="StandaloneHostOptions.ReserveHost"/>. Upstream's module-level
+    /// <c>standalone</c> (<c>run/standalone.ts</c>); .NET-only name, as C# has no module const.
+    /// </summary>
+    internal static HostReservations DefaultReservations { get; } = new();
+
     /// <summary>
     /// One attempt on a worker of its own, closed together. Upstream's <c>openStandaloneAttempt</c>. Disposing the attempt disposes the
     /// session and finishes the engine, so a hosted device the engine leased goes back whichever way the attempt ends.
@@ -228,6 +240,7 @@ internal sealed class StandaloneHost
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<Task<StandaloneAttempt>> _openings = [];
     private readonly HashSet<StandaloneAttempt> _lives = [];
+    private HostReservation? _reservation;
     private bool _closed;
     private bool _unsafeToReuse;
     private readonly bool _concurrent;
@@ -344,6 +357,11 @@ internal sealed class StandaloneHost
             return;
         }
 
+        if (_signal.IsCancellationRequested)
+        {
+            throw HostCancelled();
+        }
+
         if (_options.Engine is { } shared)
         {
             await SharedEngines.JoinAsync(shared).ConfigureAwait(false);
@@ -360,6 +378,10 @@ internal sealed class StandaloneHost
             AppDomain.CurrentDomain.ProcessExit += _exit;
         }
 
+        var engineName = _options.Definition?.Name ?? _options.EngineHandle?.Name ?? _options.Engine!.Name;
+        var reserve = _options.ReserveHost ?? Standalone.DefaultReservations.Reserve;
+        _reservation = reserve(engineName, _options.TargetName);
+        var held = await HostReservations.AvailabilityAsync(_reservation, engineName, _signal).ConfigureAwait(false);
         var scope = new PrepareScope
         {
             RunId = _runId,
@@ -368,6 +390,7 @@ internal sealed class StandaloneHost
             Env = _env,
             Notice = Notice,
             Headed = _options.Headed,
+            ReservedResources = held.ReservedResources,
             OnCleanupFailure = failure => Add([failure]),
         };
         var prepared =
@@ -387,6 +410,9 @@ internal sealed class StandaloneHost
             // What prepare left is the worker's environment; the run's own variables are never overwritten.
             _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
+
+        // The engine's later hosts see what this one's prepare reserved until this host closes.
+        _reservation.Commit(new HostAllocation(_engines.ReservedResources(engineName)));
 
         if (_options.Definition is { } started)
         {
@@ -425,12 +451,12 @@ internal sealed class StandaloneHost
 
         if (_signal.IsCancellationRequested)
         {
-            throw new EngineException(
-                EngineErrorCodes.Cancelled,
-                $"opening a host on target \"{_options.TargetName}\" was cancelled"
-            );
+            throw HostCancelled();
         }
     }
+
+    private EngineException HostCancelled() =>
+        new(EngineErrorCodes.Cancelled, $"opening a host on target \"{_options.TargetName}\" was cancelled");
 
     private async Task LaunchAsync(
         E2ESessionOptions session,
@@ -730,6 +756,7 @@ internal sealed class StandaloneHost
             }
 
             AppDomain.CurrentDomain.ProcessExit -= _exit;
+            _reservation?.Release();
         }
     }
 

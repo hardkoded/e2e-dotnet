@@ -65,6 +65,10 @@ public static partial class DesktopEngine
         // Off macOS and Windows the label is never used: the run stops in `prepare`.
         var platform = DesktopOptionsResolver.HostPlatform(host.Description) ?? "macos";
         var surface = new DesktopSurface(resolved, platform, loadDriver);
+        // One init's disposal, memoized: a repeated dispose reports the original result, even after the driver shut down. Upstream's `disposal ??=`.
+        // The surface is kept and re-inited for the next host, so the memo lives for one init and is cleared when the next one starts.
+        var disposalGate = new object();
+        Task? disposal = null;
         var physical = resolved.PhysicalInput;
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
         DesktopOperation Operation(OperationContext context) =>
@@ -103,6 +107,11 @@ public static partial class DesktopEngine
                 Init = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
+                    lock (disposalGate)
+                    {
+                        disposal = null;
+                    }
+
                     DesktopOptionsResolver.RequireSupportedOS(host.Description);
                     return surface.InitAsync(
                         new DesktopInitInfo
@@ -119,6 +128,20 @@ public static partial class DesktopEngine
                 StartAttempt = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    lock (disposalGate)
+                    {
+                        if (disposal is not null)
+                        {
+                            return Task.FromException(
+                                new EngineException(
+                                    "INVALID_STATE",
+                                    "cannot open a context on a disposed desktop runtime",
+                                    retryable: false
+                                )
+                            );
+                        }
+                    }
+
                     surface.StartAttempt(
                         new DesktopAttemptContext
                         {
@@ -138,7 +161,10 @@ public static partial class DesktopEngine
                 Dispose = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
-                    return surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
+                    lock (disposalGate)
+                    {
+                        return disposal ??= surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
+                    }
                 },
                 Observe = async (context, options) =>
                     ToSnapshot(await surface.ObserveAsync(Operation(context), options).ConfigureAwait(false)),

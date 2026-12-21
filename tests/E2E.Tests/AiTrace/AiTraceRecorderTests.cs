@@ -240,18 +240,27 @@ public sealed class AiTraceRecorderTests
     {
         var recorder = new AiTraceRecorder();
 
-        await Generate(recorder, new Turn { Fail = new InvalidOperationException("Unsupported service_tier") });
+        await Generate(
+            recorder,
+            new Turn
+            {
+                Fail = new AgentException("MODEL_PROVIDER_FAILED", "Unsupported service_tier") { ProviderStatus = 400 },
+                StatusCode = 400,
+            }
+        );
 
         var spans = SpansOf(recorder.Drain());
         foreach (var name in new[] { $"chat {Model}", "step 1", $"invoke_agent {Model}" })
         {
-            var status = Status(Named(spans, name));
+            var span = Named(spans, name);
+            var status = Status(span);
             Assert.Equal(2, (int)status["code"]!);
             Assert.Equal("Unsupported service_tier", (string?)status["message"]);
+            Assert.Equal("400", AttributesOf(span)["error.type"]);
+            Assert.Equal(400L, AttributesOf(span)["http.response.status_code"]);
         }
 
         var chat = Named(spans, $"chat {Model}");
-        Assert.Equal("InvalidOperationException", AttributesOf(chat)["error.type"]);
         Assert.DoesNotContain("gen_ai.output.messages", AttributesOf(chat).Keys);
     }
 

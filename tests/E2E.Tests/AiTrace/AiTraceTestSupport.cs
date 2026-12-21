@@ -151,6 +151,10 @@ internal static class AiTraceTestSupport
 
         public Exception? Fail { get; init; }
 
+        public int? StatusCode { get; init; }
+
+        public string? ErrorType { get; init; }
+
         public IReadOnlyList<ToolRun> Tools { get; init; } = [];
 
         public IReadOnlyList<object?>? Messages { get; init; }
@@ -198,7 +202,9 @@ internal static class AiTraceTestSupport
         );
         if (turn.Fail is not null)
         {
-            recorder.OnError(new AiTraceErrorEvent(callId, turn.Fail, ErrorType: turn.Fail.GetType().Name));
+            recorder.OnError(
+                new AiTraceErrorEvent(callId, turn.Fail, turn.StatusCode, turn.ErrorType ?? turn.Fail.GetType().Name)
+            );
             return;
         }
 

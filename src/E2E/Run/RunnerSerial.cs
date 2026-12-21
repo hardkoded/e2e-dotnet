@@ -90,6 +90,7 @@ internal static partial class Runner
         E2EConfig config,
         RunOptions options,
         PreparedEngines prepared,
+        HostReservations reservations,
         ResolvedTarget target,
         RealmManager realms,
         WorkerFixturePool workers,
@@ -134,7 +135,7 @@ internal static partial class Runner
             CancellationToken signal
         )
         {
-            var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, GroupSession)
+            var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, reservations, GroupSession)
             {
                 InGroup = true,
                 Launcher = true,
@@ -192,7 +193,7 @@ internal static partial class Runner
         )
         {
             var test = options.Tests.Tests[pair.Test.DeclarationIndex];
-            var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, test)
+            var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, reservations, test)
             {
                 InGroup = true,
                 SharedSession = context.Shared,

@@ -88,6 +88,9 @@ public abstract class E2EFixture
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
 
+    /// <summary>The run's host reservations, whose fixed ids are what <see cref="Prepared"/> reserved; a context the test makes opens beside the run with them. .NET-only.</summary>
+    internal virtual HostReservations Reservations => HostRun.Reservations;
+
     /// <summary>The environment the workers of this run start with, under what prepare leaves them. Defaults to the process's.</summary>
     protected virtual IReadOnlyDictionary<string, string?> RunEnvironment => PreparedEngines.ProcessEnvironment();
 
@@ -770,6 +773,7 @@ public abstract class E2EFixture
                     AppIdentity = identity,
                     Sessions = sessions,
                     ResolveTarget = ResolveSessionTarget,
+                    ReserveHost = Reservations.Reserve,
                     RunEnvironment = RunEnvironment,
                     TargetScopedResults = TargetScopedResults,
                     Model = defaultModel,
