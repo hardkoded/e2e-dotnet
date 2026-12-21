@@ -197,7 +197,7 @@ public class App
             return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
                     ? _session.App.OpenAppAsync(
                         OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
-                        options
+                        Options.WithoutTimeout(options)
                     )
                 : string.IsNullOrWhiteSpace(_baseUrl)
                     ? Task.FromException(
@@ -208,8 +208,9 @@ public class App
                     )
                 : SteerAsync(
                     "app.open",
-                    (context, token) => _session.App.RestartAsync(OpenWithin(context, options).WithSignal(token)),
-                    Token(cancellationToken)
+                    (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                    Token(cancellationToken),
+                    options
                 ));
         }
 
@@ -219,7 +220,12 @@ public class App
         }
 
         return RunStepAsync("app.open", "", () =>
-            OpenAtAsync(_baseUrl ?? "", Token(cancellationToken), failedOpen: !string.IsNullOrWhiteSpace(_baseUrl))
+            OpenAtAsync(
+                _baseUrl ?? "",
+                Token(cancellationToken),
+                failedOpen: !string.IsNullOrWhiteSpace(_baseUrl),
+                openOptions: options
+            )
         );
     }
 
@@ -234,7 +240,7 @@ public class App
             await _session
                 .App.OpenAppAsync(
                     OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
-                    options
+                    Options.WithoutTimeout(options)
                 )
                 .ConfigureAwait(false);
         }
@@ -323,7 +329,7 @@ public class App
             }
 
             await _session
-                .App.OpenAppAsync(context.WithSignal(Token(cancellationToken)), openOptions)
+                .App.OpenAppAsync(context.WithSignal(Token(cancellationToken)), Options.WithoutTimeout(openOptions))
                 .ConfigureAwait(false);
         });
     }
@@ -611,13 +617,14 @@ public class App
     private async Task SteerAsync(
         string api,
         Func<OperationContext, CancellationToken, Task> hook,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        AppOpenOptions? openOptions = null
     )
     {
-        await hook(Lifecycle(OperationContext.Test), cancellationToken).ConfigureAwait(false);
+        await hook(OpenWithin(Lifecycle(OperationContext.Test), openOptions), cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(_baseUrl))
         {
-            await OpenAtAsync(_baseUrl!, cancellationToken).ConfigureAwait(false);
+            await OpenAtAsync(_baseUrl!, cancellationToken, openOptions: openOptions).ConfigureAwait(false);
         }
     }
 
@@ -664,17 +671,18 @@ public class App
         CancellationToken cancellationToken,
         string? screen = null,
         bool failedOpen = false,
-        ActionOptions? options = null
+        ActionOptions? options = null,
+        AppOpenOptions? openOptions = null
     )
     {
         try
         {
-            var context = screen is null
-                ? Lifecycle(OperationContext.Test)
-                : Lifecycle(OperationContext.Test) with
-                {
-                    Screen = screen,
-                };
+            var context = OpenWithin(Lifecycle(OperationContext.Test), openOptions);
+            if (screen is not null)
+            {
+                context = context with { Screen = screen };
+            }
+
             if (options?.Timeout is { } timeout)
             {
                 context = context with { Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout };

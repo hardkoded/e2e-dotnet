@@ -2322,7 +2322,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                                         resolved,
                                                         new PageGotoOptions
                                                         {
-                                                            WaitUntil = WaitUntilState.Load,
+                                                            // Upstream's navigationEvent: app.open and screen.navigate default to
+                                                            // DOMContentLoaded, so a stalled image does not hold them.
+                                                            WaitUntil = WaitUntilState.DOMContentLoaded,
                                                             Timeout = budget.PlaywrightTimeout,
                                                         }
                                                     )

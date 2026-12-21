@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.Versioning;
 using System.Text.RegularExpressions;
 using E2E.Electron.Tests.IntegrationLaunch;
 using E2E.Electron.Tests.Support;
@@ -304,6 +305,18 @@ public sealed class OpeningTheAppTests
 
         Assert.Matches("cancelled", await opening);
         await AssertNoProcessesAsync(app.UserDataDir);
+    }
+
+    [FactSkipOnWindows]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Fails_and_reports_that_the_operating_system_could_not_start_the_app_binary()
+    {
+        await using var app = await PublicApp.LaunchAsync("app.quit();", executable: "#!/no/such/interpreter\n");
+
+        Assert.Matches(
+            @"could not launch .*executable with \.: spawn ",
+            await FailureOfTextAsync(() => app.App.OpenAsync())
+        );
     }
 
     [Fact]

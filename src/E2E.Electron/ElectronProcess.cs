@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Electron.Cdp;
 
@@ -233,10 +234,13 @@ public sealed partial class ElectronProcess
 
     private IElectronChild StartUnix(LaunchCommand command)
     {
-        // Started through `sh`, a missing binary would be exit code 127 of the shell, not a failed spawn: it is reported as Node's `spawn` reports it.
-        if (command.Executable.Contains('/', StringComparison.Ordinal) && !File.Exists(command.Executable))
+        // Started through `sh`, a binary the OS refuses would be an exit code of the shell, not a failed spawn: it is reported as Node's `spawn` reports it.
+        if (
+            command.Executable.Contains('/', StringComparison.Ordinal)
+            && UnixExecFailure(command.Executable) is { } refusal
+        )
         {
-            throw new System.ComponentModel.Win32Exception($"spawn {command.Executable} ENOENT");
+            throw new System.ComponentModel.Win32Exception($"spawn {command.Executable} {refusal}");
         }
 
         var info = new ProcessStartInfo("/bin/sh")
@@ -286,6 +290,94 @@ public sealed partial class ElectronProcess
 
         // Exited fires before Start returns only for a process that ended at once; the check below covers one that ended before the handler.
         return new ProcessChild(child);
+    }
+
+    /// <summary>
+    /// Why the OS would refuse to start <paramref name="executable"/> on its own, as an errno name for Node's <c>spawn</c> message, or null when it
+    /// would start. .NET-only: the start goes through <c>sh</c>, which turns an exec refusal into an exit code of the shell, where upstream's
+    /// <c>spawn</c> reports the refusal itself, so a missing binary or a script whose interpreter the OS cannot run is checked here.
+    /// </summary>
+    private static string? UnixExecFailure(string executable)
+    {
+        if (Directory.Exists(executable))
+        {
+            return "EACCES";
+        }
+
+        if (!File.Exists(executable))
+        {
+            return "ENOENT";
+        }
+
+        if (!HasExecuteBit(executable))
+        {
+            return "EACCES";
+        }
+
+        string? interpreter;
+        try
+        {
+            interpreter = ShebangInterpreter(executable);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (interpreter is null || interpreter.Length == 0 || interpreter[0] != '/')
+        {
+            return null;
+        }
+
+        if (Directory.Exists(interpreter))
+        {
+            return "EACCES";
+        }
+
+        if (!File.Exists(interpreter))
+        {
+            return "ENOENT";
+        }
+
+        return HasExecuteBit(interpreter) ? null : "EACCES";
+    }
+
+    /// <summary>.NET-only: <c>access(X_OK)</c> is read off the mode, where any execute bit stands for it.</summary>
+    private static bool HasExecuteBit(string file) =>
+        OperatingSystem.IsWindows()
+        || (
+            File.GetUnixFileMode(file)
+            & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)
+        ) != 0;
+
+    /// <summary>
+    /// The interpreter path of a <c>#!</c> script, empty when the line names none, or null when the file is not a script. .NET-only: the OS reads it
+    /// when it starts a script, but the start goes through <c>sh</c>, whose child finds the refusal after the shell has already started.
+    /// </summary>
+    private static string? ShebangInterpreter(string file)
+    {
+        using var stream = File.OpenRead(file);
+        Span<byte> line = stackalloc byte[256];
+        var length = 0;
+        while (length < line.Length)
+        {
+            var next = stream.ReadByte();
+            if (next < 0 || next == '\n')
+            {
+                break;
+            }
+
+            line[length++] = (byte)next;
+        }
+
+        if (length < 2 || line[0] != (byte)'#' || line[1] != (byte)'!')
+        {
+            return null;
+        }
+
+        var text = Encoding.UTF8.GetString(line[2..length]).TrimStart(' ', '\t');
+        var end = text.IndexOfAny([' ', '\t']);
+        return end < 0 ? text : text[..end];
     }
 
     private async Task ReadStderrAsync()
