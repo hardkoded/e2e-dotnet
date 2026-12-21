@@ -989,9 +989,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright.Dispose();
                 }
 #pragma warning disable CA1031 // A driver that fails to stop must not hide why the start failed.
-                catch (Exception)
+                catch (Exception stopping)
 #pragma warning restore CA1031
-                { }
+                {
+                    // Already failing: the start's own error is the one the caller needs.
+                    _ = stopping;
+                }
 
                 throw;
             }
