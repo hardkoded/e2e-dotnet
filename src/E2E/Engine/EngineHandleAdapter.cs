@@ -266,7 +266,15 @@ public static class EngineHandleAdapter
                                 typeof(WebNavigateOptions)
                             );
                             var waitUntil = (navigate.Options as WebNavigateOptions)?.WaitUntil;
-                            if (waitUntil is { } event_ && !Enum.IsDefined(event_))
+                            if (
+                                waitUntil is { } event_
+                                && event_
+                                    is not (
+                                        GotoWaitUntil.Load
+                                        or GotoWaitUntil.DomContentLoaded
+                                        or GotoWaitUntil.NetworkIdle
+                                    )
+                            )
                             {
                                 throw new TestException(
                                     "INVALID_ARGUMENT",
