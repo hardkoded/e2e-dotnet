@@ -1,6 +1,6 @@
 ---
 title: "WebResponse"
-description: "An HTTP response: what the request fixture, WaitForResponseAsync, and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot..."
+description: "A response from WaitForResponseAsync or a route's FetchAsync. Its body readers are repeatable and may wait for the body to finish. A body reader fails with A..."
 editUrl: false
 prev: false
 next: false
@@ -19,9 +19,9 @@ public class WebResponse
 ```
 
 
-An HTTP response: what the `request` fixture, `WaitForResponseAsync`, and a route's `FetchAsync` return.
-A body reader fails with `ACTION_FAILED` if the body cannot be read. `WaitForResponseAsync` can return before the body
-finishes, so its readers may wait for it.
+A response from `WaitForResponseAsync` or a route's `FetchAsync`.
+Its body readers are repeatable and may wait for the body to finish. A body reader fails with `ACTION_FAILED` if the body
+cannot be read.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -57,7 +57,7 @@ public bool Ok { get; }
 ```
 
 
-Whether [Status](#E2E_WebResponse_Status) is 2xx, 200 to 299: the statuses `toBeOK` passes on, from the `request` fixture or the web engine.
+Whether [Status](#E2E_WebResponse_Status) is 2xx, 200 to 299: the statuses `toBeOK` passes on.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

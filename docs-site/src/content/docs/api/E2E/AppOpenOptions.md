@@ -57,4 +57,4 @@ public TimeSpan? Timeout { get; init; }
 
 Deadline of the open; defaults to the lifecycle timeout (upstream's `timeout`). Zero is no limit of the open's own.
 
-**Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)?
+**Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
