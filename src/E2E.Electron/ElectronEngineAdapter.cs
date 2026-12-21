@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 
 namespace E2E.Electron;
@@ -137,6 +138,9 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// </summary>
     EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         ElectronEngine.Validate(app, options, Options.ExecutablePath);
+
+    /// <summary>Only a touchscreen changes what the agent sees, so only it joins the profile. Upstream's <c>replayProfile</c>.</summary>
+    JsonObject? IEngine.ReplayProfile() => Options.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null;
 
     /// <summary>Downloads the project's Electron binary once in the runner, so a missing one fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)

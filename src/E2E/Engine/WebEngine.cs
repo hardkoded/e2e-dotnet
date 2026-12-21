@@ -442,6 +442,44 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     public string Version => EngineVersion;
 
+    /// <summary>
+    /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
+    /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
+    /// </summary>
+    public JsonObject? ReplayProfile()
+    {
+        var viewport = _options.Viewport;
+        var defaultSize = viewport is { Width: 1280, Height: 720 };
+        var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
+        if (defaultBrowser && defaultSize && _options.Locale is null && _options.TimezoneId is null)
+        {
+            return null;
+        }
+
+        var profile = new JsonObject { ["browser"] = BrowserConnection.NameOf(_options.BrowserName) };
+        if (viewport is not null)
+        {
+            profile["viewport"] = new JsonObject { ["width"] = viewport.Width, ["height"] = viewport.Height };
+        }
+
+        if (_options.Locale is { } locale)
+        {
+            profile["locale"] = locale;
+        }
+
+        if (_options.TimezoneId is { } timezoneId)
+        {
+            profile["timezoneId"] = timezoneId;
+        }
+
+        if (_options.Touchscreen == true)
+        {
+            profile["touchscreen"] = true;
+        }
+
+        return profile;
+    }
+
     // Upstream's STATE_FORMAT (web/src/surface.ts): the format of the state a web session captures.
     private const string StateFormat = "playwright-storage-state";
 
