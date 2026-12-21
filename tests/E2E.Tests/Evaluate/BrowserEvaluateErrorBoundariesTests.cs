@@ -222,13 +222,13 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     }
 
     [Fact]
-    public async Task Fails_a_later_evaluate_and_a_locate_as_EVALUATE_FAILED_once_the_page_replaced_Map()
+    public async Task Keeps_evaluating_and_fails_a_locate_as_EVALUATE_FAILED_once_the_page_replaced_Map()
     {
         await AttemptAsync(async session =>
         {
             await SetContentAsync(session, "<div>cart</div><script>window.Map = 1;</script>");
-            var evaluate = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<int>("() => 1"));
-            Assert.Equal("EVALUATE_FAILED", evaluate.Code);
+            // Test code runs through a boundary that needs no page built-in; the reader does need Map.
+            Assert.Equal("number", await session.Web().EvaluateAsync<string>("() => typeof window.Map"));
             var locate = await Assert.ThrowsAsync<TestException>(() => session.Web().Locator("div").CountAsync());
             Assert.Equal("EVALUATE_FAILED", locate.Code);
         });
