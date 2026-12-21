@@ -1088,16 +1088,14 @@ internal sealed partial class AppProcess
             .AnswerWithinAsync(
                 Task.Run(async () =>
                 {
-                    try
-                    {
-                        await main.BindAsync(QuittingBinding, payload => app.Quitting = payload == "true")
-                            .ConfigureAwait(false);
-                    }
-#pragma warning disable CA1031 // The quit is still tracked in the main process, and read from it.
-                    catch
-#pragma warning restore CA1031
-                    { }
-
+                    // A binding that cannot be added is no failure: the quit is still tracked in the main process, and read from it.
+                    await Budgets
+                        .AnswerWithinAsync(
+                            main.BindAsync(QuittingBinding, payload => app.Quitting = payload == "true")
+                                .ContinueWith(static _ => true, TaskScheduler.Default),
+                            within
+                        )
+                        .ConfigureAwait(false);
                     return await main.EvaluateAsync(WatchQuit, QuittingBinding).ConfigureAwait(false);
                 }),
                 within
