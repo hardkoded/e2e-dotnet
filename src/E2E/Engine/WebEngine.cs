@@ -442,6 +442,44 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     public string Version => EngineVersion;
 
+    /// <summary>
+    /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
+    /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
+    /// </summary>
+    public JsonObject? ReplayProfile()
+    {
+        var viewport = _options.Viewport;
+        var defaultSize = viewport is { Width: 1280, Height: 720 };
+        var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
+        if (defaultBrowser && defaultSize && _options.Locale is null && _options.TimezoneId is null)
+        {
+            return null;
+        }
+
+        var profile = new JsonObject { ["browser"] = BrowserConnection.NameOf(_options.BrowserName) };
+        if (viewport is not null)
+        {
+            profile["viewport"] = new JsonObject { ["width"] = viewport.Width, ["height"] = viewport.Height };
+        }
+
+        if (_options.Locale is { } locale)
+        {
+            profile["locale"] = locale;
+        }
+
+        if (_options.TimezoneId is { } timezoneId)
+        {
+            profile["timezoneId"] = timezoneId;
+        }
+
+        if (_options.Touchscreen == true)
+        {
+            profile["touchscreen"] = true;
+        }
+
+        return profile;
+    }
+
     // Upstream's STATE_FORMAT (web/src/surface.ts): the format of the state a web session captures.
     private const string StateFormat = "playwright-storage-state";
 
@@ -1553,8 +1591,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return new EngineExtension
             {
                 Keyboard = (core, _, screenStep) =>
-                    WebKeyboard.Create(core, screenStep, (text, delay, operation, token) =>
-                        web.TypeTextAsync(text, false, delay, operation, token)
+                    WebKeyboard.Create(
+                        core,
+                        screenStep,
+                        new WebTabKeyboard(
+                            web.TabPressAsync,
+                            web.TabDownAsync,
+                            web.TabUpAsync,
+                            web.TabInsertTextAsync,
+                            (text, delay, operation, token) => web.TypeTextAsync(text, false, delay, operation, token)
+                        )
                     ),
             };
         };
@@ -2729,7 +2775,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                     if (frame.InFrame)
                     {
-                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it.
+                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it, the frame's scale included.
+                        if (frame.Scale is { } scale)
+                        {
+                            ScaleBoxes([raw], scale);
+                        }
+
                         Place([raw], frame.Content, frame.Bounds);
                     }
                 }
@@ -2906,8 +2957,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     is null;
                         }
 
-                        var content = await ContentBoxAsync(frames[^1], budget).ConfigureAwait(false);
-                        var scope = new ObservedScope(target, new FrameScope(hidden, InFrame: true, content, content));
+                        var scope = new ObservedScope(
+                            target,
+                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
+                        );
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
@@ -3014,8 +3067,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            // Read the border and inset of every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
-            var contents = new List<WebRect?>();
+            // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
             var handles = new List<IElementHandle>();
             try
             {
@@ -3026,22 +3078,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     if (elementHandles.Count != 1)
                     {
-                        contents.Add(null);
-                        continue;
+                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
                     }
 
-                    var handle = elementHandles[0];
-                    handles.Add(handle);
-                    var content = await ContentBoxAsync(handle, budget).ConfigureAwait(false);
-                    if (content is null)
-                    {
-                        contents.Add(null);
-                    }
-                    else
-                    {
-                        contents.Add(content);
-                    }
+                    handles.Add(elementHandles[0]);
                 }
+
+                return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
             }
             finally
             {
@@ -3050,61 +3093,101 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     WebSupport.DisposeQuietly(handle);
                 }
             }
+        }
 
-            // A frame with no box shows nothing of the frames inside it.
-            foreach (var content in contents)
+        /// <summary>
+        /// What <see cref="FrameTransform.ReadFrame"/> reads of an iframe element. Chromium also draws a frame upright through a transform
+        /// that is more than a move and a scale (a 3D one, a perspective): such a frame is scaled by its drawn size over its laid-out size
+        /// (upstream's <c>frameGeometry</c> in <c>chromium/page.ts</c>).
+        /// </summary>
+        private async Task<FrameRead> ReadFrameElementAsync(IElementHandle element, OperationBudget budget)
+        {
+            var read = await budget
+                .WithinAsync(element.EvaluateAsync<FrameRead>(FrameTransform.ReadFrame))
+                .ConfigureAwait(false);
+            if (
+                read.Scale is not null
+                || read.Box is null
+                || Page.Context.Browser?.BrowserType.Name != "chromium"
+                || !await FrameUpright.IsDrawnUprightAsync(Page, element, budget).ConfigureAwait(false)
+            )
             {
-                if (content is null)
+                return read;
+            }
+
+            read.Scale = new FrameScale
+            {
+                X = FrameTransform.DrawnRatio(read.Box.Width, read.Width),
+                Y = FrameTransform.DrawnRatio(read.Box.Height, read.Height),
+            };
+            return read;
+        }
+
+        /// <summary>
+        /// Where the innermost of the iframe elements in <paramref name="frames"/> (outermost first) draws its document in the top-level
+        /// viewport, through the transform each of them has. Each frame is read in the document around it; the origin and scale of
+        /// the frames before it carry its box into the top-level viewport, and the clip is the part of every frame's content box showing.
+        /// A frame with no box, or one a transform does more to than move and scale, shows nothing of its document. Upstream's <c>frameGeometry</c>.
+        /// </summary>
+        private async Task<FrameScope> FrameGeometryAsync(
+            IReadOnlyList<IElementHandle> frames,
+            bool hidden,
+            OperationBudget budget
+        )
+        {
+            var scale = new FrameScale();
+            var origin = new FrameRect();
+            WebRect? bounds = null;
+            WebRect? content = null;
+            var first = true;
+            var clipped = false;
+            foreach (var handle in frames)
+            {
+                var read = await ReadFrameElementAsync(handle, budget).ConfigureAwait(false);
+                if (read.Box is null || read.Scale is null)
                 {
                     return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
                 }
-            }
 
-            // The innermost frame's content box is where its document's viewport starts; the clip is the part of every frame's content box showing.
-            WebRect? bounds = contents[0]!;
-            for (var index = 1; index < contents.Count; index++)
-            {
-                var clipped = IntersectRect(bounds!, contents[index]!);
-                if (clipped is null)
+                var border = new FrameRect
                 {
-                    bounds = null;
-                    break;
+                    X = origin.X + (read.Box.X * scale.X),
+                    Y = origin.Y + (read.Box.Y * scale.Y),
+                    Width = read.Box.Width * scale.X,
+                    Height = read.Box.Height * scale.Y,
+                };
+                scale = new FrameScale { X = scale.X * read.Scale.X, Y = scale.Y * read.Scale.Y };
+                var inset = FrameTransform.ScaleRect(read.Inset, scale);
+                origin = new FrameRect { X = border.X + inset.X, Y = border.Y + inset.Y };
+                content = new WebRect
+                {
+                    X = border.X + inset.X,
+                    Y = border.Y + inset.Y,
+                    Width = inset.Width,
+                    Height = inset.Height,
+                };
+                if (!clipped)
+                {
+                    bounds = first ? content : IntersectRect(bounds!, content);
+                    clipped = bounds is null;
                 }
 
-                bounds = clipped;
+                first = false;
             }
 
-            return new FrameScope(hidden, InFrame: true, contents[^1]!, bounds);
-        }
-
-        /// <summary>The content box of one iframe element in the top-level viewport, where its document's viewport starts; null for a frame with no box. Upstream's <c>frameGeometry</c> reads one frame the same way.</summary>
-        private static async Task<WebRect?> ContentBoxAsync(IElementHandle handle, OperationBudget budget)
-        {
-            var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
-            if (border is null)
-            {
-                return null;
-            }
-
-            var inset = await budget
-                .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
-                .ConfigureAwait(false);
-            if (inset is null)
-            {
-                return null;
-            }
-
-            return new WebRect
-            {
-                X = border.X + inset.X,
-                Y = border.Y + inset.Y,
-                Width = inset.Width,
-                Height = inset.Height,
-            };
+            return content is null
+                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
+                : new FrameScope(hidden, InFrame: true, content, bounds, scale);
         }
 
         /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
-        private sealed record FrameScope(bool Hidden, bool InFrame, WebRect? Content, WebRect? Bounds);
+        private sealed record FrameScope(
+            bool Hidden,
+            bool InFrame,
+            WebRect? Content,
+            WebRect? Bounds,
+            FrameScale? Scale = null
+        );
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
         private static WebRect? IntersectRect(WebRect a, WebRect b)
@@ -3345,7 +3428,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
                     catch (Exception ex)
-                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))
+                        when (action is not (LocatorAction.Check or LocatorAction.Uncheck)
+                            && WebErrors.IsPlaywright(ex)
+                            && WebErrors.DispatchedInput(ex)
+                            && TabClosed(shown)
+                        )
                     {
                         // The input went out and its own tab closed: closing was what it did.
                     }
@@ -3564,14 +3651,42 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
+                    var page = Page;
                     await InputAsync(
-                            () => DispatchPointerActionAsync(point, action, cancellationToken),
+                            budget => DispatchPointerActionClosingAsync(page, point, action, budget, cancellationToken),
                             label,
                             cancellationToken,
                             context.Timeout
                         )
                         .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// A mouse action at a point that may close its own tab (upstream's <c>performAt</c>, <c>surface.ts</c>): once the input is sent, a failure
+        /// of a page that closed as a tab does is the action done, whatever the browser says of the calls still in flight.
+        /// </summary>
+        private async Task DispatchPointerActionClosingAsync(
+            IPage page,
+            Point point,
+            PointerAction action,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var sent = false;
+            try
+            {
+                await DispatchPointerActionAsync(point, action, cancellationToken, () => sent = !page.IsClosed)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (sent && WebErrors.IsPlaywright(ex) && !cancellationToken.IsCancellationRequested)
+            {
+                if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false) || !TabClosed(page))
+                {
+                    throw;
+                }
+            }
+        }
 
         /// <summary>
         /// One touchscreen pointer action at a point (upstream's touch branches of <c>performAt</c>): taps, long presses, drags, swipes between
@@ -3666,12 +3781,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DispatchPointerActionAsync(
             Point at,
             PointerAction action,
-            CancellationToken cancellationToken
+            CancellationToken cancellationToken,
+            Action? onInputSent = null
         )
         {
             var mouse = Page.Mouse;
             var x = (float)Math.Round(at.X, MidpointRounding.AwayFromZero);
             var y = (float)Math.Round(at.Y, MidpointRounding.AwayFromZero);
+            if (action is not PointerAction.Swipe)
+            {
+                onInputSent?.Invoke();
+            }
+
             switch (action)
             {
                 case PointerAction.Tap:
@@ -3868,6 +3989,103 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// Sends one key or chord to a tab, for whatever holds focus there: Playwright's key names, and a character off the US layout. An
+        /// unknown key is <c>INVALID_ARGUMENT</c>, without the key in the message. Upstream's <c>tabKeyboard.press</c>.
+        /// </summary>
+        public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.press",
+                "screen.keyboard.press",
+                budget =>
+                {
+                    var character = CharacterPressing.RequireCharacterPress(key, _options.BrowserName);
+                    var page = Page;
+                    return character is null
+                        ? page.Keyboard.PressAsync(key)
+                        : CharacterPressing.PressCharacterAsync(page, character, Checkpoint(budget, cancellationToken));
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
+        public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.down",
+                "screen.keyboard.down",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.DownAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyDown(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Releases a key held on a tab. Upstream's <c>tabKeyboard.up</c>.</summary>
+        public Task TabUpAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.up",
+                "screen.keyboard.up",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.UpAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyUp(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Inserts text on a tab as an input method's commit would: an <c>input</c> event and no key events. Upstream's <c>tabKeyboard.insertText</c>.</summary>
+        public Task TabInsertTextAsync(string text, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.insertText",
+                "screen.keyboard.insertText",
+                _ => Page.Keyboard.InsertTextAsync(text),
+                context,
+                cancellationToken
+            );
+
+        // One keyboard input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))), where a key Playwright does
+        // not know is the test's mistake (upstream's `sendKey`), named without the key.
+        private Task TabKeyAsync(
+            string name,
+            string api,
+            Func<OperationBudget, Task> send,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => GuardAsync(name, cancellationToken, () => InputAsync(
+                                async budget =>
+                                {
+                                    try
+                                    {
+                                        await send(budget).ConfigureAwait(false);
+                                    }
+                                    catch (Exception ex)
+                                        when (WebErrors.IsPlaywright(ex)
+                                            && ex.Message.Contains("Unknown key: ", StringComparison.Ordinal)
+                                        )
+                                    {
+                                        throw new TestException(
+                                            "INVALID_ARGUMENT",
+                                            api
+                                                + ": Unknown key; name a key such as \"Enter\", \"Digit5\", or \"ControlOrMeta+KeyA\""
+                                        );
+                                    }
+                                },
+                                name,
+                                cancellationToken,
+                                context.Timeout
+                            ))),
+                cancellationToken: cancellationToken
+            );
 
         /// <summary>
         /// Refuses focused typing when nothing that takes keystrokes has focus, in any frame of the page. Text fields and contenteditable
@@ -6441,7 +6659,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     continue;
                 }
 
-                var (owner, inset) = await budget.WithinAsync(OwnerOfAsync(child)).ConfigureAwait(false);
+                var (owner, geometry) = await budget.WithinAsync(OwnerOfAsync(child, budget)).ConfigureAwait(false);
                 if (owner is not null && owners.TryGetValue(owner, out var node))
                 {
                     // A frame whose navigation has not committed shows nothing yet.
@@ -6475,7 +6693,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         continue;
                     }
 
-                    node.Children = PlaceInFrame(read, node.Rect, inset);
+                    node.Children = PlaceInFrame(read, node, geometry);
                     if (node.Hidden)
                     {
                         // The frame element's own hidden state, read in the document around it, counts for every node in its document.
@@ -6793,14 +7011,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task<(string? Ref, WebRect? Inset)> OwnerOfAsync(IFrame frame)
+        private async Task<(string? Ref, FrameRead? Geometry)> OwnerOfAsync(IFrame frame, OperationBudget budget)
         {
             try
             {
                 var element = await frame.FrameElementAsync().ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
                 var owner = await element.EvaluateAsync<string?>(PageScript.RefOf).ConfigureAwait(false);
-                return (owner, await element.EvaluateAsync<WebRect?>(PageScript.FrameInset).ConfigureAwait(false));
+                return (owner, await ReadFrameElementAsync(element, budget).ConfigureAwait(false));
             }
             catch (PlaywrightException)
             {
@@ -6837,24 +7055,85 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Moves a child document's boxes into the top-level viewport's space: shifted by the frame element's content box
-        /// and clipped to it, so a node that overflows its frame claims no point of the page around it. A box left empty
-        /// by the clip, or inside a frame with no box, is dropped. A frame under a CSS transform is not unwound.
+        /// Moves a child document's boxes into the top-level viewport's space: scaled by the transform the frame element is drawn
+        /// with, shifted by the frame element's content box and clipped to it, so a node that overflows its frame claims no point of the
+        /// page around it. A box left empty by the clip, or inside a frame with no box or one a transform does more to than move and
+        /// scale, is dropped. The frame node itself takes the box it is drawn in (upstream's <c>withFrameBox</c>, <c>scaledChild</c> and
+        /// <c>withoutBoxes</c>).
         /// </summary>
-        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebRect? border, WebRect? inset)
+        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebNode frame, FrameRead? geometry)
         {
-            WebRect? content =
-                border is null || inset is null
+            if (frame.Rect is null || geometry is null)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            var box = geometry.Box;
+            if (frame.Origin is { } corner)
+            {
+                frame.Origin = box is null
                     ? null
-                    : new WebRect
-                    {
-                        X = border.X + inset.X,
-                        Y = border.Y + inset.Y,
-                        Width = inset.Width,
-                        Height = inset.Height,
-                    };
+                    : new WebPoint { X = corner.X + box.X - frame.Rect.X, Y = corner.Y + box.Y - frame.Rect.Y };
+            }
+
+            frame.Rect = box is null
+                ? null
+                : new WebRect
+                {
+                    X = box.X,
+                    Y = box.Y,
+                    Width = box.Width,
+                    Height = box.Height,
+                };
+            if (box is null || geometry.Scale is not { } scale)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            ScaleBoxes(nodes, scale);
+            var inset = FrameTransform.ScaleRect(geometry.Inset, scale);
+            var content = new WebRect
+            {
+                X = box.X + inset.X,
+                Y = box.Y + inset.Y,
+                Width = inset.Width,
+                Height = inset.Height,
+            };
             Place(nodes, content, content);
             return nodes;
+        }
+
+        /// <summary>Scales the boxes of every node, and of the nodes inside it, about the origin of their viewport (upstream's <c>scaledChild</c>).</summary>
+        private static void ScaleBoxes(List<WebNode>? nodes, FrameScale scale)
+        {
+            if (scale.X == 1 && scale.Y == 1)
+            {
+                return;
+            }
+
+            foreach (var node in nodes ?? [])
+            {
+                if (node.Rect is { } rect)
+                {
+                    node.Rect = new WebRect
+                    {
+                        X = rect.X * scale.X,
+                        Y = rect.Y * scale.Y,
+                        Width = rect.Width * scale.X,
+                        Height = rect.Height * scale.Y,
+                    };
+                }
+
+                if (node.Origin is { } origin)
+                {
+                    node.Origin = new WebPoint { X = origin.X * scale.X, Y = origin.Y * scale.Y };
+                }
+
+                ScaleBoxes(node.Children, scale);
+                ScaleBoxes(node.Inline, scale);
+            }
         }
 
         /// <summary>Reads every node of a hidden frame's document as hidden, the frames nested in it included.</summary>
@@ -7694,12 +7973,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             var started = _seams.Clock.GetTimestamp();
+            // Read now: the operation's timeout signal is forgotten when its turn settles, which can be before the reconnect, still running, fails.
+            var timeoutSignal = TimeoutSignals.For(cancellationToken);
             Task recovery;
             lock (_recoveryLock)
             {
                 // Started on the pool, so the resolver, which is user code, never runs under the lock.
                 recovery = _recovery ??= Task.Run(
-                    () => ReconnectAsync(label, started, cancellationToken),
+                    () => ReconnectAsync(label, started, cancellationToken, timeoutSignal),
                     CancellationToken.None
                 );
             }
@@ -7733,7 +8014,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// observed ref is retired. A failure ends the attempt: a failed reconnect never
         /// quietly provisions another session.
         /// </summary>
-        private async Task ReconnectAsync(string label, long started, CancellationToken cancellationToken)
+        private async Task ReconnectAsync(
+            string label,
+            long started,
+            CancellationToken cancellationToken,
+            CancellationToken timeoutSignal
+        )
         {
             var acquired = false;
             try
@@ -7811,7 +8097,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 catch (OperationCanceledException)
                     when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
                 {
-                    _failure = TimeoutSignals.For(cancellationToken).IsCancellationRequested
+                    _failure = timeoutSignal.IsCancellationRequested
                         ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
                         : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
                     throw;
@@ -8420,91 +8706,325 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
         {
             var verb = @checked ? "check" : "uncheck";
-            if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+            IJSHandle? control = null;
+            IJSHandle? watch = null;
+            var settled = false;
+            try
             {
-                return;
-            }
+                control = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                var resolved = control;
+                async Task<(bool Checked, string? Radio)> ReadAsync()
+                {
+                    var state = await resolved
+                        .EvaluateAsync<System.Text.Json.JsonElement>(PageScript.CheckedState)
+                        .ConfigureAwait(false);
+                    if (state.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        throw state.GetString() == "detached"
+                            ? new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                verb + ": element is not attached to the DOM",
+                                retryable: true
+                            )
+                            : new EngineException(
+                                EngineErrorCodes.NotActionable,
+                                verb + ": Not a checkbox or radio button",
+                                retryable: false
+                            );
+                    }
 
-            var radio = @checked
-                ? null
-                : await element.EvaluateAsync<string?>(PageScript.RadioKind).ConfigureAwait(false);
-            if (radio == "native")
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    "uncheck cannot clear a radio button; select another radio in its group",
-                    retryable: false
-                );
-            }
+                    return (state.GetProperty("checked").GetBoolean(), state.GetProperty("radio").GetString());
+                }
 
-            if (_options.Touchscreen == true)
-            {
-                await WebTouch
-                    .TapNodeAsync(
-                        Page,
-                        element,
-                        1,
-                        null,
-                        budget,
-                        () => _dialogs.HasOpenDialog,
-                        async () => await element.IsCheckedAsync().ConfigureAwait(false) == @checked
-                    )
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
-                // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
-                await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
-                if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+                var (initialChecked, radio) = await ReadAsync().ConfigureAwait(false);
+                if (initialChecked == @checked)
                 {
                     return;
                 }
 
-                await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
-            }
-            var hint =
-                radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
-            EngineException Unchanged(string detail = "") =>
-                new(
-                    EngineErrorCodes.NotActionable,
-                    verb + " clicked the control but its checked state did not change" + detail + hint,
-                    retryable: false
+                if (!@checked && radio == "native")
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "uncheck cannot clear a radio button; select another radio in its group",
+                        retryable: false
+                    );
+                }
+
+                var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
+                    ?? throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        "element is detached from every frame",
+                        retryable: false
+                    );
+                var page = frame.Page;
+                var inChildFrame = frame != page.MainFrame;
+
+                // A native box reports the state it ends in from its change event, before its page can close under the click.
+                watch = await control
+                    .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
+                    .ConfigureAwait(false);
+                var report = ReadReportAsync(watch);
+                _ = report.ContinueWith(
+                    _ => settled = true,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
                 );
-            var firstRead = true;
-            while (true)
+
+                var hint =
+                    radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
+                EngineException Unchanged(string detail = "") =>
+                    new(
+                        EngineErrorCodes.NotActionable,
+                        verb + " clicked the control but its checked state did not change" + detail + hint,
+                        retryable: false
+                    );
+                async Task ClosedOutcomeAsync(Exception cause)
+                {
+                    var reported = await report.ConfigureAwait(false);
+                    if (reported == @checked)
+                    {
+                        return;
+                    }
+
+                    if (reported == !@checked)
+                    {
+                        throw Unchanged(" before its page closed");
+                    }
+
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        verb
+                            + " clicked the control, but its page closed before its checked state could be read"
+                            + hint,
+                        retryable: false,
+                        cause
+                    );
+                }
+
+                try
+                {
+                    if (_options.Touchscreen == true)
+                    {
+                        await WebTouch
+                            .TapNodeAsync(
+                                Page,
+                                element,
+                                1,
+                                null,
+                                budget,
+                                () => _dialogs.HasOpenDialog,
+                                async () => (await ReadAsync().ConfigureAwait(false)).Checked == @checked
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
+                        // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
+                        await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+
+                        await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex))
+                {
+                    if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false))
+                    {
+                        throw;
+                    }
+
+                    await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                    return;
+                }
+
+                var firstRead = true;
+                while (true)
+                {
+                    var first = firstRead;
+                    firstRead = false;
+                    try
+                    {
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                        when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
+                    {
+                        if (
+                            await ClosedUnderAsync(
+                                    page,
+                                    ex,
+                                    budget,
+                                    first && inChildFrame && WebErrors.IsNavigationRace(ex)
+                                )
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            if (!first)
+                            {
+                                throw Unchanged(" before its page closed");
+                            }
+
+                            await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (!WebErrors.IsDetached(ex) && !WebErrors.IsNavigationRace(ex))
+                        {
+                            throw;
+                        }
+
+                        if (first)
+                        {
+                            return;
+                        }
+
+                        throw Unchanged(" before the control was replaced");
+                    }
+
+                    // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
+                    var left = budget.PollWindowLeft;
+                    if (left <= TimeSpan.Zero)
+                    {
+                        throw Unchanged();
+                    }
+
+                    // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
+                    var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+                    await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if (watch is not null)
+                {
+                    ReleaseWatch(watch, settled);
+                }
+
+                if (control is not null)
+                {
+                    WebSupport.DisposeQuietly(control);
+                }
+            }
+        }
+
+        /// <summary>The state the watch reports, or null when its box never changed in time, was not a native box, or the page is gone (upstream's <c>report</c>).</summary>
+        private static async Task<bool?> ReadReportAsync(IJSHandle watch)
+        {
+            try
+            {
+                return await watch
+                    .EvaluateAsync<bool?>("(entry) => (entry === null ? null : entry.promise)")
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Releases the watch: one still waiting takes its listener off first.</summary>
+        private static void ReleaseWatch(IJSHandle watch, bool settled)
+        {
+            if (settled)
+            {
+                WebSupport.DisposeQuietly(watch);
+                return;
+            }
+
+            _ = StopAndDisposeAsync(watch);
+
+            static async Task StopAndDisposeAsync(IJSHandle handle)
             {
                 try
                 {
-                    if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
-                    {
-                        return;
-                    }
+                    await handle.EvaluateAsync("(entry) => entry?.stop()").ConfigureAwait(false);
                 }
-                catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
-                    if (firstRead)
-                    {
-                        return;
-                    }
-
-                    throw Unchanged(" before the control was replaced");
+                    // The page is gone, so its listener went with it.
+                    return;
                 }
-
-                firstRead = false;
-
-                // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
-                var left = budget.PollWindowLeft;
-                if (left <= TimeSpan.Zero)
+                finally
                 {
-                    throw Unchanged();
+                    WebSupport.DisposeQuietly(handle);
                 }
-
-                // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
-                var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
-                await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="page"/> closed as a tab does, with the browser still connected, after <paramref name="cause"/> failed an
+        /// action on it (upstream's <c>closedUnder</c>). A failure that says the target closed waits for the close event for up to a second,
+        /// and a failure in a child frame that may have left with its process (<paramref name="frameGone"/>) probes the page first.
+        /// </summary>
+        private static async Task<bool> ClosedUnderAsync(
+            IPage page,
+            Exception cause,
+            OperationBudget budget,
+            bool frameGone = false
+        )
+        {
+            var signal = budget.CancellationToken;
+            if (!page.IsClosed && !signal.IsCancellationRequested)
+            {
+                var waitForClose = WebErrors.IsTargetClosed(cause);
+                if (!waitForClose && frameGone)
+                {
+                    try
+                    {
+                        await page.EvaluateAsync("() => 0").ConfigureAwait(false);
+                        return false;
+                    }
+                    catch (Exception probe) when (WebErrors.IsPlaywright(probe))
+                    {
+                        waitForClose = WebErrors.IsTargetClosed(probe);
+                    }
+                }
+
+                if (!page.IsClosed && !signal.IsCancellationRequested && waitForClose)
+                {
+                    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Done(object? sender, IPage closing) => closed.TrySetResult();
+                    page.Close += Done;
+                    using var cancelled = signal.Register(() => closed.TrySetResult());
+                    using var bounded = new CancellationTokenSource();
+                    try
+                    {
+                        if (!page.IsClosed)
+                        {
+                            var bound = TimeSpan.FromMilliseconds(
+                                Math.Min(Math.Max(1, budget.Left.TotalMilliseconds), CloseEventWait.TotalMilliseconds)
+                            );
+                            await Task.WhenAny(closed.Task, Task.Delay(bound, bounded.Token)).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        page.Close -= Done;
+                        bounded.Cancel();
+                    }
+                }
+            }
+
+            if (!page.IsClosed)
+            {
+                return false;
+            }
+
+            await Task.Delay(0).ConfigureAwait(false);
+            return page.Context.Browser?.IsConnected != false;
+        }
+
+        /// <summary>How long a failure that says its page closed waits for the close event (upstream's <c>CLOSE_EVENT_WAIT_MS</c>).</summary>
+        private static readonly TimeSpan CloseEventWait = TimeSpan.FromSeconds(1);
 
         // How long a long press holds the button when the action names no duration, as upstream's DEFAULT_LONG_PRESS_MS.
         private static readonly TimeSpan DefaultLongPress = TimeSpan.FromMilliseconds(500);
@@ -9349,6 +9869,9 @@ internal static partial class WebErrors
         );
     }
 
+    /// <summary>Whether Playwright's words for <paramref name="cause"/> say its page, context, or browser closed (upstream's <c>TARGET_CLOSED_PATTERN</c>).</summary>
+    public static bool IsTargetClosed(Exception cause) => TargetClosedPattern().IsMatch(Message(cause));
+
     /// <summary>Whether Playwright's words for <paramref name="cause"/> say the element left the DOM.</summary>
     public static bool IsDetached(Exception cause)
     {
@@ -9625,6 +10148,9 @@ internal static partial class WebErrors
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
     private static partial Regex AnsiPattern();
+
+    [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
+    private static partial Regex TargetClosedPattern();
 
     [GeneratedRegex("strict mode violation", RegexOptions.IgnoreCase)]
     private static partial Regex StrictModePattern();

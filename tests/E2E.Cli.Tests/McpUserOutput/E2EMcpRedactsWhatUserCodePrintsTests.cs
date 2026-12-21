@@ -4,9 +4,10 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 using E2E.Internal;
-using McpOutputType = E2E.Cli.Mcp.McpOutput;
+using SessionOutputType = E2E.Cli.Session.SessionOutput;
 
 namespace E2E.Cli.Tests.McpUserOutput;
 
@@ -15,7 +16,7 @@ namespace E2E.Cli.Tests.McpUserOutput;
 /// real server on a TypeScript config whose top-level code prints, and on a <c>defineTool</c> tool. The port's config is
 /// JSON: it declares project tools as commands (<c>agents.&lt;name&gt;.tools</c>), which the second test spawns the server for,
 /// but it runs no code when it loads, so what a config prints, and a promise nobody awaits, are checked on the server's output
-/// layer (<see cref="McpOutputType"/>) in process.
+/// layer (<see cref="SessionOutputType"/>) in process.
 /// </summary>
 public sealed class E2EMcpRedactsWhatUserCodePrintsTests
 {
@@ -96,11 +97,11 @@ public sealed class E2EMcpRedactsWhatUserCodePrintsTests
         }
     }
 
-    private static (McpOutputType Output, E2E.Internal.SecretLedger Ledger, Func<string> Text) Create()
+    private static (SessionOutputType Output, E2E.Internal.SecretLedger Ledger, Func<string> Text) Create()
     {
         var ledger = new E2E.Internal.SecretLedger();
         var sink = new System.Text.StringBuilder();
-        var output = new McpOutputType(text => sink.Append(text), ledger);
+        var output = new SessionOutputType(text => sink.Append(text), ledger);
         return (output, ledger, () => sink.ToString());
     }
 
@@ -108,7 +109,7 @@ public sealed class E2EMcpRedactsWhatUserCodePrintsTests
     public async Task Partial_Withholds_what_a_config_printed_before_it_failed_to_load()
     {
         var (output, _, text) = Create();
-        var stdout = new McpOutputWriter(output, OutputStream.Stdout);
+        var stdout = new SessionOutputWriter(output, OutputStream.Stdout);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             output.WithholdDuringAsync<int>(() =>
@@ -126,8 +127,8 @@ public sealed class E2EMcpRedactsWhatUserCodePrintsTests
     public async Task Redacts_what_a_config_and_a_tool_print_and_logs_an_uncaught_error_through_the_output_layer()
     {
         var (output, ledger, text) = Create();
-        var stdout = new McpOutputWriter(output, OutputStream.Stdout);
-        var stderr = new McpOutputWriter(output, OutputStream.Stderr);
+        var stdout = new SessionOutputWriter(output, OutputStream.Stdout);
+        var stderr = new SessionOutputWriter(output, OutputStream.Stderr);
 
         // A config prints before it registers its secret: held, then released redacted.
         await output.WithholdDuringAsync(() =>

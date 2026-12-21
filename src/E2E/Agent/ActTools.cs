@@ -827,6 +827,7 @@ internal sealed partial class ActTools(
             Succeeded = false,
             Code = error.Code,
             Error = error.Message,
+            Cause = error,
         };
     }
 

@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Internal;
 using E2E.OAuth;
 
@@ -27,6 +28,7 @@ public static partial class Program
           e2e guide [topic]
           e2e install [chromium|firefox|webkit ...] [--with-deps]
           e2e mcp [--config <path>] [--target <name>] [--headed] [--max-sessions <n>]
+          e2e session <open|list|tools|call|close> [options]
           e2e init [directory] [--yes] [--example <name>] [--framework <id>] [--engine <ids>] [--gateway <id>] [--endpoint <url>] [--skills <dirs>] [--mcp <files>] [--ci <id>] [--install | --no-install]
           e2e explore [goal] [--config <path>] [--target <id>] [--agent <name>] [--changed-since <ref>] [--max-steps <n>] [--timeout <ms>] [--headed] [--output <dir>]
                        [--debug] [--ai-trace] [--trace [mode]] [--video [mode]]
@@ -52,6 +54,8 @@ public static partial class Program
 
         e2e mcp serves a coding agent such as Claude Code over MCP (stdio): the fixed tools and the guide
         resources. Each action prints the test line that repeats it, or says why it has none, so the agent writes a test while it walks the real app. Register it with: claude mcp add e2e -- e2e mcp
+
+        e2e session drives a live app session from the CLI without an MCP server: open, list, tools, call, and close, over a background daemon per project. e2e session --help lists the subcommands.
 
         Credentials live in $XDG_CONFIG_HOME/e2e/oauth.json (or ~/.config/e2e/oauth.json).
         E2E_OAUTH_CREDENTIALS holding the same JSON stands in for the file. Use API keys in CI.
@@ -122,6 +126,13 @@ public static partial class Program
         if (args[0] == "mcp")
         {
             return await McpAsync(args.Skip(1), stdout, stderr, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (args[0] == "session")
+        {
+            return await SessionCommand
+                .RunAsync([.. args.Skip(1)], stdout, stderr, stdin, interactive, cancellationToken, cwd)
+                .ConfigureAwait(false);
         }
 
         if (args[0] == "explore")

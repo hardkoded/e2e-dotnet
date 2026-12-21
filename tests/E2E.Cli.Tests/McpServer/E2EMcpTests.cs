@@ -129,7 +129,6 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             {
                 ("open_session", new() { ["headless"] = true }, "headless"),
                 ("tools", new() { ["all"] = true }, "all"),
-                ("call", new() { ["tool"] = "observe", ["verbose"] = true }, "verbose"),
                 ("close_session", new() { ["force"] = true }, "force"),
             }
         )

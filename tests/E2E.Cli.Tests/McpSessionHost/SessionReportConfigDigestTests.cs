@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 
 namespace E2E.Cli.Tests.McpSessionHost;
@@ -32,7 +33,7 @@ public sealed class SessionReportConfigDigestTests
                 )
             )
             {
-                await host.OpenAsync(new Mcp.OpenSessionOptions());
+                await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
                 await host.CloseAsync("done");
             }
 

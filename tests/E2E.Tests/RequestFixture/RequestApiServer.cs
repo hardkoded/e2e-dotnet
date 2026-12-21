@@ -139,7 +139,10 @@ internal sealed class RequestApiServer : IAsyncDisposable
 
             var url = new Uri("http://localhost" + request.Target);
             _paths.Enqueue(url.AbsolutePath);
-            var response = ResponderFor(request, url);
+            var response =
+                url.AbsolutePath == "/api/closed"
+                    ? new Responder { Body = Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(Closed)) }
+                    : ResponderFor(request, url);
             if (response.Hang)
             {
                 await WaitForCloseAsync(stream, response.Who).ConfigureAwait(false);

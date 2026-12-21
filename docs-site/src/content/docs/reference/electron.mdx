@@ -123,6 +123,7 @@ On Electron 45 and newer, `navigator.maxTouchPoints` reads `1`, while older rele
 
 - `TapAsync()`, `DoubleTapAsync()`, `TapAsync(new TapOptions { Count = ... })`, `TapAsync(new TapOptions { Position = ... })`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, `Screen.TapAtAsync()`, `Screen.DoubleTapAtAsync()`, `Screen.SwipeAsync()`, file-chooser button taps in `SetInputFilesAsync()`, and agent taps, long presses, drags, and swipes send touch input.
 - `ClickAsync()`, `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and [`ElectronContext.Mouse`](#mouse) stay mouse input, so one test can use both.
+- `Touchscreen = true` joins the engine's [replay profile](/reference/engine#replayprofile), so replay-cache entries recorded with touch never serve a mouse target, and the other way round.
 - Pages match `(pointer: coarse)` and `(hover: none)`. A menu shown only under `@media (hover: hover)` stays hidden, even though `HoverAsync()` still moves the mouse.
 - Touch events include any modifier keys held with `ElectronContext.Keyboard.DownAsync()`, plus a tap's own `Modifiers`. Keys you hold with `ElectronContext.Keyboard.DownAsync()` stay down after the gesture.
 - A touch tap, long press, drag, or swipe that closes its own window succeeds as long as the app stays open; see [Windows and the active window](#windows-and-the-active-window).

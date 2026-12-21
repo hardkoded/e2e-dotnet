@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
@@ -27,7 +28,7 @@ public sealed class InvokeToolTests
             },
         };
 
-        var error = await Assert.ThrowsAsync<E2EException>(() =>
+        var error = await Assert.ThrowsAsync<InfrastructureException>(() =>
             Tools.InvokeToolAsync("tap", tool, Json("""{ "target": "n4" }"""), new CancellationToken(canceled: true))
         );
 

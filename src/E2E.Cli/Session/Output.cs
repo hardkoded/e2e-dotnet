@@ -6,7 +6,7 @@ using System.Globalization;
 using System.Text;
 using E2E.Internal;
 
-namespace E2E.Cli.Mcp;
+namespace E2E.Cli.Session;
 
 /// <summary>Which of the process's standard streams user code wrote to.</summary>
 internal enum OutputStream
@@ -19,12 +19,13 @@ internal enum OutputStream
 /// What the <c>e2e mcp</c> process prints besides the protocol. User code runs in this process (a test the
 /// server runs, engines), and what it writes to stdout or stderr reaches the operator's stderr redacted with
 /// every secret value the process knows, as a test's output leaves an <c>e2e run</c> worker. The server's own
-/// diagnostics are redacted where they are written and pass as they are. Upstream's <c>McpOutput</c>.
+/// diagnostics are redacted where they are written and pass as they are. Upstream's <c>SessionOutput</c>.
 /// </summary>
-internal sealed class McpOutput
+internal sealed class SessionOutput
 {
     private readonly Action<string> _sink;
     private readonly StreamRedactor _redactor;
+    private readonly string _prefix;
     private readonly Lock _gate = new();
 
     /// <summary>Config loads in flight: until each ends, what anyone prints is held.</summary>
@@ -42,12 +43,13 @@ internal sealed class McpOutput
     private bool _atLineStart = true;
 
     /// <summary>Prints to <paramref name="sink"/>, the operator's stderr, redacting with <paramref name="ledger"/>. Both streams share one redactor: they land on one stderr, where a value split across them reads whole.</summary>
-    public McpOutput(Action<string> sink, SecretLedger ledger)
+    public SessionOutput(Action<string> sink, SecretLedger ledger, string prefix = "e2e mcp")
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(ledger);
         _sink = sink;
         _redactor = new StreamRedactor(ledger);
+        _prefix = prefix;
     }
 
     /// <summary>
@@ -149,6 +151,23 @@ internal sealed class McpOutput
         }
     }
 
+    /// <summary>Keeps the stream tail held until background work (such as a cancelled tool command draining) settles.</summary>
+    public void TrackWork(Task work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        lock (_gate)
+        {
+            _calls++;
+        }
+
+        _ = work.ContinueWith(
+            _ => FinishCall(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
     /// <summary>
     /// Runs one tool call. Once no call is in flight, the tail held for a later write is released, redacted: user
     /// code that printed without a newline is seen when its call ends, not when the server exits.
@@ -167,13 +186,18 @@ internal sealed class McpOutput
         }
         finally
         {
-            lock (_gate)
+            FinishCall();
+        }
+    }
+
+    private void FinishCall()
+    {
+        lock (_gate)
+        {
+            _calls--;
+            if (_calls == 0 && _loading == 0)
             {
-                _calls--;
-                if (_calls == 0 && _loading == 0)
-                {
-                    Emit(_redactor.Flush());
-                }
+                Emit(_redactor.FlushCut());
             }
         }
     }
@@ -216,7 +240,8 @@ internal sealed class McpOutput
         if (bytes > 0)
         {
             Log(
-                "e2e mcp: [warning] withheld "
+                _prefix
+                    + ": [warning] withheld "
                     + bytes.ToString(CultureInfo.InvariantCulture)
                     + " bytes of output printed while a config failed to load: its secrets are unknown, so the output cannot be redacted"
             );
@@ -236,10 +261,10 @@ internal sealed class McpOutput
 }
 
 /// <summary>
-/// A <see cref="TextWriter"/> that hands everything written to it to a <see cref="McpOutput"/>. .NET-only: upstream
+/// A <see cref="TextWriter"/> that hands everything written to it to a <see cref="SessionOutput"/>. .NET-only: upstream
 /// replaces <c>process.stdout.write</c> and <c>process.stderr.write</c>; .NET swaps <see cref="Console.Out"/> and <see cref="Console.Error"/> instead.
 /// </summary>
-internal sealed class McpOutputWriter(McpOutput output, OutputStream stream) : TextWriter
+internal sealed class SessionOutputWriter(SessionOutput output, OutputStream stream) : TextWriter
 {
     public override Encoding Encoding => Encoding.UTF8;
 

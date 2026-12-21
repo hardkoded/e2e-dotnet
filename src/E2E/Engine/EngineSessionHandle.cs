@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Reports;
 
 namespace E2E.Engine;
@@ -446,6 +447,12 @@ public sealed record EngineStartOptions<TWorkerData>
     /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
     public bool Headed { get; init; }
 
+    /// <summary>
+    /// Returns IDs currently reserved for this engine. Call it with the start's signal each time an extra resource is needed. Upstream's
+    /// <c>getReservedResources</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+
     /// <summary>Aborts on interrupt and when the start exceeds the launch timeout.</summary>
     public CancellationToken Signal { get; init; }
 
@@ -485,6 +492,13 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
 
     /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: return a plain object of the values that change
+    /// what the agent sees, or null for the default settings. Upstream's <c>replayProfile</c>. It only affects agent replay; it does not
+    /// restrict storage transfer.
+    /// </summary>
+    public Func<JsonObject?>? ReplayProfile { get; init; }
+
+    /// <summary>
     /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine
     /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>context.create()</c> hosts the context it makes on one. Without it the
     /// engine cannot host a second context beside the test's.
@@ -520,6 +534,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
             Secrets = Secrets,
             Validate = Validate,
             Doctor = Doctor,
+            ReplayProfile = ReplayProfile,
             Sibling = Sibling is { } sibling ? () => sibling().AsDefinition() : null,
             Prepare = Prepare is { } prepare
                 ? async options =>
@@ -542,6 +557,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                             ProjectRoot = options.ProjectRoot,
                             Worker = options.Worker is TWorkerData worker ? worker : default,
                             Headed = options.Headed,
+                            GetReservedResources = options.GetReservedResources,
                             Signal = options.Signal,
                             OnNotice = options.OnNotice,
                         }

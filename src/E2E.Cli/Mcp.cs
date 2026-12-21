@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Internal;
 
@@ -39,53 +40,13 @@ internal static class McpCommand
         var protocol = Console.OpenStandardOutput();
         var stdin = Console.OpenStandardInput();
         var stderr = Console.Error;
-        var stdoutWriter = Console.Out;
         var ledger = new SecretLedger();
-        var output = new McpOutput(text => stderr.Write(text), ledger);
-        Console.SetOut(new McpOutputWriter(output, OutputStream.Stdout));
-        Console.SetError(new McpOutputWriter(output, OutputStream.Stderr));
+        var output = new SessionOutput(text => stderr.Write(text), ledger, "e2e mcp");
+        Console.SetOut(new SessionOutputWriter(output, OutputStream.Stdout));
+        Console.SetError(new SessionOutputWriter(output, OutputStream.Stderr));
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        // The first signal closes every session. Another, while that teardown runs, exits at once, killing the app process trees first as
-        // upstream's last rung does: the default action would leave them running.
-        var signalled = 0;
-        void OnSignal(PosixSignalContext context)
-        {
-            context.Cancel = true;
-            if (Interlocked.Exchange(ref signalled, 1) == 0)
-            {
-                stop.Cancel();
-                return;
-            }
-
-            ManagedProcess.KillManagedProcessGroups();
-            Environment.Exit(130);
-        }
-
-        using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
-        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
-
-        // An error nobody caught (an unobserved task of user code) is logged redacted, and held like user output
-        // while a config loads, and the server shuts down as on a signal.
-        var crashed = false;
-        void OnUncaught(object? cause)
-        {
-            crashed = true;
-            ReportUncaught(output, cause, fatal: true);
-            stop.Cancel();
-        }
-
-        // A task nobody awaited (a cancelled engine call) is logged, redacted; it does not end the server.
-        void OnUnobserved(object? sender, UnobservedTaskExceptionEventArgs args)
-        {
-            args.SetObserved();
-            ReportUncaught(output, args.Exception);
-        }
-
-        void OnUnhandled(object sender, UnhandledExceptionEventArgs args) => OnUncaught(args.ExceptionObject);
-
-        TaskScheduler.UnobservedTaskException += OnUnobserved;
-        AppDomain.CurrentDomain.UnhandledException += OnUnhandled;
+        using var guard = new SessionProcessGuard(output, "e2e mcp", _ => stop.Cancel());
         try
         {
             var code = await Server
@@ -108,7 +69,7 @@ internal static class McpCommand
                     stop.Token
                 )
                 .ConfigureAwait(false);
-            return crashed ? 1 : code;
+            return guard.Crashed ? 1 : code;
         }
 #pragma warning disable CA1031 // An uncaught error is reported on stderr and ends the server with exit code 1.
         catch (Exception ex)
@@ -119,27 +80,12 @@ internal static class McpCommand
         }
         finally
         {
+            // Kept installed through process exit so late user timers never write raw secrets to stdout or stderr.
             output.End();
-            Console.SetOut(stdoutWriter);
-            Console.SetError(stderr);
-            TaskScheduler.UnobservedTaskException -= OnUnobserved;
-            AppDomain.CurrentDomain.UnhandledException -= OnUnhandled;
         }
     }
 
     /// <summary>Logs an error nobody caught, redacted and held like what user code prints. Upstream's <c>onUncaught</c>.</summary>
-    internal static void ReportUncaught(McpOutput output, object? cause, bool fatal = false)
-    {
-        ArgumentNullException.ThrowIfNull(output);
-        var text = cause is AggregateException aggregate ? aggregate.Flatten().ToString() : cause?.ToString();
-        var line = "e2e mcp: [error] uncaught: " + text;
-        if (fatal)
-        {
-            output.ReportFatal(line);
-        }
-        else
-        {
-            output.Report(line);
-        }
-    }
+    internal static void ReportUncaught(SessionOutput output, object? cause, bool fatal = false) =>
+        SessionProcessGuard.ReportUncaught(output, "e2e mcp", cause, fatal);
 }

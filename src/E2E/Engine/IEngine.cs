@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Internal;
 
 namespace E2E.Engine;
@@ -453,6 +454,12 @@ public interface IEngine
     string Platform { get; }
 
     string Version { get; }
+
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
+    /// agent sees, or null for the default settings (upstream's <c>replayProfile</c>). It only affects agent replay.
+    /// </summary>
+    JsonObject? ReplayProfile() => null;
 
     /// <summary>
     /// The locator action kinds every session of this engine declares (<see cref="IEngineSession.ActionKinds"/>), known before a session starts, so an
@@ -1383,6 +1390,12 @@ public sealed record EngineInitInfo
     public EngineAppInfo? App { get; init; }
 
     public required Action<string> Log { get; init; }
+
+    /// <summary>
+    /// Returns the ids currently reserved for this engine across the run and its live hosts. Call it with the start's signal each time an extra
+    /// resource, such as a device, is needed. Upstream's <c>getReservedResources</c> of <c>EngineStartOptions</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
 
     /// <summary>
     /// Upstream's <c>signal</c>: aborts when the host abandons the call. Set when the info crosses the engine protocol; a hook the host calls

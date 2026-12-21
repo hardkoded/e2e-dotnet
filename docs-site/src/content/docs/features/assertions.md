@@ -94,7 +94,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | `ToMatch` | String substring or `Regex` match |
 | `ToBeGreaterThan`, `ToBeGreaterThanOrEqual`, `ToBeLessThan`, `ToBeLessThanOrEqual` | Numeric bound holds |
 | `ToBeCloseTo` | Within `10 ** -digits / 2` of the expected number; `digits` defaults to 2 |
-| `ToBeOK` | A `WebResponse` (from `request`, `WaitForResponseAsync`, or a route's `FetchAsync`) whose status is 2xx. The failure names the status and the URL's origin and path, never its credentials, query, or fragment, and the body is never read. Any other value fails with `toBeOK requires a response`, negated too |
+| `ToBeOK` | A `Response` (from `request`) or a `WebResponse` (from `WaitForResponseAsync` or a route's `FetchAsync`) whose status is 2xx. The failure names the status and the URL's origin and path, never its credentials, query, or fragment, and the body is never read. Any other value fails with `toBeOK requires a response`, negated too |
 
 `ToThrow` takes nothing (any throw), a `string` (its message contains the text), a `Regex` (its message matches), a type (`ToThrow<TException>()`, an `is` check), an `Exception` (the same message and the same `InnerException` chain, whatever the class), or an asymmetric matcher (asked about the thrown value). A value that is not a function fails as `ASSERTION_FAILED`. An async function does not throw, it returns a `Task`: `ToThrow` fails on it with a hint to use `Rejects`, and `Not.ToThrow()` passes on it.
 
