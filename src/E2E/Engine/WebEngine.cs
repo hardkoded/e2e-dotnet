@@ -8449,7 +8449,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     await handle.EvaluateAsync("(entry) => entry?.stop()").ConfigureAwait(false);
                 }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    // The page is gone, so its listener went with it.
+                    return;
+                }
                 finally
                 {
                     WebSupport.DisposeQuietly(handle);
@@ -8491,6 +8495,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     void Done(object? sender, IPage closing) => closed.TrySetResult();
                     page.Close += Done;
+                    using var cancelled = signal.Register(() => closed.TrySetResult());
+                    using var bounded = new CancellationTokenSource();
                     try
                     {
                         if (!page.IsClosed)
@@ -8498,13 +8504,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             var bound = TimeSpan.FromMilliseconds(
                                 Math.Min(Math.Max(1, budget.Left.TotalMilliseconds), CloseEventWait.TotalMilliseconds)
                             );
-                            await Task.WhenAny(closed.Task, Task.Delay(bound, signal)).ConfigureAwait(false);
+                            await Task.WhenAny(closed.Task, Task.Delay(bound, bounded.Token)).ConfigureAwait(false);
                         }
                     }
-                    catch (OperationCanceledException) when (signal.IsCancellationRequested) { }
                     finally
                     {
                         page.Close -= Done;
+                        bounded.Cancel();
                     }
                 }
             }

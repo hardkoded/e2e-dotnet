@@ -144,8 +144,11 @@ public sealed class ABrowserThatGoesAwayWhileACheckWaitsForItsBoxTests
                 System.Diagnostics.Process.GetProcessById(pid).Kill();
                 killed++;
             }
-            catch (ArgumentException) { }
-            catch (InvalidOperationException) { }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                // The process already exited.
+                continue;
+            }
         }
 
         return killed;
