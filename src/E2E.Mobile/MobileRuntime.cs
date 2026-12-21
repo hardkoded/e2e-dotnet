@@ -710,7 +710,10 @@ internal sealed partial class MobileRuntime
             }
             else
             {
-                preparedResult = Receipted(await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false), info);
+                preparedResult = Receipted(
+                    await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false),
+                    info
+                );
             }
         }
         catch
