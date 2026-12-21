@@ -81,7 +81,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 
 ## Launch with per-test arguments
 
-`ElectronContext.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()` and `App.RestartAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
+`ElectronContext.LaunchAsync()` quits a running app and launches it again, as `App.OpenAsync(new AppOpenOptions { Restart = true })` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()` and `App.RestartAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
 
 `ElectronContext.UserDataDir` exists before the app is launched, so a test can put data in it first:
 
