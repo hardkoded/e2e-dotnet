@@ -99,4 +99,26 @@ public sealed class ConnectionTests
         var later = await Assert.ThrowsAsync<ProtocolError>(() => connection.Root.SendAsync("Browser.getVersion"));
         Assert.Matches("connection closed", later.Message);
     }
+
+    [Fact]
+    public void Runs_an_onClose_handler_when_the_connection_closes()
+    {
+        var transport = new FakeTransport();
+        var connection = new CdpConnection(transport);
+        var ran = false;
+        connection.OnClose(() => ran = true);
+        connection.Close();
+        Assert.True(ran);
+    }
+
+    [Fact]
+    public void Runs_an_onClose_handler_registered_after_the_connection_closed_now()
+    {
+        var transport = new FakeTransport();
+        var connection = new CdpConnection(transport);
+        connection.Close();
+        var ran = false;
+        connection.OnClose(() => ran = true);
+        Assert.True(ran);
+    }
 }
