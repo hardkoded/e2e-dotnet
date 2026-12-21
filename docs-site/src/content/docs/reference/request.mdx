@@ -3,7 +3,7 @@ title: request
 description: "API reference for the request fixture, which sends HTTP calls from a test, each one a step in the report, with URLs, timeouts, and cookies."
 ---
 
-The `request` fixture sends HTTP requests from a test (`APIRequest`, exposed as `Request` on `E2ETest` and as `Context.Request`). A path resolves against the target's app URL. Each call is a step in the report, and it returns after the whole response body is read; with `Integrity`, the call also verifies that body.
+The `request` fixture sends HTTP requests from a test (`APIRequest`, exposed as `Request` on `E2ETest` and as `Context.Request`). A path resolves against the target's app URL. Each call is a step in the report that ends when the response headers arrive. The body stays unread, so you can read a download or event stream while it arrives; with `Integrity`, the call waits for the whole body and verifies it.
 
 ```csharp title="tests/orders.e2e.cs"
 [Test]
@@ -23,15 +23,15 @@ public async Task creates_an_order()
 
 | Method | Returns |
 | --- | --- |
-| [`FetchAsync`](#fetchasync) | `Task<WebResponse>` |
-| [`GetAsync`](#shorthands) | `Task<WebResponse>` |
-| [`PostAsync`](#shorthands) | `Task<WebResponse>` |
-| [`PutAsync`](#shorthands) | `Task<WebResponse>` |
-| [`PatchAsync`](#shorthands) | `Task<WebResponse>` |
-| [`DeleteAsync`](#shorthands) | `Task<WebResponse>` |
-| [`HeadAsync`](#shorthands) | `Task<WebResponse>` |
+| [`FetchAsync`](#fetchasync) | `Task<Response>` |
+| [`GetAsync`](#shorthands) | `Task<Response>` |
+| [`PostAsync`](#shorthands) | `Task<Response>` |
+| [`PutAsync`](#shorthands) | `Task<Response>` |
+| [`PatchAsync`](#shorthands) | `Task<Response>` |
+| [`DeleteAsync`](#shorthands) | `Task<Response>` |
+| [`HeadAsync`](#shorthands) | `Task<Response>` |
 
-Every method takes a URL, optional options, and a `CancellationToken` (upstream's `signal`), and returns a [`WebResponse`](#webresponse).
+Every method takes a URL, optional options, and a `CancellationToken` (upstream's `signal`), and returns a [`Response`](#response).
 
 ### `FetchAsync`
 
@@ -95,15 +95,54 @@ A `GET` or `HEAD` request takes no body.
 - `StreamContent` uploads its stream without buffering, and needs no `duplex` option. Streams have no default content type. The fixture sends a stream once: reusing it fails with `INVALID_ARGUMENT`. A refused, failed, or cancelled call disposes its stream; a finished upload leaves it open. With `Redirect = RequestRedirect.Follow`, a 301, 302, 307, or 308 redirect fails the call; only a 303 follows as a GET without a body. Leave `KeepAlive` off for streamed uploads. If the stream fails while it is read, the call fails with `ACTION_FAILED` and its `InnerException` holds the original error; reports omit it.
 - `Referrer` takes an absolute URL, `about:client`, or `""` for no referrer. `ReferrerPolicy` controls how much of the URL goes into the `Referer` header.
 - `Cache` mirrors Fetch's cache mode. `NoStore` adds `Cache-Control: no-cache` and `Pragma: no-cache`, `NoCache` adds `Cache-Control: max-age=0`, and `Default`, `Reload`, and `ForceCache` add none. `OnlyIfCached` fails with `INVALID_ARGUMENT`.
-- `Integrity` takes a space-separated list of base64 digests such as `sha256-<base64>`. A non-empty list without a valid `sha256`, `sha384`, or `sha512` digest fails with `INVALID_ARGUMENT` before the call is sent. A mismatch fails with `ACTION_FAILED`. The fixture checks the strongest algorithm the list names.
+- `Integrity` takes a space-separated list of base64 digests such as `sha256-<base64>`. A non-empty list without a valid `sha256`, `sha384`, or `sha512` digest fails with `INVALID_ARGUMENT` before the call is sent. The call returns once the whole body matched, and a mismatch fails it with `ACTION_FAILED`. The fixture checks the strongest algorithm the list names.
 - `KeepAlive` and `Priority` are accepted as Fetch's options. .NET's HTTP client has no keepalive flag or request priority setting, so they have no wire effect; `KeepAlive` still cannot be combined with a `StreamContent` body (`INVALID_ARGUMENT`).
-- `Timeout` defaults to `actionTimeout` and covers the whole call, including `Integrity`. `TimeSpan.Zero` sets no timeout of its own, so only the running test's or hook's budget bounds the call. A negative `TimeSpan` is `INVALID_ARGUMENT`; the largest timeout is 2,147,483,647 ms.
+- `Timeout` defaults to `actionTimeout` and covers the wait for the response headers. Reading the body is not bounded by it, except with `Integrity`, where the call waits for the whole body. `TimeSpan.Zero` sets no timeout of its own, so only the running test's or hook's budget bounds the wait for headers. A negative `TimeSpan` is `INVALID_ARGUMENT`; the largest timeout is 2,147,483,647 ms.
 - `Redirect` sets how redirects are handled. `RequestRedirect.Follow` follows them; `RequestRedirect.Manual` returns the 3xx response as is, with its `location` and `set-cookie` headers; `RequestRedirect.Error` fails the call with `ACTION_FAILED` when the server redirects.
-- The optional `CancellationToken` parameter ends the call when it is cancelled. e2e drops the connection, and the call fails with `ACTION_FAILED`. A token already cancelled sends nothing. The call's `Timeout` and the budget of the test or hook still apply.
+- A `CancellationToken` that is already cancelled sends nothing. Cancelling it before the headers arrive drops the connection and fails the call with `ACTION_FAILED`. After the headers arrive, cancelling it cancels the body: a pending or later read throws `OperationCanceledException`. The call's `Timeout` and the budget of the test or hook still apply to the wait for headers.
+
+### `Response`
+
+Every `request` method returns a `Response` (Fetch's `Response`) as soon as the headers arrive. Read a download or an event stream while the data arrives.
+
+```csharp
+var response = await Request.GetAsync("/api/orders");
+Expect.That(response).ToBeOK();
+var copy = response.Clone();
+var orders = await response.JsonAsync<List<Order>>();
+var text = await copy.TextAsync();
+```
+
+| Member | Type |
+| --- | --- |
+| `Status` | `int` |
+| `Ok` | `bool` |
+| `StatusText` | `string` |
+| `Url` | `string` |
+| `Redirected` | `bool` |
+| `Type` | `string` |
+| `Headers` | `Headers` |
+| `Body` | `Stream?` |
+| `BodyUsed` | `bool` |
+| `Clone()` | `Response` |
+| `BytesAsync()` | `Task<byte[]>` |
+| `TextAsync()` | `Task<string>` |
+| `JsonAsync<T>()` | `Task<T?>` |
+| `FormDataAsync()` | `Task<IReadOnlyList<KeyValuePair<string, string>>>` |
+
+- `Ok` is `true` for a 2xx status, from 200 to 299: the statuses [`ToBeOK`](/features/assertions/#value-checks) passes on. `StatusText` is the text the server sent with the status, empty when it sent none, as over HTTP/2.
+- `Url` is the URL after redirects when `Redirect` is `Follow`, or the requested URL when `Redirect` is `Manual`. It never has a fragment. `Redirected` says whether the call followed a redirect. `Type` is `basic`.
+- `Headers` has `Get(name)` (`null` when absent), `Has(name)`, and `GetSetCookie()` for each cookie. Names are case-insensitive, and enumerating it gives lower-cased names.
+- `Body` is a forward-only `Stream`, or `null` on a response with no body, such as `HEAD`, 204, 205, and 304. Read a body once, through the stream or with `BytesAsync()`, `TextAsync()`, `JsonAsync<T>()`, or `FormDataAsync()`. A second read throws `InvalidOperationException`, and so does a whole-body read after you took `Body`. Check `BodyUsed` to see whether reading started.
+- Call `Clone()` before reading to get an independent copy. A copy nobody reads keeps the chunks the other one read, so avoid cloning large downloads. `Clone()` throws `InvalidOperationException` once the body was read.
+- A body that is still unread when the attempt ends is cancelled, and its connection closes. A broken connection after the headers arrive fails the read.
+- `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON; the error names the call (`the response body of GET /api/ok is not valid JSON`) and quotes nothing, on every clone. Nothing checks the parsed type: use `ToMatchSchema` or the value matchers to check it.
+- `FormDataAsync()` parses an `application/x-www-form-urlencoded` body only. Another content type throws `InvalidOperationException`.
+- Check a 2xx status with `ToBeOK`, or an exact one with the value matchers: `Expect.That(response.Status).ToBe(201)`.
 
 ### `WebResponse`
 
-The HTTP response returned by `request`. The web engine's `Route.FetchAsync()` returns the same type. `WebContext.WaitForResponseAsync` returns a `PageResponse`, which extends `WebResponse` with `Request`.
+The web engine's `Route.FetchAsync()` returns a `WebResponse`. `WebContext.WaitForResponseAsync` returns a `PageResponse`, which extends `WebResponse` with `Request`. Its body readers can be called again.
 
 | Member | Type |
 | --- | --- |
@@ -116,13 +155,9 @@ The HTTP response returned by `request`. The web engine's `Route.FetchAsync()` r
 | `TextAsync()` | `Task<string>` |
 | `JsonAsync<T>()` | `Task<T?>` |
 
-- `Ok` is `true` for a 2xx status, from 200 to 299: the statuses [`ToBeOK`](/features/assertions/#value-checks) passes on.
-- `StatusText` is the text the server sent with the status, such as `Not Found`. It is empty when the server sent none, as over HTTP/2.
-- `Url` is the URL after redirects when `Redirect` is `Follow`, or the requested URL when `Redirect` is `Manual`. The fragment is never sent to the server.
-- `Headers` has lower-cased names. Several `set-cookie` values are joined with `\n`. `WebContext.WaitForResponseAsync` leaves cookie headers out.
-- If the body cannot be read, the `request` call itself fails with `ACTION_FAILED`. If `Route.FetchAsync()` or `WebContext.WaitForResponseAsync` returns a response whose body cannot be read, its `BodyAsync`, `TextAsync`, and `JsonAsync` methods fail with `ACTION_FAILED`. `WebContext.WaitForResponseAsync` can return before the body finishes, so these methods may still have to wait for it.
-- `TextAsync` decodes the body as UTF-8. `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON; for a response the `request` fixture returned, the error names the call (`the response body of GET /api/ok is not valid JSON`) and quotes nothing. Nothing checks the parsed type: use `ToMatchSchema` or the value matchers to check it.
-- Check a 2xx status with `ToBeOK`, or an exact one with the value matchers: `Expect.That(response.Status).ToBe(201)`.
+- `Headers` has lower-cased names. `Route.FetchAsync()` joins several `set-cookie` values with `\n`. `WebContext.WaitForResponseAsync` leaves cookie headers out.
+- If the body cannot be read, `BodyAsync`, `TextAsync`, and `JsonAsync` fail with `ACTION_FAILED`. `WebContext.WaitForResponseAsync` can return before the body finishes, so these methods may still have to wait for it.
+- `TextAsync` decodes the body as UTF-8. `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON.
 
 ## URLs
 
@@ -163,13 +198,13 @@ e2e does not retry a call. To retry a read, wrap it in [`Expect.Poll`](/features
 ```csharp
 public interface APIRequest
 {
-    Task<WebResponse> FetchAsync(string url, APIRequestFetchOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> GetAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> PostAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> PutAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> PatchAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> DeleteAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
-    Task<WebResponse> HeadAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> FetchAsync(string url, APIRequestFetchOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> GetAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> PostAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> PutAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> PatchAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> DeleteAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
+    Task<Response> HeadAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default);
 }
 
 public readonly record struct RequestHeaderValue

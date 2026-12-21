@@ -255,49 +255,49 @@ public sealed record APIRequestFetchOptions : APIRequestOptions
 public interface APIRequest
 {
     /// <summary>Sends a request with <paramref name="options"/>'s method (<c>GET</c> by default).</summary>
-    Task<WebResponse> FetchAsync(
+    Task<Response> FetchAsync(
         string url,
         APIRequestFetchOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>GET</c> request.</summary>
-    Task<WebResponse> GetAsync(
+    Task<Response> GetAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>POST</c> request.</summary>
-    Task<WebResponse> PostAsync(
+    Task<Response> PostAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>PUT</c> request.</summary>
-    Task<WebResponse> PutAsync(
+    Task<Response> PutAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>PATCH</c> request.</summary>
-    Task<WebResponse> PatchAsync(
+    Task<Response> PatchAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>DELETE</c> request.</summary>
-    Task<WebResponse> DeleteAsync(
+    Task<Response> DeleteAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     );
 
     /// <summary>Sends a <c>HEAD</c> request.</summary>
-    Task<WebResponse> HeadAsync(
+    Task<Response> HeadAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
@@ -309,7 +309,8 @@ internal sealed record RequestWiring(
     StepRecorder Steps,
     AttemptBudget Budget,
     NormalizedBaseUrl? Base,
-    TimeSpan ActionTimeout
+    TimeSpan ActionTimeout,
+    CancellationToken Lifetime
 );
 
 /// <summary>Builds the <c>request</c> fixture over one attempt (upstream's <c>createRequest</c>, <c>run/request.ts</c>).</summary>
@@ -387,43 +388,43 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     private static readonly HttpClient FollowClient = NewClient(allowRedirects: true);
     private static readonly HttpClient ManualClient = NewClient(allowRedirects: false);
 
-    public Task<WebResponse> FetchAsync(
+    public Task<Response> FetchAsync(
         string url,
         APIRequestFetchOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.fetch", () => MethodOf(options), url, options, cancellationToken);
 
-    public Task<WebResponse> GetAsync(
+    public Task<Response> GetAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.get", () => "GET", url, options, cancellationToken);
 
-    public Task<WebResponse> PostAsync(
+    public Task<Response> PostAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.post", () => "POST", url, options, cancellationToken);
 
-    public Task<WebResponse> PutAsync(
+    public Task<Response> PutAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.put", () => "PUT", url, options, cancellationToken);
 
-    public Task<WebResponse> PatchAsync(
+    public Task<Response> PatchAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.patch", () => "PATCH", url, options, cancellationToken);
 
-    public Task<WebResponse> DeleteAsync(
+    public Task<Response> DeleteAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
     ) => SendAsync("request.delete", () => "DELETE", url, options, cancellationToken);
 
-    public Task<WebResponse> HeadAsync(
+    public Task<Response> HeadAsync(
         string url,
         APIRequestOptions? options = null,
         CancellationToken cancellationToken = default
@@ -446,7 +447,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     /// Sends one request inside a <c>resource</c> step and returns its buffered response. A refused call still opens the step and fails inside it;
     /// its label is <c>METHOD /path</c> once the method and URL passed, else empty, so nothing a refused URL holds is shown.
     /// </summary>
-    private async Task<WebResponse> SendAsync(
+    private async Task<Response> SendAsync(
         string api,
         Func<string> readMethod,
         string url,
@@ -771,7 +772,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     }
 
     /// <summary>Whether <paramref name="body"/> matches the strongest digest algorithm in canonical <paramref name="integrity"/> metadata.</summary>
-    private static bool IntegrityMatches(string integrity, byte[] body)
+    internal static bool IntegrityMatches(string integrity, byte[] body)
     {
         var entries = integrity.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var strongest = 256;
@@ -1160,7 +1161,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         return NormalizedMethods.Contains(upper) ? upper : method;
     }
 
-    private async Task<WebResponse> ExchangeAsync(Prepared prepared, CancellationToken caller)
+    private async Task<Response> ExchangeAsync(Prepared prepared, CancellationToken caller)
     {
         var label = prepared.Label;
         var upload = prepared.Upload;
@@ -1184,15 +1185,20 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             caller,
             timeout?.Token ?? CancellationToken.None
         );
+        // The body outlives the step: only the caller's signal and the end of the attempt control it after the headers (upstream's `bodySignal` and `lifetime`).
+        var bodyScope = CancellationTokenSource.CreateLinkedTokenSource(wiring.Lifetime, caller);
+        HttpResponseMessage? response = null;
+        var handedOver = false;
         try
         {
             using var message = BuildMessage(prepared);
             var follow = prepared.Redirect == RequestRedirect.Follow;
             // A streamed upload is not replayed by the client's redirect handling: a 303 follows as a GET without the body, the others fail.
             var client = follow && upload is null ? FollowClient : ManualClient;
-            using var response = await client
+            response = await client
                 .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, linked.Token)
                 .ConfigureAwait(false);
+            var redirected = false;
             if (IsRedirectStatus((int)response.StatusCode))
             {
                 if (prepared.Redirect == RequestRedirect.Error)
@@ -1208,21 +1214,41 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                     if ((int)response.StatusCode == 303 && response.Headers.Location is { } location)
                     {
                         var next = new Uri(response.RequestMessage?.RequestUri ?? new Uri(prepared.Url.Href), location);
-                        using var redirected = BuildRedirectGet(prepared, next);
-                        using var followed = await FollowClient
-                            .SendAsync(redirected, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+                        using var redirectedGet = BuildRedirectGet(prepared, next);
+                        var followed = await FollowClient
+                            .SendAsync(redirectedGet, HttpCompletionOption.ResponseHeadersRead, linked.Token)
                             .ConfigureAwait(false);
-                        return await ReadResponseAsync(prepared, followed, label, linked.Token).ConfigureAwait(false);
+                        response.Dispose();
+                        response = followed;
+                        redirected = true;
                     }
-
-                    throw new TestException(
-                        "ACTION_FAILED",
-                        $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
-                    );
+                    else
+                    {
+                        throw new TestException(
+                            "ACTION_FAILED",
+                            $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
+                        );
+                    }
                 }
             }
 
-            return await ReadResponseAsync(prepared, response, label, linked.Token).ConfigureAwait(false);
+            var result = BuildResponse(prepared, response, label, redirected, bodyScope);
+            handedOver = true;
+            if (prepared.Integrity.Length > 0)
+            {
+                // Fetch resolves a call with an `integrity` option only after its digest matched the whole body, under the call's timeout (undici).
+                try
+                {
+                    await result.Clone().BytesAsync(linked.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    result.CancelBody();
+                    throw;
+                }
+            }
+
+            return result;
         }
         catch (OperationCanceledException) when (phase.IsCancellationRequested)
         {
@@ -1264,26 +1290,59 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
             throw new TestException("ACTION_FAILED", $"{label} failed: fetch failed: {NetworkReason(cause)}", cause);
         }
+        finally
+        {
+            if (!handedOver)
+            {
+                response?.Dispose();
+                bodyScope.Dispose();
+            }
+        }
     }
 
-    private static async Task<WebResponse> ReadResponseAsync(
+    /// <summary>
+    /// The response at its headers: the body stays unread, shared by the response and its clones. A call with no body to read (a <c>HEAD</c>
+    /// call, 101, 204, 205, and 304) has none, and its connection is released here.
+    /// </summary>
+    private static Response BuildResponse(
         Prepared prepared,
         HttpResponseMessage response,
         string label,
-        CancellationToken token
+        bool redirected,
+        CancellationTokenSource bodyScope
     )
     {
-        var bytes = response.Content is null
-            ? []
-            : await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false);
-        if (prepared.Integrity.Length > 0 && !IntegrityMatches(prepared.Integrity, bytes))
+        var status = (int)response.StatusCode;
+        var headers = new Headers(ResponseHeaderEntries(response));
+        var url = (response.RequestMessage?.RequestUri?.GetLeftPart(UriPartial.Query) ?? prepared.Url.Href);
+        redirected |=
+            response.RequestMessage?.RequestUri is { } final
+            && !string.Equals(
+                final.GetLeftPart(UriPartial.Query),
+                new Uri(prepared.Url.Href).GetLeftPart(UriPartial.Query),
+                StringComparison.Ordinal
+            );
+        BodyTee? tee = null;
+        if (prepared.Method != "HEAD" && status is not (101 or 204 or 205 or 304))
         {
-            throw new TestException("ACTION_FAILED", $"{label} failed: fetch failed: integrity mismatch");
+            tee = new BodyTee(response, bodyScope.Token, bodyScope);
+        }
+        else
+        {
+            response.Dispose();
+            bodyScope.Dispose();
         }
 
-        var headers = ResponseHeadersOf(response);
-        var url = response.RequestMessage?.RequestUri?.GetLeftPart(UriPartial.Query) ?? prepared.Url.Href;
-        return new WebResponse(url, (int)response.StatusCode, response.ReasonPhrase ?? "", headers, bytes, label);
+        return new Response(
+            url,
+            status,
+            response.ReasonPhrase ?? "",
+            redirected,
+            headers,
+            tee,
+            label,
+            prepared.Integrity
+        );
     }
 
     /// <summary>A 303 redirect of a streamed upload becomes a GET without the body, keeping the other headers.</summary>
@@ -1357,38 +1416,9 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         }
     }
 
-    private static IReadOnlyDictionary<string, string> ResponseHeadersOf(HttpResponseMessage response)
-    {
-        var values = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        void Add(IEnumerable<KeyValuePair<string, IEnumerable<string>>> headers)
-        {
-            foreach (var pair in headers)
-            {
-                var name = pair.Key.ToLowerInvariant();
-                if (!values.TryGetValue(name, out var list))
-                {
-                    list = [];
-                    values[name] = list;
-                }
-
-                list.AddRange(pair.Value);
-            }
-        }
-
-        Add(response.Headers);
-        if (response.Content is { } content)
-        {
-            Add(content.Headers);
-        }
-
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var pair in values)
-        {
-            result[pair.Key] = pair.Key == "set-cookie" ? string.Join("\n", pair.Value) : string.Join(", ", pair.Value);
-        }
-
-        return result;
-    }
+    private static IEnumerable<KeyValuePair<string, IEnumerable<string>>> ResponseHeaderEntries(
+        HttpResponseMessage response
+    ) => response.Content is { } content ? response.Headers.Concat(content.Headers) : response.Headers;
 
     private static bool IsRedirectStatus(int status) => status is 301 or 302 or 303 or 307 or 308;
 

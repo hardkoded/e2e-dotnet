@@ -70,7 +70,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         RunProject.ResultByTitle(outcome, title).Attempts[0].Steps;
 
     [Fact]
-    public async Task Sends_calls_against_the_app_URL_records_each_as_a_step_and_returns_a_WebResponse()
+    public async Task Sends_calls_against_the_app_URL_records_each_as_a_step_and_returns_a_Fetch_Response()
     {
         var outcome = await RunAsync(ApiConfig(), new InMemoryTest("creates an order", async session =>
             {
@@ -91,11 +91,11 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect.That(createdJson["query"]!.GetValue<string>()).ToBe("?ref=r1");
                 Expect.That(createdJson["auth"]!.GetValue<string>()).ToBe("Bearer t");
                 var cookies = await request.GetAsync("/api/cookies");
-                Expect.That(cookies.Headers["set-cookie"]).ToBe("a=1\nb=2");
-                var proto = await request.GetAsync("/api/proto");
-                Expect.That(proto.Headers.ContainsKey("__proto__")).ToBe(true);
+                Expect.That(cookies.Headers.GetSetCookie()).ToEqual(new[] { "a=1", "b=2" });
+                Expect.That((await request.GetAsync("/api/proto")).Headers.Get("__proto__")).ToBe("kept");
+                var copy = cookies.Clone();
                 Expect.That(await cookies.TextAsync()).ToBe("ok");
-                Expect.That(await cookies.BodyAsync()).ToEqual("ok"u8.ToArray());
+                Expect.That(await copy.BytesAsync()).ToEqual("ok"u8.ToArray());
                 var missing = await request.FetchAsync(
                     "/api/missing",
                     new APIRequestFetchOptions { Method = "delete" }
@@ -103,7 +103,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect.That(missing.Status).ToBe(404);
                 Expect.That(await missing.TextAsync()).ToBe("DELETE");
                 foreach (
-                    var (expected, call) in new (string, Func<string, APIRequestOptions?, Task<WebResponse>>)[]
+                    var (expected, call) in new (string, Func<string, APIRequestOptions?, Task<Response>>)[]
                     {
                         ("PUT", (url, options) => request.PutAsync(url, options)),
                         ("PATCH", (url, options) => request.PatchAsync(url, options)),
@@ -115,7 +115,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     Expect.That(JsonNode.Parse(await echoed.TextAsync())!["method"]!.GetValue<string>()).ToBe(expected);
                 }
 
-                Expect.That((await request.HeadAsync("/api/echo")).Headers["x-method"]).ToBe("HEAD");
+                Expect.That((await request.HeadAsync("/api/echo")).Headers.Get("x-method")).ToBe("HEAD");
                 var posted = await request.PostAsync(
                     "/api/echo",
                     new APIRequestOptions
@@ -196,8 +196,9 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 var request = session.Request;
                 var followed = await request.GetAsync("/api/redirect");
                 Expect.That(followed.Status).ToBe(200);
+                Expect.That(followed.Redirected).ToBe(true);
                 Expect.That(followed.Url).ToBe($"{_api.Url}/api/ok");
-                Expect.That(followed.Headers.ContainsKey("set-cookie")).ToBe(false);
+                Expect.That(followed.Headers.GetSetCookie()).ToEqual(Array.Empty<string>());
                 Expect.That(await followed.TextAsync()).ToBe("ok");
                 var explicitFollow = await request.GetAsync(
                     "/api/redirect",
@@ -206,13 +207,14 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 Expect.That(explicitFollow.Status).ToBe(200);
                 Expect.That(explicitFollow.Url).ToBe($"{_api.Url}/api/ok");
                 var manual = await request.GetAsync(
-                    "/api/redirect",
+                    "/api/redirect#section",
                     new APIRequestOptions { Redirect = RequestRedirect.Manual }
                 );
                 Expect.That(manual.Status).ToBe(302);
+                Expect.That(manual.Redirected).ToBe(false);
                 Expect.That(manual.Url).ToBe($"{_api.Url}/api/redirect");
-                Expect.That(manual.Headers["location"]).ToBe("/api/ok");
-                Expect.That(manual.Headers["set-cookie"]).ToBe("sid=1; Path=/\ncsrf=2; Path=/");
+                Expect.That(manual.Headers.Get("location")).ToBe("/api/ok");
+                Expect.That(manual.Headers.GetSetCookie()).ToEqual(new[] { "sid=1; Path=/", "csrf=2; Path=/" });
                 Expect.That(await manual.TextAsync()).ToBe("redirecting");
                 var okWithError = await request.GetAsync(
                     "/api/ok",
@@ -969,10 +971,12 @@ public sealed class RequestFixtureTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Aborts_a_call_at_the_action_timeout_and_an_afterEach_call_runs_on_its_own_budget_after_the_body_timed_out()
+    public async Task Aborts_a_call_at_the_action_timeout_closes_unfinished_bodies_and_gives_afterEach_its_own_budget()
     {
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         E2ESession? session = null;
+        // Keep both responses reachable so garbage collection cannot close the connection for us.
+        var unfinished = new List<Response>();
         var cleanup = new InMemoryScope([], [])
         {
             Title = "cleanup",
@@ -981,12 +985,20 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         var outcome = await RunAsync(
             ApiConfig(config => config["actionTimeout"] = 1500),
             new InMemoryTest("hangs past the action timeout", s => s.Request.GetAsync("/api/hang?who=action")),
-            new InMemoryTest("stalls in the body past its own timeout", s =>
-                s.Request.GetAsync(
+            new InMemoryTest("leaves an unfinished body and its clone at attempt end", async s =>
+            {
+                var response = await s.Request.GetAsync(
                     "/api/stall-body?who=body",
-                    new APIRequestOptions { Timeout = TimeSpan.FromMilliseconds(300) }
-                )
-            ),
+                    new APIRequestOptions { Timeout = TimeSpan.FromMilliseconds(1500) }
+                );
+                unfinished.Add(response);
+                unfinished.Add(response.Clone());
+            }),
+            new InMemoryTest("the previous attempt closed the connection before worker exit", async s =>
+            {
+                await EventuallyAsync(() => _api.Closed.Contains("body"));
+                Expect.That(unfinished.Count).ToBe(2);
+            }),
             new InMemoryTest("hangs past its own timeout", s =>
                 s.Request.GetAsync(
                     "/api/hang?who=own",
@@ -1006,8 +1018,15 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             .That(ErrorOf(outcome, "hangs past its own timeout")?.Message)
             .ToContain("GET /api/hang exceeded its timeout of 300ms");
         Expect
-            .That(ErrorOf(outcome, "stalls in the body past its own timeout")?.Message)
-            .ToContain("GET /api/stall-body exceeded its timeout of 300ms");
+            .That(RunProject.ResultByTitle(outcome, "leaves an unfinished body and its clone at attempt end").Status)
+            .ToBe(E2E.Reports.ResultStatus.Passed);
+        Expect
+            .That(
+                RunProject
+                    .ResultByTitle(outcome, "the previous attempt closed the connection before worker exit")
+                    .Status
+            )
+            .ToBe(E2E.Reports.ResultStatus.Passed);
         var deadline = RunProject.ResultByTitle(outcome, "hangs past the test timeout");
         Expect.That(deadline.Attempts[0].Error?.Code).ToBe("TEST_TIMEOUT");
         Expect.That(log.ToArray()).ToEqual(new[] { "afterEach:200" });
@@ -1392,8 +1411,32 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             }),
             new InMemoryTest("a signal aborted while the body arrives", async session =>
             {
-                using var controller = new CancellationTokenSource(150);
-                await session.Request.GetAsync("/api/stall-body?who=caller-body", null, controller.Token);
+                using var controller = new CancellationTokenSource();
+                var response = await session.Request.GetAsync(
+                    "/api/stall-body?who=caller-body",
+                    null,
+                    controller.Token
+                );
+                var clone = response.Clone();
+                var reads = new[] { response.TextAsync(), clone.TextAsync() };
+                controller.Cancel();
+                foreach (var read in reads)
+                {
+                    var aborted = await Record.ExceptionAsync(() => read);
+                    Expect.That(aborted is OperationCanceledException).ToBe(true);
+                }
+            }),
+            new InMemoryTest("an uncaught abort on a cloned body", async session =>
+            {
+                using var controller = new CancellationTokenSource();
+                var response = await session.Request.GetAsync(
+                    "/api/stall-body?who=caller-clone",
+                    null,
+                    controller.Token
+                );
+                var reading = response.Clone().TextAsync();
+                controller.Cancel();
+                await reading;
             }),
             new InMemoryTest("a signal that never aborts", async session =>
             {
@@ -1473,8 +1516,9 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             .That(ErrorOf(outcome, "a signal aborted while the server holds the response"))
             .ToMatchObject(new { Code = "ACTION_FAILED", Message = "GET /api/hang was aborted by its signal" });
         Expect
-            .That(ErrorOf(outcome, "a signal aborted while the body arrives"))
-            .ToMatchObject(new { Code = "ACTION_FAILED", Message = "GET /api/stall-body was aborted by its signal" });
+            .That(RunProject.ResultByTitle(outcome, "a signal aborted while the body arrives").Status)
+            .ToBe(E2E.Reports.ResultStatus.Passed);
+        Expect.That(ErrorOf(outcome, "an uncaught abort on a cloned body")?.Message).ToContain("canceled");
         var unaborted = RunProject.ResultByTitle(outcome, "a signal that never aborts");
         Expect.That(unaborted.Status).ToBe(E2E.Reports.ResultStatus.Passed);
         Expect
@@ -1516,6 +1560,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         await EventuallyAsync(() =>
             _api.Closed.Contains("caller")
             && _api.Closed.Contains("caller-body")
+            && _api.Closed.Contains("caller-clone")
             && _api.Closed.Contains("caught")
             && _api.Closed.Contains("cleanup-deadline")
             && _api.Closed.Contains("cleanup-signal")
@@ -1553,7 +1598,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         log.Enqueue("afterEach:past the hang");
     }
 
-    private static async Task<string> CodeOfAsync(Task<WebResponse> call)
+    private static async Task<string> CodeOfAsync(Task<Response> call)
     {
         try
         {
@@ -1566,7 +1611,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         }
     }
 
-    private static async Task<string> CodeAndMessageAsync(Task<WebResponse> call)
+    private static async Task<string> CodeAndMessageAsync(Task<Response> call)
     {
         try
         {
