@@ -253,6 +253,37 @@ public static class EngineHandleAdapter
                 Open = capabilities.HasFlag(EngineCapabilities.PinnedApp)
                     ? null
                     : (url, op) => holder.Require().OpenAsync(url, op, op.Signal),
+                Navigate =
+                    capabilities.HasFlag(EngineCapabilities.PinnedApp)
+                    || capabilities.HasFlag(EngineCapabilities.OpenLink)
+                    || engine is not WebEngine
+                        ? null
+                        : (navigate, op) =>
+                        {
+                            Internal.Options.RejectUnknownOptions(
+                                "screen.navigate",
+                                navigate.Options,
+                                typeof(WebNavigateOptions)
+                            );
+                            var waitUntil = (navigate.Options as WebNavigateOptions)?.WaitUntil;
+                            if (
+                                waitUntil is { } event_
+                                && event_
+                                    is not (
+                                        GotoWaitUntil.Load
+                                        or GotoWaitUntil.DomContentLoaded
+                                        or GotoWaitUntil.NetworkIdle
+                                    )
+                            )
+                            {
+                                throw new TestException(
+                                    "INVALID_ARGUMENT",
+                                    "screen.navigate({ waitUntil }) takes 'load', 'domcontentloaded', or 'networkidle'"
+                                );
+                            }
+
+                            return holder.Require().OpenAsync(navigate.Url, op, waitUntil, op.Signal);
+                        },
                 OpenLink = capabilities.HasFlag(EngineCapabilities.OpenLink)
                     ? (url, op) => holder.Require().OpenLinkAsync(url, op, op.Signal)
                     : null,

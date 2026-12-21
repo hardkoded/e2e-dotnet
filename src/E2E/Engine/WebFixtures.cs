@@ -42,6 +42,16 @@ public sealed class WebFixtures
     public WebApp App { get; }
 }
 
+/// <summary>
+/// What <c>Screen.NavigateAsync(url, options)</c> takes on a web screen: the <see cref="ActionOptions.Timeout"/> and the event the
+/// navigation waits for. Upstream's <c>ActionOptions &amp; { waitUntil?: NavigationEvent }</c> (<c>web/fixtures.ts</c>).
+/// </summary>
+public sealed class WebNavigateOptions : ActionOptions
+{
+    /// <summary>The event that ends the wait. Default: <see cref="GotoWaitUntil.DomContentLoaded"/>, so a stalled image does not hold the step.</summary>
+    public GotoWaitUntil? WaitUntil { get; init; }
+}
+
 /// <summary>What <c>screen.Keyboard.TypeAsync</c> takes beside the text on a web screen. Upstream's <c>WebTypeOptions</c> (<c>web/fixtures.ts</c>).</summary>
 public sealed class WebTypeOptions : ActionOptions
 {

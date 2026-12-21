@@ -108,6 +108,16 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     public Task OpenAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
         Guard("navigation", cancellationToken, () => _engine.OpenAsync(url, Stamp(context), cancellationToken));
 
+    public Task OpenAsync(
+        string url,
+        OperationContext context,
+        GotoWaitUntil? waitUntil,
+        CancellationToken cancellationToken
+    ) =>
+        Guard("navigation", cancellationToken, () =>
+            _engine.OpenAsync(url, Stamp(context), waitUntil, cancellationToken)
+        );
+
     public Task OpenLinkAsync(string url, OperationContext context, CancellationToken cancellationToken) =>
         Guard("app links", cancellationToken, () => _engine.OpenLinkAsync(url, Stamp(context), cancellationToken));
 
