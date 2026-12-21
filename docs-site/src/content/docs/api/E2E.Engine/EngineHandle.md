@@ -67,7 +67,7 @@ public IReadOnlySet<string> Capabilities { get; }
 ```
 
 
-The capabilities the spec declares: `observation`, `computed-style`, `actions`, `location`, `viewport-intersection`, `pointer`, `keyboard`, `state`, `artifacts`, and each fixture name.
+The capabilities the spec declares: `observation`, `actions`, `location`, `viewport-intersection`, `pointer`, `keyboard`, `state`, `artifacts`, and each fixture name.
 
 **Value:** [IReadOnlySet&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1)
 
@@ -110,6 +110,36 @@ public Func<EngineCleanupContext, Task>? EndAttempt { get; }
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineHandle_Errors_"></a>
+<a id="E2E_Engine_EngineHandle_Errors"></a>
+
+### Errors
+
+
+```csharp
+public bool? Errors { get; }
+```
+
+
+Whether the handle reports the errors the app did not catch; null when the spec does not declare it.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineHandle_Extend_"></a>
+<a id="E2E_Engine_EngineHandle_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; }
+```
+
+
+What this engine adds over an attempt ([Extend](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_Extend)); null when it adds none.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineHandle_Finish_"></a>
 <a id="E2E_Engine_EngineHandle_Finish"></a>
 
@@ -135,21 +165,6 @@ public IReadOnlyDictionary<string, Delegate>? Fixtures { get; }
 
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
-<a id="E2E_Engine_EngineHandle_FullPageScreenshots_"></a>
-<a id="E2E_Engine_EngineHandle_FullPageScreenshots"></a>
-
-### FullPageScreenshots
-
-
-```csharp
-public bool? FullPageScreenshots { get; }
-```
-
-
-Whether the engine captures the whole page; null when the spec does not declare it.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineHandle_GrantsAllPermissions"></a>
@@ -207,21 +222,6 @@ public EngineKeyboardSpec? Keyboard { get; }
 
 **Value:** [EngineKeyboardSpec](/api/E2E.Engine/EngineKeyboardSpec/)
 
-<a id="E2E_Engine_EngineHandle_LaunchArgumentValues_"></a>
-<a id="E2E_Engine_EngineHandle_LaunchArgumentValues"></a>
-
-### LaunchArgumentValues
-
-
-```csharp
-public bool? LaunchArgumentValues { get; }
-```
-
-
-Whether the engine reads the object form of `app.launchArguments`; null when the spec does not declare it.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineHandle_Locate_"></a>
 <a id="E2E_Engine_EngineHandle_Locate"></a>
 
@@ -234,6 +234,21 @@ public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode
 
 
 **Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineHandle_Logs_"></a>
+<a id="E2E_Engine_EngineHandle_Logs"></a>
+
+### Logs
+
+
+```csharp
+public bool? Logs { get; }
+```
+
+
+Whether the handle reports the app's console; null when the spec does not declare it.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineHandle_Members_"></a>
 <a id="E2E_Engine_EngineHandle_Members"></a>
@@ -343,18 +358,20 @@ public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; }
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Engine_EngineHandle_ReadStyle_"></a>
-<a id="E2E_Engine_EngineHandle_ReadStyle"></a>
+<a id="E2E_Engine_EngineHandle_ReplayProfile_"></a>
+<a id="E2E_Engine_EngineHandle_ReplayProfile"></a>
 
-### ReadStyle
+### ReplayProfile
 
 
 ```csharp
-public Func<NodeRef, IReadOnlyList<string>, OperationContext, Task<IReadOnlyDictionary<string, string>>>? ReadStyle { get; }
+public Func<object?, JsonObject?>? ReplayProfile { get; }
 ```
 
 
-**Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, OperationContext, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
+Effective non-secret settings that distinguish replays; null for the default profile. Upstream's `replayProfile`.
+
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_EngineHandle_Screens_"></a>
 <a id="E2E_Engine_EngineHandle_Screens"></a>
@@ -494,7 +511,7 @@ public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>?
 ```
 
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineHandle_Version_"></a>
 <a id="E2E_Engine_EngineHandle_Version"></a>

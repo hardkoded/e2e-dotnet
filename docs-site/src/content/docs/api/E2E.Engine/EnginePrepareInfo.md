@@ -15,7 +15,7 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record EnginePrepareInfo : IEngineHostIdentity, IEquatable<EnginePrepareInfo>
+public sealed record EnginePrepareInfo : IEquatable<EnginePrepareInfo>
 ```
 
 
@@ -24,7 +24,7 @@ process, before any worker exists. Upstream's `EnginePrepareInfo`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEngineHostIdentity](/api/E2E.Engine/IEngineHostIdentity/), [IEquatable&lt;EnginePrepareInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;EnginePrepareInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
@@ -89,8 +89,7 @@ public string? HostId { get; init; }
 ```
 
 
-Set when a `launch()` host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-what it holds after the target (a device session) adds this to keep hosts apart. Upstream's `hostId`.
+Set when a `launch()` host holds the target: a token no other host has. Upstream's `hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -110,6 +109,21 @@ Reports one line of progress. A run streams it as a notice to the reporter; the 
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EnginePrepareInfo_Overrides_"></a>
+<a id="E2E_Engine_EnginePrepareInfo_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this prepare is for, as upstream's `EngineProvisionOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EnginePrepareInfo_ProjectRoot_"></a>
 <a id="E2E_Engine_EnginePrepareInfo_ProjectRoot"></a>
 
@@ -125,6 +139,22 @@ The directory relative paths in the config resolve against: where an engine reso
 Null leaves it to the working directory. Upstream's `projectRoot`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_EnginePrepareInfo_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareInfo_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string> ReservedResources { get; init; }
+```
+
+
+Resource ids reserved for this engine across the run (device ids other targets or workers hold), so prepare picks none of them.
+Upstream's `reservedResources` of `EngineProvisionOptions`. Empty when nothing is reserved.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Engine_EnginePrepareInfo_RunId_"></a>
 <a id="E2E_Engine_EnginePrepareInfo_RunId"></a>

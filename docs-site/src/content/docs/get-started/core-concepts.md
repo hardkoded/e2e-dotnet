@@ -20,7 +20,7 @@ public sealed class BillingTests : E2ETest
     [Test]
     public async Task Member_upgrades_to_Pro()
     {
-        await App.OpenAsync("/settings/billing");
+        await Screen.NavigateAsync("/settings/billing");
         await Agent.ActAsync("upgrade the workspace to the Pro plan");
         await Agent.AssertAsync("the invoice preview shows a prorated amount");
         await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Pro");
@@ -42,7 +42,7 @@ Start with one call for the behavior under test. Split at a meaningful transitio
 [Test]
 public async Task Places_an_order_with_a_saved_card()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
 
     // The saved card can load after the Payment heading appears.
     await Agent.ActAsync(
@@ -114,7 +114,7 @@ xUnit v2 is not supported. It cannot read a test's result during cleanup, and th
 
 The matcher defaults live under one `expect` key: `expect.timeout` is the default `Expect` deadline, and `expect.toPass` sets the default `Timeout` and `Intervals` of `Expect.That(block).ToPassAsync()`: `timeout` is 0 through `2147483647` ms (0 leaves only the cancellation token to bound a block), and `intervals` is a non-empty list of positive whole milliseconds whose last entry repeats. Their older top-level spellings, `assertionTimeout` and `toPass`, still work; setting a default under both spellings is `INVALID_CONFIG`. A wrong shape, a bad value, or an unknown key is `INVALID_CONFIG` at load. A call's own options win. A call's own `Timeout` wins over `actionTimeout` and `expect.timeout`. A `Timeout` of `TimeSpan.Zero` on a locator action, `WaitForAsync`, an `Expect` matcher, `ToHaveScreenshotAsync`, `Screen.TreeAsync`, `Screen.DebugAsync`, `WebContext.GotoAsync`, `WaitForResponseAsync`, `WaitForRequestAsync`, `WaitForScreenAsync`, `WaitForDownloadAsync`, or `WaitForDownloadsAsync` sets no deadline of its own: the test timeout still bounds it. `Expect.Poll` with a zero `Timeout` polls until the cancellation token you pass ends, and without a token that can end it fails with `INVALID_CONFIG`. A negative `Timeout` is `INVALID_ARGUMENT` (`INVALID_CONFIG` from `Expect.Poll`, as is a zero or negative `Interval`). `Agent` calls take a positive `Timeout` only: zero or less is `INVALID_ARGUMENT`.
 
-`expect.toHaveScreenshot` sets the tolerance every `ToHaveScreenshotAsync` call starts from: `threshold` (0.2 by default), and `maxDiffPixels` and `maxDiffPixelRatio` (unset by default, so no pixel may differ; with both set, the smaller applies). `threshold` and `maxDiffPixelRatio` are numbers from 0 to 1, and `maxDiffPixels` is a whole number, 0 or more. A call's `Threshold` replaces the config's. A call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. An invalid value or an unknown key is `INVALID_CONFIG` at load. The `expect` key stays out of the config digest, since how two images compare never changes what a step records.
+`expect.toHaveScreenshot` sets the tolerance and scale every `ToHaveScreenshotAsync` call starts from: `threshold` (0.2 by default), `scale` (`'css'` or `'device'`, default `'css'`), and `maxDiffPixels` and `maxDiffPixelRatio` (unset by default, so no pixel may differ; with both set, the smaller applies). `threshold` and `maxDiffPixelRatio` are numbers from 0 to 1, and `maxDiffPixels` is a whole number, 0 or more. A call's `Threshold` and `Scale` replace the config's. A call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. An invalid value or an unknown key is `INVALID_CONFIG` at load. The `expect` key stays out of the config digest, since how two images compare never changes what a step records.
 
 There is no default model and no shared API key. `baseUrl` can point at any OpenAI-compatible server, including a local one. Tests without agent steps ignore it.
 
@@ -138,7 +138,7 @@ An engine built in code replaces the platform's: `config.WithTarget(name, handle
 
 `E2E_AGENT=<name>` is the port's `--agent`: the agent that calls use when neither the call nor the test (`[Agent("name")]` on a class or method) names one. See [COMPATIBILITY.md](/compatibility/#agents).
 
-`E2E_AI_TRACE=1` (or `true`) is the port's `--ai-trace`. Each test then records every model call, and the test process writes them to `.e2e/ai-trace-<process id>.json` in the shape `npx unbox-ai` reads. See [COMPATIBILITY.md](/compatibility/#ai-trace).
+`E2E_AI_TRACE=1` (or `true`) is the port's `--ai-trace`. Each test then records every model call, and the test process writes them to `.e2e/ai-trace-<process id>.json` as local OTLP JSON that Jaeger and other OpenTelemetry backends read. See [COMPATIBILITY.md](/compatibility/#ai-trace).
 
 `provider` picks who serves `model` and `judge`. Unset, it is `openai` (chat completions). `baseUrl` and `apiKeyEnv` default to the provider's own:
 
@@ -186,12 +186,12 @@ await Agent.ActAsync("open settings and turn on dark mode", new ActOptions
 {
     OnBeforeAction = async e =>
     {
-        await App.ScreenshotAsync($"before {e.Index}");
+        await Screen.ScreenshotAsync($"before {e.Index}");
     },
 });
 ```
 
-Exploring an app and the package map stay on [the guide](/guide/). The repository sample is [`samples/E2E.Sample`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample).
+Exploring an app is covered in [Explore and bug bash](/docs/explore/), and the package map stays on [the guide](/guide/#packages). The repository sample is [`samples/E2E.Sample`](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample).
 
 ## Agentic or deterministic
 
@@ -216,7 +216,7 @@ such as a discount applied to the total.
 For example, inside a test on `E2ETest`, which provides `App` and `Agent`:
 
 ```csharp
-await App.OpenAsync("/checkout");
+await Screen.NavigateAsync("/checkout");
 await Agent.ActAsync("apply the discount code SUMMER");
 await Agent.AssertAsync("the checkout shows code SUMMER applied with a 10% discount");
 ```
@@ -273,7 +273,7 @@ tests, or projects that run without a model. You specify each field and button
 in code, as in this discount test:
 
 ```csharp
-await App.OpenAsync("/checkout");
+await Screen.NavigateAsync("/checkout");
 await Screen.GetByLabel("Discount code").FillAsync("SUMMER");
 await Screen.GetByRole("button", "Apply").TapAsync();
 await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("10% off");

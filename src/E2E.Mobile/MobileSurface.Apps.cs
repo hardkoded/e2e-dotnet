@@ -36,8 +36,8 @@ public sealed record InstallAppOptions
 /// <param name="BundleId">The identity agent-device reported, when it reported one.</param>
 public sealed record InstalledApp(string App, string? BundleId = null);
 
-/// <summary>How <see cref="MobileSurface.OpenAppAsync"/> launches an app.</summary>
-public sealed record OpenAppOptions
+/// <summary>How <see cref="MobileSurface.OpenAppAsync"/> launches an app. Upstream's internal <c>StartAppOptions</c>.</summary>
+internal sealed record OpenAppOptions
 {
     /// <summary>Terminate the app first, so it starts fresh. Without it a running app is brought forward as it is.</summary>
     public bool Relaunch { get; init; }
@@ -84,8 +84,16 @@ internal sealed partial class MobileSurface
     public async Task OpenAppAsync(
         string app,
         OpenAppOptions? options = null,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        InputBudget? budget = null
     )
+    {
+        await StartAppAsync(app, options, cancellationToken).ConfigureAwait(false);
+        await EnsureReadableAsync(app, cancellationToken, budget).ConfigureAwait(false);
+    }
+
+    /// <summary>Applies the launch options and permissions, then launches <paramref name="app"/>, in the caller's lifecycle operation. Upstream's <c>startApp</c>.</summary>
+    private async Task StartAppAsync(string app, OpenAppOptions? options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(app);
         DeviceLinks.AssertAppId(app);
@@ -95,7 +103,7 @@ internal sealed partial class MobileSurface
             // Before any device command, so one unknown name leaves the permissions of the others unchanged (upstream's `assertPermissions`).
             foreach (var (permission, state) in given)
             {
-                AssertPermission("context.openApp({ permissions })", permission, state);
+                AssertPermission("app.open({ permissions })", permission, state);
             }
         }
 
@@ -108,7 +116,7 @@ internal sealed partial class MobileSurface
         )
             ?? (
                 configured
-                    ? LaunchArgumentRules.CheckLaunchArguments(
+                    ? DeviceLaunchArguments.CheckLaunchArguments(
                         "app.launchArguments",
                         _app.LaunchArguments,
                         _app.LaunchArgumentValues
@@ -137,6 +145,109 @@ internal sealed partial class MobileSurface
             .ConfigureAwait(false);
     }
 
+    /// <summary>Pause between readiness snapshot retries after a launch whose snapshot hit a transient startup state.</summary>
+    private static readonly TimeSpan LaunchReadRetry = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>Cap on repeated <c>APP_NOT_RUNNING</c> retries (and the budget of an open that has none).</summary>
+    private static readonly TimeSpan LaunchReadRetryCap = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether a launch readiness snapshot error is a transient startup state that may clear once the app finishes rendering. Upstream's <c>isTransientLaunchRead</c>.</summary>
+    private static bool IsTransientLaunchRead(Exception error) =>
+        error is not null
+        && (
+            DeviceErrors.IsAppNotRunning(error)
+            || DeviceErrors.IsUnreadableCapture(error)
+            || DeviceErrors.IsIncompleteAndroidCapture(error)
+            || DeviceErrors.IsSnapshotPresentationFailure(error)
+        );
+
+    /// <summary>
+    /// Reads the launched app's screen before <c>app.open()</c> returns, retrying while the app is still arriving. Repeated
+    /// <c>APP_NOT_RUNNING</c> errors stop after <see cref="LaunchReadRetryCap"/> so a crashing app fails promptly instead of burning
+    /// the full timeout. Upstream's <c>ensureReadable</c>.
+    /// </summary>
+    private async Task EnsureReadableAsync(string app, CancellationToken cancellationToken, InputBudget? budget)
+    {
+        var label = $"open {app}";
+        var held = Held;
+        var clock = _runtime.Clock;
+        var deadline =
+            budget is null ? new Deadline(LaunchReadRetryCap, clock)
+            : budget.Remaining >= Time.Unbounded ? new Deadline(DateTimeOffset.MaxValue)
+            : Timing.WaitDeadline(budget.Remaining, clock);
+        var until = deadline;
+        Exception? last = null;
+        while (!until.Expired(clock.GetUtcNow()))
+        {
+            AssertHandleOpen(held);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled($"{label} cancelled");
+            }
+
+            var left = until.Remaining(clock.GetUtcNow());
+            var reads = InputBudget(label, left >= Time.Unbounded ? Time.Unbounded : left, cancellationToken);
+            try
+            {
+                await SnapshotAsync(true, reads, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception cause)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+
+                if (cause is EngineException { Code: EngineErrorCodes.OperationTimeout })
+                {
+                    break;
+                }
+
+                if (!IsTransientLaunchRead(cause))
+                {
+                    throw;
+                }
+
+                last = cause;
+                if (DeviceErrors.IsAppNotRunning(cause))
+                {
+                    until = Deadline.Min(until, new Deadline(LaunchReadRetryCap, clock));
+                }
+
+                if (until.Remaining(clock.GetUtcNow()) <= LaunchReadRetry)
+                {
+                    break;
+                }
+
+                await _runtime.Delay(LaunchReadRetry, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        AssertHandleOpen(held);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"{label} cancelled");
+        }
+
+        var detail = last is null ? "could not be read before the timeout" : $"stayed unreadable: {last.Message}";
+        throw new EngineException(
+            EngineErrorCodes.EngineFailure,
+            $"{label} launched the app, but its screen {detail}",
+            retryable: false,
+            last
+        );
+    }
+
+    /// <summary>The <c>INVALID_STATE</c> of a handle that closed under a wait (upstream's <c>this.handle !== handle</c>).</summary>
+    private static void AssertHandleOpen(RevocableHandle<MobileSurface>? held)
+    {
+        if (held is { Current: null })
+        {
+            throw DeviceSupport.InvalidState("the handle has closed");
+        }
+    }
+
     /// <summary>One <c>open</c> of an app, remembered as the session's app and as the screen's replacement.</summary>
     private async Task LaunchAsync(
         string app,
@@ -146,23 +257,115 @@ internal sealed partial class MobileSurface
     )
     {
         var launchArgs = DeviceLaunchArguments.LaunchArgumentList(Options.Platform, launchArguments);
-        var result = await CommandAsync(
-                $"open {app}",
-                DeviceMethods.AppsOpen,
-                Selection.ToArgs(
-                    ("app", JsonValue.Create(app)),
-                    ("relaunch", relaunch ? JsonValue.Create(true) : null),
-                    (
-                        "launchArgs",
-                        launchArgs is { Count: > 0 }
-                            ? new JsonArray([.. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument))])
-                            : null
-                    )
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        JsonNode? result;
+        try
+        {
+            result = await CommandAsync(
+                    $"open {app}",
+                    DeviceMethods.AppsOpen,
+                    Selection.ToArgs(
+                        ("app", JsonValue.Create(app)),
+                        // Launch reconciles without the caller token; EnsureReadableAsync bounds the initial snapshot right after.
+                        ("snapshot", JsonValue.Create(false)),
+                        ("relaunch", relaunch ? JsonValue.Create(true) : null),
+                        (
+                            "launchArgs",
+                            launchArgs is { Count: > 0 }
+                                ? new JsonArray([
+                                    .. launchArgs.Select(argument => (JsonNode?)JsonValue.Create(argument)),
+                                ])
+                                : null
+                        )
+                    ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, app, _where);
+        }
+
+        RememberApp(app, Text(result?["appBundleId"]), Text(result?["appName"]));
         Launched(Text(result?["appBundleId"]) ?? Text(result?["appName"]) ?? app);
+    }
+
+    /// <summary>Associates the launch argument and display name with the canonical bundle id (upstream's <c>rememberApp</c>).</summary>
+    private void RememberApp(string? target, string? bundle, string? name)
+    {
+        _worker.DeviceOnlySession = false;
+        _appClosed = false;
+        var id = bundle ?? (target is null ? null : _launchedIds.GetValueOrDefault(target) ?? target);
+        if (id is null || target is null)
+        {
+            return;
+        }
+
+        if (target == PinnedApp)
+        {
+            _pinnedId = id;
+        }
+
+        _launchedIds[id] = id;
+        _launchedIds[target] = id;
+        if (name is not null)
+        {
+            _launchedIds[name] = id;
+        }
+    }
+
+    /// <summary>Observations and traces use the same title rules, even when the capture lacks screen coordinates. Upstream's <c>locationFor</c>.</summary>
+    private string? LocationFor(RawSnapshot raw, ProjectedSnapshot projected, ViewportSize viewport)
+    {
+        var title = SnapshotProjection.ScreenTitle(
+            projected,
+            Options.Platform,
+            projected.OriginUnknown ? null : viewport
+        );
+        return DeviceSupport.ScreenLocation(LocationApp(raw), title);
+    }
+
+    /// <summary>
+    /// The app a capture's location names. The pinned app goes by the target's declared <c>app.identity</c>: a recording anchors on the
+    /// location, and the bundle id of a build flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache
+    /// key already matched. Any other app in the foreground keeps its own id, so a step never replays there. The identity loses its colons,
+    /// which would let the location parse as a URL. Upstream's <c>locationApp</c>.
+    /// </summary>
+    private string? LocationApp(RawSnapshot raw)
+    {
+        var foreground = raw.AppBundleId ?? raw.AppName ?? _appIdentity;
+        var identity = _app.Identity;
+        var pinned = PinnedApp;
+        if (identity is null || foreground is null || pinned is null)
+        {
+            return foreground;
+        }
+
+        // Squashed as the location will be, so a foreign app cannot differ from the identity by spacing alone.
+        static string Squash(string text) =>
+            string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+        string Canonical(string app) => _launchedIds.GetValueOrDefault(app) ?? app;
+
+        var named = Squash(identity.Replace(':', ' '));
+
+        // An identity of colons alone names nothing; the app keeps its own id.
+        if (named.Length == 0)
+        {
+            return foreground;
+        }
+
+        var pinnedId = _pinnedId ?? Canonical(pinned);
+
+        // A reported bundle id is already an id: read through the aliases, another app whose id is the target's display name would pass.
+        var isPinned = raw.AppBundleId is null ? Canonical(foreground) == pinnedId : raw.AppBundleId == pinnedId;
+        if (isPinned)
+        {
+            return named;
+        }
+
+        // Another app whose own id is the declared identity (the store build next to a `.pr123` flavor) must not read as the target.
+        return Squash(foreground) == named ? $"{foreground} (another app)" : foreground;
     }
 
     /// <summary>
@@ -176,6 +379,7 @@ internal sealed partial class MobileSurface
             _appIdentity = identity;
         }
 
+        _appSession = true;
         _launching = true;
         ScreenReplaced();
     }
@@ -287,21 +491,32 @@ internal sealed partial class MobileSurface
         }
     }
 
-    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileApp.AllPermissions"/> says what it grants on each platform.</summary>
+    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileAppDeclaration.AllPermissions"/> says what it grants on each platform.</summary>
     private async Task SetAllPermissionsAsync(string app, CancellationToken cancellationToken)
     {
-        await CommandAsync(
-                "permission all grant",
-                DeviceMethods.SettingsUpdate,
-                Selection.ToArgs(
-                    ("setting", JsonValue.Create("permission")),
-                    ("permission", JsonValue.Create("all")),
-                    ("state", JsonValue.Create(PermissionState.Grant.WireName())),
-                    ("app", JsonValue.Create(app))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await DeviceCommandAsync(
+                    "permission all grant",
+                    (client, token) =>
+                        client.CallAsync(
+                            DeviceMethods.SettingsUpdate,
+                            Selection.ToArgs(
+                                ("setting", JsonValue.Create("permission")),
+                                ("permission", JsonValue.Create("all")),
+                                ("state", JsonValue.Create(PermissionState.Grant.WireName())),
+                                ("app", JsonValue.Create(app))
+                            ),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, app, _where, "permission all grant for");
+        }
     }
 
     /// <summary>One permission change on <paramref name="app"/>, which needs no running app and no open in the session.</summary>
@@ -312,18 +527,34 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        await CommandAsync(
-                $"permission {permission.WireName()} {state.WireName()}",
-                DeviceMethods.SettingsUpdate,
-                Selection.ToArgs(
-                    ("setting", JsonValue.Create("permission")),
-                    ("permission", JsonValue.Create(permission.WireName())),
-                    ("state", JsonValue.Create(state.WireName())),
-                    ("app", app is null ? null : JsonValue.Create(app))
-                ),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            await DeviceCommandAsync(
+                    $"permission {permission.WireName()} {state.WireName()}",
+                    (client, token) =>
+                        client.CallAsync(
+                            DeviceMethods.SettingsUpdate,
+                            Selection.ToArgs(
+                                ("setting", JsonValue.Create("permission")),
+                                ("permission", JsonValue.Create(permission.WireName())),
+                                ("state", JsonValue.Create(state.WireName())),
+                                ("app", app is null ? null : JsonValue.Create(app))
+                            ),
+                            token
+                        ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (app is not null && DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(
+                error,
+                app,
+                _where,
+                $"permission {permission.WireName()} {state.WireName()} for"
+            );
+        }
     }
 
     /// <summary>
@@ -348,40 +579,177 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "openLink needs an app on iOS: pass `app`, or pin one with the target's app.bundleId or app.appPath; the session observes the app a link is opened into"
+                "screen.navigate() needs an app on iOS: pass { app }, or pin one with the target's app.bundleId or app.appPath; the session observes the app a link is opened into"
             );
         }
 
+        // A pinned app this handle has not launched yet starts fresh first, with the target's permissions and launch
+        // arguments, so the link reaches a clean process rather than one an earlier test left behind.
+        if (target is not null && target == PinnedApp && !_appSession)
+        {
+            await StartAppAsync(target, new OpenAppOptions { Relaunch = true }, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var args = target is null
-            ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)))
-            : Selection.ToArgs(("app", JsonValue.Create(target)), ("url", JsonValue.Create(url.AbsoluteUri)));
-        var result = await CommandAsync(
-                "context.openLink",
-                (client, token) =>
-                    SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+            ? Selection.ToArgs(("app", JsonValue.Create(url.AbsoluteUri)), ("snapshot", JsonValue.Create(false)))
+            : Selection.ToArgs(
+                ("app", JsonValue.Create(target)),
+                ("snapshot", JsonValue.Create(false)),
+                ("url", JsonValue.Create(url.AbsoluteUri))
+            );
+        JsonNode? result;
+        try
+        {
+            result = await CommandAsync(
+                    "screen.navigate",
+                    (client, token) =>
+                        SendInputAsync(input, () => client.CallAsync(DeviceMethods.AppsOpen, args, token), token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception error) when (target is not null && DeviceErrors.IsAppNotInstalled(error))
+        {
+            throw DeviceErrors.AppNotInstalled(error, target, _where);
+        }
+        catch (EngineException cause)
+        {
+            // A device can echo the full link in both its message and its nested cause.
+            var label = DeviceLinks.LinkLabel(url.AbsoluteUri);
+            var message = cause.Message.Replace(url.AbsoluteUri, label, StringComparison.Ordinal);
+            // A driver may echo only the path joined onto a scheme-only link base.
+            if (!string.IsNullOrEmpty(url.UserInfo))
+            {
+                message = message.Replace(url.AbsoluteUri[(url.Scheme.Length + 1)..], label, StringComparison.Ordinal);
+                message = message.Replace(url.UserInfo, "", StringComparison.Ordinal);
+            }
+
+            if (url.Query.Length > 1)
+            {
+                message = message.Replace(url.Query, "", StringComparison.Ordinal);
+            }
+
+            if (url.Fragment.Length > 1)
+            {
+                message = message.Replace(url.Fragment, "", StringComparison.Ordinal);
+            }
+
+            throw new EngineException(cause.Code, message, cause.Retryable);
+        }
+
+        RememberApp(target, Text(result?["appBundleId"]), Text(result?["appName"]));
         Launched(Text(result?["appBundleId"]) ?? (target is null ? null : Text(result?["appName"]) ?? target));
     }
 
     /// <summary>
     /// Terminates the session's app, then ends the session. agent-device's bare <c>close</c> ends the session and
     /// leaves the app running, so the next <see cref="OpenAppAsync"/> would resume it mid-flow. A close that names the
-    /// app terminates it first. The app is the one the session last observed, else the pinned one. With neither known
-    /// there is nothing to terminate and only the session ends.
+    /// app terminates it first. The app is the pinned one when this handle launched it; after a link or device-only recovery
+    /// ended the session without launching it, only the session ends. A handle with no session open sends nothing. Upstream's
+    /// <c>closeApp</c>.
     /// </summary>
     public async Task CloseAppAsync(CancellationToken cancellationToken = default)
     {
-        var app = _appIdentity ?? PinnedApp;
-        await CommandAsync(
-                "context.closeApp",
-                DeviceMethods.AppsClose,
-                Selection.ToArgs(("app", app is null ? null : JsonValue.Create(app))),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        if (Options.Provider is { AttachesToRunningApp: true } || IsAttached)
+        {
+            throw DeviceSupport.Unsupported(
+                $"app.close() would end agent-device session \"{_name}\", which this run attached to and does not own; relaunch with app.open({{ restart: true }}) instead"
+            );
+        }
+
+        // Block new recovery opens while close is in flight, but commit appClosed only once close succeeds or confirms nothing is open.
+        _closingApp = true;
+        try
+        {
+            while (true)
+            {
+                Task? opening;
+                lock (_worker.OpeningDeviceSessionGate)
+                {
+                    opening = _worker.OpeningDeviceSession;
+                }
+
+                if (opening is null)
+                {
+                    break;
+                }
+
+                await Timing
+                    .RaceAbortAsync(
+                        () =>
+                            opening.ContinueWith(
+                                static _ => { },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            ),
+                        cancellationToken,
+                        "app.close"
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            var app = PinnedApp;
+            if (app is null || !_launchedIds.ContainsKey(app))
+            {
+                if (!_appSession && !_worker.DeviceOnlySession)
+                {
+                    _appClosed = true;
+                    return;
+                }
+
+                // A link or device-only recovery may have opened a session without launching the pinned app. Leave other app processes running.
+                await CommandAsync("app.close", DeviceMethods.SessionsClose, null, cancellationToken)
+                    .ConfigureAwait(false);
+                ForgetRemovedApp(null, null, closed: true);
+                _worker.DeviceOnlySession = false;
+                _appClosed = true;
+                return;
+            }
+
+            await CommandAsync(
+                    "app.close",
+                    DeviceMethods.AppsClose,
+                    Selection.ToArgs(("app", JsonValue.Create(app))),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            ForgetRemovedApp(app, app, closed: true);
+            _worker.DeviceOnlySession = false;
+            _appClosed = true;
+        }
+        finally
+        {
+            _closingApp = false;
+        }
+    }
+
+    /// <summary>Forgets the launch aliases and session marker of an app uninstalled, reset, or closed; <paramref name="closed"/> clears the app session too. Upstream's <c>forgetRemovedApp</c>.</summary>
+    private void ForgetRemovedApp(string? target, string? removed, bool closed = false)
+    {
+        string? Canonical(string? name) => name is null ? null : _launchedIds.GetValueOrDefault(name) ?? name;
+        var ids = new HashSet<string?> { Canonical(target), Canonical(removed) };
+        if (closed)
+        {
+            _appSession = false;
+        }
+
+        if (_pinnedId is not null && ids.Contains(_pinnedId))
+        {
+            _pinnedId = null;
+        }
+
+        _appIdentity = null;
+        _launching = false;
         ScreenReplaced();
+        foreach (var (alias, id) in _launchedIds.ToList())
+        {
+            if (ids.Contains(id))
+            {
+                _launchedIds.Remove(alias);
+            }
+        }
     }
 
     /// <summary>
@@ -417,7 +785,7 @@ internal sealed partial class MobileSurface
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"context.installApp({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
+                $"app.install({JsonSerializer.Serialize(appPath)}): no build at {resolved}; the path resolves against the project root"
             );
         }
 
@@ -454,7 +822,14 @@ internal sealed partial class MobileSurface
         // The engine's own build, installed: without an app, this is what app.open() launches from here on.
         if (engineBuild)
         {
+            var pinned = PinnedApp;
             InstalledApp = installed.App;
+
+            // A build under another id is now the pinned app, so the old launch no longer says which app that is.
+            if (PinnedApp != pinned)
+            {
+                _pinnedId = null;
+            }
         }
 
         return installed;
@@ -482,6 +857,21 @@ internal sealed partial class MobileSurface
 
         // The identity may be a display name no id comparison matches, so it always goes: the next snapshot fills it again.
         _appIdentity = null;
+        string? CanonicalOf(string? name) => name is null ? null : _launchedIds.GetValueOrDefault(name) ?? name;
+        var gone = new HashSet<string?> { CanonicalOf(target), CanonicalOf(removed) };
+        if (_pinnedId is not null && gone.Contains(_pinnedId))
+        {
+            _pinnedId = null;
+        }
+
+        foreach (var (alias, id) in _launchedIds.ToList())
+        {
+            if (gone.Contains(id))
+            {
+                _launchedIds.Remove(alias);
+            }
+        }
+
         _launching = false;
         ScreenReplaced();
         if (target == InstalledApp || removed == InstalledApp)
@@ -546,7 +936,7 @@ internal sealed partial class MobileSurface
     /// as <c>UNSUPPORTED_OPERATION</c>.
     /// </summary>
     public Task FoldAsync(FoldPose pose, CancellationToken cancellationToken = default) =>
-        ScreenCommandAsync(
+        DeviceScreenCommandAsync(
             "context.fold",
             (client, token) =>
                 client.CallAsync(
@@ -565,7 +955,7 @@ internal sealed partial class MobileSurface
     public async Task SetLocaleAsync(string? locale, CancellationToken cancellationToken = default)
     {
         var tag = E2E.Mobile.Locale.RequireLocale(locale);
-        await ScreenCommandAsync(
+        await DeviceScreenCommandAsync(
                 "context.setLocale",
                 (client, token) =>
                 {
@@ -700,10 +1090,17 @@ internal sealed partial class MobileSurface
             );
         }
 
-        return CommandAsync(
+        return DeviceCommandAsync(
             "context.clearKeychain",
-            DeviceMethods.SettingsUpdate,
-            Selection.ToArgs(("setting", JsonValue.Create("reset-keychain")), ("state", JsonValue.Create("clear"))),
+            (client, token) =>
+                client.CallAsync(
+                    DeviceMethods.SettingsUpdate,
+                    Selection.ToArgs(
+                        ("setting", JsonValue.Create("reset-keychain")),
+                        ("state", JsonValue.Create("clear"))
+                    ),
+                    token
+                ),
             cancellationToken
         );
     }

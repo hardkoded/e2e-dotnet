@@ -76,7 +76,7 @@ public sealed class ContextScreensTests : IAsyncLifetime
                 TestTitle = "context screens",
             }
         );
-        await session.App.OpenAsync(Checkout);
+        await session.Screen.NavigateAsync(Checkout);
         await test(session, (WindowContext)session.Context.Context!);
         session.Complete(null);
     }

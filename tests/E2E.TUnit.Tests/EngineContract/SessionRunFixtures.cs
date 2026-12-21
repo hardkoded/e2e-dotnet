@@ -142,7 +142,7 @@ public abstract class SessionFixtureBase : E2E.TUnit.E2ETest
 
     protected async Task SignInAsync(string value)
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await BrowserCore.SetCookiesAsync([
             new BrowserCookie
             {
@@ -155,7 +155,7 @@ public abstract class SessionFixtureBase : E2E.TUnit.E2ETest
 
     protected async Task<string?> SignedInAsync()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         return (await BrowserCore.CookiesAsync()).FirstOrDefault(cookie => cookie.Name == "account")?.Value;
     }
 }

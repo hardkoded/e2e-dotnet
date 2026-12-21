@@ -8,7 +8,7 @@ using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.ContextFixture;
 
-/// <summary>Upstream's <c>describe('a listing the engine says to retry')</c> of <c>context-fixture.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('a listing the engine says to retry')</c> of <c>context-fixture.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class AListingTheEngineSaysToRetryTests
 {
     /// <summary>Fails the next <paramref name="failures"/> listings with <paramref name="error"/>, then answers.</summary>
@@ -62,7 +62,11 @@ public sealed class AListingTheEngineSaysToRetryTests
     {
         var fake = new FakeScreensEngine(new FakeEngineBehavior { Screens = true });
         var session = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = fake.Handle, TargetName = ScreenPinningSession.Target }
+            new EngineSessionOptions
+            {
+                Engine = EngineHandleBridge.ToSessionHandle(fake.Handle),
+                TargetName = ScreenPinningSession.Target,
+            }
         );
         fake.Windows!.Relist(_ => throw Stale());
         var started = Stopwatch.StartNew();

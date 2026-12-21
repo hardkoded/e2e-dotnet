@@ -67,7 +67,7 @@ public sealed class ASecretFillReplayedIntoAFieldThePolicyRefusesTests
                         TestTitle = "fills the code",
                     }
                 );
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 Exception? failure = null;
                 string? cache = null;
                 try

@@ -17,7 +17,7 @@ public abstract class ControlInventoryTest : E2ETest
     protected override string? BaseUrl => ControlInventorySite.Url.Value;
 
     [SetUp]
-    public Task OpenControlInventoryAsync() => App.OpenAsync("/e/control-inventory");
+    public Task OpenControlInventoryAsync() => Screen.NavigateAsync("/e/control-inventory");
 }
 
 /// <summary>Serves <c>control-inventory.html</c> on a loopback port for every path, for the whole test run.</summary>

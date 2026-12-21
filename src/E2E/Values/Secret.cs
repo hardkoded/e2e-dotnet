@@ -17,13 +17,15 @@ public sealed class Secret
     public static bool IsSecret(object? value) => value is Secret;
 
     private readonly SecretProvider? _provider;
+    private readonly Secrets? _owner;
 
-    private Secret(string name, string value, string? purpose, SecretProvider? provider = null)
+    private Secret(string name, string value, string? purpose, SecretProvider? provider = null, Secrets? owner = null)
     {
         Name = name;
         Value = value;
         Purpose = purpose;
         _provider = provider;
+        _owner = owner;
     }
 
     public string Name { get; }
@@ -36,6 +38,12 @@ public sealed class Secret
     /// </summary>
     public const int MinLength = 6;
 
+    /// <summary>
+    /// Whether this handle came from <see cref="Secrets.Get"/> for a name its <see cref="Secrets"/> lacks: a reference that holds no value and
+    /// fails with <c>SECRET_UNAVAILABLE</c> where it is used, not where it is looked up (upstream's <c>isSecretReference</c>, <c>secrets.ts</c>).
+    /// </summary>
+    internal bool IsReference => _owner is not null;
+
     /// <summary>The plaintext of a static secret. A provider-backed secret has none until <see cref="ResolveAsync"/> computes one, and reads empty.</summary>
     internal string Value { get; }
 
@@ -47,6 +55,20 @@ public sealed class Secret
     /// (upstream's <c>unavailableCode</c>, <c>secrets.ts</c>).
     /// </summary>
     internal string UnavailableCode => Purpose == "password" ? "AUTH_CREDENTIAL_UNAVAILABLE" : "SECRET_UNAVAILABLE";
+
+    /// <summary>
+    /// The deferred handle <see cref="Secrets.Get"/> returns for a name <paramref name="owner"/> lacks (upstream's <c>secretReference</c>,
+    /// <c>secrets.ts</c>). .NET-only: upstream looks the name up in the installed registry at use; the port's handle carries the
+    /// <see cref="Secrets"/> it came from.
+    /// </summary>
+    internal static Secret Reference(string name, Secrets owner) =>
+        new(name, string.Empty, "generic-secret", null, owner);
+
+    /// <summary>
+    /// What this handle names where it is used: itself, or for a reference the secret its owner holds now. A name the owner still lacks
+    /// throws <c>SECRET_UNAVAILABLE</c> (upstream's <c>requireSecret</c>).
+    /// </summary>
+    internal Secret Referent() => _owner is null ? this : _owner.Require(Name);
 
     /// <summary>
     /// A secret whose plaintext <paramref name="provider"/> computes at fill time, on every fill. .NET-only: upstream's registry holds
@@ -66,6 +88,11 @@ public sealed class Secret
     /// </summary>
     internal async Task<Secret> ResolveAsync(CancellationToken cancellationToken)
     {
+        if (_owner is not null)
+        {
+            return await Referent().ResolveAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         if (_provider is null)
         {
             return this;
@@ -267,7 +294,8 @@ public sealed class Secrets
     }
 
     /// <summary>
-    /// The configured secret (upstream's <c>secrets.get</c>, <c>secrets.ts</c>). A name the config does not declare throws <c>SECRET_UNAVAILABLE</c>,
+    /// The configured secret (upstream's <c>secrets.get</c>, <c>secrets.ts</c>), a deferred handle for a name the config does not declare:
+    /// filling or passing it fails with <c>SECRET_UNAVAILABLE</c>,
     /// naming the <c>E2E_SECRET_&lt;NAME&gt;</c> variable and, when the name is a credential or its password handle, that the password is
     /// <c>Credentials.User(name).Password</c> (upstream's <c>credentialNamed</c> hint). The message holds names only, never a value.
     /// The credentials come with the <see cref="Secrets"/> the config built.
@@ -275,6 +303,15 @@ public sealed class Secrets
     public Secret Get(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        return _values.TryGetValue(name, out var secret) ? secret : Secret.Reference(name, this);
+    }
+
+    /// <summary>
+    /// The configured secret <paramref name="name"/>, or <c>SECRET_UNAVAILABLE</c> when the config lacks it (upstream's <c>requireSecret</c> with
+    /// <c>missingSecretMessage</c>). <see cref="Get"/> defers this to where the handle is used.
+    /// </summary>
+    internal Secret Require(string name)
+    {
         if (_values.TryGetValue(name, out var secret))
         {
             return secret;
@@ -292,7 +329,7 @@ public sealed class Secrets
             "SECRET_UNAVAILABLE",
             "secret \""
                 + name
-                + "\" is not configured; add it to config.secrets or set "
+                + "\" is not configured; add it to config.secrets (launch({ secrets }) in a program) or set "
                 + ConfigSecrets.EnvName("E2E_SECRET", name)
                 + hint
         );

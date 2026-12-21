@@ -15,7 +15,8 @@ public sealed class LocatorActionOptionsTests
     private static readonly SemanticNode Box = new SemanticNode(
         new NodeRef("agree", ""),
         Role: "checkbox",
-        Name: "Agree"
+        Name: "Agree",
+        Rect: new BoundingBox(10, 20, 100, 40)
     );
 
     private static readonly SemanticNode Bin = new SemanticNode(new NodeRef("bin", ""), Role: "region", Name: "Bin");
@@ -77,6 +78,37 @@ public sealed class LocatorActionOptionsTests
             Steps = new StepRecorder("attempt"),
         };
         return (screen, received);
+    }
+
+    /// <summary>A screen that keeps every node action and every point action the engine receives.</summary>
+    internal static (Screen Screen, List<LocatorAction> Received, List<PointerAction> At) PointerScreen()
+    {
+        var received = new List<LocatorAction>();
+        var at = new List<PointerAction>();
+        var observation = new Observation { Route = "/", Roots = [Box, Bin] };
+        var screen = new Screen(
+            _ => Task.FromResult(observation),
+            (_, action, _) =>
+            {
+                received.Add(action);
+                return Task.CompletedTask;
+            },
+            () => CancellationToken.None,
+            () => { },
+            TimeSpan.FromSeconds(1),
+            TimeSpan.FromSeconds(1),
+            performAt: (_, action, _) =>
+            {
+                at.Add(action);
+                return Task.CompletedTask;
+            }
+        )
+        {
+            Capabilities = EngineCapabilities.TapModifiers,
+            PointerActionKinds = ["tap"],
+            Steps = new StepRecorder("attempt"),
+        };
+        return (screen, received, at);
     }
 
     [Theory]
@@ -241,7 +273,7 @@ public sealed class LocatorActionOptionsTests
         var input = screen.GetByLabel("Agree");
 
         await input.SetInputFilesAsync(new FilePayload("a.txt", "text/plain", "a"u8.ToArray()));
-        var error = await Assert.ThrowsAsync<EngineException>(() => input.SetInputFilesAsync("a.txt"));
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => input.SetInputFilesAsync("a.txt"));
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, error.Code);
         Assert.Single(received);
         await input.SetInputFilesAsync([]);
@@ -276,7 +308,7 @@ public sealed class LocatorActionOptionsTests
         var (screen, received) = BoxScreen(onObserve: () => lookups++);
         screen.ActionKinds = actions;
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             screen.GetByLabel("Agree").SetInputFilesAsync(new FilePayload("a.txt", "text/plain", "data"u8.ToArray()))
         );
 
@@ -298,10 +330,12 @@ public sealed class LocatorActionOptionsTests
         var (screen, received) = BoxScreen(onObserve: () => lookups++);
         screen.ActionKinds = ["tap"];
 
-        var payload = await Assert.ThrowsAsync<EngineException>(() =>
+        var payload = await Assert.ThrowsAsync<ConfigurationException>(() =>
             screen.GetByLabel("Agree").SetInputFilesAsync(new FilePayload("a.txt", "text/plain", "data"u8.ToArray()))
         );
-        var clear = await Assert.ThrowsAsync<EngineException>(() => screen.GetByLabel("Agree").SetInputFilesAsync([]));
+        var clear = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            screen.GetByLabel("Agree").SetInputFilesAsync([])
+        );
 
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, payload.Code);
         Assert.Equal(

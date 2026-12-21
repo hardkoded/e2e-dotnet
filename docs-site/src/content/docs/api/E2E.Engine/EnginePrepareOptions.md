@@ -89,6 +89,21 @@ One `notice`: a line of progress, streamed to the reporter.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EnginePrepareOptions_Overrides_"></a>
+<a id="E2E_Engine_EnginePrepareOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this prepare is for, as upstream's `EngineProvisionOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EnginePrepareOptions_ProjectRoot_"></a>
 <a id="E2E_Engine_EnginePrepareOptions_ProjectRoot"></a>
 
@@ -103,6 +118,21 @@ public string? ProjectRoot { get; init; }
 Directory relative paths in options resolve against.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Engine_EnginePrepareOptions_ReservedResources_"></a>
+<a id="E2E_Engine_EnginePrepareOptions_ReservedResources"></a>
+
+### ReservedResources
+
+
+```csharp
+public IReadOnlyList<string> ReservedResources { get; init; }
+```
+
+
+Resource ids reserved for this engine across the run. Upstream's `reservedResources` of `EngineProvisionOptions`.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_Engine_EnginePrepareOptions_RunId_"></a>
 <a id="E2E_Engine_EnginePrepareOptions_RunId"></a>

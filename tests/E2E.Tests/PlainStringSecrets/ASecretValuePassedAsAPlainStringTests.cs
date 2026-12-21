@@ -76,7 +76,7 @@ public sealed class ASecretValuePassedAsAPlainStringTests
     {
         using var run = await RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync(
                 "paste the key into the focus target",
                 new ActOptions { Params = new Dictionary<string, object?> { ["key"] = Secret.Create("probe", Value) } }
@@ -129,7 +129,7 @@ public sealed class ASecretValuePassedAsAPlainStringTests
 
     private static async Task FailingScenario(E2ESession session)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "paste the key into the focus target",
             new ActOptions { Params = new Dictionary<string, object?> { ["key"] = Secret.Create("probe", Value) } }

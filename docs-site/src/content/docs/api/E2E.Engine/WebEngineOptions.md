@@ -74,8 +74,8 @@ public bool? ChromiumSandbox { get; init; }
 ```
 
 
-Whether a locally launched Chromium runs with its OS sandbox on; default &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; on macOS and Windows,
-&lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt; on Linux. A browser reached through [Connect](#E2E_Engine_WebEngineOptions_Connect) or [Browser](#E2E_Engine_WebEngineOptions_Browser) is launched by its host,
+Whether a locally launched Chromium runs with its OS sandbox on; default true on macOS and Windows,
+false on Linux. A browser reached through [Connect](#E2E_Engine_WebEngineOptions_Connect) or [Browser](#E2E_Engine_WebEngineOptions_Browser) is launched by its host,
 and Firefox and WebKit have no such option, so none of them read it.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
@@ -128,6 +128,42 @@ beyond the app's own: an API host or a redirect target behind the same gate. Exa
 `https://api.example.com`; requires [Headers](#E2E_Engine_WebEngineOptions_Headers), or `basicAuth` on the target's `app`.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
+<a id="E2E_Engine_WebEngineOptions_DedicatedProcess_"></a>
+<a id="E2E_Engine_WebEngineOptions_DedicatedProcess"></a>
+
+### DedicatedProcess
+
+
+```csharp
+public bool DedicatedProcess { get; init; }
+```
+
+
+Whether every client launches a browser of its own instead of sharing the worker's, closed with its client; default
+false. A client can ask for the opposite for itself with [DedicatedProcess](/api/E2E.Engine/WebLaunchOptions/#E2E_Engine_WebLaunchOptions_DedicatedProcess). Needs a browser the
+engine launches: [Connect](#E2E_Engine_WebEngineOptions_Connect) and [Browser](#E2E_Engine_WebEngineOptions_Browser) refuse it (`INVALID_CONFIG`). Upstream's `dedicatedProcess`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor_"></a>
+<a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor"></a>
+
+### DeviceScaleFactor
+
+
+```csharp
+public double? DeviceScaleFactor { get; init; }
+```
+
+
+How many device pixels draw one CSS pixel, such as `2` for a Retina display; default `1`. `screen.screenshot()`
+is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
+state reset and a session restore. Must be a number above 0 and needs a [Viewport](#E2E_Engine_WebEngineOptions_Viewport) size: `Viewport = null` leaves
+the window at its own scale. A persistent context
+(`Connect.ReconnectEndpoint`, or a provider with `Scope = Attempt`) refuses it.
+
+**Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
 
 <a id="E2E_Engine_WebEngineOptions_Headers_"></a>
 <a id="E2E_Engine_WebEngineOptions_Headers"></a>
@@ -264,6 +300,32 @@ what `Date` and `Intl` resolve local time against. Defaults to the machine's.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_WebEngineOptions_Touchscreen_"></a>
+<a id="E2E_Engine_WebEngineOptions_Touchscreen"></a>
+
+### Touchscreen
+
+
+```csharp
+public bool? Touchscreen { get; init; }
+```
+
+
+Emulates a touchscreen in every attempt's context. Defaults to false.
+
+&lt;p&gt;
+Touch operations (`tap()`, `doubleTap()`, `check()`, `uncheck()`, `longPress()`, `dragTo()`, `swipe()`,
+`screen.tapAt()`, `screen.doubleTapAt()`, `screen.swipe()`, and file-chooser taps) dispatch touch input. `click()`,
+`dblclick()`, `hover()`, `secondaryTap()`, and `screen.mouse` stay mouse input.
+&lt;/p&gt;
+&lt;p&gt;
+Chromium only: on Firefox or WebKit the config fails to load with `UNSUPPORTED_CAPABILITY`. true throws
+`INVALID_CONFIG` on a persistent context ([ReconnectEndpoint](/api/E2E.Engine/WebConnectOptions/#E2E_Engine_WebConnectOptions_ReconnectEndpoint), or a provider with
+[Attempt](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Attempt)). Upstream's `touchscreen`.
+&lt;/p&gt;
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_WebEngineOptions_UserAgent_"></a>
 <a id="E2E_Engine_WebEngineOptions_UserAgent"></a>
 
@@ -290,7 +352,26 @@ public WebViewport? Viewport { get; init; }
 ```
 
 
-Initial viewport of every attempt's page; default 1280 by 720. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;
+Initial viewport of every attempt's page; default 1280 by 720. null
 emulates no size: the page fills the browser window, whatever size it has. A side below 1 is `INVALID_CONFIG`.
 
 **Value:** [WebViewport](/api/E2E.Engine/WebViewport/)
+
+<a id="E2E_Engine_WebEngineOptions_WebMcp_"></a>
+<a id="E2E_Engine_WebEngineOptions_WebMcp"></a>
+
+### WebMcp
+
+
+```csharp
+public bool WebMcp { get; init; }
+```
+
+
+Launches the browser with WebMCP, the experimental browser API a page registers tools through (`--enable-features=WebMCP` on
+Chromium, two `dom.modelcontext` preferences on Firefox), so [WebMcp](#E2E_Engine_WebEngineOptions_WebMcp) can list and call them. Off by default:
+the API is experimental, and a page that finds it may behave differently. A launch setting, so it is refused with
+[Connect](#E2E_Engine_WebEngineOptions_Connect) or a [Browser](#E2E_Engine_WebEngineOptions_Browser) provider, which start the browser elsewhere (start it with
+`--enable-features=WebMCP` instead), and on WebKit, which has no WebMCP.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

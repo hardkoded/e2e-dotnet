@@ -47,13 +47,15 @@ Absolute cache directory. `cache.dir` resolves against the config directory; the
 
 
 ```csharp
-public CacheMode Mode { get; init; }
+public CacheMode? Mode { get; init; }
 ```
 
 
-Unset, it is [ReadWrite](/api/E2E/CacheMode/#E2E_CacheMode_ReadWrite), or [ReadOnly](/api/E2E/CacheMode/#E2E_CacheMode_ReadOnly) in CI.
+The cache mode as configured, or null when unset (upstream's `mode?`). Resolution defaults an unset mode to
+[ReadWrite](/api/E2E/CacheMode/#E2E_CacheMode_ReadWrite), or [ReadOnly](/api/E2E/CacheMode/#E2E_CacheMode_ReadOnly) in CI unless a [Store](#E2E_CacheConfig_Store) is set; an explicit mode is
+honored as written. A resolved config (from the config file) always carries the resolved mode.
 
-**Value:** [CacheMode](/api/E2E/CacheMode/)
+**Value:** `CacheMode?`
 
 <a id="E2E_CacheConfig_Store_"></a>
 <a id="E2E_CacheConfig_Store"></a>
@@ -86,3 +88,26 @@ When true, an `act` the cache does not replay whole fails (`REPLAY_STALE`, `REPL
 replay cache: strict with the cache off is `INVALID_CONFIG`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+## Operators
+
+<a id="E2E_CacheConfig_op_Implicit_"></a>
+<a id="E2E_CacheConfig_op_Implicit_E2E_CacheMode__E2E_CacheConfig"></a>
+
+### implicit operator CacheConfig(CacheMode)
+
+
+```csharp
+public static implicit operator CacheConfig(CacheMode mode)
+```
+
+
+The bare mode form of `launch`'s `cache`: a [CacheMode](/api/E2E/CacheMode/) where a [CacheConfig](./) is expected, with every other setting at its default (upstream's `cache: CacheConfig | CacheMode`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `mode` | [CacheMode](/api/E2E/CacheMode/) |  |
+
+**Returns:** [CacheConfig](./)

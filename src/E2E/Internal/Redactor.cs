@@ -22,6 +22,12 @@ internal sealed class Redactor
 
     private static readonly TimeSpan MatchTimeout = TimeSpan.FromSeconds(2);
 
+    /// <summary>The indentation of a continued string that a stream holds back for; a continued string's line break counts at most this much of it (upstream's <c>INSPECT_INDENT_HELD</c>).</summary>
+    private const int InspectIndentHeld = 130;
+
+    /// <summary>The most characters a continued string reads (upstream's <c>CONTINUED_STRING_LENGTH</c>).</summary>
+    private const int ContinuedStringLength = 10;
+
     /// <summary>The most characters <see cref="CharacterPatterns"/> keeps; one past that is built on every use.</summary>
     private const int CharacterCacheLimit = 4096;
 
@@ -54,14 +60,36 @@ internal sealed class Redactor
         MatchTimeout
     );
 
+    private static readonly Regex AnyWhitespace = new(@"\s", RegexOptions.CultureInvariant, MatchTimeout);
+
+    /// <summary>The end of a string <c>util.inspect</c> continues on the next line, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
+    private static readonly Regex ContinuedStringPattern = new(
+        @"(?:\\n['""`] \+\n|\\\\n(?:'|\\""|`) \+\\n)$",
+        RegexOptions.CultureInvariant,
+        MatchTimeout
+    );
+
+    /// <summary>
+    /// A continued-string break (upstream's <c>INSPECT_LINE_BREAK</c>), as written or inside a JSON string, or the start of one a text
+    /// stops inside: the escaped line feed, or its backslash alone, and what of the quote, <c> +</c>, the line break, and the indentation
+    /// follows (upstream's <c>CONTINUATION</c>).
+    /// </summary>
+    private static readonly Regex Continuation = new(
+        @"\\n['""`] \+\n *['""`]|\\\\n(?:'|\\""|`) \+\\n *(?:'|\\""|`)|\\(?:n(?:['""`](?: \+?(?:\n *)?)?)?)?\z",
+        RegexOptions.CultureInvariant,
+        MatchTimeout
+    );
+
     private readonly Regex? _pattern;
     private readonly Lazy<Regex>? _fragmentPattern;
     private readonly Regex? _known;
     private readonly string[] _markers = [];
-    private readonly Dictionary<string, int> _fragments = new(StringComparer.Ordinal);
+    private readonly Fragments _fragments = new([], _ => false);
+    private readonly int _shortest;
     private readonly string[][] _leadingForms = [];
     private readonly int _maxMarkerLength;
     private readonly bool _spansLines;
+    private readonly bool _continuesStrings;
     private readonly bool _namesSpanLines;
 
     private readonly bool[] _wholeOnly = [];
@@ -91,6 +119,7 @@ internal sealed class Redactor
         _spansLines = entries.Any(entry =>
             entry.Value.Contains('\n') || Regex.IsMatch(entry.Value.Trim(), @"\s", RegexOptions.None, MatchTimeout)
         );
+        _continuesStrings = entries.Any(entry => entry.Value.Contains('\n'));
         _namesSpanLines = _markers.Any(marker => marker.Contains('\n'));
         _pattern = new Regex(source, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, MatchTimeout);
         _fragmentPattern = new(() =>
@@ -105,20 +134,24 @@ internal sealed class Redactor
         );
         _leadingForms = new string[entries.Count][];
         _wholeOnly = [.. entries.Select(entry => wholeOnly?.Contains(entry) == true)];
+        var valueKeys = entries.Select(entry => new string(ReadingKey(entry.Value).Span)).ToArray();
+
+        // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
+        _fragments = new Fragments(valueKeys, index => _wholeOnly[index]);
         for (var index = 0; index < entries.Count; index++)
         {
-            var key = new string(ReadingKey(entries[index].Value).Span);
-
-            // A provider key shares its prefix with every key of its kind (sk-proj-), so only the whole of one is a match.
-            for (var start = 0; !_wholeOnly[index] && start + FragmentLength <= key.Length; start++)
-            {
-                _fragments.TryAdd(key.Substring(start, FragmentLength), index);
-            }
+            var key = valueKeys[index];
 
             // A reader trims a value's leading whitespace as it trims any text's, so a cut part may begin past it.
             var trimmable = new StringInfo(entries[index].Value.Trim()).LengthInTextElements >= Secret.MinLength;
             _leadingForms[index] = trimmable && key.TrimStart() != key ? [key, key.TrimStart()] : [key];
         }
+
+        // Every character of a value but whitespace matches at least one unit, so text shorter than this holds no occurrence and no fragment.
+        _shortest = Math.Min(
+            FragmentLength,
+            entries.Min(entry => AnyWhitespace.Replace(entry.Value, "").EnumerateRunes().Count())
+        );
     }
 
     /// <summary>Whether no value is registered (upstream's <c>SecretLedger.isEmpty</c>): every text passes through as it is.</summary>
@@ -202,7 +235,10 @@ internal sealed class Redactor
 
         // Only what follows the last marker can end in a value cut short.
         var tail = text.Contains(MarkerOpen, StringComparison.Ordinal) ? _known.Split(text)[^1] : text;
-        var reading = ReadingKey(tail);
+
+        // A value util.inspect continued across lines reads as the line feeds the breaks stand for, a break the text stops inside too.
+        var read = _continuesStrings ? ContinuationsJoined(tail) : (Text: tail, At: (Func<int, int>)(index => index));
+        var reading = ReadingKey(read.Text);
         var cut = 0;
         var marker = "";
         for (var index = 0; index < _leadingForms.Length; index++)
@@ -224,7 +260,7 @@ internal sealed class Redactor
         }
 
         // An occurrence the whole-value pass would rewrite across the fragment's start joins the fragment.
-        var start = reading.At(reading.Length - cut);
+        var start = read.At(reading.At(reading.Length - cut));
         foreach (Match match in _pattern.Matches(tail))
         {
             if (match.Index >= start)
@@ -240,6 +276,45 @@ internal sealed class Redactor
         }
 
         return Redact(text[..(text.Length - tail.Length + start)]) + marker;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/> with each continued-string break util.inspect writes, or the start of one it ends inside, read as the line
+    /// feed it stands for, and where an index of that text falls in <paramref name="text"/> (upstream's <c>continuationsJoined</c>).
+    /// </summary>
+    private static (string Text, Func<int, int> At) ContinuationsJoined(string text)
+    {
+        var builder = new StringBuilder();
+
+        // Pairs of where a stretch after a break starts, in the joined text and in the text.
+        var breaks = new List<int>();
+        var from = 0;
+        foreach (Match match in Continuation.Matches(text))
+        {
+            builder.Append(text, from, match.Index - from).Append('\n');
+            from = match.Index + match.Length;
+            breaks.Add(builder.Length);
+            breaks.Add(from);
+        }
+
+        if (breaks.Count == 0)
+        {
+            return (text, index => index);
+        }
+
+        builder.Append(text, from, text.Length - from);
+        return (builder.ToString(), index =>
+        {
+            for (var pair = breaks.Count - 2; pair >= 0; pair -= 2)
+            {
+                if (breaks[pair] <= index)
+                {
+                    return breaks[pair + 1] + index - breaks[pair];
+                }
+            }
+
+            return index;
+        });
     }
 
     /// <summary>
@@ -267,8 +342,68 @@ internal sealed class Redactor
         return 0;
     }
 
+    /// <summary>Whether the text just before a run of spaces continues a string <c>util.inspect</c> continued on the next line: it ends with a line feed, a quote, <c> +</c>, and a line feed, as written or inside a JSON string (upstream's <c>CONTINUED_STRING</c>).</summary>
+    private static bool ContinuesStringTail(string text, int from, int to)
+    {
+        return ContinuedStringPattern.IsMatch(text.Substring(from, to - from));
+    }
+
     /// <summary>The most text one registered value can match in any spelling; a piece shorter than this holds at most part of one occurrence.</summary>
     public int MaxFormLength { get; }
+
+    /// <summary>Whether an occurrence of a value can run across a line break; when none can, no value is split by cutting text at one (upstream's <c>SecretLedger.spansLines</c>).</summary>
+    public bool SpanLines => _spansLines;
+
+    /// <summary>
+    /// Where <paramref name="text"/> stops being in reach of an occurrence that began before it: <paramref name="budget"/>
+    /// characters in, read forward the way <see cref="HoldFrom"/> reads back. With a value that holds a line feed, the
+    /// indentation of a string <c>util.inspect</c> continued costs at most <see cref="InspectIndentHeld"/> as
+    /// <see cref="MaxFormLength"/> counts it, so a deeper run moves the point on, and spaces the text opens with cost
+    /// nothing, since how deep their run began is unseen. Past the end of <paramref name="text"/>, what
+    /// <paramref name="budget"/> is left still counts (upstream's <c>SecretLedger.reachFrom</c>).
+    /// </summary>
+    public int ReachFrom(string text, int budget)
+    {
+        if (!_continuesStrings)
+        {
+            return budget;
+        }
+
+        var index = 0;
+        var left = budget;
+        while (index < text.Length && left > 0)
+        {
+            if (text[index] != ' ')
+            {
+                index++;
+                left--;
+                continue;
+            }
+
+            var end = index + 1;
+            while (end < text.Length && text[end] == ' ')
+            {
+                end++;
+            }
+
+            var continues =
+                index < ContinuedStringLength
+                || ContinuesStringTail(text, Math.Max(0, index - ContinuedStringLength), index);
+            var cost =
+                index == 0 ? 0
+                : continues ? Math.Min(end - index, InspectIndentHeld)
+                : end - index;
+            if (cost > left)
+            {
+                return index + left;
+            }
+
+            index = end;
+            left -= cost;
+        }
+
+        return index + left;
+    }
 
     /// <summary>
     /// Where <paramref name="text"/> must be held back while more may follow: the index from which a later piece
@@ -460,7 +595,7 @@ internal sealed class Redactor
         var redacted = text.Contains("\\u", StringComparison.OrdinalIgnoreCase)
             ? MapPieces(text, piece => Rewrite(piece, _fragmentPattern!.Value))
             : Redact(text);
-        return _fragments.Count == 0 ? redacted : MapPieces(redacted, RewriteFragments);
+        return _fragments.Empty ? redacted : MapPieces(redacted, RewriteFragments);
     }
 
     private static Pattern ValuePattern(string value, bool unicodeEscapes = false)
@@ -780,22 +915,21 @@ internal sealed class Redactor
 
     private string RewriteFragments(string text)
     {
+        // The key is never longer than the text, so a text shorter than a window holds none.
+        if (_fragments.Empty || text.Length < FragmentLength)
+        {
+            return text;
+        }
+
         var reading = ReadingKey(text);
         var key = reading.Span;
-        var owners = _fragments.GetAlternateLookup<ReadOnlySpan<char>>();
         StringBuilder? builder = null;
         var kept = 0;
-        var start = 0;
-        while (start + FragmentLength <= key.Length)
+        for (var start = _fragments.Next(key, 0); start != -1; )
         {
-            if (!owners.TryGetValue(key.Slice(start, FragmentLength), out var owner))
-            {
-                start++;
-                continue;
-            }
-
+            var owner = _fragments.OwnerAt(key, start);
             var end = start + FragmentLength;
-            while (end < key.Length && owners.ContainsKey(key.Slice(end + 1 - FragmentLength, FragmentLength)))
+            while (end < key.Length && _fragments.OwnerAt(key, end + 1 - FragmentLength) >= 0)
             {
                 end++;
             }
@@ -806,7 +940,7 @@ internal sealed class Redactor
             builder ??= new StringBuilder(text.Length);
             builder.Append(text, kept, reading.At(from) - kept).Append(_markers[owner]);
             kept = reading.At(to);
-            start = to;
+            start = _fragments.Next(key, to);
         }
 
         return builder?.Append(text, kept, text.Length - kept).ToString() ?? text;
@@ -819,7 +953,18 @@ internal sealed class Redactor
     /// </summary>
     private string RewriteEncoded(string text)
     {
-        return EncodedRun.Replace(text, match => EncodedMarker(match.Value) ?? match.Value);
+        // Words and ids repeat across a text, and a run's marker depends on the run alone, so each distinct run is decoded once.
+        var decoded = new Dictionary<string, string>(StringComparer.Ordinal);
+        return EncodedRun.Replace(text, match =>
+        {
+            if (!decoded.TryGetValue(match.Value, out var rewritten))
+            {
+                rewritten = EncodedMarker(match.Value) ?? match.Value;
+                decoded[match.Value] = rewritten;
+            }
+
+            return rewritten;
+        });
     }
 
     /// <summary>
@@ -827,13 +972,21 @@ internal sealed class Redactor
     /// start with text the encoding does not (a URL path, a cookie prefix), so
     /// it is decoded from each of the four offsets a base64 group can start at.
     /// A marker the decoded text already holds is page text, not a value, so
-    /// only the text between such markers is read.
+    /// only the text between such markers is read. An offset that leaves too
+    /// little of the run to decode to <c>_shortest</c> units, the fewest any
+    /// occurrence or fragment spans, is not decoded.
     /// </summary>
     private string? EncodedMarker(string run)
     {
         var base64 = run.Replace('-', '+').Replace('_', '/').TrimEnd('=');
         for (var offset = 0; offset < 4 && offset < base64.Length; offset++)
         {
+            // Four base64 characters decode to at most three bytes, and UTF-8 decodes a byte to at most one UTF-16 unit.
+            if ((base64.Length - offset) * 3 / 4.0 < _shortest)
+            {
+                break;
+            }
+
             var pieces = _known!.Split(DecodeBase64(base64[offset..]));
             for (var index = 0; index < pieces.Length; index += 2)
             {
@@ -857,6 +1010,117 @@ internal sealed class Redactor
         return Convert.TryFromBase64String(padded, bytes, out var written)
             ? Encoding.UTF8.GetString(bytes, 0, written)
             : "";
+    }
+
+    /// <summary>The multiplier of the polynomial hash <see cref="Fragments"/> keeps of each window.</summary>
+    private const int WindowHashBase = 31;
+
+    /// <summary>Bits of a window hash the filter keeps: 2^16 bits, 8 KB per ledger.</summary>
+    private const int WindowFilterBits = 16;
+
+    /// <summary><see cref="WindowHashBase"/> to the power <c>FragmentLength - 1</c>, mod 2^32: what the unit leaving a rolled window weighs.</summary>
+    private static readonly int WindowHashLead = Enumerable
+        .Range(0, FragmentLength - 1)
+        .Aggregate(1, (power, _) => unchecked(power * WindowHashBase));
+
+    /// <summary>The hash of the window of <paramref name="key"/> at <paramref name="start"/>, as <see cref="Fragments"/> rolls it.</summary>
+    private static int WindowHash(ReadOnlySpan<char> key, int start)
+    {
+        var hash = 0;
+        for (var index = start; index < start + FragmentLength; index++)
+        {
+            hash = unchecked(hash * WindowHashBase + key[index]);
+        }
+
+        return hash;
+    }
+
+    /// <summary>A window hash's bit in the <see cref="Fragments"/> filter. Mixed first: the last units of a window move only the low bits of its hash, and the slot takes the high ones.</summary>
+    private static int FilterSlot(int hash)
+    {
+        return (int)(unchecked((uint)hash * 0x9e3779b1u) >> (32 - WindowFilterBits));
+    }
+
+    /// <summary>
+    /// Every run of <see cref="FragmentLength"/> characters of every value, mapped to the index of the first value
+    /// holding it; values come longest first, so a run shared by two belongs to the longer. A value
+    /// <c>wholeOnly</c> names owns no run. Each owned run also sets a bit in a filter keyed by its rolling hash, so
+    /// only a window whose bit is set is sliced and looked up. A hash collision costs one lookup and never decides a match.
+    /// </summary>
+    private sealed class Fragments
+    {
+        private readonly Dictionary<string, int> _owners = new(StringComparer.Ordinal);
+        private readonly uint[] _filter = new uint[1 << (WindowFilterBits - 5)];
+
+        public Fragments(IReadOnlyList<string> values, Func<int, bool> wholeOnly)
+        {
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (wholeOnly(index))
+                {
+                    continue;
+                }
+
+                var value = values[index];
+                for (var start = 0; start + FragmentLength <= value.Length; start++)
+                {
+                    if (_owners.TryAdd(value.Substring(start, FragmentLength), index))
+                    {
+                        var slot = FilterSlot(WindowHash(value, start));
+                        _filter[slot >> 5] |= 1u << (slot & 31);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Whether no value owns a run.</summary>
+        public bool Empty => _owners.Count == 0;
+
+        /// <summary>The index of the value owning the window of <paramref name="key"/> at <paramref name="start"/>, or -1.</summary>
+        public int OwnerAt(ReadOnlySpan<char> key, int start)
+        {
+            return
+                Passes(WindowHash(key, start))
+                && _owners
+                    .GetAlternateLookup<ReadOnlySpan<char>>()
+                    .TryGetValue(key.Slice(start, FragmentLength), out var owner)
+                ? owner
+                : -1;
+        }
+
+        /// <summary>The first index from <paramref name="from"/> on whose window of <paramref name="key"/> a value owns, or -1 when none does.</summary>
+        public int Next(ReadOnlySpan<char> key, int from)
+        {
+            var last = key.Length - FragmentLength;
+            if (from > last)
+            {
+                return -1;
+            }
+
+            var owners = _owners.GetAlternateLookup<ReadOnlySpan<char>>();
+            var hash = WindowHash(key, from);
+            for (var start = from; ; start++)
+            {
+                if (Passes(hash) && owners.ContainsKey(key.Slice(start, FragmentLength)))
+                {
+                    return start;
+                }
+
+                if (start == last)
+                {
+                    return -1;
+                }
+
+                hash = unchecked((hash - (key[start] * WindowHashLead)) * WindowHashBase + key[start + FragmentLength]);
+            }
+        }
+
+        /// <summary>Whether a window of this hash may be owned.</summary>
+        private bool Passes(int hash)
+        {
+            var slot = FilterSlot(hash);
+            return (_filter[slot >> 5] & (1u << (slot & 31))) != 0;
+        }
     }
 
     /// <summary>A text as <see cref="ReadingKey"/> reads it, and where each of its units starts in the text.</summary>
@@ -940,6 +1204,18 @@ internal sealed class StreamRedactor(Func<Redactor> current)
         var text = _held + DecoderEnd();
         _held = "";
         return current().Redact(text);
+    }
+
+    /// <summary>
+    /// <see cref="Flush"/> for a stream cut short where it stops, when what would have followed is never read: what is
+    /// held passes through <see cref="Redactor.RedactCut"/>, so a value the stop fell inside is masked by the part of
+    /// it the text shows (upstream's <c>flushCut</c>).
+    /// </summary>
+    public string FlushCut()
+    {
+        var text = _held + DecoderEnd();
+        _held = "";
+        return current().RedactCut(text);
     }
 
     /// <summary>What the decoder holds of an unfinished character, as the replacement character (upstream's <c>decoder.end()</c>).</summary>

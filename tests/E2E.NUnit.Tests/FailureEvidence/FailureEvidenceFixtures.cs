@@ -34,20 +34,20 @@ public sealed class TeardownFixture : E2ETest
     [TearDown]
     public async Task NavigateAway()
     {
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 
     [Test]
     public async Task Fails_then_tears_down()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Screen.GetByRole("button", "Submit now").TapAsync(new ActionOptions { Timeout = Short });
     }
 
     [Test]
     public async Task Soft_fails_then_tears_down()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect.Soft(Screen.GetByLabel("Loads")).ToHaveTextAsync("the count", timeout: Short);
     }
 }

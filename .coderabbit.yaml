@@ -8,11 +8,11 @@ reviews:
       - name: "Upstream parity"
         mode: "error"
         instructions: |
-          This repo is a .NET port of tester-army/e2e. The rules are in CLAUDE.md ("Porting an upstream change").
+          This repo is a .NET port of e2e-inc/e2e. The rules are in CLAUDE.md ("Porting an upstream change").
 
-          Run this check only if the PR description, or the issue it closes or refs, names an upstream change: a tester-army/e2e commit, pull request number, or file. If it names none, pass and say the check does not apply.
+          Run this check only if the PR description, or the issue it closes or refs, names an upstream change: an e2e-inc/e2e commit, pull request number, or file. If it names none, pass and say the check does not apply.
 
-          Compare against the upstream source in tester-army/e2e if you can read it. If you cannot, check the PR text and COMPATIBILITY.md, and say what you could not verify. Do not guess about upstream code.
+          Compare against the upstream source in e2e-inc/e2e if you can read it. If you cannot, check the PR text and COMPATIBILITY.md, and say what you could not verify. Do not guess about upstream code.
 
           Fail if any of these is true, and only then:
           1. A new or changed public member, or a new symbol in src/, has no upstream name and place. It must map to an upstream function, class, or constant, in C# casing, in the equivalent file. A name upstream does not have is allowed only if the PR report names it as .NET-only and gives the reason. An Async suffix is fine.
@@ -30,5 +30,5 @@ reviews:
       instructions: "Only when the PR names an upstream change: every test must port an upstream `it`, named after the `it` text, with a directory per upstream test file and a class per `describe`. Flag a partial port with neither the `Partial_` prefix nor a `PARTIAL` / `PARTIAL_` suffix, and an upstream `it` that the commit adds or changes with no port test and no named reason in the PR. A test for .NET-only code that the PR names is fine."
 knowledge_base:
   linked_repositories:
-    - repository: "tester-army/e2e"
+    - repository: "e2e-inc/e2e"
       instructions: "The upstream project this repo ports. Compare names, tests and behavior against it."

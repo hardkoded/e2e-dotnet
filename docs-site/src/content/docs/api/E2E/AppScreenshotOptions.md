@@ -1,6 +1,6 @@
 ---
 title: "AppScreenshotOptions"
-description: "The part of the screen App.ScreenshotAsync takes. Upstream's AppScreenshotOptions."
+description: "The part of the screen Screen.ScreenshotAsync takes. Upstream's AppScreenshotOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class AppScreenshotOptions
 ```
 
 
-The part of the screen `App.ScreenshotAsync` takes. Upstream's `AppScreenshotOptions`.
+The part of the screen `Screen.ScreenshotAsync` takes. Upstream's `AppScreenshotOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -56,7 +56,7 @@ public bool? FullPage { get; init; }
 ```
 
 
-The whole scrollable page rather than the viewport. Needs an engine that declares `FullPageScreenshots`, as the web engine does;
-any other fails with `UNSUPPORTED_CAPABILITY`.
+The whole scrollable page rather than the viewport. An engine that cannot capture beyond the viewport, such as the mobile
+and desktop engines, fails with `UNSUPPORTED_CAPABILITY`.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)

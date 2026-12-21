@@ -20,6 +20,30 @@ namespace E2E.Mobile;
 /// </summary>
 public static partial class DeviceLinks
 {
+    /// <summary>The schemes a device link may not take: the ones that read local content or inline a document, and the browser wrappers that carry one inside. Upstream's <c>REFUSED_LINK_SCHEMES</c> in the mobile engine's <c>links.ts</c>.</summary>
+    private static readonly HashSet<string> RefusedLinkSchemes =
+    [
+        "file:",
+        "data:",
+        "javascript:",
+        "view-source:",
+        "blob:",
+        "filesystem:",
+    ];
+
+    /// <summary>
+    /// Whether a link's scheme (with its colon, as <c>Uri.Scheme + ":"</c>) is one no app link may take, in any case. A device link is any app's
+    /// custom scheme, so links are checked against this list rather than the http(s) rule navigation follows. Upstream's <c>isRefusedLinkScheme</c>, in the mobile engine's <c>links.ts</c>.
+    /// </summary>
+    internal static bool IsRefusedLinkScheme(string protocol)
+    {
+        ArgumentNullException.ThrowIfNull(protocol);
+        return RefusedLinkSchemes.Contains(protocol.ToLowerInvariant());
+    }
+
+    /// <summary>The schemes a device refuses beside the ones every link refuses. Upstream's <c>DEVICE_REFUSED_SCHEMES</c>.</summary>
+    private static readonly HashSet<string> DeviceRefusedSchemes = ["intent:", "content:"];
+
     /// <summary>The C0 controls and the space, which a browser trims off both ends of a URL.</summary>
     private static readonly char[] EdgeCharacters = [.. Enumerable.Range(0, 0x21).Select(code => (char)code)];
 
@@ -78,7 +102,7 @@ public static partial class DeviceLinks
             );
         }
 
-        if (E2E.Internal.Urls.IsRefusedLinkScheme(scheme + ":"))
+        if (IsRefusedLinkScheme(scheme + ":"))
         {
             throw new ConfigurationException("INVALID_CONFIG", $"{what} names a refused scheme, {scheme}:");
         }
@@ -174,6 +198,30 @@ public static partial class DeviceLinks
     }
 
     /// <summary>
+    /// The link <c>Screen.NavigateAsync</c> opens for <paramref name="input"/>: a link of any scheme but a refused one, as <see cref="LinkTarget"/>
+    /// parses it, or a path joined to <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c> without one). Upstream's <c>screenLink</c>.
+    /// </summary>
+    public static Uri ScreenLink(string input, string? linkBase)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var trimmed = input.Trim();
+        if (SchemePrefix().IsMatch(trimmed))
+        {
+            return LinkTarget(trimmed);
+        }
+
+        if (linkBase is null)
+        {
+            throw new ConfigurationException(
+                "APP_URL_REQUIRED",
+                "screen.navigate() needs app.linkBase to join a path to; the target declares none"
+            );
+        }
+
+        return LinkTarget(JoinLink(linkBase, trimmed));
+    }
+
+    /// <summary>
     /// Parses a link a test asked to open. A string that is not an absolute URL is
     /// <c>INVALID_ARGUMENT</c>; a <c>file:</c>, <c>data:</c>, <c>javascript:</c>, <c>view-source:</c>,
     /// <c>blob:</c>, or <c>filesystem:</c> link is <c>POLICY_DENIED</c>, as it is for <c>app.open</c> on the
@@ -190,7 +238,7 @@ public static partial class DeviceLinks
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "openLink needs an absolute URL such as myapp://orders/42 or https://example.com/verify"
+                "screen.navigate needs a path or an absolute URL such as myapp://orders/42 or https://example.com/verify"
             );
         }
 
@@ -216,7 +264,7 @@ public static partial class DeviceLinks
         DenyForbiddenScheme(link.Groups[1].Value.ToLowerInvariant() + ":");
         throw new TestException(
             "INVALID_ARGUMENT",
-            "openApp opens an app by bundle id, package, or display name; open a deep link or web link with context.openLink"
+            "an app opens by bundle id, package, or display name; open a deep link or web link with screen.navigate"
         );
     }
 
@@ -349,7 +397,7 @@ public static partial class DeviceLinks
 
     private static void DenyForbiddenScheme(string protocol)
     {
-        if (E2E.Internal.Urls.IsRefusedLinkScheme(protocol))
+        if (IsRefusedLinkScheme(protocol) || DeviceRefusedSchemes.Contains(protocol.ToLowerInvariant()))
         {
             throw new ConfigurationException("POLICY_DENIED", $"forbidden URL scheme: {protocol}");
         }

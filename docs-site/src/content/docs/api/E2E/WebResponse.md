@@ -1,6 +1,6 @@
 ---
 title: "WebResponse"
-description: "An HTTP response: what WaitForResponseAsync and a route's FetchAsync return. A body reader fails with ACTION_FAILED if the body cannot be read. WaitForRespon..."
+description: "A response from WaitForResponseAsync or a route's FetchAsync. Its body readers are repeatable and may wait for the body to finish. A body reader fails with A..."
 editUrl: false
 prev: false
 next: false
@@ -19,9 +19,9 @@ public class WebResponse
 ```
 
 
-An HTTP response: what `WaitForResponseAsync` and a route's `FetchAsync` return.
-A body reader fails with `ACTION_FAILED` if the body cannot be read. `WaitForResponseAsync` can return before the body
-finishes, so its readers may wait for it.
+A response from `WaitForResponseAsync` or a route's `FetchAsync`.
+Its body readers are repeatable and may wait for the body to finish. A body reader fails with `ACTION_FAILED` if the body
+cannot be read.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -46,6 +46,21 @@ Response headers, with lower-cased names.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_WebResponse_Ok_"></a>
+<a id="E2E_WebResponse_Ok"></a>
+
+### Ok
+
+
+```csharp
+public bool Ok { get; }
+```
+
+
+Whether [Status](#E2E_WebResponse_Status) is 2xx, 200 to 299: the statuses `toBeOK` passes on.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_WebResponse_Status_"></a>
 <a id="E2E_WebResponse_Status"></a>
 
@@ -60,6 +75,21 @@ public int Status { get; }
 HTTP status.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_WebResponse_StatusText_"></a>
+<a id="E2E_WebResponse_StatusText"></a>
+
+### StatusText
+
+
+```csharp
+public string StatusText { get; }
+```
+
+
+The status text the server sent, such as `Not Found`; empty when it sent none, as over HTTP/2.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_WebResponse_Url_"></a>
 <a id="E2E_WebResponse_Url"></a>

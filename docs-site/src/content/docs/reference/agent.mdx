@@ -5,6 +5,8 @@ description: "How agent instructions, point tools, OnAction and OnBeforeAction h
 
 Details moved out of the agent skill. [Caching](/features/caching/) and [Observation limits](/features/agent-budgets/) cover the budgets and the replay cache.
 
+The built-in agent can replay recorded `ActAsync` steps without a model. The first call that needs a live model stops the run with `MODEL_UNAVAILABLE` (exit 2) if none is configured. With caching off, the check runs when the agent is selected.
+
 ## Instructions and vision
 
 - Agent instructions: one behavior and one goal per test, the wording on
@@ -65,9 +67,10 @@ Details moved out of the agent skill. [Caching](/features/caching/) and [Observa
   `IStepExecutor.Tools` fails the call with `UNSUPPORTED_CAPABILITY`.
 - `ActOptions.OnBeforeAction` runs before each action, replayed ones included,
   with the same `Index` the action's `OnAction` event gets. Use it to capture
-  the screen an action started on (`App.ScreenshotAsync`). It does not wait
+  the screen an action started on (`Screen.ScreenshotAsync`). It does not wait
   for the screen to settle. A throw fails the step before the action runs,
   with `agent.act onBeforeAction failed: ...`.
+- The same options apply to [launched contexts](/docs/core/#replay-recorded-steps). Use `context.CreateAsync(new ContextOptions { Name = ... })` to separate their recordings by flow.
 
 ## Shaping the agent
 
@@ -132,9 +135,11 @@ tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
   tool: `type` an empty value into the field to clear it.
 - `press` takes `times`, 1 to 20: the first press goes to the node, the rest
   to whatever has focus.
-- `upload` takes project-relative paths. A path outside the project root, a
-  hidden file or directory (`.env`, `.git`, `.e2e`) is `POLICY_DENIED`; a
-  missing file, a directory, an empty list, or more than 16 files is
+- `upload` takes project-relative paths. A path outside the project root (through
+  a symlink too), a hidden file or directory (`.env`, `.git`, `.e2e`) is
+  `POLICY_DENIED`, checked on the names the filesystem gives the path; a
+  missing file, a directory, a path the filesystem cannot resolve (a symlink
+  loop, an unreadable directory), an empty list, or more than 16 files is
   `INVALID_ARGUMENT`. `sample:photo.png`, `sample:photo.jpg`,
   `sample:document.pdf`, `sample:notes.txt`, `sample:table.csv`, and
   `sample:empty.txt` name e2e's own sample files.
@@ -266,7 +271,7 @@ Example:
 [Test]
 public async Task Places_an_order_with_a_saved_card()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
 
     // The saved card can load after the Payment heading appears.
     await Agent.ActAsync("Fill the Shipping address with {address}, then choose Continue to payment.", new ActOptions

@@ -50,7 +50,7 @@ public abstract class StoredSecretFixture : SessionFixtureBase
 
     protected async Task StoreAsync(Secret secret)
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await BrowserCore.EvaluateAsync<string?>(
             "() => { document.body.innerHTML = '<input type=text aria-label=Token>'; return null; }"
         );
@@ -68,17 +68,18 @@ public abstract class StoredSecretFixture : SessionFixtureBase
 
     protected async Task MeetAgainAsync()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         var stored = (await BrowserCore.CookiesAsync()).First(cookie => cookie.Name == "stored").Value;
         await BrowserCore.EvaluateAsync<string?>(
             "v => { document.body.innerHTML = '<p aria-label=Echo></p>'; document.querySelector('p').textContent = v; return null; }",
             stored
         );
-        // Upstream reaches the echo after an agent step; the first locate of the page is cold, so the 200 ms read below must not carry it.
+        // Upstream reaches the echo after an agent step; the first locate of the page is cold, so the read below must not carry it.
         await Expect.That(Screen.GetByLabel("Echo")).ToBeVisibleAsync();
         await Expect
             .That(Screen.GetByLabel("Echo"))
-            .ToHaveTextAsync("nothing stored", timeout: TimeSpan.FromMilliseconds(200));
+            // .NET-only figure: upstream uses 200 ms, which a loaded runner can spend waiting for the warmed read; the matcher still times out.
+            .ToHaveTextAsync("nothing stored", timeout: TimeSpan.FromSeconds(2));
     }
 }
 

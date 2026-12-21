@@ -64,7 +64,7 @@ public sealed class FixmeFixture : E2E.TUnit.E2ETest
     [Test, Explicit]
     public async Task Conditional()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         Fixme(true, "flaky on webkit");
         throw new InvalidOperationException("unreachable after a fixme");
     }
@@ -147,12 +147,10 @@ public sealed class FixmeBesideFailureFixture : E2E.TUnit.E2ETest
     protected override string? ResultsDirectory => RunnerLifecycleResults.Of(GetType());
 
     [Test, Explicit]
-    public async Task Beside_a_failure()
+    public void Beside_a_failure()
     {
-        await App.OpenAsync("/browser");
-        await Expect
-            .Soft(Screen.GetByLabel("Loads"))
-            .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));
+        // A soft failure kept before Fixme marks the skip, without a browser read whose timeout a loaded runner could fail on instead.
+        Expect.Soft(Screen, 1).ToBe(2);
         Fixme(reason: "not ready");
     }
 }

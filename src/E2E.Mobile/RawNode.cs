@@ -77,6 +77,15 @@ public sealed record RawNode
     /// <summary>Whether agent-device marked the node as the soft keyboard's own (its suggestion bar, its dock); null when the capture does not say.</summary>
     public bool? KeyboardOwned { get; init; }
 
+    /// <summary>Whether Android marked the view as scrollable; null when the capture does not say.</summary>
+    public bool? Scrollable { get; init; }
+
+    /// <summary>Whether agent-device reports content hidden above the scroll container; null when the capture does not say.</summary>
+    public bool? HiddenContentAbove { get; init; }
+
+    /// <summary>Whether agent-device reports content hidden below the scroll container; null when the capture does not say.</summary>
+    public bool? HiddenContentBelow { get; init; }
+
     public string? BundleId { get; init; }
 
     public string? AppName { get; init; }
@@ -134,4 +143,18 @@ public sealed class ProjectedSnapshot
 
     /// <summary>Whether the capture could not place its window on the screen, so its rects may be window-local.</summary>
     internal bool OriginUnknown { get; set; }
+
+    /// <summary>
+    /// The size the capture is measured against and whether agent-device reported that size, rather than a capture reading it off its nodes
+    /// (<c>learnScreen</c>). Upstream's <c>screen</c> and <c>screenReported</c> of <c>ProjectedScreen</c>.
+    /// </summary>
+    internal ViewportSize? Screen { get; set; }
+
+    internal bool ScreenReported { get; set; }
+
+    /// <summary>
+    /// The physical pixels per dp of an Android capture in dp: the density agent-device divided by. Null for an unlabelled capture
+    /// (<c>Coordinates = Px</c>) and on iOS. Upstream's <c>density</c> of <c>ProjectedScreen</c>.
+    /// </summary>
+    internal double? Density { get; set; }
 }

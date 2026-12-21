@@ -40,15 +40,15 @@ internal interface IDeviceActions
     Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken) =>
         PressAsync(session, key, cancellationToken);
 
-    Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(MobileSurface session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
 
-    /// <summary><see cref="SwipeAsync(MobileSurface, ScrollDirection, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    /// <summary><see cref="SwipeAsync(MobileSurface, LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
     Task SwipeAsync(
         MobileSurface session,
-        ScrollDirection direction,
+        LocatorAction.Swipe swipe,
         OperationContext context,
         CancellationToken cancellationToken
-    ) => SwipeAsync(session, direction, cancellationToken);
+    ) => SwipeAsync(session, swipe, cancellationToken);
 
     Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
 
@@ -82,8 +82,14 @@ public sealed record MobileStartInfo
     /// </summary>
     internal (SlotBinding Binding, string Session)? Another { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
     public string? HostId { get; init; }
+
+    /// <summary>Engine-specific settings for this launch, as upstream's <c>EngineLaunchOptions.overrides</c>: <see cref="MobileLaunchOptions.Device"/> names a local device.</summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>The host's <c>getReservedResources</c> reader, when a launch may open a device beside the worker's.</summary>
+    internal Func<CancellationToken, Task<IReadOnlySet<string>>>? ReadReservedDevices { get; init; }
 
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
@@ -118,6 +124,7 @@ public sealed partial class MobileEngineAdapter
     : IPreparableEngine,
         IDisposableEngine,
         IDoctorEngine,
+        IUnstartedAttemptRelease,
         IEngine<MobileFixtures>
 {
     /// <inheritdoc/>
@@ -146,19 +153,43 @@ public sealed partial class MobileEngineAdapter
     /// <inheritdoc/>
     public Func<ContextInit, Context>? ContextFactory => MobileContext.Create;
 
+    /// <inheritdoc/>
+    public Func<IEngineSession, object?, OperationContext, Task>? OpenApp =>
+        (session, options, operation) =>
+            (
+                (session as DeviceSession)?.Surface
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine opens the app from the device session it started"
+                )
+            ).OpenRequestedAppAsync(options, operation, operation.Signal);
+
+    /// <inheritdoc/>
+    public Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend =>
+        (session, step, screen) =>
+        {
+            var surface = (session as DeviceSession)?.Surface
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a mobile engine builds its extension from the device session it started"
+                );
+            return MobileExtension.Create(step, screen, surface, surface.Held);
+        };
+
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
 
     /// <summary>The fixtures of a session on this engine: its <see cref="MobileContext"/> and <see cref="Screen"/>. A session no device engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public MobileFixtures CreateFixtures(IEngineSession session, Session controls) =>
+    public MobileFixtures CreateFixtures(IEngineSession session, Context context) =>
         session is DeviceSession
             ? new MobileFixtures(
-                controls.E2E.Context.Context as MobileContext
+                context as MobileContext
                     ?? throw new EngineException(
                         "WORKER_PROTOCOL",
                         "a mobile engine builds its fixtures from the mobile context it started"
                     ),
-                controls.Screen
+                context.Screen,
+                context.App.Members<MobileApp>()
             )
             : throw new EngineException(
                 "WORKER_PROTOCOL",
@@ -240,18 +271,19 @@ public sealed partial class MobileEngineAdapter
         | EngineCapabilities.Video
         | EngineCapabilities.PinnedApp
         | EngineCapabilities.OpenLink
-        | EngineCapabilities.ViewportIntersection;
-
-    /// <summary>The device engine reads the object form of <c>app.launchArguments</c>, spelling it for the platform.</summary>
-    bool IEngine.LaunchArgumentValues => true;
+        | EngineCapabilities.ViewportIntersection
+        | EngineCapabilities.CloseApp;
 
     /// <summary>
     /// A device target launches an installed app or a build: one of the bundle id and the build path is required. A URL
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
-    /// one with <c>context.openLink</c>.
+    /// one with <c>screen.navigate</c>.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
-        Validate(app, options, Options.Platform);
+    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    {
+        Runtime.Pool.LaunchDevice(options.Overrides);
+        return Validate(app, options, Options.Platform);
+    }
 
     /// <summary>The device-app checks of <see cref="IEngine.Validate"/>, over the declaration the harness checked and this platform: the handle's <c>validate</c> hook.</summary>
     internal static EngineValidateResult? Validate(
@@ -263,7 +295,7 @@ public sealed partial class MobileEngineAdapter
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
         return Validate(
-            new MobileApp
+            new MobileAppDeclaration
             {
                 BundleId = app.BundleId,
                 AppPath = app.AppPath,
@@ -289,7 +321,12 @@ public sealed partial class MobileEngineAdapter
     /// The device-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
     /// <c>/</c> separators on every OS, is the identity a saved session binds to. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
     /// </summary>
-    internal static EngineValidateResult? Validate(MobileApp app, string? url, bool fileApp, MobilePlatform platform)
+    internal static EngineValidateResult? Validate(
+        MobileAppDeclaration app,
+        string? url,
+        bool fileApp,
+        MobilePlatform platform
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
@@ -330,7 +367,7 @@ public sealed partial class MobileEngineAdapter
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with context.openLink"
+                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with screen.navigate"
             );
         }
 
@@ -338,7 +375,7 @@ public sealed partial class MobileEngineAdapter
         DeviceLaunchArguments.AssertLaunchArgumentsFor(
             platform,
             "app.launchArguments",
-            LaunchArgumentRules.CheckLaunchArguments(
+            DeviceLaunchArguments.CheckLaunchArguments(
                 "app.launchArguments",
                 app.LaunchArguments,
                 app.LaunchArgumentValues
@@ -353,7 +390,7 @@ public sealed partial class MobileEngineAdapter
     /// starts. See <see cref="DevicePool.PrepareAsync"/>. The result's environment is what the workers read.
     /// </summary>
     public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
-        Pool.PrepareAsync(info, cancellationToken);
+        Runtime.PrepareAsync(info, cancellationToken);
 
     /// <summary>
     /// Closes the sessions the run kept open across its attempts, then the sessions prepare opened, and releases the leases, once per run and
@@ -382,9 +419,14 @@ public sealed partial class MobileEngineAdapter
     Task IDisposableEngine.DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken) =>
         Runtime.DisposeEngineAsync(context, cancellationToken);
 
-    /// <summary>The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.
+    /// </summary>
     Task IPreparableEngine.FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) =>
         Runtime.FinishEngineAsync(info, cancellationToken);
+
+    /// <summary>.NET-only: gives back the device a coordinated prepare leased when the attempt fails before its session starts.</summary>
+    Task IUnstartedAttemptRelease.ReleaseUnstartedAttemptAsync() => Runtime.ReleaseUnstartedAttemptAsync();
 
     /// <summary>
     /// Starts one attempt: the worker of slot 0, on the device prepare bound for the target. A host that starts the engine on its own, as
@@ -394,30 +436,40 @@ public sealed partial class MobileEngineAdapter
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        Validate(
-            Options.App,
-            options.BaseUrl,
-            options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl),
-            Options.Platform
-        );
-        return await StartAsync(
-                new MobileStartInfo
-                {
-                    RunId = options.RunId ?? "",
-                    TargetName = Options.TargetName,
-                    HostId = options.HostId,
-                    AttemptId = options.AttemptId ?? Guid.NewGuid().ToString("n"),
-                    ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                    Env = options.Env ?? new Dictionary<string, string?>(),
-                    ArtifactsDir = options.ArtifactsDir,
-                    Screen = options.Screen,
-                    Environment = options.Environment,
-                    OnTiming = options.OnTiming,
-                    ActionTimeout = options.ActionTimeout,
-                },
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            Validate(
+                Options.App,
+                options.BaseUrl,
+                options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl),
+                Options.Platform
+            );
+            return await StartAsync(
+                    new MobileStartInfo
+                    {
+                        RunId = options.RunId ?? "",
+                        TargetName = Options.TargetName,
+                        HostId = options.HostId,
+                        AttemptId = options.AttemptId ?? Guid.NewGuid().ToString("n"),
+                        ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        Env = options.Env ?? new Dictionary<string, string?>(),
+                        ArtifactsDir = options.ArtifactsDir,
+                        Screen = options.Screen,
+                        Environment = options.Environment,
+                        OnTiming = options.OnTiming,
+                        Overrides = options.Overrides,
+                        ActionTimeout = options.ActionTimeout,
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // A refused start before a session opens must give a coordinated pool's device back instead of holding it to the run's end.
+            await Runtime.ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>Starts the worker of one slot: boots its device under its session and resumes the session prepare opened there.</summary>

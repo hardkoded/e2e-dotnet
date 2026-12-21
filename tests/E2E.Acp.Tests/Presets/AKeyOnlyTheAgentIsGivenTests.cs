@@ -7,7 +7,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 
 namespace E2E.Acp.Tests.Presets;
 
-/// <summary>Ports <c>describe('a key only the agent is given')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
+/// <summary>Ports <c>describe('a key only the agent is given')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
 [Collection(WorkingDirectoryCollection.Name)]
 public sealed class AKeyOnlyTheAgentIsGivenTests : PresetsTestBase
 {
@@ -107,7 +107,7 @@ public sealed class AKeyOnlyTheAgentIsGivenTests : PresetsTestBase
                 }
             ));
 
-        var failure = await StepFailureAsync(executor, Path.Combine(directory, "agent.jsonl"));
+        var failure = await StepFailureAsync(executor);
 
         Assert.Contains(
             "the agent exited (code 3): fatal: invalid token <secret:CLAUDE_CODE_OAUTH_TOKEN>",
@@ -134,10 +134,6 @@ public sealed class AKeyOnlyTheAgentIsGivenTests : PresetsTestBase
         Assert.Equal("codex", executor.Name);
 
         // The stand-in adapter ships no Codex to list MCP servers with, so the step fails there, past the saved login.
-        Assert.Contains(
-            "@openai/codex is not installed",
-            await StepFailureAsync(executor, Path.Combine(directory, "agent.jsonl")),
-            StringComparison.Ordinal
-        );
+        Assert.Contains("@openai/codex is not installed", await StepFailureAsync(executor), StringComparison.Ordinal);
     }
 }

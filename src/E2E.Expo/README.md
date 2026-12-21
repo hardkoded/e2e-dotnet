@@ -1,6 +1,6 @@
 # E2E.Expo
 
-Expo Simulators, hosted iOS simulators and Android emulators for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports `@e2e-dev/eas`. Not an official TesterArmy product.
+Expo Simulators, hosted iOS simulators and Android emulators for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports `@e2e-dev/eas`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Expo

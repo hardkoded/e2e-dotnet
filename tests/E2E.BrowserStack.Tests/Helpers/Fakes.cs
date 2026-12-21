@@ -122,3 +122,22 @@ internal sealed class FakeAppAutomate : HttpMessageHandler
         return new JsonArray([.. rows.Skip(offset).Take(limit).Select(row => (JsonNode?)row.DeepClone())]);
     }
 }
+
+/// <summary>The plugin of <c>@agent-device/browserstack</c>, faked: it records the versions it was asked to check and the homes it prepared.</summary>
+internal sealed class FakePlugin : IAgentDevicePlugin
+{
+    public List<string> Versions { get; } = [];
+
+    public Exception? VersionFailure { get; set; }
+
+    public void AssertVersion(string expected)
+    {
+        Versions.Add(expected);
+        if (VersionFailure is not null)
+        {
+            throw VersionFailure;
+        }
+    }
+
+    public Task PrepareHomeAsync(string home, CancellationToken cancellationToken) => Task.CompletedTask;
+}

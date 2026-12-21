@@ -20,7 +20,7 @@ public interface IBrowserSession : IEngineSession, IAsyncDisposable
 
 
 The browser-shaped surface an engine session can add on top of
-[IEngineSession](/api/E2E.Engine/IEngineSession/). The [Browser](/api/E2E/Browser/) fixture uses it, and
+[IEngineSession](/api/E2E.Engine/IEngineSession/). The `Browser` fixture uses it, and
 fails with `UNSUPPORTED_CAPABILITY` when the session does not implement it.
 The harness has already validated every argument.
 
@@ -352,8 +352,7 @@ Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> wo
 ```
 
 
-Runs `work` as one guarded operation (upstream's `surface.guard`): an error latched on an unawaited path
-is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
+Runs `work` as one guarded operation (upstream's `surface.guard`): every call inside shares the operation's budget. A session with no guard runs the work as it is.
 
 **Parameters**
 
@@ -629,7 +628,7 @@ Task RouteAsync(Func<string, bool> matches, Func<IBrowserRoute, Task> handler, C
 
 Adds a network route for the rest of the attempt, every context it opens
 included. The route registered last runs first. When `handler`
-throws, the session keeps the error, fails its next operation with it, and
+throws, the session reports the error as an `error` event ([EngineEvent.Failure](/api/E2E.Engine/EngineEvent.Failure/)), which core throws from the next step, and
 aborts the request if the handler took no decision. A session that does not
 override it fails with `UNSUPPORTED_CAPABILITY`.
 
@@ -659,6 +658,29 @@ Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken can
 | Name | Type | Description |
 | --- | --- | --- |
 | `cookies` | [IReadOnlyList&lt;BrowserCookie&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_IBrowserSession_SetOfflineAsync_"></a>
+<a id="E2E_Engine_IBrowserSession_SetOfflineAsync_System_Boolean_System_Threading_CancellationToken_"></a>
+
+### SetOfflineAsync(bool, CancellationToken)
+
+
+```csharp
+Task SetOfflineAsync(bool offline, CancellationToken cancellationToken)
+```
+
+
+Takes the attempt's browser offline or back online, for the rest of the attempt: every tab, every tab opened after,
+and the page's service workers. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `offline` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

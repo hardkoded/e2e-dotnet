@@ -24,7 +24,7 @@ package installed in the project. Port of upstream's `executable.ts`. .NET-only 
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/ElectronExecutable.cs)
 
 ## Methods
 
@@ -100,6 +100,30 @@ in place; a wrong path fails here, once for the run rather than once per test. U
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Electron_ElectronExecutable_InstalledVersion_"></a>
+<a id="E2E_Electron_ElectronExecutable_InstalledVersion_System_String_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_"></a>
+
+### `InstalledVersion(string, string?, IReadOnlyDictionary<string, string?>, string?)`
+
+
+```csharp
+public static string? InstalledVersion(string projectRoot, string? executablePath, IReadOnlyDictionary<string, string?> env, string? platform = null)
+```
+
+
+The version of the project's installed Electron, or null for a packaged app or one not downloaded yet. Upstream's `installedVersion`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `projectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `executablePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `env` | [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
+| `platform` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_Electron_ElectronExecutable_ResolveExecutable_"></a>
 <a id="E2E_Electron_ElectronExecutable_ResolveExecutable_System_String_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_"></a>

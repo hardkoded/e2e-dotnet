@@ -53,7 +53,7 @@ public sealed class RunnerLifecycleTests
         AssertSkip(conditional["skip"]!, "fixme: flaky on webkit");
         Assert.That(
             conditional["attempts"]![0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]),
-            Is.EqualTo(new[] { "app.open" })
+            Is.EqualTo(new[] { "screen.navigate" })
         );
         Assert.That(
             (string?)ByTitle(report, nameof(FixmeFixture.Condition_false_runs_on))["status"],

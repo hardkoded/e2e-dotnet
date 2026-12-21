@@ -63,7 +63,7 @@ public sealed class ToolLoopForcedConclusionAnsweredWithAnotherToolTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 result = await ctx.Agent.ActAsync("look until told to stop", new ActOptions { MaxModelCalls = 3 });
             },
             Page(),
@@ -99,7 +99,7 @@ public sealed class ToolLoopForcedConclusionAnsweredWithAnotherToolTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 await ctx.Agent.ActAsync("look forever", new ActOptions { MaxModelCalls = 3 });
             },
             Page(),

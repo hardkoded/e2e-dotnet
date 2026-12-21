@@ -2,21 +2,29 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using E2E.Engine;
 using E2E.Tests.AttemptSession;
+using E2E.Tests.Dialogs;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.SurfaceLifecycle;
 
 /// <summary>
-/// Tests of <c>surface-lifecycle.test.ts</c> outside any <c>describe</c>: the origin-scoping test and the typing and character-press checkpoint tests (an ordinary context over a fake page, as upstream's mocked Playwright surface).
+/// Tests of <c>surface-lifecycle.test.ts</c>: the origin-scoping test, the typing and character-press checkpoint tests, the
+/// late handler failure test, the lifecycle queue tests, the late-page retirement tests, the saved-video segment test and the
+/// keyboard and <c>screen.navigate</c> label guard (an ordinary context over fake pages, as upstream's mocked Playwright surface).
 /// Not ported: "opens no session for an attempt the runner gave up on while its basic-auth password resolved" (its origin-scoped
 /// credential assertion needs a mocked Playwright surface). Partial: the port has no <c>init</c>; the engine refuses at
-/// <c>StartAsync</c>, which has the app's base URL where upstream's <c>init</c> has <c>app.origin</c>.
+/// <c>StartAsync</c>, which has the app's base URL where upstream's <c>init</c> has <c>app.origin</c>. Partial: the
+/// "keeps a late %s failure on the handle that registered it" test, its <c>dialog</c> case only (the <c>route</c> case needs a
+/// route handler over a fake browser).
 /// </summary>
 public sealed class SurfaceLifecycleTests
 {
+    private const string BaseUrl = "http://app.test/";
+
     [Fact]
     public async Task Partial_Refuses_headers_or_app_basicAuth_from_a_runner_that_passes_no_app_origin()
     {
@@ -159,6 +167,307 @@ public sealed class SurfaceLifecycleTests
         await world.Session.PressAsync("é", OperationContext.Test, CancellationToken.None);
         Assert.Equal(["Input.dispatchKeyEvent keyDown é", "Input.dispatchKeyEvent keyUp é"], world.Sent);
         Assert.Empty(world.Pressed);
+    }
+
+    [Fact]
+    [SlopwatchSuppress(
+        "SW004",
+        "The pause proves a queued reopen has not run while the held close still owns the turn"
+    )]
+    public async Task Keeps_the_close_in_turn_through_video_finalization_even_when_the_caller_times_out()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        var video = new HeldVideo();
+        WebEngine.SetVideo(world.Session, video);
+        await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+
+        var closing = world.Session.CloseAppAsync(
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromMilliseconds(10),
+            },
+            CancellationToken.None
+        );
+        await video.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        world.Clock.Advance(TimeSpan.FromMilliseconds(20));
+        var error = await Assert.ThrowsAsync<EngineException>(() => closing);
+        Assert.Equal("OPERATION_TIMEOUT", error.Code);
+        Assert.Equal(1, video.ClosingCalls);
+        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+
+        var reopened = world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        await Task.Delay(50);
+        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+        video.Release();
+        await reopened;
+        var tab = Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        Assert.Same(tab.Page, WebEngine.SurfaceOf(world.Session)!.Page());
+    }
+
+    /// <summary>
+    /// The port's storage write takes bytes (there is no asynchronous blob read at the engine boundary), so the async step of
+    /// <c>storage.set</c> that holds the turn is the candidate context's storage state setup.
+    /// </summary>
+    [Fact]
+    [SlopwatchSuppress("SW004", "The pause proves a queued close has not run while the storage write owns the turn")]
+    public async Task Holds_the_lifecycle_queue_while_storage_set_reads_its_blob()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        world.OnNewContext = candidate =>
+            candidate.SetStorageState = async () =>
+            {
+                entered.TrySetResult();
+                await release.Task;
+                throw new PlaywrightException("invalid");
+            };
+        var restoring = world.Session.RestoreStateAsync(StorageData(), OperationContext.Test, CancellationToken.None);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var closing = world.Session.CloseAppAsync(OperationContext.Test, CancellationToken.None);
+        await Task.Delay(50);
+        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        release.SetResult();
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => restoring);
+        Assert.Equal("SESSION_INVALID", error.Code);
+        await closing;
+        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+    }
+
+    [Theory]
+    [InlineData("first timeout")]
+    [InlineData("background timeout")]
+    [InlineData("background close")]
+    public async Task Retires_a_late_page_after(string scenario)
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        if (scenario != "first timeout")
+        {
+            await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        }
+
+        var (entered, release) = world.PauseNextNewPage();
+        var budget = OperationContext.Test with
+        {
+            Timeout = TimeSpan.FromMilliseconds(scenario == "background close" ? 1_000 : 30),
+        };
+        Task opening =
+            scenario == "first timeout"
+                ? world.Session.OpenAsync(BaseUrl, budget, CancellationToken.None)
+                : AwaitScreenAsync(world.Session.OpenScreenAsync(budget, CancellationToken.None));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var rejected = Assert.ThrowsAnyAsync<Exception>(() => opening);
+        if (scenario == "background close")
+        {
+            await world.Session.CloseAppAsync(OperationContext.Test, CancellationToken.None);
+        }
+        else
+        {
+            world.Clock.Advance(TimeSpan.FromMilliseconds(40));
+            await rejected;
+        }
+
+        release.SetResult();
+        await rejected;
+        var pages = scenario == "first timeout" ? 1 : 2;
+        await WaitForAsync(() => world.Pages.Count == pages && world.Pages[^1].Closed);
+        Assert.Equal(scenario == "background timeout" ? 1 : 0, WebEngine.TabsOf(world.Session).Open.Count);
+        await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
+        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+    }
+
+    [Fact]
+    public async Task Collects_saved_video_segments_after_ordinary_context_replacement_fails()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync(artifacts: true);
+        await world.Session.StartVideoAsync(OperationContext.Test, CancellationToken.None);
+        await world.Session.OpenAsync("https://example.test/", OperationContext.Test, CancellationToken.None);
+        world.FailNextNewContext(new PlaywrightException("replacement failed"));
+        var reset = await Assert.ThrowsAsync<PlaywrightException>(() =>
+            world.Session.ClearStateAsync(OperationContext.Test, CancellationToken.None)
+        );
+        Assert.Contains("replacement failed", reset.Message, StringComparison.Ordinal);
+        var videos = await world.Session.StopVideoAsync(OperationContext.Test, CancellationToken.None);
+        var video = Assert.IsType<VideoFile>(Assert.Single(videos));
+        Assert.Equal("video.webm", Path.GetFileName(video.Data.SourceFile));
+        Assert.Equal("recording", Encoding.UTF8.GetString(await video.Data.ToArrayAsync()));
+        Assert.Equal("recording", File.ReadAllText(video.Data.SourceFile!));
+        var again = await Assert.ThrowsAsync<PlaywrightException>(() =>
+            world.Session.OpenAsync("https://example.test/", OperationContext.Test, CancellationToken.None)
+        );
+        Assert.Contains("replacement failed", again.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Holds_an_offline_toggle_for_the_context_a_storage_restore_publishes()
+    {
+        await using var world = await SurfaceLifecycleWorld.StartAsync();
+        var video = new HeldVideo();
+        WebEngine.SetVideo(world.Session, video);
+        SurfaceLifecycleWorld.ContextModel? candidate = null;
+        world.OnNewContext = context => candidate = context;
+        var restoring = world.Session.RestoreStateAsync(StorageData(), OperationContext.Test, CancellationToken.None);
+        await video.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var offline = ((IBrowserSession)world.Session).SetOfflineAsync(true, CancellationToken.None);
+        Assert.False(offline.IsCompleted);
+        Assert.Empty(world.InitialContext.OfflineCalls);
+        video.Release();
+        await restoring;
+        await offline;
+        candidate = Assert.IsType<SurfaceLifecycleWorld.ContextModel>(candidate);
+        Assert.Empty(world.InitialContext.OfflineCalls);
+        Assert.NotEmpty(candidate.OfflineCalls);
+        Assert.All(candidate.OfflineCalls, Assert.True);
+    }
+
+    /// <summary>Upstream's "guards keyboard input and removes credentials from screen.navigate labels".</summary>
+    [Fact]
+    public async Task Guards_keyboard_input_and_removes_credentials_from_screen_navigate_labels()
+    {
+        var browser = new Browser(
+            null,
+            "web",
+            "http://app.test/",
+            Directory.GetCurrentDirectory(),
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(5),
+            () => CancellationToken.None,
+            () => { },
+            new SoftFailures()
+        );
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            browser.Keyboard.TypeAsync(Secret.Create("token", "private"))
+        );
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains("browser.keyboard.type cannot take a secret", error.Message);
+
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = LabelEngine(),
+                BaseUrl = "https://example.test",
+                TestTitle = "surface labels",
+                CacheEnabled = false,
+            }
+        );
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.Screen.Keyboard.TypeAsync(Secret.Create("token", "private"))
+        );
+        Assert.Equal("POLICY_DENIED", refused.Code);
+        Assert.Contains("screen.keyboard.type cannot take a secret", refused.Message);
+        await session.Screen.NavigateAsync("https://user:pw@example.test/verify?token=private#test");
+        await session.Screen.NavigateAsync("/@oskar");
+        Assert.Equal(["https://example.test/verify", "/@oskar"], session.StepRecords.Select(step => step.Label));
+    }
+
+    private static EngineHandle LabelEngine() =>
+        EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "1",
+                Platform = "fake",
+                Observe = (context, options) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
+            }
+        );
+
+    private static EngineStorageData StorageData() =>
+        new(
+            Encoding.UTF8.GetBytes(
+                """{"format":"playwright-storage-state","version":2,"state":{"cookies":[],"origins":[]}}"""
+            )
+        );
+
+    private static async Task AwaitScreenAsync(Task<EngineScreen> opening)
+    {
+        _ = await opening;
+    }
+
+    [SlopwatchSuppress("SW004", "Polls for the late page's close after its held creation is released")]
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.True(condition());
+    }
+
+    private sealed class HeldVideo : IAttemptVideo
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int ClosingCalls { get; private set; }
+
+        public bool IsArmed => true;
+
+        public Task ArmAsync(IPage? page, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PageOpenedAsync(IPage page) => Task.CompletedTask;
+
+        public Task PageClosingAsync()
+        {
+            ClosingCalls++;
+            Entered.TrySetResult();
+            return _release.Task;
+        }
+
+        public Task PageClosedAsync() => Task.CompletedTask;
+
+        public Task<IReadOnlyList<VideoSegment>> StopAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<VideoSegment>>([]);
+
+        public Task AbandonAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public void Release() => _release.TrySetResult();
+    }
+
+    [Fact]
+    public async Task Partial_Keeps_a_late_dialog_handler_failure_on_the_handle_that_registered_it()
+    {
+        List<Exception> openedReported = [];
+        List<Exception> nextReported = [];
+        var openedPending = new PendingErrors();
+        var nextPending = new PendingErrors();
+
+        var openedHandlers = new BackgroundHandlers(error =>
+        {
+            openedReported.Add(error);
+            openedPending.Report(error);
+        });
+        var router = new DialogRouter(openedHandlers);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        router.Add(
+            (DialogHandler)(
+                async _ =>
+                {
+                    await release.Task;
+                    throw new TestException("ASSERTION_FAILED", "old handler failed");
+                }
+            )
+        );
+        var pending = router.DispatchAsync(new FakeNativeDialog());
+
+        release.SetResult();
+        await pending;
+
+        var error = Assert.Single(openedReported);
+        Assert.Contains("old handler failed", error.Message, StringComparison.Ordinal);
+        Assert.Empty(nextReported);
+        Assert.True(openedPending.Waiting);
+        Assert.False(nextPending.Waiting);
+        var clean = await nextPending.StepAsync(OperationContext.Test, _ => Task.FromResult("clean"), true);
+        Assert.Equal("clean", clean);
     }
 
     /// <summary>An ordinary context over a fake page, as upstream's mocked Playwright surface.</summary>

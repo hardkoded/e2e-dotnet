@@ -5,6 +5,9 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -38,11 +41,45 @@ public static partial class AgentDeviceDaemon
     internal static HttpClient SharedHttp => Http;
 
     /// <summary>
-    /// Where the daemon this process starts keeps its state. A directory of its own keeps it apart from a socket
-    /// daemon the same user runs from agent-device's CLI, which cannot answer HTTP.
+    /// Where agent-device keeps its daemon when neither <c>AGENT_DEVICE_STATE_DIR</c> nor a connection's
+    /// <c>stateDir</c> names another: <c>~/.agent-device</c>, the same directory agent-device's own CLI uses, so the
+    /// port and a session a user opened with <c>npx agent-device open ... --session qa</c> share one daemon.
     /// </summary>
     public static string DefaultStateDirectory { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agent-device", "e2e-dotnet");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agent-device");
+
+    /// <summary>A trimmed value, or null when it is unset or blank.</summary>
+    internal static string? NonBlank(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
+
+    /// <summary>
+    /// The state directory a call uses: the explicit one, else <c>AGENT_DEVICE_STATE_DIR</c>, else
+    /// <see cref="DefaultStateDirectory"/>, with a leading <c>~</c> expanded against <c>HOME</c> as agent-device does.
+    /// </summary>
+    internal static string ResolveStateDirectory(
+        string? explicitDirectory,
+        Func<string, string?>? readEnvironment = null
+    )
+    {
+        readEnvironment ??= static name => Environment.GetEnvironmentVariable(name);
+        var directory = NonBlank(explicitDirectory) ?? NonBlank(readEnvironment("AGENT_DEVICE_STATE_DIR"));
+        if (directory is null)
+        {
+            return DefaultStateDirectory;
+        }
+
+        if (directory == "~" || directory.StartsWith("~/", StringComparison.Ordinal))
+        {
+            var home = NonBlank(readEnvironment("HOME"))
+                ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            directory = Path.Combine(home, directory[1..].TrimStart('/'));
+        }
+
+        return Path.GetFullPath(directory);
+    }
 
     /// <summary>
     /// The local daemon for a state directory: found if one runs there, else started. One start per directory per
@@ -55,7 +92,7 @@ public static partial class AgentDeviceDaemon
         IReadOnlyDictionary<string, string?>? environment = null
     )
     {
-        var directory = stateDirectory ?? DefaultStateDirectory;
+        var directory = ResolveStateDirectory(stateDirectory);
         var starting = Local.GetOrAdd(directory, key => new Lazy<Task<DaemonEndpoint>>(() =>
             StartAsync(key, environment)
         ));
@@ -77,6 +114,7 @@ public static partial class AgentDeviceDaemon
     /// </summary>
     public static async Task<DaemonEndpoint> AttachAsync(string stateDirectory)
     {
+        stateDirectory = ResolveStateDirectory(stateDirectory);
         if (ReadEndpoint(stateDirectory) is { } running && await IsHealthyAsync(running).ConfigureAwait(false))
         {
             CheckVersion(stateDirectory);
@@ -92,7 +130,8 @@ public static partial class AgentDeviceDaemon
 
     /// <summary>
     /// Asks a daemon who it is and checks it is the version and protocol this client speaks. Throws a
-    /// <see cref="ConfigurationException"/> naming the mismatch.
+    /// <see cref="ConfigurationException"/> naming the mismatch. An HTTP daemon answers <c>GET /health</c>; a socket
+    /// daemon has no health route, so this sends the liveness <c>session_list</c> request its own client uses.
     /// </summary>
     public static async Task CheckHealthAsync(
         DaemonEndpoint endpoint,
@@ -100,6 +139,12 @@ public static partial class AgentDeviceDaemon
         CancellationToken cancellationToken
     )
     {
+        if (endpoint.SocketPort is { } socketPort)
+        {
+            await CheckSocketHealthAsync(endpoint, socketPort, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         JsonNode? health;
         try
         {
@@ -129,6 +174,81 @@ public static partial class AgentDeviceDaemon
             throw new ConfigurationException(
                 "INVALID_CONFIG",
                 $"The agent-device daemon at {endpoint.BaseUrl} speaks RPC protocol {protocol?.ToString(CultureInfo.InvariantCulture) ?? "none"}, but this client speaks {AgentDeviceVersion.RpcProtocol}. Use agent-device {AgentDeviceVersion.Pinned}."
+            );
+        }
+    }
+
+    /// <summary>
+    /// Probes a socket daemon with the same liveness request agent-device's own client sends: a <c>session_list</c>
+    /// line answered with one response line means the daemon is up. Its version was already checked from <c>daemon.json</c>.
+    /// </summary>
+    private static async Task CheckSocketHealthAsync(
+        DaemonEndpoint endpoint,
+        int socketPort,
+        CancellationToken cancellationToken
+    )
+    {
+        var request = new JsonObject
+        {
+            ["session"] = "default",
+            ["command"] = "session_list",
+            ["positionals"] = new JsonArray(),
+            ["flags"] = new JsonObject(),
+            ["meta"] = new JsonObject { ["requestId"] = $"e2e-health-{Guid.NewGuid():N}"[..20] },
+        };
+        if (!string.IsNullOrEmpty(endpoint.Token))
+        {
+            request["token"] = endpoint.Token;
+        }
+
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            await socket
+                .ConnectAsync(new IPEndPoint(IPAddress.Loopback, socketPort), cancellationToken)
+                .ConfigureAwait(false);
+            using var stream = new NetworkStream(socket, ownsSocket: false);
+            await stream
+                .WriteAsync(Encoding.UTF8.GetBytes(request.ToJsonString() + "\n"), cancellationToken)
+                .ConfigureAwait(false);
+            using var reader = new StreamReader(
+                stream,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                detectEncodingFromByteOrderMarks: false,
+                bufferSize: 4096,
+                leaveOpen: true
+            );
+            string? line;
+            while (true)
+            {
+                line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null || !string.IsNullOrWhiteSpace(line))
+                {
+                    break;
+                }
+            }
+
+            if (line is null)
+            {
+                throw new IOException("the connection closed without a response");
+            }
+
+            if (JsonNode.Parse(line) is not JsonObject)
+            {
+                throw new JsonException("the response is not a JSON object");
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception cause)
+            when (cause is SocketException or IOException or JsonException or OperationCanceledException)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"The agent-device daemon at {endpoint.BaseUrl} did not answer the socket health check: {cause.Message}",
+                cause
             );
         }
     }
@@ -222,7 +342,7 @@ public static partial class AgentDeviceDaemon
     }
 
     /// <summary>
-    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.21.36</c>) in the agent-device home
+    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.22.6</c>) in the agent-device home
     /// <paramref name="home"/>, as <c>agent-device plugins add</c> does, so the daemon started with that home loads it. .NET-only:
     /// upstream links the plugin its integration package installed, and this port has no npm install to link.
     /// </summary>
@@ -265,6 +385,54 @@ public static partial class AgentDeviceDaemon
                 $"Could not install the agent-device plugin {package} (exit code {exitCode}): {Excerpt(FailureOutput(output, error), environment)}"
             );
         }
+    }
+
+    /// <summary>
+    /// Why a credential may not be sent to <paramref name="url"/>, or null when it may: only https, or http to a loopback host, unless
+    /// <c>AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1</c> (agent-device's <c>credentialTransportRefusal</c>, 0.22).
+    /// </summary>
+    internal static AgentDeviceError? CredentialTransportRefusal(
+        string url,
+        IReadOnlyDictionary<string, string?>? environment = null,
+        string hint = "Use https, ssh -L, or Tailscale Serve, or set AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1."
+    )
+    {
+        var allow = environment is null
+            ? Environment.GetEnvironmentVariable("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT")
+            : environment.GetValueOrDefault("AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT");
+        if (allow == "1")
+        {
+            return null;
+        }
+
+        var parsed = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri : null;
+        if (parsed?.Scheme == Uri.UriSchemeHttps || (parsed?.Scheme == Uri.UriSchemeHttp && IsLoopback(parsed.Host)))
+        {
+            return null;
+        }
+
+        // Scheme, host and port only, as URL.origin: a userinfo in the URL is a credential too.
+        var origin = parsed is null ? "an invalid URL" : $"{parsed.Scheme}://{parsed.Authority.Split('@')[^1]}";
+        return new AgentDeviceError(
+            "INVALID_ARGS",
+            $"Refusing to send a credential in cleartext to {origin}.",
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["reason"] = "insecure_credential_transport",
+                ["origin"] = origin,
+                ["hint"] = hint,
+            }
+        );
+    }
+
+    private static bool IsLoopback(string host)
+    {
+        var name = host.Trim().Trim('[', ']').ToLowerInvariant();
+        return name == "localhost"
+            || (
+                IPAddress.TryParse(name, out var address)
+                && IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address)
+            );
     }
 
     /// <summary>A child that sees exactly <paramref name="environment"/>, not this process's own variables.</summary>
@@ -331,7 +499,7 @@ public static partial class AgentDeviceDaemon
         var endpoint = ReadEndpoint(stateDirectory)
             ?? throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"The agent-device daemon in {stateDirectory} does not serve HTTP. Stop it with `npx agent-device daemon stop --state-dir {stateDirectory}` and run again."
+                $"The agent-device daemon in {stateDirectory} does not advertise a transport this client can reach (an HTTP or socket port). Stop it with `npx agent-device daemon stop --state-dir {stateDirectory}` and run again."
             );
         await CheckHealthWithinAsync(endpoint, Http, TimeSpan.FromSeconds(5), CancellationToken.None)
             .ConfigureAwait(false);
@@ -339,20 +507,45 @@ public static partial class AgentDeviceDaemon
         return endpoint;
     }
 
-    /// <summary>Reads the HTTP address and token a running daemon registered in its state directory.</summary>
+    /// <summary>
+    /// Reads the transport a running daemon registered in its state directory's <c>daemon.json</c>: agent-device's
+    /// socket transport (<c>port</c>, preferred when the daemon advertises <c>socket</c> or <c>dual</c> as its own
+    /// client does), else its HTTP one (<c>httpPort</c>). Null when it advertises neither.
+    /// </summary>
     private static DaemonEndpoint? ReadEndpoint(string stateDirectory)
     {
         var info = ReadInfo(stateDirectory);
-        if (info?["httpPort"] is JsonValue port && port.TryGetValue<int>(out var number))
+        if (info is null)
         {
-            return new DaemonEndpoint(
-                new Uri($"http://127.0.0.1:{number.ToString(CultureInfo.InvariantCulture)}/"),
-                Text(info["token"])
-            );
+            return null;
         }
 
-        return null;
+        var token = Text(info["token"]);
+        var httpPort = Port(info["httpPort"]);
+        var socketPort = Port(info["port"]);
+        var transport = Text(info["transport"]);
+        var capabilities = CapabilitiesOf(info);
+        var preferSocket = socketPort is not null && (transport is "socket" or "dual" || httpPort is null);
+        var port = preferSocket ? socketPort : httpPort ?? socketPort;
+        if (port is not { } number)
+        {
+            return null;
+        }
+
+        return new DaemonEndpoint(new Uri($"http://127.0.0.1:{number.ToString(CultureInfo.InvariantCulture)}/"), token)
+        {
+            SocketPort = preferSocket || httpPort is null ? number : null,
+            Capabilities = capabilities,
+        };
     }
+
+    private static int? Port(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<int>(out var number) && number is > 0 and <= 65535 ? number : null;
+
+    private static IReadOnlyList<string>? CapabilitiesOf(JsonNode? info) =>
+        info?["capabilities"] is JsonArray capabilities
+            ? [.. capabilities.OfType<JsonValue>().Select(Text).OfType<string>()]
+            : null;
 
     private static JsonNode? ReadInfo(string stateDirectory)
     {
@@ -425,6 +618,52 @@ public static partial class AgentDeviceDaemon
                 $"agent-device needs Node {AgentDeviceVersion.MinimumNode} or newer, and `node --version` reported {FirstLine(result.Output)}. Install a newer Node from https://nodejs.org."
             );
         }
+    }
+
+    /// <summary>
+    /// The agent-device package the port runs: its version and the CLI entry (upstream's <c>agentDevice()</c> in <c>daemon.ts</c>). The
+    /// entry is <see cref="BinaryVariable"/> when set, else the <c>bin</c> the pinned release's <c>package.json</c> declares, found where
+    /// npx installs it. Upstream finds the package next to its own install; the port has none, so it asks npx.
+    /// </summary>
+    internal static async Task<AgentDeviceInstall> AgentDeviceAsync(CancellationToken cancellationToken = default)
+    {
+        if (Environment.GetEnvironmentVariable(BinaryVariable) is { Length: > 0 } binary)
+        {
+            return new AgentDeviceInstall(AgentDeviceVersion.Pinned, binary);
+        }
+
+        const string script =
+            "const fs=require('fs'),path=require('path');"
+            + "for(const dir of (process.env.PATH||'').split(path.delimiter)){"
+            + "const pkg=path.join(dir,'..','agent-device');"
+            + "try{const m=JSON.parse(fs.readFileSync(path.join(pkg,'package.json'),'utf8'));"
+            + "if(m.name==='agent-device'){console.log(JSON.stringify({version:m.version,bin:path.join(fs.realpathSync(pkg),m.bin['agent-device'])}));process.exit(0)}}catch{}}"
+            + "process.exit(1)";
+        var start = new ProcessStartInfo(ResolveProgram(OperatingSystem.IsWindows() ? "npx.cmd" : "npx"))
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (
+            var argument in new[] { "--yes", "-p", $"agent-device@{AgentDeviceVersion.Pinned}", "node", "-e", script }
+        )
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        var (exitCode, output, error) = await RunAsync(start, TimeSpan.FromMinutes(3), cancellationToken)
+            .ConfigureAwait(false);
+        var manifest = exitCode == 0 ? JsonNode.Parse(output.Trim()) : null;
+        if (Text(manifest?["version"]) is { } version && Text(manifest?["bin"]) is { } bin)
+        {
+            return new AgentDeviceInstall(version, bin);
+        }
+
+        throw new ConfigurationException(
+            "INVALID_CONFIG",
+            $"Cannot find the installed agent-device package: {Excerpt(FailureOutput(output, error), null)}"
+        );
     }
 
     /// <summary>The command that runs agent-device: the binary <see cref="BinaryVariable"/> names under node, else the pinned release through npx.</summary>
@@ -554,6 +793,9 @@ public static partial class AgentDeviceDaemon
     private static partial Regex NodeVersion();
 }
 
+/// <summary>The installed agent-device package: its version and CLI entry (upstream's <c>agentDevice()</c> result).</summary>
+internal sealed record AgentDeviceInstall(string Version, string Bin);
+
 /// <summary>What the engine hands to a client: the session, and where and how to reach the daemon.</summary>
 public sealed record DeviceClientConfig
 {
@@ -570,14 +812,23 @@ public sealed record DeviceClientConfig
     /// <summary><c>attach</c> to reach only a daemon already running in the state directory, never start one.</summary>
     public string? DaemonLifecycle { get; init; }
 
+    /// <summary>
+    /// <c>dp</c> to have the daemon answer in density-independent pixels (Android), sent in every command's <c>meta</c>; null leaves the unit
+    /// unset, so agent-device keeps its own. Upstream's <c>coordinateUnit</c> client setting.
+    /// </summary>
+    public string? CoordinateUnit { get; init; }
+
     /// <summary>The lease's client configuration, as it arrived.</summary>
     public JsonObject Settings { get; init; } = [];
+
+    /// <summary>.NET-only: how the configuration reads the daemon's environment variables; null reads the process environment.</summary>
+    internal Func<string, string?>? EnvironmentReader { get; init; }
 
     /// <summary>
     /// The configuration for one session. A provider's local daemon (a lease with a <c>stateDir</c> and no daemon)
     /// must not inherit the user's remote-daemon connection, so it is pinned local.
     /// </summary>
-    public static DeviceClientConfig For(string session, DeviceConnection? connection)
+    public static DeviceClientConfig For(string session, DeviceConnection? connection, string? coordinateUnit = null)
     {
         var local = connection?.Client?["stateDir"] is not null && connection.Daemon is null;
         return new DeviceClientConfig
@@ -587,18 +838,42 @@ public sealed record DeviceClientConfig
             DaemonBaseUrl = local ? "" : connection?.Daemon?.BaseUrl,
             DaemonAuthToken = local ? "" : connection?.Daemon?.AuthToken,
             DaemonTransport = local ? "auto" : null,
+            DaemonLifecycle = connection?.ReachesRunningDaemonOnly == true ? "attach" : null,
+            CoordinateUnit = coordinateUnit,
+            EnvironmentReader = connection?.ReadEnvironment,
         };
     }
 
-    /// <summary>The client for this configuration: a remote daemon at its base URL, else the local daemon.</summary>
+    /// <summary>
+    /// The client for this configuration: a remote daemon at its base URL (or <c>AGENT_DEVICE_DAEMON_BASE_URL</c> when
+    /// the connection pins no other), else the local daemon in the state directory (or <c>AGENT_DEVICE_STATE_DIR</c>).
+    /// </summary>
     public IDeviceClient Connect()
     {
-        if (!string.IsNullOrEmpty(DaemonBaseUrl))
+        var read = EnvironmentReader ?? (static name => Environment.GetEnvironmentVariable(name));
+        var baseUrl = DaemonBaseUrl;
+        var authToken = DaemonAuthToken;
+        var pinnedLocal = DaemonBaseUrl == "";
+        if (!pinnedLocal && string.IsNullOrEmpty(baseUrl))
         {
-            var remote = new DaemonEndpoint(
-                new Uri(DaemonBaseUrl),
-                string.IsNullOrEmpty(DaemonAuthToken) ? null : DaemonAuthToken
-            );
+            baseUrl = AgentDeviceDaemon.NonBlank(read("AGENT_DEVICE_DAEMON_BASE_URL"));
+        }
+
+        if (!pinnedLocal && string.IsNullOrEmpty(authToken) && !string.IsNullOrEmpty(baseUrl))
+        {
+            authToken = AgentDeviceDaemon.NonBlank(read("AGENT_DEVICE_DAEMON_AUTH_TOKEN"));
+        }
+
+        if (!string.IsNullOrEmpty(baseUrl))
+        {
+            if (
+                !string.IsNullOrEmpty(authToken) && AgentDeviceDaemon.CredentialTransportRefusal(baseUrl) is { } refusal
+            )
+            {
+                throw refusal;
+            }
+
+            var remote = new DaemonEndpoint(new Uri(baseUrl), string.IsNullOrEmpty(authToken) ? null : authToken);
             async Task<DaemonEndpoint> CheckAsync()
             {
                 await AgentDeviceDaemon
@@ -633,18 +908,27 @@ public sealed record DeviceClientConfig
                 Settings,
                 token => CheckedOnce().WaitAsync(token),
                 AgentDeviceDaemon.SharedHttp
-            );
+            )
+            {
+                CoordinateUnit = CoordinateUnit,
+            };
         }
 
-        var stateDirectory = Settings["stateDir"]?.GetValue<string>();
-        if (DaemonLifecycle == "attach" && stateDirectory is not null)
+        var stateDirectory = AgentDeviceDaemon.ResolveStateDirectory(
+            Settings["stateDir"] is JsonValue stateDir ? stateDir.GetValue<string>() : null,
+            read
+        );
+        if (DaemonLifecycle == "attach")
         {
             return new AgentDeviceRpcClient(
                 Session,
                 Settings,
                 _ => AgentDeviceDaemon.AttachAsync(stateDirectory),
                 AgentDeviceDaemon.SharedHttp
-            );
+            )
+            {
+                CoordinateUnit = CoordinateUnit,
+            };
         }
 
         return new AgentDeviceRpcClient(
@@ -652,6 +936,9 @@ public sealed record DeviceClientConfig
             Settings,
             token => AgentDeviceDaemon.LocalAsync(stateDirectory, token),
             AgentDeviceDaemon.SharedHttp
-        );
+        )
+        {
+            CoordinateUnit = CoordinateUnit,
+        };
     }
 }

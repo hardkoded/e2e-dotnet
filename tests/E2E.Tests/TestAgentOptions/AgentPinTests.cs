@@ -119,7 +119,7 @@ public sealed class AgentPinTests
                 TestTitle = "agent pin",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         return session;
     }
 

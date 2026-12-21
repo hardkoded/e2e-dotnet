@@ -2,7 +2,7 @@ e2e for .NET
 Copyright 2026 TesterArmy
 
 This product is a community .NET port of e2e
-(https://github.com/tester-army/e2e).
+(https://github.com/e2e-inc/e2e).
 
 It is an independent reimplementation of the public testing API. It is not a
 copy of the TypeScript sources, not an official TesterArmy product, and not
@@ -12,10 +12,3 @@ Licensed under the Apache License, Version 2.0.
 You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
-
-Bundled third-party code
-------------------------
-E2E.Bidi embeds `mapper-process.bundle.mjs`, which bundles these packages (see src/E2E.Bidi/Launch/bundle):
-- chromium-bidi 159.0.8154-102, Apache License 2.0, Copyright The Chromium Authors / Google (https://github.com/GoogleChromeLabs/chromium-bidi)
-- mitt 3.0.1, MIT License, Copyright Jason Miller (https://github.com/developit/mitt)
-- zod 4.x, MIT License, Copyright Colin McDonnell (https://github.com/colinhacks/zod)

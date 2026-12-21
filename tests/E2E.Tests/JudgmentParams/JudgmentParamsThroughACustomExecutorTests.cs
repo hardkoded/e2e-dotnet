@@ -70,7 +70,7 @@ public sealed class JudgmentParamsThroughACustomExecutorTests
                 TestTitle = "judgment params through a custom executor",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.AssertAsync(
             "the table shows company {name}",
             new AssertOptions

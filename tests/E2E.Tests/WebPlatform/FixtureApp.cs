@@ -225,6 +225,24 @@ internal static class FixtureApp
         """;
 
     // Document boundaries (upstream's fixture-pages/frames.ts): a frame, a frame inside a frame, and the frame's own document.
+    private const string FrameUpload = """
+        <!doctype html>
+        <iframe name="attachments" srcdoc="
+          <input type=file aria-label=Attach onchange='this.nextElementSibling.textContent = this.files[0].name'>
+          <output></output>
+        "></iframe>
+        """;
+
+    private const string FrameLogin = """
+        <!doctype html>
+        <iframe name="login" srcdoc="
+          <input aria-label=Username oninput='this.nextElementSibling.hidden = !this.value'>
+          <output hidden>Username entered</output>
+          <input type=password aria-label=Password oninput='this.nextElementSibling.hidden = !this.value'>
+          <output hidden>Password entered</output>
+        "></iframe>
+        """;
+
     private const string Frame = """
         <!doctype html>
         <html>
@@ -242,7 +260,7 @@ internal static class FixtureApp
         <head><title>Nested frame host</title></head>
         <body>
           <h1>Nested frame host</h1>
-          <iframe id="outer" src="/frame" title="outer"></iframe>
+          <iframe id="outer" name="checkout" src="/frame" title="outer"></iframe>
         </body>
         </html>
         """;
@@ -375,6 +393,8 @@ internal static class FixtureApp
                 "/" => TinySite.RespondAsync(context, Home),
                 "/about" => TinySite.RespondAsync(context, About),
                 "/classes" => TinySite.RespondAsync(context, Classes),
+                "/frame-upload" => TinySite.RespondAsync(context, FrameUpload),
+                "/frame-login" => TinySite.RespondAsync(context, FrameLogin),
                 "/frame" => TinySite.RespondAsync(context, Frame),
                 "/frame-nested" => TinySite.RespondAsync(context, FrameNested),
                 "/child" => TinySite.RespondAsync(context, Child),

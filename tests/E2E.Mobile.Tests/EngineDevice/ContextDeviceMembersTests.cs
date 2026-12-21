@@ -8,7 +8,7 @@ using static E2E.Mobile.Tests.Screens;
 
 namespace E2E.Mobile.Tests.EngineDevice;
 
-/// <summary>Upstream's <c>describe('context device members')</c> of <c>engine-device.test.ts</c> (tester-army/e2e#2830).</summary>
+/// <summary>Upstream's <c>describe('context device members')</c> of <c>engine-device.test.ts</c> (e2e-inc/e2e#2830).</summary>
 public sealed class ContextDeviceMembersTests
 {
     [Fact]
@@ -71,16 +71,13 @@ public sealed class ContextDeviceMembersTests
 
         await session.PerformAsync(
             screen,
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             OperationContext.Test,
             CancellationToken.None
         );
 
         Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - dismissedAt);
-        JsonAssert.Args(
-            """{"direction":"down","postGestureStabilization":false}""",
-            h.Fake.LastArgs("interactions.scroll")
-        );
+        JsonAssert.Args("""{"x":195,"y":633,"dx":0,"dy":-422,"durationMs":400}""", h.Fake.LastArgs("interactions.pan"));
     }
 
     [Fact]
@@ -120,8 +117,15 @@ public sealed class ContextDeviceMembersTests
             JsonAssert.Args("""{"ref":"@e11"}""", h.Fake.LastArgs("interactions.press"));
         }
 
-        // A read leaves the budget alone: the clipboard changes no screen.
+        // Reads leave the budget alone: clipboard and isLocked change no screen.
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "unlocked",
+            ["message"] = "Screen is unlocked",
+        });
         await device.ClipboardAsync();
+        Assert.False(await device.IsLockedAsync());
         var read = h.Delays.Count;
         await Tap(session, await Observed(session, "Submit"));
         Assert.Equal(read, h.Delays.Count);

@@ -26,7 +26,7 @@ public partial class AsyncStates : ContentPage
         await Task.Delay(RefreshMilliseconds);
         Refresh.IsRefreshing = false;
         Hint.IsVisible = false;
-        Claim.IsVisible = true;
+        Claim.IsVisible = !Success.IsVisible;
     }
 
     /// <summary>Claims the reward: shows a transient toast, then settles into the persistent success state once the toast is gone.</summary>

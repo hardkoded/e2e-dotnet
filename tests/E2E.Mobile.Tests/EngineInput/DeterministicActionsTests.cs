@@ -449,7 +449,7 @@ public sealed class DeterministicActionsTests
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Func<JsonNode?> Refuse(int width, int height, int x, int y) =>
+        Func<JsonNode?> Refuse(double width, int height, int x, int y) =>
             () =>
                 throw new AgentDeviceError(
                     "INVALID_ARGS",
@@ -511,6 +511,8 @@ public sealed class DeterministicActionsTests
         await RefusedWith(Refuse(390, 500, 603, 1800), null, ownHint);
         await RefusedWith(Refuse(390, 844, 201, 5000), null, ownHint);
         await RefusedWith(Refuse(844, 390, 201, 610), null, ownHint);
+        // A viewport under a point narrower than the screen is another screen in points.
+        await RefusedWith(Refuse(389.5, 500, 201, 610), null, ownHint);
     }
 
     // .NET-only: upstream's operation always carries an origin. A caller of the members that take no context (the ones IEngineSession had
@@ -584,13 +586,178 @@ public sealed class DeterministicActionsTests
         await TapsAtOnce(h, session, await Observed(session, "Save"), """{"ref":"@e11"}""");
     }
 
-    private static LocatorAction Swipe(ScrollDirection direction = ScrollDirection.Down) =>
-        new LocatorAction.Swipe(direction);
+    private static LocatorAction Swipe(
+        ScrollDirection direction = ScrollDirection.Down,
+        bool continuation = false,
+        double distance = 0.5
+    ) => new LocatorAction.Swipe(direction, distance, TimeSpan.FromMilliseconds(400), Continuation: continuation);
 
     /// <summary>The screen root as a swipe names it, without a look: a swipe of the screen needs only its ref.</summary>
     private static SemanticNode ScreenRoot() => new SemanticNode(new NodeRef(SnapshotProjection.RootId, ""));
 
-    private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.scroll");
+    private static int Scrolls(Harness h) => h.Fake.Calls.Count(call => call.Method == "interactions.pan");
+
+    /// <summary>iOS can report the same stationary text field on either side of the keyboard transition.</summary>
+    private static JsonObject Composer(bool focused, string reference = "@e7") =>
+        FakeDeviceClient.SnapshotOf(
+            RawNodes.SettingsNodes.Select(node =>
+                node.Label == "Search"
+                    ? node with
+                    {
+                        Identifier = "composer",
+                        Focused = focused,
+                        Ref = reference,
+                    }
+                    : node
+            )
+        );
+
+    private static LocatorExpression TestIdQuery(string testId) =>
+        LocatorExpression.For("testid", TextMatch.FromString(testId), new TextMatchOptions(), nameof(testId));
+
+    private static Task<IReadOnlyList<SemanticNode>> Located(DeviceSession session, LocatorExpression expression) =>
+        session.LocateAsync(expression, TimeSpan.FromSeconds(5), CancellationToken.None);
+
+    private static Task Focus(DeviceSession session, SemanticNode node) =>
+        session.PerformAsync(node, new LocatorAction.Focus(), OperationContext.Test, CancellationToken.None);
+
+    [Fact]
+    public async Task Keeps_the_iOS_caret_on_refocus_but_still_taps_and_switches_fields_without_a_second_wait()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf(
+                RawNodes
+                    .SettingsNodes.Select(node =>
+                        node.Label == "Search" ? node with { Identifier = "composer", Focused = true } : node
+                    )
+                    .Append(
+                        RawNodes.N(
+                            "@e20",
+                            index: 20,
+                            type: "text-field",
+                            label: "Subject",
+                            rect: new Rect(20, 185, 180, 30)
+                        )
+                    )
+            )
+        );
+        h.Clock.Advance(TimeSpan.FromMilliseconds(120));
+        var field = (await Located(session, TestIdQuery("composer")))[0];
+        await Focus(session, field);
+        await Focus(session, field);
+        Assert.Equal(0, Presses(h));
+        await Tap(session, field);
+        JsonAssert.Args("""{"ref":"@e7"}""", h.Fake.LastArgs("interactions.press"));
+
+        var subject = await Observed(session, "Subject");
+        var delays = h.Delays.Count;
+        await Focus(session, subject);
+        JsonAssert.Args("""{"ref":"@e20"}""", h.Fake.LastArgs("interactions.press"));
+        Assert.Equal(delays, h.Delays.Count);
+    }
+
+    [Fact]
+    public async Task Preserves_focus_acquired_after_tapping_a_placeholder_even_if_the_first_read_is_slow()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(false));
+        var placeholder = await Observed(session, "About");
+        await Tap(session, placeholder);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+            return Composer(false);
+        });
+        var field = await Observed(session, "Search");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(true));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, field));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var current = await Observed(session, "Search");
+        await Focus(session, current);
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Refocuses_an_unmoved_field_that_lost_focus_while_the_previous_action_settled()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(true));
+        var other = await Observed(session, "About");
+        await Tap(session, other);
+        var field = await Observed(session, "Search");
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Composer(false, "@e42"));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, field));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var current = await Observed(session, "Search");
+        await Focus(session, current);
+        JsonAssert.Args("""{"ref":"@e42"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Lets_the_scoped_locator_find_a_second_row_when_another_identical_field_moves_into_its_place()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        static RawNode[] Row(int index, double y)
+        {
+            var rect = new Rect(40, y, 160, 40);
+            return
+            [
+                RawNodes.N(
+                    $"@e{index}",
+                    index: index,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "cell",
+                    identifier: $"row-{index}",
+                    rect: rect
+                ),
+                RawNodes.N(
+                    $"@e{index + 1}",
+                    index: index + 1,
+                    parentIndex: index,
+                    depth: 2,
+                    type: "text-field",
+                    label: "Quantity",
+                    rect: rect,
+                    focused: index == 9
+                ),
+            ];
+        }
+
+        double offset = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            FakeDeviceClient.SnapshotOf([
+                .. RawNodes.SettingsNodes.Take(7),
+                .. Row(7, 220 + offset),
+                .. Row(9, 280 + offset),
+            ])
+        );
+        Task<IReadOnlyList<SemanticNode>> Quantity() =>
+            Located(
+                session,
+                LocatorExpression.ForRole("textbox", null, new RoleOptions()) with
+                {
+                    Parent = TestIdQuery("row-9"),
+                }
+            );
+        var before = await Observed(session, "About");
+        await Tap(session, before);
+        var target = (await Quantity())[0];
+        offset = 60;
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Focus(session, target));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var next = (await Quantity())[0];
+        await Focus(session, next);
+        Assert.Equal(1, Presses(h));
+    }
 
     [Fact]
     public async Task Reports_mobile_debug_phases_without_device_arguments_counting_only_actual_waits_and_dispatches()
@@ -628,7 +795,7 @@ public sealed class DeterministicActionsTests
             throw new InvalidOperationException("diagnostic failure");
         });
         var root = await RootOf(session);
-        h.Fake.Respond(DeviceMethods.InteractionsScroll, _ => throw new InvalidOperationException("scroll failed"));
+        h.Fake.Respond(DeviceMethods.InteractionsPan, _ => throw new InvalidOperationException("scroll failed"));
 
         var failure = await Record.ExceptionAsync(() =>
             session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None)
@@ -651,9 +818,146 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal(startedAt, h.Clock.GetUtcNow());
         JsonAssert.Args(
-            """{"direction":"down","settle":true,"settleQuietMs":150}""",
-            h.Fake.LastArgs("interactions.scroll")
+            """{"x":195,"y":633,"dx":0,"dy":-422,"durationMs":400,"settle":true,"settleQuietMs":150}""",
+            h.Fake.LastArgs("interactions.pan")
         );
+    }
+
+    public static TheoryData<string, PointerAction, string> PointActions =>
+        new()
+        {
+            { "tap", new PointerAction.Tap(), "interactions.press" },
+            { "doubleTap", new PointerAction.DoubleTap(), "interactions.press" },
+            { "swipeTo", new PointerAction.SwipeTo(new Point(10, 300)), "interactions.swipe" },
+        };
+
+    [Theory]
+    [MemberData(nameof(PointActions))]
+    public async Task Waits_out_the_remaining_transition_budget_before_a_test_action_at_a_point(
+        string name,
+        PointerAction action,
+        string method
+    )
+    {
+        _ = name;
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(30));
+
+        await session.PerformAtAsync(new Point(10, 20), action, OperationContext.Test, CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - tappedAt);
+        Assert.Equal(method == "interactions.press" ? 2 : 1, h.Fake.Methods().Count(call => call == method));
+    }
+
+    [Fact]
+    public async Task Partial_Sends_no_point_tap_when_its_timeout_covers_only_the_rest_of_the_transition()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+        h.Clock.Advance(TimeSpan.FromMilliseconds(30));
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(
+                new Point(10, 20),
+                new PointerAction.Tap(),
+                OperationContext.Test with
+                {
+                    // Upstream's 90 ms is the 90 ms of transition left, plus the milliseconds its real clock spends before the wait. The
+                    // fake clock spends none, so the budget is 5 ms short of the rest instead of equal to it.
+                    Timeout = TimeSpan.FromMilliseconds(85),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(TimeSpan.FromMilliseconds(115), h.Clock.GetUtcNow() - tappedAt);
+        Assert.Equal(1, Presses(h));
+    }
+
+    [Fact]
+    public async Task Sends_a_point_at_once_when_the_screen_was_read_after_the_last_action()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(150));
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        await Observed(session, "About");
+        var readAt = h.Clock.GetUtcNow();
+
+        await session.PerformAtAsync(
+            new Point(10, 20),
+            new PointerAction.Tap(),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+        Assert.True(h.Clock.GetUtcNow() - readAt < TimeSpan.FromMilliseconds(60));
+        Assert.Equal(2, Presses(h));
+    }
+
+    [Fact]
+    public async Task Keeps_agent_origin_point_actions_immediate()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), CancellationToken.None);
+
+        Assert.Equal(startedAt, h.Clock.GetUtcNow());
+        JsonAssert.Args("""{"x":10,"y":20,"settle":true,"settleQuietMs":150}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Does_not_tap_at_a_point_whose_transition_wait_was_cancelled()
+    {
+        var h = WithTransition(300);
+        h.Waits.Wait = (_, token) => Task.Delay(Timeout.Infinite, token);
+        var session = await OpenAttempt(h);
+        using var controller = new CancellationTokenSource();
+        controller.CancelAfter(TimeSpan.FromMilliseconds(20));
+
+        var cancelled = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(new Point(10, 20), new PointerAction.Tap(), OperationContext.Test, controller.Token)
+        );
+
+        Assert.Equal("CANCELLED", cancelled.Code);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Ends_a_point_tap_transition_at_its_action_budget_without_tapping()
+    {
+        var h = WithTransition(160);
+        var session = await OpenAttempt(h);
+        var startedAt = h.Clock.GetUtcNow();
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAtAsync(
+                new Point(10, 20),
+                new PointerAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(20),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(TimeSpan.FromMilliseconds(20), h.Clock.GetUtcNow() - startedAt);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
     }
 
     [Fact]
@@ -674,8 +978,70 @@ public sealed class DeterministicActionsTests
 
         await session.PerformAsync(nextScreen, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - firstSwipeAt);
+        // The 50 ms read counts toward the 120 ms transition. The screen can
+        // change during the rest of the wait, so the swipe reads it again.
+        Assert.Equal(TimeSpan.FromMilliseconds(170), h.Clock.GetUtcNow() - firstSwipeAt);
         Assert.Equal(2, Scrolls(h));
+    }
+
+    [Fact]
+    public async Task Shortens_only_repeat_swipes_counting_the_read_and_preserving_the_next_transition()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(1_500), h.Clock.GetUtcNow() - startedAt);
+
+        h.Clock.Advance(TimeSpan.FromMilliseconds(200));
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(2_000), h.Clock.GetUtcNow() - startedAt);
+
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        Assert.Equal(TimeSpan.FromMilliseconds(3_500), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(120)]
+    [InlineData(500)]
+    public async Task Never_extends_a_ms_transition_for_a_repeat_swipe(int transition)
+    {
+        var h = WithTransition(transition);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await session.PerformAsync(screen, Swipe(continuation: true), OperationContext.Test, CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromMilliseconds(transition), h.Clock.GetUtcNow() - startedAt);
+    }
+
+    [Fact]
+    public async Task Does_not_dispatch_a_repeat_swipe_when_the_remaining_deadline_cannot_fit_the_interval()
+    {
+        var h = WithTransition(1_500);
+        var session = await OpenAttempt(h);
+        var screen = await RootOf(session);
+        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                screen,
+                Swipe(continuation: true),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(200),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(1, Scrolls(h));
     }
 
     [Fact]
@@ -693,7 +1059,7 @@ public sealed class DeterministicActionsTests
         );
 
         Assert.Equal("CANCELLED", cancelled.Code);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -712,7 +1078,7 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal("CANCELLED", cancelled.Code);
         Assert.Equal(startedAt, h.Clock.GetUtcNow());
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -729,7 +1095,7 @@ public sealed class DeterministicActionsTests
 
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.Equal(TimeSpan.FromMilliseconds(20), h.Clock.GetUtcNow() - startedAt);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     // Partial: upstream's `it` also has the timer wake a sub-millisecond early against a lagging Date.now. The fake clock
@@ -753,7 +1119,7 @@ public sealed class DeterministicActionsTests
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.False(timeout.Retryable);
         Assert.True(h.Clock.GetUtcNow() - startedAt <= TimeSpan.FromMilliseconds(timeoutMs));
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -764,7 +1130,12 @@ public sealed class DeterministicActionsTests
         var screen = await RootOf(session);
         var startedAt = h.Clock.GetUtcNow();
 
-        await session.PerformAsync(screen, Swipe(), OperationContext.Test, CancellationToken.None);
+        await session.PerformAsync(
+            screen,
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(20)),
+            OperationContext.Test,
+            CancellationToken.None
+        );
 
         Assert.Equal(TimeSpan.FromMilliseconds(160), h.Clock.GetUtcNow() - startedAt);
         Assert.Equal(1, Scrolls(h));
@@ -785,7 +1156,7 @@ public sealed class DeterministicActionsTests
         );
 
         Assert.Equal("CANCELLED", cancelled.Code);
-        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
     }
 
     [Fact]
@@ -817,30 +1188,35 @@ public sealed class DeterministicActionsTests
         new(node.Rect!.Value.X, y, node.Rect.Value.Width, node.Rect.Value.Height);
 
     [Fact]
-    public async Task Skips_the_post_gesture_stabilization_wait_for_a_test_swipe_and_scroll_and_keeps_it_for_the_agent()
+    public async Task Sends_a_screen_or_node_swipe_as_one_timed_drag_for_a_test_and_for_the_agent()
     {
         var h = Resting();
         var session = await OpenAttempt(h);
         var root = await RootOf(session);
         var scroller = Named(root, "Scroller");
 
+        static void AssertDrag(JsonNode? args)
+        {
+            Assert.NotNull(args);
+            Assert.NotNull(args["x"]);
+            Assert.NotNull(args["y"]);
+            Assert.Equal(0, args["dx"]!.GetValue<double>());
+            Assert.True(args["dy"]!.GetValue<double>() != 0);
+            Assert.Equal(400, args["durationMs"]!.GetValue<double>());
+            Assert.Null(args["settle"]);
+        }
+
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
-        JsonAssert.Args(
-            """{"direction":"down","postGestureStabilization":false}""",
-            h.Fake.LastArgs("interactions.scroll")
-        );
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
-        var swipe = h.Fake.LastArgs("interactions.swipe");
-        Assert.False(swipe!["postGestureStabilization"]!.GetValue<bool>());
-        Assert.NotNull(swipe["from"]);
-        Assert.NotNull(swipe["to"]);
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
 
         await session.PerformAsync(root, Swipe(), OperationContext.Agent, CancellationToken.None);
-        JsonAssert.Args("""{"direction":"down"}""", h.Fake.LastArgs("interactions.scroll"));
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
         await session.PerformAsync(scroller, Swipe(), OperationContext.Agent, CancellationToken.None);
-        var agentSwipe = h.Fake.LastArgs("interactions.swipe");
-        Assert.Null(agentSwipe!["postGestureStabilization"]);
-        Assert.NotNull(agentSwipe["from"]);
+        AssertDrag(h.Fake.LastArgs("interactions.pan"));
+        Assert.DoesNotContain("interactions.scroll", h.Fake.Methods());
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
 
     [Fact]
@@ -867,6 +1243,46 @@ public sealed class DeterministicActionsTests
         reads = 10;
         await Tap(session, about);
         Assert.Equal(10, reads);
+    }
+
+    [Fact]
+    public async Task Re_reads_a_control_until_it_rests_after_a_split_swipe_that_failed_once_its_first_drag_went_out()
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        var root = await RootOf(session);
+        var about = await Observed(session, "About");
+
+        // The first drag is acknowledged late, so too little of the budget is left for the second.
+        h.Fake.RespondAsync(DeviceMethods.InteractionsPan, (_, _) =>
+        {
+            h.Clock.Spend(TimeSpan.FromMilliseconds(700));
+            return Task.FromResult<JsonNode?>(new JsonObject());
+        });
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                root,
+                Swipe(distance: 1),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(1_000),
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal(EngineErrorCodes.ActionMayHaveCommitted, failure.Code);
+
+        var reads = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            reads += 1;
+            var y = reads == 1 ? 150 : 180;
+            return Snapshot("@e4", node => node with { Rect = MovedTo(node, y) });
+        });
+        await Tap(session, about);
+        // One read that sees the control moved, two more to see it rest.
+        Assert.Equal(3, reads);
+        Assert.Equal(["capture.snapshot", "interactions.press"], h.Fake.Methods().TakeLast(2));
     }
 
     [Fact]
@@ -905,7 +1321,7 @@ public sealed class DeterministicActionsTests
         var h = Resting();
         // The budget's waits end only when the test spends time, not in real time: a slow runner cannot cut a read short.
         h.Clock.ManualTimers = true;
-        var session = await OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(150));
+        var session = await OpenAttempt(h);
         // The poll's pause spends the action's budget, as a real wait does.
         h.Waits.Wait = (span, _) =>
         {
@@ -922,7 +1338,17 @@ public sealed class DeterministicActionsTests
         });
 
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
-        var timeout = await Assert.ThrowsAsync<EngineException>(() => Tap(session, about));
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(
+                about,
+                new LocatorAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(150),
+                },
+                CancellationToken.None
+            )
+        );
 
         Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
         Assert.DoesNotContain("interactions.press", h.Fake.Methods());
@@ -945,9 +1371,88 @@ public sealed class DeterministicActionsTests
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        // The control moved from y 320 to 350 after the gesture, then rested.
-        Assert.Equal(2, reads);
-        Assert.True(h.Fake.LastArgs("interactions.swipe")!["from"]!["y"]!.GetValue<double>() > 320);
+        // The control moved from y 320 to 350 after the gesture, then rested; the
+        // third read is the swipe's own read of the keyboard-aware region.
+        Assert.Equal(3, reads);
+        JsonAssert.Args("""{"x":195,"y":650,"dx":0,"dy":-200,"durationMs":400}""", h.Fake.LastArgs("interactions.pan"));
+    }
+
+    private static JsonObject KeyboardSnapshot(JsonNode keyboard) =>
+        FakeDeviceClient.SnapshotOf(
+            SettingsNodes,
+            ("viewport", new JsonObject { ["width"] = 390, ["height"] = 844 }),
+            ("keyboard", keyboard)
+        );
+
+    [Fact]
+    public async Task Swipes_a_node_inside_the_part_of_its_box_above_the_soft_keyboard()
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        // The keyboard covers the screen from y 583, while the Scroller runs y 320..720.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(
+                new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 583,
+                        ["width"] = 390,
+                        ["height"] = 261,
+                    },
+                }
+            ));
+        var scroller = await Observed(session, "Scroller");
+
+        await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
+
+        // The swipe runs in the box cut off at the keyboard, y 320..583: both
+        // ends of the drag stay above it.
+        JsonAssert.Args(
+            """{"x":195,"y":517.25,"dx":0,"dy":-131.5,"durationMs":400}""",
+            h.Fake.LastArgs("interactions.pan")
+        );
+    }
+
+    public static TheoryData<string, string, string> KeyboardSwipeRefusals =>
+        new()
+        {
+            { "a keyboard that covers the whole node", "covers", "the soft keyboard covers node" },
+            { "a keyboard that is up with no bounds", "unknown", "keyboard is up and its bounds are unknown" },
+        };
+
+    [Theory]
+    [MemberData(nameof(KeyboardSwipeRefusals))]
+    public async Task Refuses_a_node_swipe_with_x_and_sends_nothing(string name, string fact, string message)
+    {
+        Assert.NotEmpty(name);
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        JsonNode keyboard =
+            fact == "covers"
+                ? new JsonObject
+                {
+                    ["kind"] = "visible",
+                    ["frame"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 300,
+                        ["width"] = 390,
+                        ["height"] = 544,
+                    },
+                }
+                : new JsonObject { ["kind"] = "visibility-only", ["visible"] = true };
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => KeyboardSnapshot(keyboard.DeepClone()));
+        var scroller = await Observed(session, "Scroller");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None)
+        );
+
+        Assert.Equal(EngineErrorCodes.NotActionable, failure.Code);
+        Assert.Contains(message, failure.Message);
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
 
     private static JsonObject OriginUnknownSnapshot()
@@ -977,14 +1482,16 @@ public sealed class DeterministicActionsTests
 
     private static void SwipedWithin(Harness h, SemanticNode node, ScrollDirection direction)
     {
-        var (from, to) = DeviceSupport.SwipeWithin(
+        var drag = DeviceSupport.SwipeDrags(
             new Rect(node.Rect!.X, node.Rect.Y, node.Rect.Width, node.Rect.Height),
             direction,
-            null
-        );
-        var sent = h.Fake.LastArgs("interactions.swipe")!;
-        Assert.Equal(MobileSurface.PointNode(from).ToJsonString(), sent["from"]!.ToJsonString());
-        Assert.Equal(MobileSurface.PointNode(to).ToJsonString(), sent["to"]!.ToJsonString());
+            0.5
+        )[0];
+        var sent = h.Fake.LastArgs("interactions.pan")!;
+        Assert.Equal(drag.X, sent["x"]!.GetValue<double>());
+        Assert.Equal(drag.Y, sent["y"]!.GetValue<double>());
+        Assert.Equal(drag.Dx, sent["dx"]!.GetValue<double>());
+        Assert.Equal(drag.Dy, sent["dy"]!.GetValue<double>());
     }
 
     [Fact]
@@ -996,12 +1503,12 @@ public sealed class DeterministicActionsTests
         var scroller = await Observed(session, "Scroller");
 
         await RefusesNodeSwipe(session, scroller, OperationContext.Test);
-        // The swipe shape a locator-scoped scrollUntilVisible sends (momentum: 'slow').
+        // The swipe shape a locator-scoped scrollUntilVisible sends.
         await RefusesNodeSwipe(
             session,
             scroller,
             OperationContext.Test,
-            new LocatorAction.Swipe(ScrollDirection.Down, Momentum.Slow)
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.65, TimeSpan.FromMilliseconds(800))
         );
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
     }
@@ -1082,7 +1589,10 @@ public sealed class DeterministicActionsTests
         var about = Named(root, "About");
 
         await session.PerformAsync(root, Swipe(), OperationContext.Agent, CancellationToken.None);
-        JsonAssert.Args("""{"direction":"down"}""", h.Fake.LastArgs("interactions.scroll"));
+        var pan = h.Fake.LastArgs("interactions.pan");
+        Assert.NotNull(pan);
+        Assert.Equal(0, pan["dx"]!.GetValue<double>());
+        Assert.Equal(400, pan["durationMs"]!.GetValue<double>());
         await session.PerformAsync(about, new LocatorAction.Tap(), OperationContext.Agent, CancellationToken.None);
         Assert.Equal("@e4", h.Fake.LastArgs("interactions.press")!["ref"]!.GetValue<string>());
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());

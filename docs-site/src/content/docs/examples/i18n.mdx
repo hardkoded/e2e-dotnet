@@ -3,7 +3,7 @@ title: Three languages
 description: "Run one .NET test class in English, German, and Spanish with e2e locale settings, and give the agent a persona that reads each language."
 ---
 
-The app is [`tester-army/e2e-i18n`](https://github.com/tester-army/e2e-i18n): a Nuxt contact form in English, German, and Spanish. It reads the browser's `Accept-Language`, so there is one URL and no cookie. This guide runs one test class once per language.
+The app is [`e2e-inc/e2e-i18n`](https://github.com/e2e-inc/e2e-i18n): a Nuxt contact form in English, German, and Spanish. It reads the browser's `Accept-Language`, so there is one URL and no cookie. This guide runs one test class once per language.
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No browser run was made against the Nuxt app, and the agent steps were never run with a model. Check the ids and texts against the app you build.
@@ -12,7 +12,7 @@ The snippets compile against the packages, but they have not been run against th
 ## Run the app
 
 ```bash
-git clone https://github.com/tester-army/e2e-i18n
+git clone https://github.com/e2e-inc/e2e-i18n
 cd e2e-i18n
 npm install
 npm run dev        # http://localhost:3000
@@ -45,7 +45,7 @@ A test id and an attribute are the same in every language, so these tests need n
 [Test]
 public async Task The_page_is_in_the_browsers_language()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
 
     Assert.That(await WebContext.EvaluateAsync<string>("() => document.documentElement.lang"), Is.EqualTo(code));
     await Expect.That(Screen.GetByTestId($"language-{code}")).ToHaveAttributeAsync("aria-current", "true");
@@ -54,7 +54,7 @@ public async Task The_page_is_in_the_browsers_language()
 [Test]
 public async Task Sending_an_empty_form_marks_every_required_field()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Expect.That(Screen.GetByTestId("send")).ToBeEnabledAsync();   // on once the page hydrates
 
     await Screen.GetByTestId("send").ClickAsync();
@@ -90,7 +90,7 @@ Add an `en` and an `es` entry the same way. Then the test is the same in every l
 [Category("RealModel")]
 public async Task Sends_the_contact_form()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Expect.That(Screen.GetByTestId("send")).ToBeEnabledAsync();
     var ada = new Dictionary<string, object?>
     {

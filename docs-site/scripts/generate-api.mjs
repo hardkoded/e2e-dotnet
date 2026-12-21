@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +7,7 @@ import { parseAllDocuments } from "yaml";
 import { redirectHtml } from "./redirect.mjs";
 import { decode, plainText } from "./text.mjs";
 
+let sourceFiles;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const yamlDir = path.join(root, ".api-yaml");
 const staging = path.join(root, "src/content/docs/.api-staging");
@@ -35,7 +37,6 @@ const memberGroups = [
 ];
 const namespaceBlurbs = {
     E2E: "The core. Agent, Screen, Expect, the engines, model clients, config, and the replay cache.",
-    "E2E.Bidi": "The WebDriver BiDi engine: Chromium and Firefox, driven with no automation library. Experimental.",
     "E2E.Electron": "The Electron engine: an Electron app's windows and captures, driven with trusted input through the DevTools protocol.",
     "E2E.NUnit": "The NUnit runner. Subclass E2ETest to get a session per test.",
     "E2E.XUnit.V3": "The xUnit v3 runner. Subclass E2ETest to get a session per test.",
@@ -346,7 +347,8 @@ function renderExtra(item, pageId) {
 
 function linkToUid(fromId, uid, text) {
     const id = String(uid ?? "").replace(/^([A-Z!]):/, "");
-    const label = escapeLinkText(text || labelFor(id));
+    const rawLabel = text || labelFor(id);
+    const label = escapeLinkText(rawLabel);
     const located = locate(id);
     if (located) {
         const href = hrefBetween(fromId, located.id, located.hash);
@@ -354,7 +356,8 @@ function linkToUid(fromId, uid, text) {
     }
     const ref = refs.get(id);
     if (ref?.href && /^https?:\/\//.test(ref.href)) return `[${label}](${ref.href})`;
-    return `\`${label.replace(/`/g, "")}\``;
+    // A code span shows its text as written, so the angle brackets of a generic name stay as they are.
+    return `\`${String(rawLabel).replace(/`/g, "")}\``;
 }
 
 function locate(uid) {
@@ -462,14 +465,41 @@ function typePagesParent(type) {
     return type.parent && typePage.has(type.parent);
 }
 
+// The tracked .cs files under src/ by file name, skipping build output.
+function trackedSourceFor(item) {
+    if (!sourceFiles) {
+        sourceFiles = new Map();
+        const repoRoot = path.resolve(root, "..");
+        const visit = (directory) => {
+            for (const entry of readdirSync(path.join(repoRoot, directory), { withFileTypes: true })) {
+                if (entry.isDirectory()) {
+                    if (entry.name !== "obj" && entry.name !== "bin") visit(`${directory}/${entry.name}`);
+                } else if (entry.name.endsWith(".cs") && !entry.name.endsWith(".g.cs")) {
+                    const list = sourceFiles.get(entry.name) ?? [];
+                    list.push(`${directory}/${entry.name}`);
+                    sourceFiles.set(entry.name, list);
+                }
+            }
+        };
+        visit("src");
+    }
+    const name = String(item.name ?? "").replace(/<.*$/, "").replace(/^.*\./, "");
+    const matches = sourceFiles.get(`${name}.cs`) ?? [];
+    return matches.length === 1 ? matches[0] : "";
+}
+
 function sourceHref(item) {
     const source = item.source;
     if (!source) return "";
     let file = "";
-    if (source.remote?.path) file = String(source.remote.path).replace(/\\/g, "/");
+    const slash = (value) => String(value).replace(/\\/g, "/");
+    // A source generator's file (obj/**/*.g.cs) is not tracked, so link the type's own tracked file instead.
+    const generated = (value) => /(?:^|\/)obj\//.test(value) || /\.g\.cs$/.test(value);
+    const raw = source.remote?.path ? slash(source.remote.path) : source.path ? slash(source.path) : "";
+    if (raw && generated(raw)) file = trackedSourceFor(item);
+    else if (source.remote?.path) file = raw;
     else if (source.path) {
-        const normalized = String(source.path).replace(/\\/g, "/");
-        const match = normalized.match(/(?:^|\/)(src\/.+)$/);
+        const match = raw.match(/(?:^|\/)(src\/.+)$/);
         file = match ? match[1] : "";
     }
     if (!file || file.includes("..")) return "";
@@ -491,6 +521,8 @@ function renderComment(value, fromId) {
     text = text.replace(/<para>([\s\S]*?)<\/para>/gi, (_, inner) => `\n\n${inner.trim()}\n\n`);
     text = text.replace(/<br\s*\/?>/gi, "\n");
     text = text.replace(/<(c|code)(?:\s+class="(?:paramref|typeparamref)")?>([\s\S]*?)<\/\1>/gi, (_, _tag, code) => `\`${decode(code).replace(/`/g, "")}\``);
+    // <see langword="null"/> comes out of DocFX as an anchor to the C# keyword docs. Keep the keyword as plain text.
+    text = text.replace(/<a\s+href="https:\/\/learn\.microsoft\.com\/dotnet\/csharp\/language-reference\/[^"]*"[^>]*>([\s\S]*?)<\/a>/gi, "$1");
     text = text.replace(/<paramref\s+name="([^"]+)"\s*\/>/gi, "`$1`");
     text = text.replace(/<typeparamref\s+name="([^"]+)"\s*\/>/gi, "`$1`");
     text = text.replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, "**$2**");

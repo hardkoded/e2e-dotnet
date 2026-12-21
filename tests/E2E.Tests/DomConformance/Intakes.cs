@@ -6,8 +6,7 @@ namespace E2E.Tests.DomConformance;
 
 /// <summary>
 /// Every intake the suite reads the pages through (upstream's <c>INTAKES</c> of <c>intakes.ts</c>). The first is the reference: its
-/// semantics are the golden files, and every other intake is listed by how it differs from them. A new engine is one more entry. The
-/// BiDi intakes wait for the BiDi engine's reader (#3211).
+/// semantics are the golden files, and every other intake is listed by how it differs from them. A new engine is one more entry.
 /// </summary>
 public static class Intakes
 {

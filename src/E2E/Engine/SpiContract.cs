@@ -63,6 +63,18 @@ public sealed class EngineAttemptContext
     /// app content out of phase names.
     /// </summary>
     public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>
+    /// Takes what the handle reports as it runs (<c>notice</c>, <c>error</c>, and the app's events), as <see cref="EngineOpenOptions.OnEvent"/>
+    /// does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto <see cref="EngineSessionHandle"/>, which
+    /// opens with <see cref="EngineOpenOptions.OnEvent"/> alone. A sink that throws never fails the attempt.
+    /// </summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client this attempt opens, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
@@ -188,6 +200,12 @@ public sealed record EngineCall(CancellationToken Signal, TimeSpan Timeout, Oper
     /// focused screen. Upstream's <c>screenId</c>.
     /// </summary>
     public string? ScreenId { get; init; }
+
+    /// <summary>
+    /// .NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it (see <see cref="OperationContext.TimeoutSignal"/>).
+    /// Upstream tells the two by the abort reason of <see cref="Signal"/>; a <see cref="CancellationToken"/> carries none.
+    /// </summary>
+    public CancellationToken TimeoutSignal { get; init; }
 }
 
 /// <summary>

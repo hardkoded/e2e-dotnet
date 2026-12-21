@@ -219,9 +219,9 @@ internal sealed record PlanRequest(
 internal sealed record PlanChange(bool Skippable);
 
 /// <summary>
-/// The planner: between exploration steps, one structured model call decides the next charter or finishes the run. It runs as an
-/// <c>ExtractAsync</c> step, so it reads the current screen the same way every judgment does, under the same budgets and repair
-/// loop.
+/// The planner: between exploration steps, one structured model call decides the next charter or finishes the run. It shares the
+/// observation, budgets and repair loop of the extract, but the model answers with a plan directly. A future step cannot be read
+/// off the screen.
 /// </summary>
 internal static class ExplorePlan
 {
@@ -293,7 +293,12 @@ internal static class ExplorePlan
     )
     {
         var instruction = PlanInstruction(state, request);
-        var options = new ExtractOptions { Timeout = request.Timeout, Agent = request.Agent };
+        var options = new ExtractOptions
+        {
+            Timeout = request.Timeout,
+            Agent = request.Agent,
+            IsPlan = true,
+        };
         var decision = request.Change is { Skippable: true }
             ? RepairPlan(
                 await agent

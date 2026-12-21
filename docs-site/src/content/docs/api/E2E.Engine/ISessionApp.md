@@ -23,6 +23,23 @@ Upstream's `SessionApp`: the app's session hooks, each failing with `UNSUPPORTED
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/Surface.cs)
 
+## Properties
+
+<a id="E2E_Engine_ISessionApp_HasOpen_"></a>
+<a id="E2E_Engine_ISessionApp_HasOpen"></a>
+
+### HasOpen
+
+
+```csharp
+bool HasOpen { get; }
+```
+
+
+Whether the handle can launch or foreground an app through `OpenAppAsync` (upstream's `session.app.hasOpen`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 ## Methods
 
 <a id="E2E_Engine_ISessionApp_BackAsync_"></a>
@@ -37,6 +54,27 @@ Task BackAsync(OperationContext operation)
 
 
 Navigates back once.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ISessionApp_CloseAppAsync_"></a>
+<a id="E2E_Engine_ISessionApp_CloseAppAsync_E2E_Engine_OperationContext_"></a>
+
+### CloseAppAsync(OperationContext)
+
+
+```csharp
+Task CloseAppAsync(OperationContext operation)
+```
+
+
+Closes every tab and keeps the context and its storage; shows nothing until `OpenAsync`. Upstream's `app.close`.
 
 **Parameters**
 
@@ -68,18 +106,40 @@ Closes the open tab at a zero-based index, in the order the tabs opened.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_ISessionApp_OpenAsync_"></a>
-<a id="E2E_Engine_ISessionApp_OpenAsync_System_String_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionApp_OpenAppAsync_"></a>
+<a id="E2E_Engine_ISessionApp_OpenAppAsync_E2E_Engine_OperationContext_System_Object_"></a>
 
-### OpenAsync(string, OperationContext)
+### OpenAppAsync(OperationContext, object?)
 
 
 ```csharp
-Task OpenAsync(string url, OperationContext operation)
+Task OpenAppAsync(OperationContext operation, object? options = null)
 ```
 
 
-Opens the app at one resolved URL.
+Launches or foregrounds the app for `App.OpenAsync(options)`: `options` is the test's options object, or null.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ISessionApp_OpenAsync_"></a>
+<a id="E2E_Engine_ISessionApp_OpenAsync_System_String_E2E_Engine_OperationContext_System_Object_"></a>
+
+### OpenAsync(string, OperationContext, object?)
+
+
+```csharp
+Task OpenAsync(string url, OperationContext operation, object? options = null)
+```
+
+
+Opens the app at one resolved URL. `options` are the engine-specific options of `Screen.NavigateAsync(url, options)`.
 
 **Parameters**
 
@@ -87,21 +147,22 @@ Opens the app at one resolved URL.
 | --- | --- | --- |
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_ISessionApp_OpenLinkAsync_"></a>
-<a id="E2E_Engine_ISessionApp_OpenLinkAsync_System_String_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ISessionApp_OpenLinkAsync_System_String_E2E_Engine_OperationContext_System_Object_"></a>
 
-### OpenLinkAsync(string, OperationContext)
+### OpenLinkAsync(string, OperationContext, object?)
 
 
 ```csharp
-Task OpenLinkAsync(string url, OperationContext operation)
+Task OpenLinkAsync(string url, OperationContext operation, object? options = null)
 ```
 
 
-Opens one checked link in the app under test.
+Opens one checked link in the app under test. `options` are the engine-specific options of `Screen.NavigateAsync(url, options)`.
 
 **Parameters**
 
@@ -109,6 +170,7 @@ Opens one checked link in the app under test.
 | --- | --- | --- |
 | `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

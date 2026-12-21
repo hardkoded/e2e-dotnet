@@ -36,7 +36,7 @@ public sealed class NamedAgentsTests
                 TestTitle = "named agents",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         Assert.Equal("done by house", (await session.Agent.ActAsync("whatever")).Summary);
         Assert.Equal(

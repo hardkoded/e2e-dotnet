@@ -5,7 +5,7 @@
 namespace E2E.NUnit.Tests.Step;
 
 /// <summary>
-/// <c>test.describe('test.step')</c> of upstream's <c>apps/testbed/tests/step.e2e.ts</c> (tester-army/e2e#2312), against the playground's
+/// <c>test.describe('test.step')</c> of upstream's <c>apps/testbed/tests/step.e2e.ts</c> (e2e-inc/e2e#2312), against the playground's
 /// <c>/todos</c> page. All two tests are ported. The class carries the <c>step</c> category (upstream's <c>tags: ['step']</c>).
 /// </summary>
 [Category("step")]
@@ -23,7 +23,7 @@ public sealed class TestStepTests : E2ETest
 
     // Upstream's beforeEach. NUnit runs the base class's SetUp (which starts the session) before this one.
     [SetUp]
-    public Task OpenTheTodosPage() => Step("Open the todos page", async () => await App.OpenAsync("/todos"));
+    public Task OpenTheTodosPage() => Step("Open the todos page", async () => await Screen.NavigateAsync("/todos"));
 
     [Test]
     public async Task Names_a_group_of_calls_and_returns_what_its_body_returns()

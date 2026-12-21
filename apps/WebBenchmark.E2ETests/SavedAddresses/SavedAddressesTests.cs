@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.SavedAddresses;
 public sealed class SavedAddressesTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheSavedAddresses() => await App.OpenAsync("/e/saved-addresses");
+    public async Task OpenTheSavedAddresses() => await Screen.NavigateAsync("/e/saved-addresses");
 
     [Test]
     public async Task Adds_an_address_and_clears_the_form()

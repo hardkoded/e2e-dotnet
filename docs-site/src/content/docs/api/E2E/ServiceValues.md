@@ -85,7 +85,7 @@ Gets the element that has the specified key in the read-only dictionary.
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is null. |
 | [KeyNotFoundException](https://learn.microsoft.com/dotnet/api/system.collections.generic.keynotfoundexception) | The property is retrieved and `key` is not found. |
 
 <a id="E2E_ServiceValues_Keys_"></a>
@@ -139,13 +139,13 @@ Determines whether the read-only dictionary contains an element that has the spe
 | --- | --- | --- |
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The key to locate. |
 
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; if the read-only dictionary contains an element that has the specified key; otherwise, &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt;.
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the read-only dictionary contains an element that has the specified key; otherwise, false.
 
 **Exceptions**
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is null. |
 
 <a id="E2E_ServiceValues_GetEnumerator_"></a>
 <a id="E2E_ServiceValues_GetEnumerator"></a>
@@ -215,10 +215,10 @@ Gets the value that is associated with the specified key.
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The key to locate. |
 | `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) | When this method returns, the value associated with the specified key, if the key is found; otherwise, the default value for the type of the `value` parameter. This parameter is passed uninitialized. |
 
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;true&lt;/a&gt; if the object that implements the `IReadOnlyDictionary&lt;T&gt;` interface contains an element that has the specified key; otherwise, &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt;.
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean) — true if the object that implements the `IReadOnlyDictionary<T>` interface contains an element that has the specified key; otherwise, false.
 
 **Exceptions**
 
 | Type | Condition |
 | --- | --- |
-| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/keywords/null"&gt;null&lt;/a&gt;. |
+| [ArgumentNullException](https://learn.microsoft.com/dotnet/api/system.argumentnullexception) | `key` is null. |

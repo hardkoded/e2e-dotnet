@@ -2,48 +2,25 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Internal;
 
 namespace E2E.Tests.AiTrace;
 
+// The other two tests of upstream's describe isolate runs that share one process with the host's own AI SDK calls. The port has no AI SDK
+// and a recorder per session, so there is no process-wide registration to isolate. Tracked in #4225.
 /// <summary>Upstream's <c>AiTraceCollector</c> describe.</summary>
 public sealed class AiTraceCollectorTests
 {
     [Fact]
-    public void Merges_snapshots_and_orders_records_by_start_time()
+    public void Withholds_a_partial_trace_if_any_worker_failed_to_serialize()
     {
         var collector = new AiTraceCollector();
-        static AiTraceRun Run(string id, string startedAt) => new() { Id = id, StartedAt = startedAt };
-        static AiTraceStep Step(string id, string runId, string startedAt) =>
-            new()
-            {
-                Id = id,
-                RunId = runId,
-                StepNumber = 1,
-                ModelId = "m",
-                StartedAt = startedAt,
-                DurationMs = 1,
-                Input = "{}",
-            };
-        collector.Merge(
-            new AiTraceDocument
-            {
-                Runs = [Run("b", "2026-01-01T00:00:02Z")],
-                Steps = [Step("s2", "b", "2026-01-01T00:00:02Z")],
-            }
-        );
-        collector.Merge(
-            new AiTraceDocument
-            {
-                Runs = [Run("a", "2026-01-01T00:00:01Z")],
-                Steps = [Step("s1", "a", "2026-01-01T00:00:01Z")],
-            }
-        );
 
-        var document = collector.Document();
+        collector.Merge(new AiTraceDocument { Failed = true });
+        collector.Merge(new AiTraceDocument { ResourceSpans = [new JsonObject { ["scopeSpans"] = "ok" }] });
 
-        Assert.Equal(["a", "b"], document.Runs.Select(run => run.Id));
-        Assert.Equal(["s1", "s2"], document.Steps.Select(step => step.Id));
-        Assert.Equal(2, collector.Size);
+        var error = Assert.Throws<InvalidOperationException>(() => collector.Document());
+        Assert.Equal("could not serialize the AI trace", error.Message);
     }
 }

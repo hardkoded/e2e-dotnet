@@ -67,10 +67,11 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         // Nothing pinned, nothing opened, no title: no location, and never an invented URL.
         var cold = Harness.Create(pinned: false);
         var coldSession = await OpenAttempt(cold);
+        await coldSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         cold.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.NodesOnly([N("@e1", type: "button", rect: new Rect(0, 0, 10, 10))])
         );
-        Assert.Equal("", await Location(coldSession));
+        Assert.Equal("com.apple.Preferences", await Location(coldSession));
     }
 
     [Fact]
@@ -167,7 +168,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         var cancelled = await Assert.ThrowsAsync<EngineException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal("CANCELLED", cancelled.Code);
 
-        // A press is the exception (upstream cancels it, tester-army/e2e#1685); a long press is not. The request was not aborted with the caller, and the next attempt still waits for the daemon.
+        // A press is the exception (upstream cancels it, e2e-inc/e2e#1685); a long press is not. The request was not aborted with the caller, and the next attempt still waits for the daemon.
         Assert.False(sent.IsCancellationRequested);
         await session.DisposeAsync();
         var next = h.Boot();

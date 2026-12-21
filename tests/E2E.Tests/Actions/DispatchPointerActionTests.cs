@@ -275,7 +275,7 @@ public sealed class DispatchPointerActionTests
 
             await session.PerformAtAsync(
                 new Point(10, 20),
-                new PointerAction.Swipe(ScrollDirection.Down),
+                new PointerAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 CancellationToken.None
             );
 
@@ -292,7 +292,7 @@ public sealed class DispatchPointerActionTests
         {
             await session.PerformAtAsync(
                 new Point(10, 20),
-                new PointerAction.Swipe(ScrollDirection.Down),
+                new PointerAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 CancellationToken.None
             );
 

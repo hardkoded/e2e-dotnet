@@ -18,6 +18,9 @@ internal sealed class HostRun : IDisposable
 {
     private static string? _rerunDir;
 
+    // The run errors `Failed` emitted, kept for a run that stopped before any report file holds them (.NET-only: upstream's runner reads `run.errors` of the report it builds in every case).
+    private static readonly List<Reports.ReportError> FailedErrors = [];
+
     private static Func<string, string> _redactEngineLine = static line => line;
 
     /// <summary>Redacts the progress lines the process's engines write with the secrets of the config its fixtures run with (CLAUDE.md: provider text is redacted).</summary>
@@ -31,6 +34,21 @@ internal sealed class HostRun : IDisposable
         return new PreparedEngines();
     });
 
+    private static readonly Lazy<HostReservations> ReservationsOnce = new(() =>
+        new HostReservations(
+            (engine, target) =>
+            {
+                var prepared = PreparedOnce.Value;
+                var allocation = prepared.AllocationOf(target);
+                return new HostFixedAllocation(
+                    prepared.ReservedResources(engine),
+                    allocation?.Workers ?? 0,
+                    allocation?.Limit
+                );
+            }
+        )
+    );
+
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
     private (E2EConfig Config, HostSelection Selection)? _selected;
@@ -40,7 +58,11 @@ internal sealed class HostRun : IDisposable
         _reporters = reporters;
         foreach (var reporter in reporters)
         {
-            _subscriptions.Add(RunEvents.Subscribe(new RunEventSubscriber(NameOf(reporter), reporter.OnEvent)));
+            _subscriptions.Add(
+                RunEvents.Subscribe(
+                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = ShowsRunOf(reporter) }
+                )
+            );
         }
     }
 
@@ -74,6 +96,9 @@ internal sealed class HostRun : IDisposable
     /// <see cref="FinishPreparedAsync"/> finishes them when the run ends. .NET-only: upstream's runner owns the prepare of every target.
     /// </summary>
     internal static PreparedEngines Prepared => PreparedOnce.Value;
+
+    /// <summary>The process's host reservations, fixed to what <see cref="Prepared"/> reserved for each engine. .NET-only: upstream's runner builds one per run.</summary>
+    internal static HostReservations Reservations => ReservationsOnce.Value;
 
     /// <summary>
     /// The run ended: finishes every engine the process prepared, within one cleanup budget, and reports each failure on stderr. Upstream's <c>finish</c>
@@ -192,9 +217,13 @@ internal sealed class HostRun : IDisposable
         ArgumentNullException.ThrowIfNull(failure);
         try
         {
-            RunEvents.Emit(
-                new RunErrorEvent(EventWire.Error(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact))
-            );
+            var error = EventWire.Error(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact);
+            lock (FailedErrors)
+            {
+                FailedErrors.Add(error);
+            }
+
+            RunEvents.Emit(new RunErrorEvent(error));
         }
 #pragma warning disable CA1031 // Events are a courtesy: a failure to describe the failure must not hide it.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -210,7 +239,7 @@ internal sealed class HostRun : IDisposable
     /// </summary>
     public async Task FinishAsync(TimeSpan? timeout = null, CancellationToken force = default)
     {
-        if (_reporters.Count == 0 && !RunEvents.HasSubscribers && _selected is null)
+        if (_reporters.Count == 0 && !RunEvents.HasSubscribers && _selected is null && !HasFailedErrors())
         {
             return;
         }
@@ -231,6 +260,7 @@ internal sealed class HostRun : IDisposable
                         Traces = finished.Traces.Count == 0 ? null : finished.Traces,
                     }
                 );
+                PrintRunErrors(finished);
                 if (_reporters.Count == 0)
                 {
                     continue;
@@ -253,6 +283,61 @@ internal sealed class HostRun : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
+        }
+
+        PrintFailedErrors();
+    }
+
+    /// <summary>
+    /// An interactive reporter prints run errors, and a run that stopped before its tests writes no file to read them in, so otherwise they go to stderr
+    /// (upstream's <c>runner.ts</c>, after <c>run-finished</c>). Not ported: <c>quiet</c>, since the port's run has no such option.
+    /// </summary>
+    internal static void PrintRunErrors(FinishedRun finished)
+    {
+        if (RunEvents.ShowsRun)
+        {
+            return;
+        }
+
+        foreach (var error in finished.Report.Run.Errors)
+        {
+            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+            lock (FailedErrors)
+            {
+                FailedErrors.RemoveAll(kept => kept.Code == error.Code && kept.Message == error.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The run errors <see cref="Failed"/> emitted that no report printed: a failure that stopped the run before any report file exists. Same rule as
+    /// <see cref="PrintRunErrors"/>: nothing prints when a viewer shows the run.
+    /// </summary>
+    internal static void PrintFailedErrors()
+    {
+        Reports.ReportError[] kept;
+        lock (FailedErrors)
+        {
+            kept = [.. FailedErrors];
+            FailedErrors.Clear();
+        }
+
+        if (RunEvents.ShowsRun)
+        {
+            return;
+        }
+
+        foreach (var error in kept)
+        {
+            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+        }
+    }
+
+    private static bool HasFailedErrors()
+    {
+        lock (FailedErrors)
+        {
+            return FailedErrors.Count > 0;
         }
     }
 
@@ -327,6 +412,21 @@ internal sealed class HostRun : IDisposable
     private static string ModelLabel(AgentConfig agent, string model) => agent.Provider + "/" + model;
 
     // A Name that throws is the reporter's fault; it must not cost the other reporters their events.
+    // Upstream's `showing`: a reporter that is interactive and has an `onEvent`. A getter that throws is no viewer, as `NameOf` keeps a throwing `Name`.
+    private static bool ShowsRunOf(Reporter reporter)
+    {
+        try
+        {
+            // The delegate binds the method that virtual dispatch runs, so a `new OnEvent` that hides the base one is no override.
+            return reporter.Interactive
+                && new Action<RunEvent>(reporter.OnEvent).Method.DeclaringType != typeof(Reporter);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static string NameOf(Reporter reporter)
     {
         try

@@ -15,7 +15,7 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record EngineFinishInfo : IEngineHostIdentity, IEquatable<EngineFinishInfo>
+public sealed record EngineFinishInfo : IEquatable<EngineFinishInfo>
 ```
 
 
@@ -24,7 +24,7 @@ gone, with the cleanup budget of one hook. Upstream's `EngineFinishInfo`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEngineHostIdentity](/api/E2E.Engine/IEngineHostIdentity/), [IEquatable&lt;EngineFinishInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;EngineFinishInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
@@ -74,8 +74,7 @@ public string? HostId { get; init; }
 ```
 
 
-Set when a `launch()` host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-what it holds after the target (a device session) adds this to keep hosts apart. Upstream's `hostId`.
+Set when a `launch()` host holds the target: a token no other host has. Upstream's `hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

@@ -8,7 +8,7 @@ using static E2E.Tests.CoreTests;
 
 namespace E2E.Tests.ToolLoopOverflow;
 
-/// <summary>Upstream's <c>describe('act observation budget')</c> of <c>tool-loop-overflow.test.ts</c>, which tester-army/e2e#2723 added.</summary>
+/// <summary>Upstream's <c>describe('act observation budget')</c> of <c>tool-loop-overflow.test.ts</c>, which e2e-inc/e2e#2723 added.</summary>
 public sealed class ActObservationBudgetTests
 {
     /// <summary>The bytes of the opening screen one act step on the big screen sends under a 20,000-token ceiling.</summary>
@@ -21,7 +21,7 @@ public sealed class ActObservationBudgetTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.ActAsync(
                     instruction,
                     parameters is null ? null : new ActOptions { Params = parameters }

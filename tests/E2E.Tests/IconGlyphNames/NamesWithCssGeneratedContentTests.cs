@@ -31,6 +31,9 @@ public sealed class NamesWithCssGeneratedContentTests
         <a href="/leave" title="Sign out"><i class="glyph"></i></a>
         <a href="/bare"><i class="glyph"></i></a>
         <button>Log<i class="glyph"></i>out</button>
+        <a href="/de" lang="de">Straße ändern</a>
+        <a href="/tr" lang="tr">ışık ayarları</a>
+        <button>비밀&#x200b;번호</button>
         <label class="next">Email <input></label>
         <label><i class="glyph"></i> Phone <input></label>
         <h2 data-testid="don't">Don't "quote" a &gt;&gt; b</h2>
@@ -56,6 +59,9 @@ public sealed class NamesWithCssGeneratedContentTests
                 ("link", "Sign out"),
                 ("link", null),
                 ("button", "Log out"),
+                ("link", "Straße ändern"),
+                ("link", "ışık ayarları"),
+                ("button", "비밀\u200b번호"),
             ],
             read
         );
@@ -82,6 +88,22 @@ public sealed class NamesWithCssGeneratedContentTests
             Assert.Empty(await NamesAsync(screen.GetByRole("button", "Sign")));
             Assert.Empty(await NamesAsync(screen.GetByRole("button", "Next")));
             Assert.Equal(["Inbox3 new"], await NamesAsync(screen.GetByRole("link", "new", exact: false)));
+            Assert.Equal(["Straße ändern"], await NamesAsync(screen.GetByRole("link", "STRASSE", exact: false)));
+            Assert.Equal(["ışık ayarları"], await NamesAsync(screen.GetByRole("link", "IŞIK", exact: false)));
+        });
+    }
+
+    [Fact]
+    public async Task Drops_a_zero_width_space_or_soft_hyphen_from_the_query_name_as_from_the_name_it_matches()
+    {
+        await WithScreenAsync(async screen =>
+        {
+            Assert.Equal(["비밀\u200b번호"], await NamesAsync(screen.GetByRole("button", "비밀\u200b번호")));
+            Assert.Equal(
+                ["비밀\u200b번호"],
+                await NamesAsync(screen.GetByRole("button", "비밀\u200b번", exact: false))
+            );
+            Assert.Equal(["비밀\u200b번호"], await NamesAsync(screen.GetByRole("button", "비\u00ad밀번호")));
         });
     }
 
@@ -124,7 +146,7 @@ public sealed class NamesWithCssGeneratedContentTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await body(session.Screen);
         });
     }

@@ -1,0 +1,429 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using E2E.Engine;
+using Microsoft.Playwright;
+
+namespace E2E.Tests.LaunchScreen;
+
+/// <summary>
+/// Upstream's <c>describe('a web context launch() opened')</c> (<c>packages/web/tests/integration/launch-screen.test.ts</c>): a web context
+/// <c>Launch.LaunchAsync</c> opened.
+/// </summary>
+[Collection(BrowserCollection.Name)]
+public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
+{
+    private static readonly TimeSpan LaunchTimeout = TimeSpan.FromMilliseconds(1_500);
+    private static readonly TimeSpan AtTimeout = LaunchTimeout - TimeSpan.FromMilliseconds(50);
+
+    private readonly List<HttpListenerResponse> _hung = [];
+    private HttpListener _server = new();
+    private string _url = "";
+    private bool _loaded;
+
+    public Task InitializeAsync()
+    {
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        _url = $"http://127.0.0.1:{port}";
+        StartServer();
+        return Task.CompletedTask;
+    }
+
+    public Task DisposeAsync()
+    {
+        StopServer();
+        return Task.CompletedTask;
+    }
+
+    private void StartServer()
+    {
+        _server = new HttpListener();
+        _server.Prefixes.Add(_url + "/");
+        _server.Start();
+        var listener = _server;
+        _ = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await listener.GetContextAsync();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+
+                _ = Task.Run(() => AnswerAsync(context));
+            }
+        });
+    }
+
+    private void StopServer()
+    {
+        lock (_hung)
+        {
+            foreach (var response in _hung)
+            {
+                try
+                {
+                    response.Abort();
+                }
+                catch (ObjectDisposedException gone)
+                {
+                    // Already gone.
+                    _ = gone;
+                }
+            }
+
+            _hung.Clear();
+        }
+
+        _server.Abort();
+    }
+
+    private async Task AnswerAsync(HttpListenerContext context)
+    {
+        var path = context.Request.Url!.AbsolutePath;
+        var response = context.Response;
+        try
+        {
+            switch (path)
+            {
+                case "/empty":
+                    response.StatusCode = 204;
+                    response.Close();
+                    return;
+                case "/download":
+                    response.AddHeader("Content-Disposition", "attachment; filename=\"report.csv\"");
+                    await WriteAsync(response, "a,b", "text/plain");
+                    return;
+                case "/hangs":
+                    Hold(response);
+                    return;
+                case "/hangs-on-reload":
+                    lock (_hung)
+                    {
+                        if (_loaded)
+                        {
+                            _hung.Add(response);
+                            return;
+                        }
+
+                        _loaded = true;
+                    }
+
+                    break;
+                case "/stalled":
+                    await WriteAsync(response, "<title>Ready</title><img src=\"/hangs\">");
+                    return;
+                case "/lazy-editor":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><label>Formula bar <input value="Total"></label><script>
+                          const original = document.querySelector('input');
+                          original.addEventListener('focus', () => {
+                            const upgraded = original.cloneNode();
+                            upgraded.value = original.value;
+                            original.replaceWith(upgraded);
+                            upgraded.focus();
+                          }, { once: true });
+                        </script>
+                        """
+                    );
+                    return;
+            }
+
+            await WriteAsync(response, "<!doctype html><title>Form</title><input aria-label=\"Name\">");
+        }
+        catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The client went away.
+            _ = ex;
+        }
+    }
+
+    private void Hold(HttpListenerResponse response)
+    {
+        lock (_hung)
+        {
+            _hung.Add(response);
+        }
+    }
+
+    private static async Task WriteAsync(
+        HttpListenerResponse response,
+        string html,
+        string type = "text/html; charset=utf-8"
+    )
+    {
+        var page = Encoding.UTF8.GetBytes(html);
+        response.ContentType = type;
+        response.ContentLength64 = page.Length;
+        await response.OutputStream.WriteAsync(page);
+        response.Close();
+    }
+
+    private async Task<WebContext> OpenAsync(
+        TimeSpan? timeout = null,
+        BrowserName browser = BrowserName.Chromium,
+        string path = ""
+    ) =>
+        (WebContext)
+            await Launch.LaunchAsync(
+                new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser }),
+                new LaunchOptions
+                {
+                    App = new LaunchApp { Url = _url + path },
+                    Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
+                    Timeout = timeout,
+                }
+            );
+
+    private static async Task<bool> InstalledAsync(BrowserName name)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        return name switch
+        {
+            BrowserName.Firefox => File.Exists(playwright.Firefox.ExecutablePath),
+            BrowserName.Webkit => File.Exists(playwright.Webkit.ExecutablePath),
+            _ => true,
+        };
+    }
+
+    private static async Task AssertCodeAsync(string code, Func<Task> action) =>
+        Assert.Equal(code, (await Assert.ThrowsAsync<TestException>(action)).Code);
+
+    // Firefox and WebKit run where Playwright's builds are installed; without one the test returns at once, as upstream's
+    // `it.runIf(available)` skips it.
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Reports_navigations_without_a_document_as_test_failures_in(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        await using var context = await OpenAsync(browser: browser);
+        await context.App.OpenAsync();
+        await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/empty"));
+        await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/download"));
+    }
+
+    private const string Profile =
+        "(() => [innerWidth, innerHeight, navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone].join())()";
+
+    private Task<Context> LaunchWithAsync(
+        WebEngine engine,
+        object? overrides = null,
+        IReadOnlyDictionary<string, string?>? secrets = null
+    ) =>
+        Launch.LaunchAsync(
+            engine,
+            new LaunchOptions
+            {
+                App = new LaunchApp { Url = _url },
+                Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
+                Overrides = overrides,
+                Secrets = secrets,
+            }
+        );
+
+    /// <summary>Leaves out upstream's <c>surfaceOf</c> checks, and reads a shared browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
+    [Fact]
+    public async Task Partial_shares_a_browser_while_keeping_viewport_locale_and_time_zone_local_to_each_launch()
+    {
+        var launches = 0;
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Headless = true,
+                Locale = "en-US",
+                TimezoneId = "UTC",
+                Viewport = new WebViewport(1024, 768),
+            }
+        )
+        {
+            LaunchLocal = (playwright, options) =>
+            {
+                Interlocked.Increment(ref launches);
+                return BrowserConnection.LaunchLocalAsync(playwright, options);
+            },
+        };
+        var options = new WebLaunchOptions
+        {
+            Locale = "pl-PL",
+            TimezoneId = "Europe/Warsaw",
+            Viewport = new WebViewport(390, 844),
+        };
+        await using var alice = (WebContext)await LaunchWithAsync(engine, options);
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            LaunchWithAsync(engine, new WebLaunchOptions { Locale = "!!" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Contains("web launch overrides", refused.Message, StringComparison.Ordinal);
+        await using var bob = (WebContext)await LaunchWithAsync(engine);
+        Assert.Equal(1, launches);
+        await Task.WhenAll(alice.App.OpenAsync(), bob.App.OpenAsync());
+        var aliceMembers = alice.Screen.Members<WebScreenMembers>();
+        var bobMembers = bob.Screen.Members<WebScreenMembers>();
+        Assert.Equal("390,844,pl-PL,Europe/Warsaw", await aliceMembers.EvaluateAsync<string>(Profile));
+        await alice.DisposeAsync();
+        Assert.Equal("1024,768,en-US,UTC", await bobMembers.EvaluateAsync<string>(Profile));
+    }
+
+    [Fact]
+    public async Task Redacts_configured_secrets_in_override_validation_errors()
+    {
+        const string Token = "not_a_locale_12345";
+        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            LaunchWithAsync(
+                engine,
+                new WebLaunchOptions { Locale = Token },
+                secrets: new Dictionary<string, string?> { ["TOKEN"] = Token }
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.DoesNotContain(Token, refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Reads each launched browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>, and leaves out the last check: a standalone engine closes the browser it shares with its last client, where upstream's worker keeps it until it is disposed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Partial_closes_only_the_dedicated_browser_with_its_client_dedicatedProcess_default(
+        bool dedicatedProcess
+    )
+    {
+        var launched = new List<IBrowser>();
+        var engine = new WebEngine(new WebEngineOptions { Headless = true, DedicatedProcess = dedicatedProcess })
+        {
+            LaunchLocal = async (playwright, options) =>
+            {
+                var browser = await BrowserConnection.LaunchLocalAsync(playwright, options);
+                lock (launched)
+                {
+                    launched.Add(browser);
+                }
+
+                return browser;
+            },
+        };
+        await using var first = await LaunchWithAsync(engine);
+        await using var second = await LaunchWithAsync(
+            engine,
+            new WebLaunchOptions { DedicatedProcess = !dedicatedProcess }
+        );
+        Assert.Equal(2, launched.Count);
+        var (privateClient, sharedClient) = dedicatedProcess ? (first, second) : (second, first);
+        var (browser, shared) = (launched[dedicatedProcess ? 0 : 1], launched[dedicatedProcess ? 1 : 0]);
+        Assert.NotSame(browser, shared);
+        await privateClient.DisposeAsync();
+        Assert.False(browser.IsConnected);
+        Assert.True(shared.IsConnected);
+        await sharedClient.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Waits_for_the_requested_load_event_and_leaves_the_first_screen_on_its_own_tab()
+    {
+        await using var context = await OpenAsync();
+        var screen = context.Screen;
+        var members = screen.Members<WebScreenMembers>();
+        await members.GotoAsync("/stalled", new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
+        await Assert.ThrowsAsync<TestException>(() =>
+            members.GotoAsync(
+                "/stalled",
+                new GotoOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromMilliseconds(500) }
+            )
+        );
+        await members.GotoAsync("/", new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle });
+        var popup = await context.WaitForScreenAsync(async () =>
+            await members.EvaluateAsync<object>("(() => { window.open('/popup'); return null; })()")
+        );
+        Assert.False(await popup.IsActiveAsync());
+        await popup.ActivateAsync();
+        Assert.True(await popup.IsActiveAsync());
+        Assert.Equal($"{_url}/", await members.UrlAsync());
+        await popup.CloseAsync();
+        Assert.True(await screen.IsActiveAsync());
+        await AssertCodeAsync("ACTION_FAILED", () =>
+            context.WaitForScreenAsync(
+                () => Task.CompletedTask,
+                new ActionOptions { Timeout = TimeSpan.FromMilliseconds(100) }
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Fails_screen_waitForURL_with_no_timeout_of_its_own_at_the_launch_timeout_not_before()
+    {
+        await using var context = await OpenAsync(LaunchTimeout);
+        await context.Screen.NavigateAsync("/");
+
+        var started = Stopwatch.StartNew();
+        await AssertCodeAsync("ASSERTION_FAILED", () =>
+            context
+                .Screen.Members<WebScreenMembers>()
+                .WaitForURLAsync(new Regex(@"/never$", RegexOptions.None, TimeSpan.FromSeconds(1)))
+        );
+        Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task Locates_again_a_field_the_app_replaces_as_it_takes_focus_for_focus_and_press()
+    {
+        await using var context = await OpenAsync();
+        var members = context.Screen.Members<WebScreenMembers>();
+        var formula = context.Screen.GetByRole("textbox", "Formula bar");
+        const string Selection =
+            "(() => { const input = document.querySelector('input'); return [document.activeElement === input, input.selectionStart, input.selectionEnd].join(); })()";
+        await context.Screen.NavigateAsync("/lazy-editor");
+        await formula.FocusAsync();
+        Assert.Equal("true,0,0", await members.EvaluateAsync<string>(Selection));
+        await context.Screen.NavigateAsync("/lazy-editor");
+        await formula.PressAsync("ControlOrMeta+a");
+        Assert.Equal("true,0,5", await members.EvaluateAsync<string>(Selection));
+    }
+
+    [Fact]
+    public async Task Opens_and_navigates_past_a_stalled_image_and_hides_unrecognized_key_text()
+    {
+        await using var context = await OpenAsync(path: "/stalled");
+        await context.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromSeconds(5) });
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        await context.Screen.NavigateAsync("/stalled", new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        var failure = await Assert.ThrowsAsync<TestException>(() => context.Screen.Keyboard.PressAsync("Hunter22"));
+        Assert.Equal("INVALID_ARGUMENT", failure.Code);
+        Assert.DoesNotContain("Hunter22", failure.Message, StringComparison.Ordinal);
+        Assert.Null(failure.InnerException);
+    }
+
+    [Fact]
+    public async Task Presses_Playwright_key_names_and_a_character_off_the_US_layout_on_screen_keyboard()
+    {
+        await using var context = await OpenAsync();
+        await context.Screen.NavigateAsync("/");
+        await context.Screen.GetByRole("textbox", "Name").TapAsync();
+        await context.Screen.Keyboard.PressAsync("ł");
+        await context.Screen.Keyboard.PressAsync("Digit5");
+        await context.Screen.Keyboard.PressAsync("Shift+KeyA");
+        var members = context.Screen.Members<WebScreenMembers>();
+        Assert.Equal("ł5A", await members.EvaluateAsync<string>("(() => document.querySelector('input').value)()"));
+    }
+}

@@ -11,7 +11,7 @@ namespace E2E.Engine;
 public static class EngineResults
 {
     /// <summary>The deprecated top-level fixtures an engine may keep, each the object tests read before its members moved onto <c>context</c>. Upstream's <c>DEPRECATED_CONTEXT_ALIASES</c>.</summary>
-    public static readonly IReadOnlyList<string> DeprecatedContextAliases =
+    internal static readonly IReadOnlyList<string> DeprecatedContextAliases =
     [
         "browser",
         "device",
@@ -57,6 +57,31 @@ public static class EngineResults
     }
 
     /// <summary>
+    /// Wraps the steps of each screen and keyboard of <paramref name="extension"/> with <paramref name="wrap"/>; every other member is the
+    /// extension's own. Upstream's <c>withScreenSteps</c> (<c>engine/results.ts</c>).
+    /// </summary>
+    public static EngineExtension WithScreenSteps(
+        EngineExtension extension,
+        Func<EngineStepFactory, EngineStepFactory> wrap
+    )
+    {
+        ArgumentNullException.ThrowIfNull(extension);
+        ArgumentNullException.ThrowIfNull(wrap);
+        var screen = extension.Screen;
+        var keyboard = extension.Keyboard;
+        if (screen is null && keyboard is null)
+        {
+            return extension;
+        }
+
+        return extension with
+        {
+            Screen = screen is null ? null : (shown, info, step) => screen(shown, info, wrap(step)),
+            Keyboard = keyboard is null ? null : (core, info, step) => keyboard(core, info, wrap(step)),
+        };
+    }
+
+    /// <summary>
     /// What is wrong with the members an opened handle declares, or null: a member that comes with another (<c>perform</c> with <c>actions</c>,
     /// <c>performAt</c> with <c>pointerActions</c>, video's start with its stop) and a group missing a required method. Read once at open, so a
     /// half-declared capability fails there and not at its first use. Upstream's <c>handleShapeProblem</c>.
@@ -94,6 +119,16 @@ public static class EngineResults
         if (handle.PerformAt is not null && handle.PointerActions is not { Kinds.Count: > 0 })
         {
             return "must give performAt with a non-empty pointerActions.kinds";
+        }
+
+        if (UnknownKind(handle.Actions?.Kinds, EngineActionKinds.KnownLocator) is { } unknownAction)
+        {
+            return $"declares actions.kinds with an unknown kind {DescribeKind(unknownAction.Kind)}";
+        }
+
+        if (UnknownKind(handle.PointerActions?.Kinds, EngineActionKinds.Pointer) is { } unknownPointer)
+        {
+            return $"declares pointerActions.kinds with an unknown kind {DescribeKind(unknownPointer.Kind)}";
         }
 
         (string Name, object? Group, (string Method, bool Present)[] Required)[] groups =
@@ -140,6 +175,36 @@ public static class EngineResults
             return "declares screens without observe";
         }
 
+        if (handle.MeasureViewportIntersection is not null && handle.Locate is null)
+        {
+            return "declares measureViewportIntersection without locate";
+        }
+
         return null;
     }
+
+    /// <summary>The first entry of <paramref name="declared"/> that is not one of <paramref name="known"/>, boxed so a null entry is still reported. Upstream's <c>unknownKind</c>.</summary>
+    private static (string? Kind, bool Found)? UnknownKind(
+        IReadOnlyList<string?>? declared,
+        IReadOnlyList<string> known
+    )
+    {
+        if (declared is null)
+        {
+            return null;
+        }
+
+        foreach (var kind in declared)
+        {
+            if (kind is null || !known.Contains(kind))
+            {
+                return (kind, true);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Formats an invalid action kind for open-time handle diagnostics. Upstream's <c>describeKind</c>.</summary>
+    private static string DescribeKind(string? kind) => kind is null ? "of type null" : $"\"{kind}\"";
 }

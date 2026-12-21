@@ -20,6 +20,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(200, upstream.Status);
+                Assert.Equal((true, "OK"), (upstream.Ok, upstream.StatusText));
                 Assert.Equal(routes.Site.Origin + "/echo", upstream.Url);
                 Assert.Contains("application/json", upstream.Headers["content-type"], StringComparison.Ordinal);
                 var echo = (await upstream.JsonAsync<Echo>())!;
@@ -85,6 +86,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             {
                 var upstream = await route.FetchAsync();
                 Assert.Equal(302, upstream.Status);
+                Assert.Equal((false, "Found"), (upstream.Ok, upstream.StatusText));
                 Assert.Equal("/echo", upstream.Headers["location"]);
                 await route.FulfillAsync(new RouteFulfillResponse { Body = "inspected redirect" });
             });
@@ -102,13 +104,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = TimeSpan.Zero });
-            await routes.Browser.WaitForURLAsync(routes.Site.Origin + "/", TimeSpan.Zero);
+            await routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", TimeSpan.Zero);
             var negative = TimeSpan.FromMilliseconds(-1);
             foreach (
                 var call in new Func<Task>[]
                 {
                     () => routes.Browser.GotoAsync(routes.Site.Origin + "/", new GotoOptions { Timeout = negative }),
-                    () => routes.Browser.WaitForURLAsync(routes.Site.Origin + "/", negative),
+                    () => routes.Screen.WaitForURLAsync(routes.Site.Origin + "/", negative),
                     () => routes.Browser.WaitForDownloadAsync(() => Task.CompletedTask, negative),
                 }
             )
@@ -244,6 +246,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     [InlineData("**/api/{quote,flags}", "/api/flags", true)]
     [InlineData("**/api/{quote,flags}", "/api/other", false)]
     [InlineData("**/api/quote?id=*", "/api/quote?id=7", true)]
+    [InlineData("/api/archive/..?page=*", "/api/?page=2", true)]
     [InlineData("**/api/quote?id=?", "/api/quote?id=7", false)]
     [InlineData("**/api/q?ote", "/api/quote", false)]
     [InlineData("**/api/my file*", "/api/my%20file.txt", true)]
@@ -283,7 +286,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Assert.Equal(
                 expected,
                 await Reached(
-                    () => routes.Browser.WaitForURLAsync(pattern, TimeSpan.FromMilliseconds(200)),
+                    () => routes.Screen.WaitForURLAsync(pattern, TimeSpan.FromMilliseconds(200)),
                     "ASSERTION_FAILED"
                 )
             );
@@ -579,7 +582,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         "INVALID_ARGUMENT",
         "route.continue url must keep the request's http: scheme; got https:"
     )]
-    public Task Continue_to_aborts_the_request_and_fails_the_next_step(
+    public Task Continue_to_aborts_the_request_and_reports_the_failure(
         string name,
         string url,
         string code,
@@ -593,7 +596,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal((code, message), (failure?.Code, failure?.Message));
         });
 
@@ -764,18 +767,18 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             await routes.Browser.RouteAsync("**/api/quote", decide);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(("INVALID_ARGUMENT", message), (failure?.Code, failure?.Message));
         });
 
     [Fact]
-    public Task Aborts_the_request_when_the_handler_returns_without_deciding_and_fails_the_next_step() =>
+    public Task Aborts_the_request_when_the_handler_returns_without_deciding_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/quote", _ => Task.CompletedTask);
             Assert.Equal("failed", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(
                 ("ACTION_FAILED", "route handler returned without calling fulfill, continue, fallback, or abort"),
                 (failure?.Code, failure?.Message)
@@ -783,7 +786,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
-    public Task Keeps_the_first_decision_when_the_handler_decides_twice_and_fails_the_next_step() =>
+    public Task Keeps_the_first_decision_when_the_handler_decides_twice_and_reports_the_failure() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/quote", route =>
@@ -792,7 +795,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 return route.FulfillAsync(new RouteFulfillResponse { Body = "second" });
             });
             Assert.Equal("first", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
-            var failure = await routes.NextStepFailureAsync();
+            var failure = await routes.ReportedFailureAsync();
             Assert.Equal(
                 ("ACTION_FAILED", "route handler already decided; fulfill called twice"),
                 (failure?.Code, failure?.Message)
@@ -815,8 +818,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
         });
 
+    /// <summary>
+    /// Upstream calls the bare surface, whose <c>goto</c> fails with <c>ACTION_FAILED</c> and leaves the route error as an error event. The
+    /// port's browser steps wrap the pending tracker as core's extend steps do (#3655), so the step fails with the reported route error in place
+    /// of its own failure: the <c>ACTION_FAILED</c> assertion cannot be made.
+    /// </summary>
     [Fact]
-    public Task Fails_a_navigation_with_the_route_error_that_aborted_it() =>
+    public Task Partial_Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/refused", route =>
@@ -846,6 +854,47 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
+    public Task Reports_nothing_when_the_tab_that_sent_a_routed_request_closes_before_the_handler_decides() =>
+        WithRoutesAsync(async routes =>
+        {
+            var requested = new TaskCompletionSource();
+            var released = new TaskCompletionSource();
+            var decided = new TaskCompletionSource<string>();
+            await routes.Browser.RouteAsync("**/popup", route =>
+                route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body = "<script>fetch(\"/api/held\")</script>",
+                    }
+                )
+            );
+            await routes.Browser.RouteAsync("**/api/held", async route =>
+            {
+                requested.TrySetResult();
+                await released.Task;
+                try
+                {
+                    await route.FulfillAsync(new RouteFulfillResponse { Body = "late" });
+                    decided.TrySetResult("fulfilled");
+                }
+                catch (Exception cause)
+                {
+                    decided.TrySetResult(cause.ToString()!);
+                }
+            });
+            await routes.Page.EvaluateAsync("() => { window.open('/popup', '_blank'); }");
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var operation = OperationContext.Test with { Timeout = TimeSpan.FromSeconds(10) };
+            var popup = (await routes.Engine.ScreensAsync(operation, CancellationToken.None))[1];
+            Assert.NotNull(popup);
+            await routes.Engine.CloseScreenAsync(popup.Id, operation, CancellationToken.None);
+            released.TrySetResult();
+            Assert.Equal("fulfilled", await decided.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Null(await routes.ReportedFailureAsync());
+        });
+
+    [Fact]
     public async Task Sets_a_cookie_with_a_relative_url_on_the_base_URL()
     {
         using var site = await TinySite.StartAsync("<!DOCTYPE html><html><body></body></html>");
@@ -871,6 +920,122 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 (cookie.Name, cookie.Value, cookie.Domain, cookie.Path)
             );
         });
+    }
+
+    [Fact]
+    public Task Does_not_abort_reload_when_a_second_navigation_triggers_a_dismissed_beforeunload_after_commit() =>
+        WithRoutesAsync(async routes =>
+        {
+            var imageReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await routes.Browser.RouteAsync("/reload-commit-then-beforeunload", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body = """
+                        <!doctype html>
+                        <title>Reload Committed</title>
+                        <input id="note" type="text">
+                        <img src="/slow-reload-pixel.png">
+                        <script>
+                          window.addEventListener('beforeunload', (event) => {
+                            event.preventDefault();
+                            event.returnValue = '';
+                          });
+                        </script>
+                        """,
+                    }
+                ));
+            var slowCount = 0;
+            await routes.Browser.RouteAsync("**/slow-reload-pixel.png", async route =>
+            {
+                if (Interlocked.Increment(ref slowCount) == 2)
+                {
+                    await imageReady.Task;
+                }
+                await route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Status = 200,
+                        ContentType = "image/png",
+                        Body = "",
+                    }
+                );
+            });
+            await routes.Browser.GotoAsync("/reload-commit-then-beforeunload");
+            var seen = new List<E2E.Engine.DialogType>();
+            var off = await routes.Browser.OnDialogAsync(async dialog =>
+            {
+                await dialog.DismissAsync();
+                // Recorded once dismissed: while the dialog is open the page answers no reads, so its title reads empty.
+                lock (seen)
+                {
+                    seen.Add(dialog.Type);
+                }
+            });
+            try
+            {
+                var reloading = routes.Browser.ReloadAsync();
+                await WaitUntilAsync(() => Volatile.Read(ref slowCount) == 2, "the reload requested its image twice");
+                // Trigger a user gesture and a second navigation while the committed reload is still waiting for load.
+                var input = Assert.Single(
+                    await routes.Engine.LocateAsync(
+                        new LocatorExpression
+                        {
+                            Kind = "role",
+                            Role = "textbox",
+                            Exact = true,
+                        },
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                await routes.Engine.PerformAsync(
+                    input,
+                    new LocatorAction.Fill("dirty", Sensitive: false),
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(5),
+                    },
+                    CancellationToken.None
+                );
+                await routes.Page.EvaluateAsync("() => { setTimeout(() => { location.href = '/other'; }, 0); }");
+                await WaitUntilAsync(
+                    () =>
+                    {
+                        lock (seen)
+                        {
+                            return seen.Count == 1;
+                        }
+                    },
+                    "the beforeunload dialog was answered"
+                );
+                lock (seen)
+                {
+                    Assert.Equal([E2E.Engine.DialogType.BeforeUnload], seen);
+                }
+                imageReady.TrySetResult();
+                await reloading;
+                Assert.Equal("Reload Committed", await routes.Browser.TitleAsync());
+            }
+            finally
+            {
+                imageReady.TrySetResult();
+                await off();
+            }
+        });
+
+    /// <summary>Polls <paramref name="condition"/> for up to ten seconds, as upstream's <c>vi.waitFor</c> does.</summary>
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                Assert.Fail($"timed out waiting until {what}");
+            }
+            await Task.Delay(10);
+        }
     }
 
     /// <summary>
@@ -916,7 +1081,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             );
             await WebEngineTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 site.Hits.Clear();
                 var attached = new List<string>();
                 var attach = session.BrowserCore.Attach;
@@ -931,15 +1096,18 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         unlisted,
                         listed,
                         session.BrowserCore,
+                        session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
                         WebEngine.SurfaceOf(session.Engine)!.Page(),
+                        session.Engine,
                         attached,
                         async () =>
                         {
                             await session.Engine.RestartAsync(CancellationToken.None);
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                         },
-                        session.Steps
+                        session.Steps,
+                        () => session.SettleAttemptAsync()
                     )
                 );
             });
@@ -1203,11 +1371,14 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         CountingSite Unlisted,
         CountingSite Listed,
         Browser Browser,
+        WebScreenMembers Screen,
         string ProjectRoot,
         IPage Page,
+        IEngineSession Engine,
         List<string> Attached,
         Func<Task> RestartAsync,
-        Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps
+        Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps,
+        Func<Task> SettleAsync
     )
     {
         /// <summary>How many handlers listen for the page's <c>download</c> event.</summary>
@@ -1310,12 +1481,15 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             return JsonSerializer.Deserialize<Echo>(text!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         }
 
-        /// <summary>The route failure the next step reports, or null when it passes.</summary>
-        public async Task<E2EException?> NextStepFailureAsync()
+        /// <summary>
+        /// The failure the route handler reported as the handle's error event, once the handlers ran: the settle fails the attempt with it.
+        /// Upstream's <c>reportedFailure</c>, which flushes the surface and reads its error events.
+        /// </summary>
+        public async Task<E2EException?> ReportedFailureAsync()
         {
             try
             {
-                await Browser.UrlAsync();
+                await SettleAsync();
                 return null;
             }
             catch (E2EException ex)

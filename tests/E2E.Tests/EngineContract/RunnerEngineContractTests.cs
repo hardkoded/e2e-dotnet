@@ -89,7 +89,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 TestTitle = "taps a node",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var error = await Assert.ThrowsAsync<TestException>(() => session.SettleAttemptAsync());
         Assert.Equal("ASSERTION_FAILED", error.Code);
         session.Complete(error);
@@ -100,7 +100,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "taps a node");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
 
         var calls = fake.Calls;
@@ -141,8 +141,8 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "goes back");
-        await session.App.OpenAsync("/settings/billing");
-        await session.App.BackAsync();
+        await session.Screen.NavigateAsync("/settings/billing");
+        await session.Screen.BackAsync();
         session.Complete();
 
         foreach (var method in new[] { nameof(IEngineSession.OpenAsync), nameof(IEngineSession.BackAsync) })
@@ -190,18 +190,17 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake(onNavigate: _ => throw new OperationCanceledException("cancelled"));
         await using var session = await StartAsync(fake, "taps a node");
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.App.OpenAsync("/settings/billing"));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.Screen.NavigateAsync("/settings/billing")
+        );
         session.Complete();
     }
 
     [Fact]
     public async Task Names_APP_UNREACHABLE_with_the_URL_when_the_network_refused_the_navigation_PARTIAL_a_session_stands_for_the_run()
     {
-        var refused = Fake(onNavigate: url =>
-            throw new EngineException(
-                "ENGINE_FAILURE",
-                $"navigation failed: page.goto: net::ERR_CONNECTION_REFUSED at {url}"
-            )
+        var refused = Fake(onNavigate: _ =>
+            throw new EngineException(EngineErrorCodes.AppUnreachable, "ERR_CONNECTION_REFUSED")
         );
         var (result, run) = await FailOpeningAsync(refused, "taps a node");
         Assert.Equal(Reports.ResultStatus.Failed, result.Status);
@@ -215,12 +214,81 @@ public sealed class RunnerEngineContractTests : IDisposable
         Assert.Equal(3, run.ExitCode);
     }
 
+    [Theory]
+    [InlineData(
+        "the configured command",
+        false,
+        new[] { "check the target's app.command output and app.url", "Set app.command.log if output is not captured" }
+    )]
+    [InlineData(
+        "a process it may not have started under reuseExisting",
+        true,
+        new[]
+        {
+            "With reuseExisting the runner may use a process it did not start",
+            "app.command.log captures only a command the runner started",
+        }
+    )]
+    public async Task Points_at_the_name_when_a_managed_app_navigation_is_refused_PARTIAL_a_session_stands_for_the_run_and_the_command_is_not_started(
+        string name,
+        bool reuseExisting,
+        string[] says
+    )
+    {
+        Assert.NotEmpty(name);
+        var refused = Fake(onNavigate: _ =>
+            throw new EngineException(EngineErrorCodes.AppUnreachable, "NS_ERROR_CONNECTION_REFUSED")
+        );
+        var target = new ResolvedTarget(
+            "managed",
+            "web",
+            new AppConfig
+            {
+                Url = "http://127.0.0.1:4173",
+                Command = new CommandConfig
+                {
+                    Executable = "node",
+                    ShutdownTimeout = TimeSpan.FromSeconds(1),
+                    ReuseExisting = reuseExisting ? true : null,
+                },
+            }
+        );
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(refused),
+                BaseUrl = "http://127.0.0.1:4173",
+                TestTitle = "taps a node",
+                TargetName = "managed",
+                ResultsDirectory = _results,
+                ProjectRoot = _results,
+                Config = new ResolvedConfig
+                {
+                    ProjectRoot = _results,
+                    Targets = [target],
+                    ConfigDigest = new string('a', 64),
+                },
+            }
+        );
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() => session.Screen.NavigateAsync("/settings/billing"));
+        session.Complete(thrown);
+        await session.DisposeAsync();
+        var error = Assert.Single(Assert.Single(session.Report()!.Run.Results).Attempts).Error;
+        Assert.Equal("APP_UNREACHABLE", error!.Code);
+        foreach (var text in says)
+        {
+            Assert.Contains(text, error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("give the target an app.command", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_failing_dispose_is_a_cleanup_run_error_and_fails_the_run_PARTIAL_the_engine_session_is_released_with_each_attempt_and_a_session_stands_for_the_run()
     {
         var fake = Fake(onDispose: () => throw new InvalidOperationException("device lease release exploded"));
         await using var session = await StartAsync(fake, "taps a node");
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
         session.Complete();
         await Assert.ThrowsAnyAsync<Exception>(() => session.DisposeAsync().AsTask());
@@ -269,8 +337,8 @@ public sealed class RunnerEngineContractTests : IDisposable
     {
         var fake = Fake();
         await using var session = await StartAsync(fake, "takes evidence");
-        await session.App.OpenAsync("/settings/billing");
-        await session.App.ScreenshotAsync("after-open");
+        await session.Screen.NavigateAsync("/settings/billing");
+        await session.Screen.ScreenshotAsync("after-open");
         session.Complete();
         await session.DisposeAsync();
 
@@ -291,7 +359,7 @@ public sealed class RunnerEngineContractTests : IDisposable
                 TestTitle = "needs browser",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.BrowserCore.GotoAsync("/somewhere"));
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Contains("context.goto needs a browser engine", error.Message, StringComparison.Ordinal);
@@ -323,7 +391,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         Exception? error = null;
         try
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.WaitForAsync(
                 "the Submit button is enabled",
                 new WaitForOptions { Timeout = timeout, Interval = TimeSpan.FromMilliseconds(100) }
@@ -386,7 +454,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     )
     {
         await using var session = await StartAsync(engine, title);
-        var error = await Assert.ThrowsAnyAsync<Exception>(() => session.App.OpenAsync("/settings/billing"));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => session.Screen.NavigateAsync("/settings/billing"));
         session.Complete(error);
         await session.DisposeAsync();
         var run = session.Report()!.Run;
@@ -410,13 +478,14 @@ public sealed class RunnerEngineContractTests : IDisposable
             new E2ESessionOptions
             {
                 EngineHandle = engine,
+                Model = model,
                 Judge = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "inconclusive judgment",
                 TestTimeout = TimeSpan.FromSeconds(10),
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         if (vision)
         {
             await session.Agent.AssertAsync(

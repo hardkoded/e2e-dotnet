@@ -50,6 +50,22 @@ The app the target declares, as upstream's `EngineStartOptions.app`: what an eng
 
 **Value:** [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/)
 
+<a id="E2E_Engine_EngineStartOptions_1_GetReservedResources_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_GetReservedResources"></a>
+
+### GetReservedResources
+
+
+```csharp
+public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+```
+
+
+Returns IDs currently reserved for this engine. Call it with the start's signal each time an extra resource is needed. Upstream's
+`getReservedResources`.
+
+**Value:** [Func&lt;CancellationToken, Task&lt;IReadOnlyList&lt;string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineStartOptions_1_Headed_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_Headed"></a>
 
@@ -79,6 +95,21 @@ public required Action<string> OnNotice { get; init; }
 One `notice`: a line of progress, streamed to the reporter. Keep secrets out of it.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
+<a id="E2E_Engine_EngineStartOptions_1_Overrides_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+Settings for a dedicated runtime only; shared runtimes use the engine defaults. Upstream's `EngineStartOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 <a id="E2E_Engine_EngineStartOptions_1_ProjectRoot_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_ProjectRoot"></a>

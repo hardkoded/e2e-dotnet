@@ -12,9 +12,9 @@ Services are dependencies of the app (an email API, an OAuth provider, a databas
 dependency, `yield return`s one object, and stops it after the yield (`finally`). They start in the order set, before the
 app commands, and stop in reverse after them; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. A test
 reads the values with `Context.Services.Get<T>(name)`.
-`config.WithCommandEnv(target, (services, ct) => ...)` makes `app.command.env` a function of them: it runs once (also when several targets share the function), after the
+`config.WithCommandEnv(target, (services, ct) => ...)` makes `app.command.env` a function of them: it runs once for each distinct set of services its targets see, after the
 services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
-`INVALID_SERVICE_VALUE` are the failures. Details: docs page `services`.
+`INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
 The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
 spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to
@@ -37,7 +37,7 @@ device target also takes `app.launchArguments` (a list of strings, or an object 
 
 `App.BaseUrl` is `app.url` with the run's port and no trailing slash, so
 `$"{App.BaseUrl}/api/users"` joins with one slash; it is `null` when the target
-declares no `app.url`. The base URL is the target's `app.url`: a relative `WebContext.GotoAsync` without it is `APP_URL_REQUIRED`. `App.OpenAsync(path)` on a device without `app.url` uses `app.linkBase`, and `App.OpenAsync()` can launch a pinned mobile, Electron, or desktop app without a URL. The runner reads no `APP_URL` variable. `App.OpenAsync("settings")` still resolves against the
+declares no `app.url`. The base URL is the target's `app.url`: a relative `WebContext.GotoAsync` without it is `APP_URL_REQUIRED`. `Screen.NavigateAsync(path)` on a device without `app.url` uses `app.linkBase`, and `App.OpenAsync()` can launch a pinned mobile, Electron, or desktop app without a URL. The runner reads no `APP_URL` variable. `Screen.NavigateAsync("settings")` still resolves against the
 URL as declared: a base path that ends in `/` (`http://127.0.0.1:3000/app/`)
 is kept, and one without it (`.../app`) is replaced, as any URL resolution
 does. A `--config` path (`e2e explore`, `e2e mcp`, `open_session {config}`) is
@@ -45,7 +45,7 @@ absolute or relative to the working directory of that process; a missing file
 is `CONFIG_NOT_FOUND`, naming the resolved path and, for a relative path, the
 working directory it resolved against.
 `open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL, the port a free-port `url` was assigned, the
-services the config declares (every session on that config file shares them), and the
+services the session sees (sessions on that config file share each service they use), and the
 app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
 `args`, no `env` values). The config reads the MCP server's environment, not
 
@@ -59,7 +59,7 @@ The defaults of the matchers live under one `expect` key:
 
 - `expect.timeout` is the default `Expect` deadline in milliseconds (default 5000). A matcher's own `Timeout` wins over it. Its older spelling, top-level `assertionTimeout`, still works; setting a deadline under both spellings is `INVALID_CONFIG` (`assertionTimeout and expect.timeout are both set; keep expect.timeout`).
 - `expect.toPass` is the default `Timeout` and `Intervals` of `Expect.That(block).ToPassAsync()`: `timeout` defaults to 0 and `intervals` to `[100, 250, 500, 1000]`, whose last entry repeats. Its older spelling, top-level `toPass`, still works; setting it under both spellings is `INVALID_CONFIG` (`toPass and expect.toPass are both set; keep expect.toPass`). A wrong shape, a bad value, or an unknown key in either is `INVALID_CONFIG` at load.
-- `expect.toHaveScreenshot` is the tolerance every `ToHaveScreenshotAsync` call starts from: `threshold` (0 to 1, default 0.2), `maxDiffPixels`, and `maxDiffPixelRatio` (both unset by default; with neither, no pixel may differ, and with both the smaller applies). `{ "expect": { "toHaveScreenshot": { "maxDiffPixelRatio": 0.01 } } }` is an example. A call's `Threshold` replaces the config's; a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's budgets. A wrong shape, a bad value, or an unknown key is `INVALID_CONFIG` at load. There is no top-level spelling of it.
+- `expect.toHaveScreenshot` is the tolerance and scale every `ToHaveScreenshotAsync` call starts from: `threshold` (0 to 1, default 0.2), `maxDiffPixels`, and `maxDiffPixelRatio` (both unset by default; with neither, no pixel may differ, and with both the smaller applies), and `scale` (`'css'` or `'device'`, default `'css'`; `'device'` keeps the engine's native device pixels). `{ "expect": { "toHaveScreenshot": { "maxDiffPixelRatio": 0.01 } } }` is an example. A call's `Threshold` and `Scale` replace the config's; a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's budgets. A wrong shape, a bad value, or an unknown key is `INVALID_CONFIG` at load. There is no top-level spelling of it.
 - `ignoreSnapshots` (boolean, default `false`) passes every `ToHaveScreenshotAsync` without comparing, for a machine with no stored screenshots of its own. The matcher still checks its arguments, then passes without reading the screen or a stored screenshot, and `.Not` passes too. It writes nothing, with `E2E_UPDATE_SNAPSHOTS=1` too. `E2E_IGNORE_SNAPSHOTS=1` (upstream's `--ignore-snapshots`) turns it on for one run, and nothing turns it off. A non-boolean value is `INVALID_CONFIG` (`ignoreSnapshots must be a boolean`). See [Video and screenshots](/features/video/).
 - A default under `expect` digests as its top-level spelling, so moving a default between the spellings keeps existing recordings valid.
 
@@ -95,12 +95,46 @@ The defaults of the matchers live under one `expect` key:
   and capabilities enter the config digest.
 - Every engine declares a `Platform` (`EngineSpec.Platform`), and a target's platform comes from its engine. `EngineManifest.DefineEngine` refuses a spec without one, and `WithTarget(name, handle)` takes it as the target's. A JSON target keeps its `platform` key, which picks the engine the port builds for it (see [COMPATIBILITY.md](/compatibility/)); upstream's config holds the engine, so upstream has no such key.
 
+## Failing on app errors
+
+`failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app threw an error nothing caught while the test ran and it passed otherwise. Set it at the config root or on an individual target; in code the target property is `TargetConfig.FailOnAppError`, and the config root property is `E2EConfig.FailOnAppError`. A test or class overrides it with `[FailOnAppError]` or `[FailOnAppError(false)]` (see [Testing frameworks](/testing-frameworks/#failing-on-app-errors)).
+
+```json
+{ "failOnAppError": true }
+```
+
+- It counts what [`App.Errors`](/reference/context/#app-logs-and-errors) reads, in the test's context and every context it created with [`CreateAsync`](/reference/context/#createasync). A `console.error` does not count.
+- e2e checks after the body, `afterEach` hooks, and teardown, and closes the clients the test left open first. An error that arrives after that check does not count, so end a test whose last step starts async work with an assertion that waits for its result. A test that already failed, skipped, timed out, or was interrupted keeps that result. When the app threw during the body, the failure screenshot shows the screen as the body ended, before teardown.
+- The message gives the count of errors and quotes the first three, secrets redacted. The code is `APP_ERROR`; it retries as any test failure, and a framework's expected-failure mark covers it.
+- Each member of a `[Serial]` class is checked on its own errors.
+- A target's `failOnAppError` wins over the config's, and a test's or class's `[FailOnAppError]` wins over both.
+- On a target whose engine does not report errors, a test with it on fails with `UNSUPPORTED_CAPABILITY` as its session opens, naming the test and the target. So does `Context.CreateAsync` there when the test has it on.
+- The `--since-last-run` record mixes in which targets have it on, so turning it on or off runs those tests again, though the config digest leaves it out.
+- `e2e mcp`'s `open_session { test }` applies it too. See [Running a test](/reference/mcp/#running-a-test).
+
 ## Output, reporters, and the artifact store
 
 - `run.exitCode` in `report.json` is the worst exit code of the results. An attempt marked `cleanup: "failed"` adds its cleanup error's code, usually 3, even when the test passed. A test that failed or timed out and whose retry was interrupted keeps that verdict (`failed` or `timed-out`), and the run still reads `interrupted` with exit code 130: any attempt a user cancel ended sets the run's interrupt flag, as upstream's `interruptController.signal.aborted` does; the xUnit and NUnit adapters pass the cancellation of a cancelled test on, so the flag is set under them too.
 - `.e2e/` is output (`report.json`, `results/`, `cache/`); read it, never edit it. Commit `.e2e/cache/` to share replays. The cache key changed in the version that added the `trace-1` key: recordings from an older version no longer match and must be re-recorded once.
 - To show a run to people, a reporter (listed in `reporters` of `e2e.config.json`, topic `setup`) can turn `FinishedRun.Report` into one markdown page for a pull request comment or a job summary: `MarkdownReport.RenderMarkdownReport(run.Report, new MarkdownReportOptions { ArtifactsUrl = ..., SourceUrl = (file, line) => ..., Title = ... })` (`E2E.Reports`; upstream's `renderMarkdownReport`). It is a pure function of the report: it reads only the public `Report`, writes no file, and posts nothing. To post it as a pull request comment from GitHub Actions, add `E2E.GitHub` and list `"E2E.GitHub.GitHubReporter, E2E.GitHub"` in `reporters` of `e2e.config.json` (upstream's `github()` reporter): it writes the job summary and keeps one comment per project, workflow, and job, and `e2e explore` runs it too, with a comment of its own (the `e2e` tool ships `E2E.GitHub`), and needs `GITHUB_TOKEN` in the step's `env` and `permissions: pull-requests: write`; `options.key` of the entry, or `E2E_GITHUB_KEY`, tells matrix jobs apart.
 - To hand the artifacts an attempt registers (a download, a video file or link, a screenshot or log the test attaches) to your own store as it is produced, implement `IArtifactStore` and call `E2EConfig.WithArtifactStore` on the config (a fixture and `E2EHost.OpenAsync` read it), override `ArtifactStore` on the fixture, or set `E2ESessionOptions.ArtifactStore` (upstream's `artifacts.store`; code, not a config key). `PutAsync(StoredArtifact, CancellationToken)` gets `File` (the finished file's absolute path: stream it from there, so a long video never sits in memory; `Bytes` still reads the whole file synchronously on first access but is deprecated and removed no earlier than April 1, 2027), `Sha256`, the report-relative `Path`, `Redaction` (`Complete` or `Incomplete`: a store that exports only what the runner vouches for keeps back an `Incomplete` artifact, a video or a download the runner did not rewrite) and the `RunId`, `TestId`, `AttemptId`, `StepId` it belongs to, and returns a reference the report records as `ref` beside the local path. `PutLinkAsync(StoredArtifactLink)` gets a provider-hosted video (a link, no bytes: `Url`, `MediaType`, the same identity fields, `Kind` always `Video` and `Redaction` always `Incomplete`); a passed attempt's link under `retain-on-failure` is never handed over. An artifact whose file never appeared or could not be read stays recorded without `path`, `size`, and `sha256` and carries `redaction: incomplete`; check for `path` before reading. Without a store files stay local only. The automatic failure screen text and failure screenshot are not handed to a store yet; they stay local. The attempt waits for each `PutAsync` or `PutLinkAsync` call at most 5 minutes. Then it cancels the call's token (hand it to the upload so nothing runs on), records no `ref`, and moves on, so a store that hangs delays its test by 5 minutes at most; retry inside that time. A failed or empty store call never fails the run; the artifact keeps its local path and has no `ref`.
+
+## App log files
+
+When an attempt that keeps its [trace](/features/debugging/#traces) ends, e2e writes what `App.Logs` and `App.Errors` kept as one JSON object per line, oldest first, with `kind` telling the two apart. Under the default `retain-on-failure`, an attempt that passed writes no file. Upstream's `docs/reference/config.mdx`, "App log files" (e2e-inc/e2e#2901).
+
+```text
+{"kind":"log","at":"2026-01-01T10:00:00.000Z","level":"info","text":"ready","location":{"url":"https://shop.test/app.js","line":3,"column":7}}
+{"kind":"error","at":"2026-01-01T10:00:01.000Z","name":"TypeError","message":"x is undefined","stack":"TypeError: x is undefined\n    at f (app.js:1:1)"}
+```
+
+- The test's own entries go to `logs/default.jsonl`. Each context made with [`CreateAsync`](/reference/context/#createasync) gets `logs/<name>.jsonl`, with its name as the artifact's `actor`. The trace page links each file.
+- An attempt that kept no entry writes no file. If a file is already at the path, e2e keeps it and writes `<name>~copy2.jsonl` instead.
+- This describes the in-memory runner. The NUnit, xUnit and TUnit adapters run a serial group on one session, so they write one group-wide `logs/default.jsonl`, which can include entries of members that passed when the group fails. Serial group members share one directory, so each member's files have a prefix of their own. Read the paths from the report. A member's trace page links only its own files, and a member writes them when its own attempt keeps a trace, so under `retain-on-failure` a member that passed writes none, even when a later member failed.
+- An [`e2e mcp`](/reference/mcp/#running-a-test) session keeps no trace, so it writes no file.
+- Every text field is redacted with the secrets the attempt knows when it ends, including ones learned after the entry arrived and ones from contexts that already closed. Long fields are cut as in [`App.Logs`](/reference/context/#app-logs-and-errors).
+- The files have the media type `application/x-ndjson` and `redaction: "complete"`, so [`IArtifactStore`](#output-reporters-and-the-artifact-store) and the CTRF reporter get them like any other file.
+- A file that cannot be written fails the attempt's cleanup, and the run with it, though the test passed. A serial member's failed cleanup fails the group attempt's cleanup too, and its errors stay on the member.
 
 ## Where screenshots are stored
 

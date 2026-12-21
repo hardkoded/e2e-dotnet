@@ -20,8 +20,17 @@ public sealed partial class WebEngine
         WebScreencastOptions? Screencast
     );
 
-    private VideoSetup VideoSetupOf(EngineStartOptions options, LeaseScope? lease) =>
-        new(options.ArtifactsDir, lease?.Recorder(), _options.Screencast);
+    private VideoSetup VideoSetupOf(EngineStartOptions options, LeaseScope? lease, object handle) =>
+        new(
+            options.ArtifactsDir,
+            // Upstream's `this.lease !== undefined || !worker.shares(this)`: an attempt's own persistent lease records
+            // whichever handle opened first, and in worker scope only the first open handle records the shared browser.
+            lease is not null
+            && (lease.Connect?.ReconnectEndpoint is not null || !Shares(handle))
+                ? lease.Recorder()
+                : null,
+            _options.Screencast
+        );
 
     private sealed partial class WebSession
     {
@@ -55,7 +64,10 @@ public sealed partial class WebEngine
         public Task StartVideoAsync(CancellationToken cancellationToken) =>
             StartVideoAsync(OperationContext.Test, cancellationToken);
 
-        /// <summary>Upstream's <c>artifacts.startVideo</c> bounded by <paramref name="context"/>'s timeout.</summary>
+        /// <summary>
+        /// Upstream's <c>artifacts.startVideo</c> bounded by <paramref name="context"/>'s timeout. Arms without opening a tab: the
+        /// first page the attempt opens attaches its recorder before navigation.
+        /// </summary>
         public Task StartVideoAsync(OperationContext context, CancellationToken cancellationToken) =>
             GuardAsync("video", cancellationToken, async () =>
             {
@@ -71,13 +83,7 @@ public sealed partial class WebEngine
                 var token = linked.Token;
                 try
                 {
-                    // The page opens first, so a provider's recording of the browser starts on the attempt's own tab.
-                    if (_page is null || _page.IsClosed)
-                    {
-                        await budget.WithinAsync(NewPageAsync(RequireContext())).ConfigureAwait(false);
-                    }
-
-                    var page = Page;
+                    var page = _page;
 
                     // An attempt may start and stop more than once, never overlapping: the recorder the first start made records again.
                     if (_video is { } again)
@@ -152,6 +158,8 @@ public sealed partial class WebEngine
                 throw WebErrors.Translate(ex, "video");
             }
         }
+
+        internal void SetVideo(IAttemptVideo video) => _video = video;
 
         private Task VideoPageOpenedAsync(IPage page) => _video?.PageOpenedAsync(page) ?? Task.CompletedTask;
 

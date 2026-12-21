@@ -360,7 +360,7 @@ public sealed class WebAndDocumentEngineLocateTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(0, await session.Screen.GetByRole("status").CountAsync());
             await Expect.That(session.Screen.GetByRole("status")).ToBeAttachedAsync();
             await session

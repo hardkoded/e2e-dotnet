@@ -28,7 +28,6 @@ public sealed class DesktopTests : SurfaceTestBase
         );
         Assert.NotNull(physical.Keyboard);
         Assert.Equal(1, plain.Workers);
-        Assert.True(plain.LaunchArgumentValues);
     }
 
     [Fact]
@@ -210,5 +209,41 @@ public sealed class DesktopTests : SurfaceTestBase
             }
         );
         Assert.Equal([new EngineDoctorCheck("platform", EngineDoctorStatus.Fail, message)], doctor);
+    }
+
+    [Fact]
+    public async Task Refuses_an_open_once_its_dispose_began_so_no_context_drives_the_app_it_quits()
+    {
+        var fake = NewFake();
+        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
+        await engine.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run",
+                TargetName = "desktop",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                Log = Logs.Add,
+            }
+        );
+        var disposing = engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+        await Rejects(
+            engine.StartAttempt!(
+                new EngineAttemptContext
+                {
+                    AttemptId = "attempt",
+                    ArtifactsDir = Artifacts(),
+                    ResolveSecret = (_, _) => Task.FromResult(""),
+                    AppLog = _ => { },
+                    Navigation = _ => { },
+                    Environment = _ => { },
+                }
+            ),
+            "INVALID_STATE",
+            message: "cannot open a context on a disposed desktop runtime"
+        );
+        await disposing;
     }
 }

@@ -27,7 +27,7 @@ public sealed class TodosTests : E2ETest
     [SetUp]
     public async Task OpenTodos()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
     }
 
     private async Task AddAsync(params string[] titles)
@@ -120,18 +120,20 @@ public sealed class TodosTests : E2ETest
     }
 
     [Test]
-    public async Task Persists_across_restart_and_clears_with_clearState()
+    public async Task Persists_across_restart_and_clears_with_storage_clear()
     {
         await AddAsync("Survive restart");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(1);
 
         await App.RestartAsync();
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(1);
         await Expect.That(Screen.GetByTestId("todo").First()).ToContainTextAsync("Survive restart");
 
-        await App.ClearStateAsync();
-        await App.OpenAsync("/todos");
+        await Context.Storage.ClearAsync();
+
+        await App.OpenAsync();
+        await Screen.NavigateAsync("/todos");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(0);
     }
 

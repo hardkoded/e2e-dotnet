@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Tests.FixtureRuntime;
 
 /// <summary>
-/// .NET-only: no upstream <c>it</c> takes <c>app.screenshot</c> on the web engine; upstream's covering tests use a fake engine
+/// .NET-only: no upstream <c>it</c> takes <c>screen.screenshot</c> on the web engine; upstream's covering tests use a fake engine
 /// (<c>fixture-runtime.test.ts</c>, <c>open-session.test.ts</c>) or a device (<c>controls.e2e.ts</c>).
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -34,8 +34,8 @@ public sealed class WebAppScreenshotTests
         );
         try
         {
-            await session.App.OpenAsync("/login");
-            var path = await session.App.ScreenshotAsync("login page");
+            await session.Screen.NavigateAsync("/login");
+            var path = await session.Screen.ScreenshotAsync("login page");
 
             Assert.True(Path.IsPathRooted(path));
             Assert.Matches(

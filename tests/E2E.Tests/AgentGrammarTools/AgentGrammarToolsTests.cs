@@ -12,7 +12,7 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
-/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-grammar-tools.test.ts</c> that tester-army/e2e#1568 added. The port's verdict
+/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-grammar-tools.test.ts</c> that e2e-inc/e2e#1568 added. The port's verdict
 /// tool is <c>done</c>, as upstream's <c>complete_step</c> is, with its <c>errorCode</c>, and its project tools are
 /// <see cref="AgentTool"/>s, which <see cref="AgentTools.CreateGrammarTools"/> offers with the grammar, not a separate <c>projectTools</c>.
 /// </summary>
@@ -43,7 +43,7 @@ public sealed class AgentGrammarToolsTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync(path);
+            await session.Context.Screen.NavigateAsync(path);
             await session.Context.Agent.AssertAsync("the screen shows the content", options);
         }
         catch (Exception ex)
@@ -94,7 +94,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.AssertAsync(
             "the counter shows zero",
             new AssertOptions { Explore = true, Vision = VisionMode.On }
@@ -130,7 +130,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.ActAsync("update the status");
 
         Assert.Null(assertError);
@@ -165,7 +165,7 @@ public sealed class AgentGrammarToolsTests
                 TestTitle = "grammar",
             }
         );
-        await custom.Context.App.OpenAsync("/");
+        await custom.Context.Screen.NavigateAsync("/");
         await custom.Context.Agent.ActAsync("update the status");
         await custom.Context.Agent.AssertAsync("the status reads");
         Assert.Equal(["read_status"], offered[ExecutorStepKind.Assert]);

@@ -53,6 +53,70 @@ internal static class Sessions
         return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
     }
 
+    /// <summary><see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/> for a v2 engine.</summary>
+    public static SessionIdentity TargetIdentity(
+        string targetName,
+        string platform,
+        IEngineDefinition engine,
+        ResolvedApp app
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return TargetIdentity(targetName, platform, engine.Name, engine.Version, app);
+    }
+
+    /// <summary>
+    /// The identity replay cache entries key on (upstream's <c>replayIdentity</c>): <see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/>
+    /// with the engine's replay profile, the non-secret settings that change what the agent sees, folded into the app identity. A profile partitions
+    /// recordings only: a login can still move between profiles on the same app. <paramref name="overrides"/> are the launch's own, which
+    /// the engine folds into its profile.
+    /// </summary>
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        IEngine engine,
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile(overrides));
+
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for an engine handle.</summary>
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        EngineHandle engine,
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
+
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for a v2 engine.</summary>
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        IEngineDefinition engine,
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
+
+    /// <summary>
+    /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string
+    /// (<c>storageIdentity</c> of upstream's <c>run/storage-blob.ts</c>). A target's name is left out, so another
+    /// program's target over the same app restores it.
+    /// </summary>
+    public static string StorageIdentity(SessionIdentity identity) =>
+        JsonSerializer.Serialize(
+            new[] { identity.EngineName, identity.EngineVersion, identity.Platform, identity.AppIdentity }
+        );
+
+    private static SessionIdentity WithProfile(SessionIdentity identity, JsonObject? profile) =>
+        profile is null || profile.Count == 0
+            ? identity
+            : identity with
+            {
+                AppIdentity = Ids.CanonicalDigest(
+                    new JsonObject { ["app"] = identity.AppIdentity, ["profile"] = profile.DeepClone() }
+                ),
+            };
+
     private static SessionIdentity TargetIdentity(
         string targetName,
         string platform,
@@ -79,7 +143,14 @@ internal static class Sessions
 /// Name and value pairs the saving session learned beyond the static config values (upstream's <c>SavedSecrets</c>); they travel only
 /// inside the encrypted payload.
 /// </param>
-internal sealed record SavedSession(EngineStorageData State, IReadOnlyList<(string Name, string Value)> Secrets);
+internal sealed record SavedSession(EngineStorageData State, IReadOnlyList<(string Name, string Value)> Secrets)
+{
+    /// <summary>
+    /// Re-checks the restore before the engine restores it, as upstream's <c>RestoredState.check</c> does: a storage Blob
+    /// that expired or mismatched since it was checked at opening is refused here instead.
+    /// </summary>
+    internal Action? Check { get; init; }
+}
 
 /// <summary>
 /// Collects the states saved by one setup attempt and owns the setup session contract (upstream's <c>SessionStaging</c>,

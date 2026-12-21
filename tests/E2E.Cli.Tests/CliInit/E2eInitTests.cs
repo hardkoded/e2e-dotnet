@@ -91,7 +91,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
         var example = Read("ExampleTests.cs");
         Assert.Contains("// With the model key in the environment, uncomment:", example, StringComparison.Ordinal);
         Assert.Contains("public async Task App_opens()", example, StringComparison.Ordinal);
-        Assert.Contains("await App.OpenAsync(\"/\");", example, StringComparison.Ordinal);
+        Assert.Contains("await Screen.NavigateAsync(\"/\");", example, StringComparison.Ordinal);
         Assert.Contains(
             "await Expect.That(Browser.Locator(\"body\")).ToBeVisibleAsync();",
             example,

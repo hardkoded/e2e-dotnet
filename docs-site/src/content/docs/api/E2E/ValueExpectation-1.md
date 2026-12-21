@@ -19,7 +19,7 @@ public sealed class ValueExpectation<T>
 ```
 
 
-Synchronous matchers over a plain value, from `That&lt;T&gt;`. A failure is an `ASSERTION_FAILED`
+Synchronous matchers over a plain value, from `That<T>`. A failure is an `ASSERTION_FAILED`
 [TestException](/api/E2E/TestException/). The optional message of the call opens every failure, and survives `Not`.
 
 **Type parameters**
@@ -31,8 +31,8 @@ Synchronous matchers over a plain value, from `That&lt;T&gt;`. A failure is an `
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 .NET has no `undefined`: [Undefined](/api/E2E/Expect/#E2E_Expect_Undefined) stands for it, and `null` is only `null`. Values compare by structure whatever
-their class: see `ToEqual`. There is no Standard Schema in .NET: `ToMatchSchema&lt;T&gt;` takes a
-`StandardSchemaV1&lt;T&gt;` instead, a delegate that any schema library can be adapted to.
+their class: see `ToEqual`. There is no Standard Schema in .NET: `ToMatchSchema<T>` takes a
+`StandardSchemaV1<T>` instead, a delegate that any schema library can be adapted to.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Expect/Values.cs)
 
@@ -290,9 +290,9 @@ public void ToBeOK()
 ```
 
 
-Requires a [WebResponse](/api/E2E/WebResponse/) whose status is 2xx (200 to 299), as `request`, `WaitForResponseAsync`, and a route's
-`FetchAsync` return it. The failure names the status and the URL's origin and path; the body is never read. A value that is not
-a [WebResponse](/api/E2E/WebResponse/) fails with `toBeOK requires a response`, negated too, and its text is never printed.
+Requires a response whose status is 2xx (200 to 299): the [Response](/api/E2E/Response/) `request` returns, or the [WebResponse](/api/E2E/WebResponse/)
+`WaitForResponseAsync` and a route's `FetchAsync` return. The failure names the status and the URL's origin and path; the body
+is never read. A value that is neither fails with `toBeOK requires a response`, negated too, and its text is never printed.
 
 <a id="E2E_ValueExpectation_1_ToBeTruthy_"></a>
 <a id="E2E_ValueExpectation_1_ToBeTruthy"></a>
@@ -559,7 +559,7 @@ failure lists every issue, one line each, by its path. A negated check returns `
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `schema` | `StandardSchemaV1<TOutput>` |  |
 
 **Returns:** `TOutput`
 

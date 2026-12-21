@@ -60,7 +60,7 @@ public sealed partial class AgentActPixelVerbsTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync("look at the screen");
         }
         catch (Exception ex)

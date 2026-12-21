@@ -12,8 +12,8 @@ namespace E2E.Engine;
 /// built by <see cref="EngineManifest.DefineEngine"/>, its hooks delegating to the session one
 /// attempt at a time holds over a <see cref="DocumentWorld"/>. Each open builds a fresh page from
 /// the route mapped on the world. Actions mutate that page until the next open.
-/// <c>app.back</c> rebuilds the previous route, and <c>app.restart</c> and
-/// <c>app.clearState</c> drop the history and reopen the base URL. The document engine
+/// <c>app.back</c> rebuilds the previous route, <c>app.restart</c> drops the history and
+/// <c>context.storage.clear</c> blanks the document, which the next open builds again. The document engine
 /// has no browser, so the <see cref="Browser"/> fixture is unsupported. .NET-only holder name:
 /// C# has no free functions, and a method cannot take the name of its namespace.
 /// </summary>
@@ -150,7 +150,7 @@ public static class DocumentEngine
                     {
                         return action switch
                         {
-                            LocatorAction.Swipe swipe => Require().SwipeAsync(swipe.Direction, context.Signal),
+                            LocatorAction.Swipe swipe => Require().SwipeAsync(swipe, context.Signal),
                             LocatorAction.ScrollTo => Task.FromException(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
@@ -213,10 +213,12 @@ public static class DocumentEngine
             return Task.CompletedTask;
         }
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            RequirePage().OnScroll?.Invoke(direction);
+            var page = RequirePage();
+            page.OnScroll?.Invoke(swipe.Direction);
+            page.OnSwipe?.Invoke(swipe);
             return Task.CompletedTask;
         }
 
@@ -373,6 +375,7 @@ public static class DocumentEngine
                     break;
                 case LocatorAction.Swipe swipe:
                     element.OnScroll?.Invoke(swipe.Direction);
+                    element.OnSwipe?.Invoke(swipe);
                     break;
                 default:
                     throw new EngineException(
@@ -653,6 +656,9 @@ public sealed class DocumentPage
     /// <summary>Runs when the viewport scrolls, for a page that loads more as it is scrolled. The page has no viewport of its own.</summary>
     public Action<ScrollDirection>? OnScroll { get; set; }
 
+    /// <summary>Runs when the viewport scrolls with the action's distance and duration, beside <see cref="OnScroll"/>. .NET-only: reads the gesture.</summary>
+    public Action<LocatorAction.Swipe>? OnSwipe { get; set; }
+
     internal List<DocumentElement> Roots { get; } = [];
 
     public DocumentElement Heading(string name, int level = 1)
@@ -803,6 +809,9 @@ public sealed class DocumentElement
 
     /// <summary>Runs when this element is scrolled with <see cref="LocatorAction.Swipe"/>.</summary>
     public Action<ScrollDirection>? OnScroll { get; set; }
+
+    /// <summary>Runs when this element is scrolled with the action's distance and duration, beside <see cref="OnScroll"/>. .NET-only: reads the gesture.</summary>
+    public Action<LocatorAction.Swipe>? OnSwipe { get; set; }
 
     public List<DocumentElement> Children { get; } = [];
 }

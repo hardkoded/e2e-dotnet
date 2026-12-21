@@ -12,9 +12,10 @@ namespace E2E;
 
 /// <summary>
 /// The shape the screen had when the preceding action was resolved, and the deadline for the screen to leave it: the
-/// action's settle policy (<see cref="SettlePolicy"/>) decides the window, armed once the action commits.
+/// action's settle policy (<see cref="SettlePolicy"/>) decides the window, armed once the action commits. An isolated replayed
+/// tab switch also carries the requested tab, which two matching captures can confirm (upstream's <c>targetTab</c>).
 /// </summary>
-internal sealed record PendingChange(string Shape, DateTimeOffset Deadline);
+internal sealed record PendingChange(string Shape, DateTimeOffset Deadline, ExecutorTabs? TargetTab = null);
 
 /// <summary>Where a capture is as a judgment reads it (upstream's <c>judgedLocation</c>): its text, and whether it is an http(s) address.</summary>
 internal sealed record JudgedLocation(string Text, bool Url);
@@ -27,6 +28,9 @@ internal sealed class SettleOptions<T>
     /// the shape to differ from it, so an action's result is read after its effect rather than before.
     /// </summary>
     public PendingChange? ChangedFrom { get; init; }
+
+    /// <summary>Evidence outside the shape that two stable captures confirm the pending action (upstream's <c>confirmsChange</c>).</summary>
+    public Func<T, T, bool>? ConfirmsChange { get; init; }
 
     /// <summary>
     /// Whether a capture is a screen in transition rather than a screen: an empty document between two pages, say.
@@ -671,7 +675,8 @@ internal static partial class AgentObservation
     /// With <see cref="SettleOptions{T}.ChangedFrom"/>, the loop has two phases: first it waits for the shape to leave
     /// the pre-action one (a navigation committing, a route swapping the body, a submit rendering), then it waits for
     /// the new shape to hold still. A screen that never leaves the pre-action shape is returned as it is once the
-    /// change wait runs out: the caller reports it unchanged rather than guessing. Evidence with no comparable shape
+    /// change wait runs out: the caller reports it unchanged rather than guessing, and the change wait's own captures, a poll apart and
+    /// alike, already proved it holds still. Evidence with no comparable shape
     /// (<paramref name="shapeOf"/> returns null) is returned at once: another capture cannot establish stability while
     /// semantics are unavailable.
     /// </para>
@@ -693,6 +698,8 @@ internal static partial class AgentObservation
             return value;
         }
 
+        // Whether the change wait's last two captures agreed: the proof the stability check would take again, a poll later.
+        var held = false;
         if (options.ChangedFrom is { } changedFrom)
         {
             while (
@@ -701,16 +708,25 @@ internal static partial class AgentObservation
             )
             {
                 await Task.Delay(poll, time, token).ConfigureAwait(false);
+                var previous = value;
                 value = await capture(token).ConfigureAwait(false);
-                shape = shapeOf(value);
-                if (shape is null)
+                var changed = shapeOf(value);
+                if (changed is null)
                 {
                     return value;
                 }
+
+                held = string.Equals(changed, shape, StringComparison.Ordinal) && !transitional(value);
+                if (held && options.ConfirmsChange?.Invoke(previous, value) == true)
+                {
+                    return value;
+                }
+
+                shape = changed;
             }
         }
 
-        if (options.SettledWhen?.Invoke(value) == true)
+        if (held || options.SettledWhen?.Invoke(value) == true)
         {
             return value;
         }

@@ -154,7 +154,6 @@ public IReadOnlyDictionary<string, LaunchArgumentValue?>? LaunchArgumentValues {
 
 Arguments every fresh launch of the app takes, as an object of argument name (no leading dash, the engine adds it) to a string, number, boolean,
 or list of strings: `NSUserDefaults` arguments on iOS, `am start` extras of each value's type on Android. A null value leaves its entry out.
-Only an engine that declares [LaunchArgumentValues](/api/E2E.Engine/EngineSpec/#E2E_Engine_EngineSpec_LaunchArgumentValues) takes it: for any other engine the object is `INVALID_CONFIG` at config load.
 The object form of upstream's `app.launchArguments`; .NET-only property, because C# has no union type.
 
 **Value:** [IReadOnlyDictionary&lt;string, LaunchArgumentValue?&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
@@ -186,7 +185,7 @@ public string? LinkBase { get; init; }
 ```
 
 
-The base `App.OpenAsync(path)` joins a path to on a device target (upstream's `app.linkBase`): an absolute URL such as
+The base `Screen.NavigateAsync(path)` joins a path to on a device target (upstream's `app.linkBase`): an absolute URL such as
 `https://shop.example.com`, or a bare scheme such as `shopapp://`, with no query or fragment. The joined link opens in the pinned
 app; an absolute link opens as given. Needs an engine that opens links, such as the device engine.
 

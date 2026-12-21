@@ -36,7 +36,7 @@ public sealed class DeterministicSpeedFloorTests : E2ETest
     [Test]
     public async Task Forty_taps_each_cost_no_more_than_a_few_locator_reads()
     {
-        await App.OpenAsync("/speed");
+        await Screen.NavigateAsync("/speed");
         var increment = Screen.GetByRole("button", "Increment");
         var readMs = await ReadCostAsync(increment);
 
@@ -57,7 +57,7 @@ public sealed class DeterministicSpeedFloorTests : E2ETest
     [Test]
     public async Task Twenty_fills_each_cost_no_more_than_a_few_locator_reads()
     {
-        await App.OpenAsync("/speed");
+        await Screen.NavigateAsync("/speed");
         var echo = Screen.GetByLabel("Echo");
         var readMs = await ReadCostAsync(echo);
 

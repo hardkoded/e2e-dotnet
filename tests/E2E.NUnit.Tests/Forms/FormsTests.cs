@@ -25,7 +25,7 @@ public sealed class FormsTests : E2ETest
     [SetUp]
     public async Task OpenForms()
     {
-        await App.OpenAsync("/forms");
+        await Screen.NavigateAsync("/forms");
     }
 
     [Test]

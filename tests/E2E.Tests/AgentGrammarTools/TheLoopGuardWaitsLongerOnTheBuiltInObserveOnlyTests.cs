@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentGrammarTools;
 
 /// <summary>
 /// The <c>describe('the loop guard waits longer on the built-in observe only')</c> of upstream's <c>agent-grammar-tools.test.ts</c>
-/// (tester-army/e2e#1993). Upstream hands the step a fake context with an <c>observe</c> of its own. The port runs the step on a document
+/// (e2e-inc/e2e#1993). Upstream hands the step a fake context with an <c>observe</c> of its own. The port runs the step on a document
 /// engine whose looks the test scripts (a page the model changes between turns, or <see cref="FallbackEngine"/> for a screen that loses its tree).
 /// </summary>
 public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
@@ -73,7 +73,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("save the product");
             },
             world ?? SavingWorld(),
@@ -226,7 +226,12 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         };
         var (model, _, observed) = ObserveUntilForced(() => observe++);
 
-        await FallbackRun.ActAsync(new FallbackSetup { EngineHandle = engine.Handle, Model = model });
+        // Upstream's runStep has no step deadline. FallbackRun.ActAsync defaults to 1.5 s, which a loaded machine spends on the 900-row
+        // listing before the thirteenth observe, so this test gives the step the room the session's test timeout leaves.
+        await FallbackRun.ActAsync(
+            new FallbackSetup { EngineHandle = engine.Handle, Model = model },
+            TimeSpan.FromSeconds(45)
+        );
 
         // The third observe saw the listing come back, so ten unchanged looks are counted from the fourth: thirteen in all.
         Assert.Equal(13, observed());

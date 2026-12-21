@@ -62,6 +62,7 @@ public sealed class E2EConfig
         "cleanupTimeout",
         "retries",
         "failOnSkippedFailure",
+        "failOnAppError",
         "maxDuration",
         "agents",
         "cache",
@@ -86,7 +87,16 @@ public sealed class E2EConfig
     // `timeout`, `toPass`, and `toHaveScreenshot`.
     private static readonly string[] ExpectKeys = ["timeout", "toPass", "toHaveScreenshot"];
 
-    private static readonly string[] TargetKeys = ["name", "platform", "app", "trace", "video"];
+    private static readonly string[] TargetKeys =
+    [
+        "name",
+        "platform",
+        "app",
+        "trace",
+        "video",
+        "failOnAppError",
+        "needs",
+    ];
 
     private static readonly string[] UnsupportedTargetKeys = ["engine"];
 
@@ -232,7 +242,7 @@ public sealed class E2EConfig
     /// Upstream's <c>expect.toHaveScreenshot</c> resolved (<c>ResolvedConfig.toHaveScreenshot</c>): the tolerance a <c>ToHaveScreenshotAsync</c> call
     /// starts from, 0.2 for <c>threshold</c> and no pixel budget by default. It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
-    internal ImageTolerance ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
+    internal ScreenshotDefaults ToHaveScreenshot { get; private init; } = ScreenshotTolerance.Default;
 
     /// <summary>Engine shutdown timeout. Upstream <c>cleanupTimeout</c>, 30 s by default.</summary>
     public TimeSpan CleanupTimeout { get; private init; } = E2EDefaults.CleanupTimeout;
@@ -242,6 +252,14 @@ public sealed class E2EConfig
     /// (upstream's runner decides the exit code from it). It stays out of <see cref="ResolvedConfig.ComputeConfigDigest"/>.
     /// </summary>
     public bool FailOnSkippedFailure { get; private init; }
+
+    /// <summary>
+    /// Upstream <c>failOnAppError</c>: fails a test with <c>APP_ERROR</c> when the app threw an error nothing caught during it and the test passed
+    /// otherwise; false by default. A target's <c>failOnAppError</c> wins over it, and a test's or a group's own over both. It stays out of
+    /// <see cref="ResolvedConfig.ComputeConfigDigest"/>; the <c>--since-last-run</c> record mixes in which targets have it on, so turning it on or
+    /// off runs the tests again.
+    /// </summary>
+    public bool FailOnAppError { get; private init; }
 
     /// <summary>
     /// Upstream <c>ignoreSnapshots</c> (<c>ResolvedConfig.ignoreSnapshots</c>): every <c>ToHaveScreenshotAsync</c> passes without reading the screen or a
@@ -329,6 +347,8 @@ public sealed class E2EConfig
 
     private JsonElement? _rawCredentials;
     private JsonElement? _rawSecrets;
+    private bool _projectSecrets;
+    private static readonly IReadOnlyDictionary<string, string> _noSecretValues = new Dictionary<string, string>();
     private IReadOnlyDictionary<string, CredentialProvider> _credentialProviders = ReadOnlyDictionary<
         string,
         CredentialProvider
@@ -418,7 +438,7 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(store);
         var copy = (E2EConfig)MemberwiseClone();
-        copy.Cache = ReadCache(_rawCache, ProjectRoot, Ci, _environment, store, _cli);
+        copy.Cache = ResolveCacheConfig(_rawCache, ProjectRoot, Ci, _environment, store, _cli);
         return copy;
     }
 
@@ -620,7 +640,8 @@ public sealed class E2EConfig
     /// <summary>
     /// A copy of the config whose target <paramref name="target"/> starts its app command with the variables <paramref name="env"/> returns
     /// (upstream's <c>app.command.env</c> as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-    /// it once, after the services start and before any app command starts (one function given to several targets is called once for all of them), and checks what it returns like an <c>env</c> object, with
+    /// it once for each distinct set of services its targets see, after the services start and before any app command starts, and checks what
+    /// it returns like an <c>env</c> object, with
     /// <c>{port}</c> expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
     /// <c>INVALID_CONFIG</c> for a target that is not in the config, one with no <c>app.command</c>, or one whose command already sets an
     /// <c>env</c> object.
@@ -677,7 +698,34 @@ public sealed class E2EConfig
                 App = existing?.App ?? new AppConfig(),
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
+                Needs = existing?.Needs ?? [],
                 EngineHandle = engine,
+            }
+        );
+    }
+
+    /// <summary>
+    /// A copy of the config whose target <c>name</c> runs the v2 engine <paramref name="engine"/>, in place of the target of the same
+    /// name (which keeps its app, trace, and video) or after the others when none has it (upstream's <c>engine</c> of a target, the
+    /// <c>defineEngine(...)</c> result). .NET-only: the config file cannot hold an engine, so code puts one in a target.
+    /// </summary>
+    public E2EConfig WithTarget<TWorkerData>(string name, Engine<TWorkerData> engine)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(engine);
+        var existing = Targets.FirstOrDefault(target => string.Equals(target.Name, name, StringComparison.Ordinal));
+        return WithTarget(
+            new TargetConfig
+            {
+                Name = name,
+                Platform = engine.Platform,
+                App = existing?.App ?? new AppConfig(),
+                Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
+                Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
+                FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
+                Needs = existing?.Needs ?? [],
+                Engine = engine,
             }
         );
     }
@@ -711,7 +759,12 @@ public sealed class E2EConfig
         copy._credentialProviders = credentialProviders;
         copy._secretProviders = secretProviders;
         copy.Credentials = ReadCredentials(_rawCredentials, _environment, credentialProviders);
-        copy.Secrets = ReadSecrets(_rawSecrets, _environment, copy.Credentials, secretProviders);
+        copy.Secrets = ReadSecrets(
+            _rawSecrets,
+            _projectSecrets ? WithProjectSecrets(_rawSecrets, _environment, secretProviders) : _noSecretValues,
+            copy.Credentials,
+            secretProviders
+        );
         return copy;
     }
 
@@ -764,7 +817,7 @@ public sealed class E2EConfig
             throw new ConfigurationException("INVALID_CONFIG", "Cannot read " + full + ": " + ex.Message, ex);
         }
 
-        return Parse(json, Path.GetDirectoryName(full)!, full, environment, cli);
+        return ResolveProjectConfig(json, Path.GetDirectoryName(full)!, full, environment, cli);
     }
 
     /// <summary>Validates config JSON. <paramref name="projectRoot"/> anchors relative paths.</summary>
@@ -772,7 +825,7 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse(json, Path.GetFullPath(projectRoot), null, environment, null);
+        return ResolveProjectConfig(json, Path.GetFullPath(projectRoot), null, environment, null);
     }
 
     /// <summary>
@@ -788,14 +841,14 @@ public sealed class E2EConfig
     {
         ArgumentNullException.ThrowIfNull(json);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse(json, Path.GetFullPath(projectRoot), null, environment, cli);
+        return ResolveProjectConfig(json, Path.GetFullPath(projectRoot), null, environment, cli);
     }
 
     /// <summary>The config with no file: upstream defaults, a <c>web</c> target with no URL, and no model.</summary>
     public static E2EConfig Default(string projectRoot, Func<string, string?>? environment = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRoot);
-        return Parse("{}", Path.GetFullPath(projectRoot), null, environment, null);
+        return ResolveProjectConfig("{}", Path.GetFullPath(projectRoot), null, environment, null);
     }
 
     /// <summary>
@@ -882,7 +935,11 @@ public sealed class E2EConfig
     private static bool IsFlagOn(string? value) =>
         value?.Trim() is { } trimmed && (trimmed == "1" || trimmed.Equals("true", StringComparison.OrdinalIgnoreCase));
 
-    private static E2EConfig Parse(
+    /// <summary>
+    /// Upstream's <c>resolveProjectConfig</c>: applies the project's secret overrides (<see cref="WithProjectSecrets"/>), then calls
+    /// <see cref="ResolveConfig"/>.
+    /// </summary>
+    private static E2EConfig ResolveProjectConfig(
         string json,
         string projectRoot,
         string? configPath,
@@ -890,12 +947,27 @@ public sealed class E2EConfig
         CliOverrides? cli
     )
     {
-        cli ??= new CliOverrides();
         environment ??= Environment.GetEnvironmentVariable;
-        JsonDocument document;
+        using var document = ParseDocument(json, configPath);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("the config must be a JSON object");
+        }
+
+        var secrets = WithProjectSecrets(
+            Property(root, "secrets"),
+            environment,
+            ReadOnlyDictionary<string, SecretProvider>.Empty
+        );
+        return ResolveConfig(root, projectRoot, configPath, environment, cli, secrets, projectSecrets: true);
+    }
+
+    private static JsonDocument ParseDocument(string json, string? configPath)
+    {
         try
         {
-            document = JsonDocument.Parse(
+            return JsonDocument.Parse(
                 json,
                 new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }
             );
@@ -904,19 +976,101 @@ public sealed class E2EConfig
         {
             throw Invalid((configPath ?? "config") + " is not valid JSON: " + ex.Message);
         }
+    }
 
-        using (document)
+    /// <summary>
+    /// Upstream's <c>withProjectSecrets</c>: the values <c>E2E_SECRET_&lt;NAME&gt;</c> selects over the file entries, including over a provider
+    /// (the port keeps the raw JSON, so the selection is a map of values by name, not a rewritten config).
+    /// </summary>
+    private static Dictionary<string, string> WithProjectSecrets(
+        JsonElement? raw,
+        Func<string, string?> environment,
+        IReadOnlyDictionary<string, SecretProvider> providers
+    )
+    {
+        var (_, fileNames) = ObjectEntries(raw);
+        var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in fileNames.Concat(providers.Keys))
         {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            if (environment(Secrets.EnvironmentVariable(name)) is { } value)
             {
-                throw Invalid("the config must be a JSON object");
+                selected[name] = value;
             }
+        }
 
+        return selected;
+    }
+
+    /// <summary>
+    /// Upstream's <c>resolveAvailableSecrets</c>: every secret the config holds, with the project's overrides applied, without validating the
+    /// rest of the config (publisher jobs redact each available value).
+    /// </summary>
+    internal static IReadOnlyList<Secret> ResolveAvailableSecrets(
+        string json,
+        Func<string, string?>? environment = null
+    )
+    {
+        environment ??= Environment.GetEnvironmentVariable;
+        using var document = ParseDocument(json, null);
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid("the config must be a JSON object");
+        }
+
+        var credentials = ReadCredentials(
+            Property(root, "credentials"),
+            environment,
+            ReadOnlyDictionary<string, CredentialProvider>.Empty
+        );
+        var secrets = ReadSecrets(
+            Property(root, "secrets"),
+            WithProjectSecrets(
+                Property(root, "secrets"),
+                environment,
+                ReadOnlyDictionary<string, SecretProvider>.Empty
+            ),
+            credentials,
+            ReadOnlyDictionary<string, SecretProvider>.Empty
+        );
+        var targets = ReadTargets(
+            Property(root, "targets"),
+            Environment.CurrentDirectory,
+            ReadRun(root, RecordingKind.Trace, environment, null),
+            ReadRun(root, RecordingKind.Video, environment, null),
+            ReadFailOnAppError(Property(root, "failOnAppError"))
+        );
+        return new E2EConfig
+        {
+            Credentials = credentials,
+            Secrets = secrets,
+            Targets = targets,
+        }.AllSecrets;
+    }
+
+    /// <summary>
+    /// Upstream's <c>resolveConfig</c>: validates the common configuration with the secret values <paramref name="secretValues"/> its caller
+    /// selected. A project's caller selects them with <see cref="WithProjectSecrets"/>; launch's passes none, so no
+    /// <c>E2E_SECRET_&lt;NAME&gt;</c> variable reaches the config.
+    /// </summary>
+    internal static E2EConfig ResolveConfig(
+        JsonElement root,
+        string projectRoot,
+        string? configPath,
+        Func<string, string?>? environment,
+        CliOverrides? cli,
+        IReadOnlyDictionary<string, string> secretValues,
+        bool projectSecrets = false
+    )
+    {
+        cli ??= new CliOverrides();
+        environment ??= Environment.GetEnvironmentVariable;
+        {
             CheckKeys(root, "config", TopLevelKeys, UnsupportedTopLevelKeys, MovedKeys, RemovedTopLevelKeys);
             var ci = IsCi(environment);
             var trace = ReadRun(root, RecordingKind.Trace, environment, cli.Trace);
             var video = ReadRun(root, RecordingKind.Video, environment, cli.Video);
+            var failOnAppError = ReadFailOnAppError(Property(root, "failOnAppError"));
             var credentials = ReadCredentials(
                 Property(root, "credentials"),
                 environment,
@@ -924,7 +1078,7 @@ public sealed class E2EConfig
             );
             // Read before the flag is consulted, so a broken value fails with or without it.
             var configIgnoreSnapshots = ReadIgnoreSnapshots(Property(root, "ignoreSnapshots"));
-            var cache = ReadCache(Property(root, "cache"), projectRoot, ci, environment, null, cli);
+            var cache = ResolveCacheConfig(Property(root, "cache"), projectRoot, ci, environment, null, cli);
             ReadArtifacts(Property(root, "artifacts"));
             // The port's `--agent` is one name in E2E_AGENT; flags passed by code win over it.
             var selected = cli.Agents ?? (environment("E2E_AGENT")?.Trim() is { Length: > 0 } run ? [run] : null);
@@ -941,7 +1095,7 @@ public sealed class E2EConfig
                 ProjectRoot = projectRoot,
                 Ci = ci,
                 SelectedTarget = environment("E2E_TARGET")?.Trim() is { Length: > 0 } target ? target : null,
-                Targets = ReadTargets(Property(root, "targets"), projectRoot, trace, video),
+                Targets = ReadTargets(Property(root, "targets"), projectRoot, trace, video, failOnAppError),
                 Timeout = Milliseconds(root, "timeout", E2EDefaults.TestTimeout),
                 LaunchTimeout = Milliseconds(root, "launchTimeout", E2EDefaults.LaunchTimeout),
                 ActionTimeout = actionTimeout,
@@ -950,6 +1104,7 @@ public sealed class E2EConfig
                 ToHaveScreenshot = expect.ToHaveScreenshot,
                 CleanupTimeout = Milliseconds(root, "cleanupTimeout", E2EDefaults.CleanupTimeout),
                 FailOnSkippedFailure = ReadFailOnSkippedFailure(Property(root, "failOnSkippedFailure")),
+                FailOnAppError = failOnAppError,
                 IgnoreSnapshots =
                     cli.IgnoreSnapshots || environment("E2E_IGNORE_SNAPSHOTS")?.Trim() == "1" || configIgnoreSnapshots,
                 MaxDuration = Command.PositiveMs(Property(root, "maxDuration"), "maxDuration"),
@@ -969,7 +1124,7 @@ public sealed class E2EConfig
                 RawConfig = root.Clone(),
                 Secrets = ReadSecrets(
                     Property(root, "secrets"),
-                    environment,
+                    secretValues,
                     credentials,
                     ReadOnlyDictionary<string, SecretProvider>.Empty
                 ),
@@ -979,6 +1134,7 @@ public sealed class E2EConfig
                 _rawCache = Property(root, "cache")?.Clone(),
                 _environment = environment,
                 _cli = cli,
+                _projectSecrets = projectSecrets,
             };
         }
     }
@@ -1041,7 +1197,8 @@ public sealed class E2EConfig
         JsonElement? raw,
         string projectRoot,
         RunRecording trace,
-        RunRecording video
+        RunRecording video,
+        bool failOnAppError
     )
     {
         if (raw is null)
@@ -1055,6 +1212,7 @@ public sealed class E2EConfig
                     App = new AppConfig(),
                     Trace = trace.For(null),
                     Video = video.For(null),
+                    FailOnAppError = failOnAppError,
                 },
             ];
         }
@@ -1070,7 +1228,7 @@ public sealed class E2EConfig
         var index = 0;
         foreach (var target in raw.Value.EnumerateArray())
         {
-            targets.Add(ReadTarget(target, index++, projectRoot, trace, video, seen, defaulted));
+            targets.Add(ReadTarget(target, index++, projectRoot, trace, video, failOnAppError, seen, defaulted));
         }
 
         return targets;
@@ -1082,6 +1240,7 @@ public sealed class E2EConfig
         string projectRoot,
         RunRecording trace,
         RunRecording video,
+        bool failOnAppError,
         HashSet<string> seen,
         HashSet<string> defaulted
     )
@@ -1129,6 +1288,7 @@ public sealed class E2EConfig
 
         var ownTrace = ReadMode(Property(target, "trace"), at + ".trace", RecordingKind.Trace);
         var ownVideo = ReadMode(Property(target, "video"), at + ".video", RecordingKind.Video);
+        var ownFailOnAppError = ReadOptionalBoolean(Property(target, "failOnAppError"), at + ".failOnAppError");
         var app = new AppConfig();
         if (Property(target, "app") is { } rawApp)
         {
@@ -1150,7 +1310,7 @@ public sealed class E2EConfig
                 namedAs: "target \"" + name + "\" app"
             );
             var where = "target \"" + name + "\" app";
-            var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
+            var (launchList, launchValues) = LaunchArgumentsJson.Read(
                 where + ".launchArguments",
                 Property(rawApp, "launchArguments")
             );
@@ -1169,14 +1329,8 @@ public sealed class E2EConfig
                 ReadyUrl = OptionalString(rawApp, "readyUrl", at + ".app.readyUrl"),
                 Identity = OptionalString(rawApp, "identity", at + ".app.identity"),
                 Environment = ReadEnvironment(Property(rawApp, "environment"), where + ".environment"),
-                LaunchArguments = launchArguments?.List,
-                LaunchArgumentValues = launchArguments?.Values is { } launchValues
-                    ? launchValues.ToDictionary(
-                        pair => pair.Key,
-                        pair => (LaunchArgumentValue?)pair.Value,
-                        StringComparer.Ordinal
-                    )
-                    : null,
+                LaunchArguments = launchList,
+                LaunchArgumentValues = launchValues,
                 Permissions = ReadPermissions(Property(rawApp, "permissions"), where + ".permissions"),
                 AllPermissions =
                     Property(rawApp, "permissions") is { ValueKind: JsonValueKind.String } all
@@ -1194,7 +1348,35 @@ public sealed class E2EConfig
             App = app,
             Trace = trace.For(ownTrace),
             Video = video.For(ownVideo),
+            FailOnAppError = ownFailOnAppError ?? failOnAppError,
+            Needs = ReadNeeds(Property(target, "needs"), at + ".needs"),
         };
+    }
+
+    // Reads a target's `needs`: an object of the service names the target uses (upstream's resolveNeeds). The names are checked against the services once both are known.
+    private static IReadOnlyList<string> ReadNeeds(JsonElement? raw, string at)
+    {
+        if (raw is null)
+        {
+            return [];
+        }
+
+        if (raw.Value.ValueKind != JsonValueKind.Object)
+        {
+            throw Invalid(at + " must be an object of services, like needs: { email }, got " + raw.Value.GetRawText());
+        }
+
+        // Upstream's resolveNeeds takes the object's keys only; the values are ignored.
+        var needs = new List<string>();
+        foreach (var key in raw.Value.EnumerateObject())
+        {
+            if (!needs.Contains(key.Name))
+            {
+                needs.Add(key.Name);
+            }
+        }
+
+        return needs;
     }
 
     // The run's trace or video mode before any target speaks: the environment variable, the config root, and the default under both.
@@ -1678,7 +1860,7 @@ public sealed class E2EConfig
             ]
             : [];
 
-    private static CacheConfig ReadCache(
+    private static CacheConfig ResolveCacheConfig(
         JsonElement? raw,
         string projectRoot,
         bool ci,
@@ -1737,9 +1919,33 @@ public sealed class E2EConfig
             };
         }
 
+        if (raw.Value.ValueKind == JsonValueKind.String)
+        {
+            // The bare mode form (upstream's `cache: 'read-write'`): an explicit mode and nothing else.
+            var bareMode = raw.Value.GetString() switch
+            {
+                "off" => CacheMode.Off,
+                "read-only" => CacheMode.ReadOnly,
+                "read-write" => CacheMode.ReadWrite,
+                var given => throw Invalid(
+                    $"cache mode must be 'off', 'read-only', or 'read-write', got {JsonSerializer.Serialize(given)}"
+                ),
+            };
+            RejectStrictWithoutCache(noCache ? CacheMode.Off : bareMode, false, cli, noCache);
+            return new CacheConfig
+            {
+                Mode = noCache ? CacheMode.Off : bareMode,
+                Directory = defaultDirectory,
+                Strict = cli.CacheStrict,
+                StrictSource = cli.CacheStrict ? new CacheStrictSource(false, true) : null,
+                Store = store,
+                DirectorySource = sharedDirectory is null ? "cache.dir" : sharedSource,
+            };
+        }
+
         if (raw.Value.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("cache must be an object");
+            throw Invalid("cache must be 'off', 'read-only', or 'read-write', or an options object");
         }
 
         var value = raw.Value;
@@ -1815,7 +2021,7 @@ public sealed class E2EConfig
     }
 
     /// <summary>The value with a leading <c>~</c> or <c>~/</c> read as the home directory, which no shell expands in an env file.</summary>
-    private static string ExpandHome(string value)
+    internal static string ExpandHome(string value)
     {
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (value == "~")
@@ -1962,7 +2168,7 @@ public sealed class E2EConfig
     /// <c>E2E_SECRET_API_KEY</c>) would both take one rotated value, so the config load refuses them, whether or not the variable is set.
     /// The message names the entries and the variable, never a value. Upstream's <c>checkEnvNameCollisions</c>.
     /// </summary>
-    private static void CheckEnvNameCollisions(string prefix, string namespaceName, IReadOnlyList<string> names)
+    internal static void CheckEnvNameCollisions(string prefix, string namespaceName, IReadOnlyList<string> names)
     {
         var shared = names
             .GroupBy(name => ConfigSecrets.EnvName(prefix, name), StringComparer.Ordinal)
@@ -2008,7 +2214,7 @@ public sealed class E2EConfig
 
     private static Secrets ReadSecrets(
         JsonElement? raw,
-        Func<string, string?> environment,
+        IReadOnlyDictionary<string, string> secretValues,
         IReadOnlyDictionary<string, ResolvedCredential> credentials,
         IReadOnlyDictionary<string, SecretProvider> providers
     )
@@ -2062,8 +2268,8 @@ public sealed class E2EConfig
                 };
             }
 
-            // An env override always wins over the file entry, a provider included.
-            var value = environment(variable) ?? entry;
+            // The caller's selected value wins over the file entry, a provider included (see WithProjectSecrets).
+            var value = secretValues.GetValueOrDefault(name) ?? entry;
             if (value is null && provided is not null)
             {
                 values[name] = Secret.Create(name, provided, "generic-secret");
@@ -2169,6 +2375,13 @@ public sealed class E2EConfig
             : raw.ValueKind is JsonValueKind.True or JsonValueKind.False ? raw.GetBoolean()
             : throw Invalid("failOnSkippedFailure must be a boolean");
     }
+
+    private static bool ReadFailOnAppError(JsonElement? value) => ReadOptionalBoolean(value, "failOnAppError") ?? false;
+
+    private static bool? ReadOptionalBoolean(JsonElement? value, string where) =>
+        value is not { } raw ? null
+        : raw.ValueKind is JsonValueKind.True or JsonValueKind.False ? raw.GetBoolean()
+        : throw Invalid(where + " must be a boolean");
 
     private static bool ReadIgnoreSnapshots(JsonElement? value)
     {
@@ -2298,7 +2511,7 @@ public sealed class E2EConfig
     /// top-level spellings (<c>assertionTimeout</c> and <c>toPass</c>), with a default set under both spellings refused. The
     /// group's <c>toHaveScreenshot</c> is the tolerance every screenshot call starts from (upstream's <c>resolveExpectConfig</c>, <c>config/expect-group.ts</c>).
     /// </summary>
-    private static (TimeSpan Timeout, PassOptions ToPass, ImageTolerance ToHaveScreenshot) ResolveExpectConfig(
+    private static (TimeSpan Timeout, PassOptions ToPass, ScreenshotDefaults ToHaveScreenshot) ResolveExpectConfig(
         JsonElement root
     )
     {
@@ -2440,6 +2653,9 @@ public sealed class TargetConfig
 
     public required AppConfig App { get; init; }
 
+    /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target lists its name here, and only this target sees its value.</summary>
+    public IReadOnlyList<string> Needs { get; init; } = [];
+
     /// <summary>This target with another app: the one resolved on the port its command was started on.</summary>
     internal TargetConfig WithApp(AppConfig app) =>
         new()
@@ -2449,7 +2665,10 @@ public sealed class TargetConfig
             App = app,
             Trace = Trace,
             Video = Video,
+            FailOnAppError = FailOnAppError,
+            Needs = Needs,
             EngineHandle = EngineHandle,
+            Engine = Engine,
         };
 
     /// <summary>
@@ -2461,11 +2680,23 @@ public sealed class TargetConfig
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
 
+    /// <summary>
+    /// The v2 engine this target runs, when it was set in code with <c>E2EConfig.WithTarget(string, Engine{TWorkerData})</c>.
+    /// Null for a JSON target, whose engine its platform chooses.
+    /// </summary>
+    public IEngineDefinition? Engine { get; init; }
+
     /// <summary>Which attempts write <c>trace.md</c>: <c>E2E_TRACE</c>, else this target's <c>trace</c>, else the config's, else <c>retain-on-failure</c>.</summary>
     public ResolvedRecording Trace { get; init; } = new(RecordingMode.RetainOnFailure, RecordingSource.Default);
 
     /// <summary>Which attempts record a video: <c>E2E_VIDEO</c>, else this target's <c>video</c>, else the config's, else <c>off</c>.</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
+
+    /// <summary>
+    /// Whether a test on this target fails when the app threw an error nothing caught (upstream's <c>failOnAppError</c> resolved): the target's
+    /// own, else the config's, else false. A test's or group's own wins over it.
+    /// </summary>
+    public bool FailOnAppError { get; init; }
 }
 
 /// <summary>One kind's modes before any target speaks: the environment variable, the config root, and the default under both.</summary>
@@ -2513,7 +2744,7 @@ public sealed class AppConfig
     public string? AppPath { get; init; }
 
     /// <summary>
-    /// The base <c>App.OpenAsync(path)</c> joins a path to on a device target (upstream's <c>app.linkBase</c>): an absolute URL such as
+    /// The base <c>Screen.NavigateAsync(path)</c> joins a path to on a device target (upstream's <c>app.linkBase</c>): an absolute URL such as
     /// <c>https://shop.example.com</c>, or a bare scheme such as <c>shopapp://</c>, with no query or fragment. The joined link opens in the pinned
     /// app; an absolute link opens as given. Needs an engine that opens links, such as the device engine.
     /// </summary>
@@ -2552,7 +2783,6 @@ public sealed class AppConfig
     /// <summary>
     /// Arguments every fresh launch of the app takes, as an object of argument name (no leading dash, the engine adds it) to a string, number, boolean,
     /// or list of strings: <c>NSUserDefaults</c> arguments on iOS, <c>am start</c> extras of each value's type on Android. A null value leaves its entry out.
-    /// Only an engine that declares <see cref="EngineSpec.LaunchArgumentValues"/> takes it: for any other engine the object is <c>INVALID_CONFIG</c> at config load.
     /// The object form of upstream's <c>app.launchArguments</c>; .NET-only property, because C# has no union type.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue?>? LaunchArgumentValues { get; init; }
@@ -2739,7 +2969,23 @@ public sealed class AgentConfig
     /// <summary>The model for <see cref="Judge"/>, or null when no judge is set. A judge instance <see cref="E2EConfig.WithModel"/> gave wins.</summary>
     public IAgentModel? CreateJudge() => _judgeInstance ?? Create(Judge);
 
-    internal AgentConfig WithExecutor(IStepExecutor executor)
+    /// <summary>
+    /// This entry with its model and judge given as instances instead of provider and id: a program's model is code, so
+    /// <c>launch()</c> takes it here, as <see cref="E2EConfig.WithModel"/> sets it on a config. <c>LaunchOptions.Agents</c> holds <see cref="AgentOptions"/>,
+    /// not <see cref="AgentConfig"/>: call <c>CreateOptions()</c> on the result, or build the <see cref="AgentOptions"/> directly. .NET-only: upstream's
+    /// <c>agents</c> entry takes a model instance or an id alike.
+    /// </summary>
+    public AgentConfig WithModel(IAgentModel model, IAgentModel? judge = null)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        return WithModelInstances(model, judge);
+    }
+
+    /// <summary>
+    /// This entry with its executor given (<c>LaunchOptions.Agents</c> takes <see cref="AgentOptions"/>, so call <c>CreateOptions()</c> on the result): a program's executor is code, so <c>launch()</c> takes it here, as
+    /// <see cref="E2EConfig.WithExecutor"/> sets it on a config. .NET-only, for the same reason.
+    /// </summary>
+    public AgentConfig WithExecutor(IStepExecutor executor)
     {
         var copy = (AgentConfig)MemberwiseClone();
         copy._executor = executor;
@@ -2944,8 +3190,15 @@ internal sealed record CliOverrides
 
 public sealed class CacheConfig
 {
-    /// <summary>Unset, it is <see cref="CacheMode.ReadWrite"/>, or <see cref="CacheMode.ReadOnly"/> in CI.</summary>
-    public CacheMode Mode { get; init; } = CacheMode.ReadWrite;
+    /// <summary>
+    /// The cache mode as configured, or null when unset (upstream's <c>mode?</c>). Resolution defaults an unset mode to
+    /// <see cref="CacheMode.ReadWrite"/>, or <see cref="CacheMode.ReadOnly"/> in CI unless a <see cref="Store"/> is set; an explicit mode is
+    /// honored as written. A resolved config (from the config file) always carries the resolved mode.
+    /// </summary>
+    public CacheMode? Mode { get; init; }
+
+    /// <summary>The bare mode form of <c>launch</c>'s <c>cache</c>: a <see cref="CacheMode"/> where a <see cref="CacheConfig"/> is expected, with every other setting at its default (upstream's <c>cache: CacheConfig | CacheMode</c>).</summary>
+    public static implicit operator CacheConfig(CacheMode mode) => new() { Mode = mode };
 
     /// <summary>Absolute cache directory. <c>cache.dir</c> resolves against the config directory; the default is <c>.e2e/cache</c>. <c>--cache-dir</c> (the environment variable <c>E2E_CACHE_DIR_OVERRIDE</c>), else a non-blank <c>E2E_CACHE_DIR</c>, replaces both.</summary>
     public string Directory { get; init; } = Path.Combine(".e2e", "cache");

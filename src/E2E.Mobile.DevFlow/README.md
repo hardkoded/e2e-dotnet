@@ -1,6 +1,6 @@
 # E2E.Mobile.DevFlow
 
-.NET MAUI apps driven through the [MAUI DevFlow](https://github.com/dotnet/maui-labs/tree/main/src/DevFlow) agent, for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It has no upstream counterpart. Not an official TesterArmy product.
+.NET MAUI apps driven through the [MAUI DevFlow](https://github.com/dotnet/maui-labs/tree/main/src/DevFlow) agent, for [`E2E.Mobile`](https://www.nuget.org/packages/E2E.Mobile), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It has no upstream counterpart. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Mobile.DevFlow
@@ -13,7 +13,7 @@ var engine = new MobileEngineAdapter(new MobileOptions
 {
     Platform = MobilePlatform.Ios,
     Provider = new DevFlowAgents(),
-    App = new MobileApp { BundleId = "com.example.app" },
+    App = new MobileAppDeclaration { BundleId = "com.example.app" },
 });
 ```
 
@@ -44,7 +44,7 @@ Give each control a test calls an `AutomationId`. The tests find a control by it
 
 ### 2. Set up the test project
 
-Add `E2E`, `E2E.NUnit`, `E2E.Mobile`, and this package (`dotnet add package E2E.Mobile.DevFlow`). Put an `e2e.config.json` next to the tests. It holds the agent's model and a short description of the app, as in the [sample](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests/e2e.config.json). Steps that use the agent (`Agent.ActAsync`) need a model login. Steps that only use `Screen` and `Expect` do not.
+Add `E2E`, `E2E.NUnit`, `E2E.Mobile`, and this package (`dotnet add package E2E.Mobile.DevFlow`). Put an `e2e.config.json` next to the tests. It holds the agent's model and a short description of the app, as in the [sample](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileAppDeclaration.E2ETests/e2e.config.json). Steps that use the agent (`Agent.ActAsync`) need a model login. Steps that only use `Screen` and `Expect` do not.
 
 The NUnit adapter starts one engine per test and does not run the engine's prepare and finish hooks. So one `[SetUpFixture]` runs them once for the whole run. Every test then shares one engine, and so one lease on the agent:
 
@@ -60,7 +60,7 @@ public sealed class DevFlowSetup
     {
         Platform = MobilePlatform.Ios,
         TargetName = "myapp",
-        App = new E2E.Mobile.MobileApp { BundleId = "com.example.myapp" },
+        App = new E2E.Mobile.MobileAppDeclaration { BundleId = "com.example.myapp" },
         Provider = new DevFlowAgents(new DevFlowAgentsOptions { AppName = "MyApp" }),
     };
 
@@ -111,7 +111,7 @@ public sealed class CounterTests : MyAppTest
 }
 ```
 
-The sample's [`HostedDeviceSetup`](https://github.com/hardkoded/e2e-dotnet/blob/main/samples/MobileApp.E2ETests/HostedDeviceSetup.cs) and [`MobileAppTest`](https://github.com/hardkoded/e2e-dotnet/blob/main/samples/MobileApp.E2ETests/MobileAppTest.cs) are the full versions. They also run the same tests on a local device or a hosted one.
+The sample's [`HostedDeviceSetup`](https://github.com/hardkoded/e2e-dotnet/blob/main/samples/MobileAppDeclaration.E2ETests/HostedDeviceSetup.cs) and [`MobileAppTest`](https://github.com/hardkoded/e2e-dotnet/blob/main/samples/MobileAppDeclaration.E2ETests/MobileAppTest.cs) are the full versions. They also run the same tests on a local device or a hosted one.
 
 ### 3. Launch the app
 

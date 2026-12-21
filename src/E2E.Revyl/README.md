@@ -1,6 +1,6 @@
 # E2E.Revyl
 
-[Revyl](https://revyl.com) hosted Chrome for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports the `./web` entry of `@e2e-dev/revyl`: `RevylBrowsers` (`revylBrowsers()`), hosted Chrome for the web engine. It does not reference `E2E.Mobile`; the devices are in `E2E.Revyl.Mobile`. Not an official TesterArmy product.
+[Revyl](https://revyl.com) hosted Chrome for [`E2E`](https://www.nuget.org/packages/E2E), part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports the `./web` entry of `@e2e-dev/revyl`: `RevylBrowsers` (`revylBrowsers()`), hosted Chrome for the web engine. It does not reference `E2E.Mobile`; the devices are in `E2E.Revyl.Mobile`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Revyl

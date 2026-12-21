@@ -30,13 +30,13 @@ The options with defaults applied, checked once at config load. Port of upstream
 ## Constructors
 
 <a id="E2E_Electron_ResolvedElectronOptions__ctor_"></a>
-<a id="E2E_Electron_ResolvedElectronOptions__ctor_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_System_String_System_Int32_"></a>
+<a id="E2E_Electron_ResolvedElectronOptions__ctor_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_System_String_System_Int32_System_Boolean_"></a>
 
-### `ResolvedElectronOptions(string?, IReadOnlyDictionary<string, string>, string?, string, int)`
+### `ResolvedElectronOptions(string?, IReadOnlyDictionary<string, string>, string?, string, int, bool)`
 
 
 ```csharp
-public ResolvedElectronOptions(string? ExecutablePath, IReadOnlyDictionary<string, string> Env, string? Cwd, string TestIdAttribute, int SettleMs)
+public ResolvedElectronOptions(string? ExecutablePath, IReadOnlyDictionary<string, string> Env, string? Cwd, string TestIdAttribute, int SettleMs, bool Touchscreen = false)
 ```
 
 
@@ -51,6 +51,7 @@ The options with defaults applied, checked once at config load. Port of upstream
 | `Cwd` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `TestIdAttribute` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `SettleMs` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
+| `Touchscreen` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
 
 ## Properties
 
@@ -118,3 +119,16 @@ public string TestIdAttribute { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Electron_ResolvedElectronOptions_Touchscreen_"></a>
+<a id="E2E_Electron_ResolvedElectronOptions_Touchscreen"></a>
+
+### Touchscreen
+
+
+```csharp
+public bool Touchscreen { get; init; }
+```
+
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

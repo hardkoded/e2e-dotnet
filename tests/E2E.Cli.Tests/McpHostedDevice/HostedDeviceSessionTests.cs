@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
 
@@ -45,7 +46,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         var cloud = new FakeCloud();
         var host = Host(cloud);
         Assert.Equal(0, cloud.Acquired);
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.Equal((1, 0), (cloud.Acquired, cloud.Released));
         await host.CloseAsync("done");
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
@@ -60,13 +61,15 @@ public sealed class HostedDeviceSessionTests : IDisposable
                 count == 1 ? throw new InvalidOperationException("the app would not launch") : Task.CompletedTask,
         };
         var host = Host(cloud);
-        var failure = await Assert.ThrowsAsync<EngineException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
         Assert.Contains("the app would not launch", failure.Message, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
 
         cloud.OnOpen = null;
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await host.CloseAsync("done");
         Assert.Equal((2, 2), (cloud.Acquired, cloud.Released));
     }
@@ -88,7 +91,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         };
         var host = Host(cloud);
         using var request = new CancellationTokenSource();
-        var opening = host.OpenAsync(new Mcp.OpenSessionOptions(), request.Token);
+        var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions(), request.Token);
         await launching.Task.WaitAsync(Patience);
         await request.CancelAsync();
         var cancelled = await Assert.ThrowsAnyAsync<E2EException>(() => opening);
@@ -112,7 +115,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         };
         var host = Host(cloud);
         using var request = new CancellationTokenSource();
-        var opening = host.OpenAsync(new Mcp.OpenSessionOptions(), request.Token);
+        var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions(), request.Token);
         await leasing.Task.WaitAsync(Patience);
         await request.CancelAsync();
 
@@ -132,7 +135,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
     {
         var cloud = new FakeCloud();
         var host = Host(cloud, lifetime: TimeSpan.FromMilliseconds(500));
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await UntilAsync(() => !host.IsOpen);
         await UntilAsync(() => cloud.Released == 1);
         Assert.Equal(1, cloud.Acquired);
@@ -144,7 +147,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
     {
         var cloud = new FakeCloud();
         var host = Host(cloud, idle: TimeSpan.FromMilliseconds(200));
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await UntilAsync(() => cloud.Released == 1);
         Assert.False(host.IsOpen);
     }
@@ -154,7 +157,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
     {
         var cloud = new FakeCloud();
         var host = Host(cloud);
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var summary = await host.CloseAllAsync("server shutdown");
         Assert.Contains("closed (server shutdown)", summary, StringComparison.Ordinal);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
@@ -176,7 +179,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
             },
         };
         var host = Host(cloud);
-        var opening = host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await launching.Task.WaitAsync(Patience);
         await host.CloseAllAsync("server shutdown");
         var cancelled = await Assert.ThrowsAnyAsync<E2EException>(() => opening.WaitAsync(Patience));
@@ -192,7 +195,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
         var host = Host(cloud, maxSessions: 2);
         var first = Regex
             .Match(
-                await host.OpenAsync(new Mcp.OpenSessionOptions()),
+                await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
                 @"^Session (\S+) open",
                 RegexOptions.None,
                 TimeSpan.FromSeconds(5)
@@ -200,14 +203,14 @@ public sealed class HostedDeviceSessionTests : IDisposable
             .Groups[1]
             .Value;
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions())
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         Assert.Equal("ENGINE_IN_USE", other.Code);
         Assert.Equal((1, 0), (cloud.Acquired, cloud.Released));
         await host.CloseAsync("done", first);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
 
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await host.CloseAsync("done");
         Assert.Equal((2, 2), (cloud.Acquired, cloud.Released));
     }
@@ -217,10 +220,10 @@ public sealed class HostedDeviceSessionTests : IDisposable
     {
         var cloud = new FakeCloud { OnRelease = () => throw new InvalidOperationException("stop failed") };
         var host = Host(cloud);
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var closed = await host.CloseAsync("done");
         Assert.Contains("Cleanup:", closed, StringComparison.Ordinal);
-        Assert.Contains("could not release a device: stop failed", closed, StringComparison.Ordinal);
+        Assert.Contains("could not release device lease-secret-id: stop failed", closed, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
     }
@@ -236,7 +239,7 @@ public sealed class HostedDeviceSessionTests : IDisposable
                 ),
         };
         var host = Host(cloud);
-        var result = await host.ToolSpecs()[0].Call(Json("{}"), CancellationToken.None);
+        var result = await E2E.Cli.Mcp.McpTools.McpToolSpecs(host)[0].Call(Json("{}"), CancellationToken.None);
         var text = Text(result);
         Assert.True(result.IsError);
         Assert.Contains("<secret:LIMRUN_API_KEY>", text, StringComparison.Ordinal);
@@ -245,16 +248,18 @@ public sealed class HostedDeviceSessionTests : IDisposable
 
         cloud.OnAcquire = null;
         cloud.OnRelease = () => throw new InvalidOperationException("stop failed for limrun-key-12345");
-        var specs = host.ToolSpecs().ToDictionary(spec => spec.Name);
+        var specs = E2E.Cli.Mcp.McpTools.McpToolSpecs(host).ToDictionary(spec => spec.Name);
         var opened = Text(await specs["open_session"].Call(Json("{}"), CancellationToken.None));
         var closed = Text(await specs["close_session"].Call(Json("{}"), CancellationToken.None));
         Assert.DoesNotContain("limrun-key-12345", closed, StringComparison.Ordinal);
         Assert.Contains("<secret:LIMRUN_API_KEY>", closed, StringComparison.Ordinal);
+        Assert.DoesNotContain("lease-secret-id", opened, StringComparison.Ordinal);
+
+        // A release that failed names its lease, as upstream's releaseAll does; the daemon token stays out of every output.
+        Assert.Contains("could not release device lease-secret-id", closed, StringComparison.Ordinal);
         Assert.All(new[] { opened, closed }, shown =>
-        {
-            Assert.DoesNotContain("lease-secret-id", shown, StringComparison.Ordinal);
-            Assert.DoesNotContain("daemon-secret-token", shown, StringComparison.Ordinal);
-        });
+            Assert.DoesNotContain("daemon-secret-token", shown, StringComparison.Ordinal)
+        );
     }
 
     private static JsonElement Json(string json)

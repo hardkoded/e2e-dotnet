@@ -21,6 +21,7 @@ namespace E2E;
 /// <param name="Retries">How many times a failed test runs again; 0 runs it once.</param>
 /// <param name="Trace">The test's own <c>trace</c> mode, over the target's (<see cref="RecordingModes.PairRecording"/>); a serial group records one trace per group attempt, so its members share the group's value. Null defers to the target.</param>
 /// <param name="Video">The test's own <c>video</c> mode, on the same terms as <paramref name="Trace"/>.</param>
+/// <param name="FailOnAppError">The test's own <c>failOnAppError</c> option, over its target's; null leaves it to the target.</param>
 internal sealed record ResolvedTestOptions(
     IReadOnlyList<string>? Platforms,
     IReadOnlyList<string>? Targets,
@@ -31,7 +32,8 @@ internal sealed record ResolvedTestOptions(
     bool Serial,
     int Retries = 0,
     RecordingMode? Trace = null,
-    RecordingMode? Video = null
+    RecordingMode? Video = null,
+    bool? FailOnAppError = null
 )
 {
     /// <summary>The saved sessions the test starts more contexts from, beside <see cref="Session"/> (upstream's <c>sessions</c>).</summary>
@@ -561,7 +563,7 @@ internal static class Selector
     }
 
     /// <summary>Why a <c>platforms</c> or <c>targets</c> list keeps a test off a target, inside the report's limit on a skip reason (upstream's <c>offTargetReason</c>).</summary>
-    private static string OffTargetReason(string option, IReadOnlyList<string> names) =>
+    internal static string OffTargetReason(string option, IReadOnlyList<string> names) =>
         TextRules.TruncateUtf8($"test declares {option} [{string.Join(", ", names)}]", TextRules.MaxSkipReasonBytes);
 
     private static TestTargetPair ClassifyPair(

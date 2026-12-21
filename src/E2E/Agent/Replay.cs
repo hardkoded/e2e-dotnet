@@ -687,8 +687,7 @@ internal static class Replay
                         break;
                 }
             }
-            catch (EngineException ex)
-                when (ex.Code == EngineErrorCodes.ActionMayHaveCommitted && !token.IsCancellationRequested)
+            catch (E2EException ex) when (IsUncertainCommit(ex) && !token.IsCancellationRequested)
             {
                 // The action's input may have reached the app. The executor verifies the state before it tries anything like it again.
                 return Stop(
@@ -719,6 +718,20 @@ internal static class Replay
         };
     }
 
+    // Upstream's isUncertainCommit: any error in the cause chain reports an unknown commit state (the engine's error under the agent's).
+    private static bool IsUncertainCommit(Exception? error)
+    {
+        for (var depth = 0; depth < 16 && error is not null; depth++, error = error.InnerException)
+        {
+            if (error is EngineException { Code: EngineErrorCodes.ActionMayHaveCommitted })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Takes the action's slot, then lets the test's OnBeforeAction hook see the action before it runs: upstream's runAction order.
     private static async Task<bool> ReserveAsync(IReplayHost host)
     {
@@ -740,14 +753,17 @@ internal static class Replay
     /// <summary>The step clock kept back from that wait, so a hand-off still has room to act.</summary>
     private const int EndWaitReserveMs = 20_000;
 
-    /// <summary>Backoff between looks at the screen while it settles.</summary>
-    private static readonly TimeSpan[] RetryDelays =
+    /// <summary>
+    /// Backoff between looks at the screen while it settles; the last delay repeats until the retry timeout. Capped at half a second: a
+    /// capture costs far less than that, and a tail of seconds read a debounced search or a slow fetch seconds after it had rendered.
+    /// </summary>
+    internal static readonly TimeSpan[] RetryDelays =
     [
         TimeSpan.FromMilliseconds(100),
+        TimeSpan.FromMilliseconds(200),
         TimeSpan.FromMilliseconds(300),
-        TimeSpan.FromMilliseconds(600),
-        TimeSpan.FromSeconds(1),
-        TimeSpan.FromSeconds(3),
+        TimeSpan.FromMilliseconds(400),
+        TimeSpan.FromMilliseconds(500),
     ];
 
     /// <summary>

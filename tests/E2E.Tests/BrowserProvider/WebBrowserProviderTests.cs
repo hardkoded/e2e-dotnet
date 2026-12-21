@@ -100,6 +100,62 @@ public sealed class WebBrowserProviderTests
         Assert.Contains("two browser sources", refused.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>Leaves out upstream's launch through a prepared engine, which the port has no public API for: the same engine is prepared and started directly.</summary>
+    [Fact]
+    public async Task Partial_requires_a_local_browser_for_a_dedicated_process()
+    {
+        var cloud = new ToyCloud();
+        var overrides = new WebLaunchOptions { DedicatedProcess = true };
+        var engine = new WebEngine(new WebEngineOptions { Browser = cloud });
+        var prepared = await Assert.ThrowsAsync<TestException>(() =>
+            engine.PrepareAsync(
+                new EnginePrepareInfo
+                {
+                    RunId = "run",
+                    TargetName = "web",
+                    Slots = 1,
+                    Env = new Dictionary<string, string?>(),
+                    Overrides = overrides,
+                    Log = _ => { },
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", prepared.Code);
+        var started = await Assert.ThrowsAsync<TestException>(() =>
+            engine.StartAsync(
+                new EngineStartOptions { BaseUrl = "https://app.example", Overrides = overrides },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", started.Code);
+        Assert.Empty(cloud.Acquired);
+        Assert.Contains(
+            "requires a local browser",
+            Assert
+                .Throws<EngineException>(() =>
+                    new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), DedicatedProcess = true })
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "requires a local browser",
+            Assert
+                .Throws<EngineException>(() =>
+                    new WebEngine(
+                        new WebEngineOptions
+                        {
+                            Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>("ws://x") },
+                            DedicatedProcess = true,
+                        }
+                    )
+                )
+                .Message,
+            StringComparison.Ordinal
+        );
+    }
+
     [Fact]
     public void Rejects_creation_time_headers_credentials_and_user_agent_with_an_attempt_scoped_provider_as_persistent_connect_does()
     {
@@ -126,6 +182,17 @@ public sealed class WebBrowserProviderTests
             Refused(new WebEngineOptions { Browser = cloud, UserAgent = "synthetic playwright" }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; deviceScaleFactor requires",
+            Refused(new WebEngineOptions { Browser = cloud, DeviceScaleFactor = 2 }),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "persistent context; touchscreen requires",
+            Refused(new WebEngineOptions { Browser = cloud, Touchscreen = true }),
+            StringComparison.Ordinal
+        );
+        _ = new WebEngine(new WebEngineOptions { Browser = cloud, Touchscreen = false });
         _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
         ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
             new EngineAppDeclaration
@@ -154,7 +221,7 @@ public sealed class WebBrowserProviderTests
             var error = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(None));
             Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
             Assert.Equal(
-                "app.clearState() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the attempt rides one persistent context; every attempt already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
+                "context.storage.clear() is unavailable with browser provider \"toy-cloud\" with scope \"attempt\": it replaces the browser context, and the context rides one persistent context; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test",
                 error.Message
             );
             await session.RestartAsync(None);

@@ -26,6 +26,38 @@ public sealed class DescribeDeltaTests
     }
 
     [Fact]
+    public void Still_checks_all_candidates_sharing_a_field_and_accepts_extra_fields_on_the_end_node()
+    {
+        var start = new[] { Node("button", "Open", testId: "old"), Node("textbox", "City", value: "Paris") };
+        var end = new[]
+        {
+            Node("link", "Open"),
+            Node("button", "Open", text: "Open details", testId: "new"),
+            Node("textbox", "Country", value: "Paris"),
+        };
+
+        var (_, gone) = Describe(start, end);
+
+        Assert.Equal(["textbox|City=Paris"], Shapes(gone));
+    }
+
+    [Fact]
+    public void Still_finds_a_field_after_its_test_id_changes_when_several_controls_share_its_name_and_value()
+    {
+        var start = new[] { Node("textbox", "Quantity", value: "0", testId: "old") };
+        var end = new[]
+        {
+            Node("textbox", "Price", value: "0"),
+            Node("button", "Quantity", value: "0"),
+            Node("textbox", "Quantity", value: "0", testId: "new", text: "Units"),
+        };
+
+        var (_, gone) = Describe(start, end);
+
+        Assert.Empty(gone);
+    }
+
+    [Fact]
     public void Records_a_removal_as_what_vanished_so_a_delete_has_something_to_check()
     {
         var itemA = Node("listitem", "Item A");

@@ -27,7 +27,7 @@ public sealed class NetworkNetworkTests : E2ETest
     [SetUp]
     public async Task OpenNetwork()
     {
-        await App.OpenAsync("/network");
+        await Screen.NavigateAsync("/network");
     }
 
     private sealed record User(string Name);

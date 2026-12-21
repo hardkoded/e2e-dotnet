@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
 
@@ -15,9 +16,9 @@ namespace E2E.Cli.Tests.McpSessionHost;
 /// <summary>
 /// The session host in-process on a fake engine: the headed flag reaches the engine, an idle session closes
 /// itself, a session ends at its time limit, sessions open side by side up to the limit and hold their slot and
-/// config until their attempt is gone, a shutdown cancels sessions still opening and waits for them, and an
-/// <c>open_session</c> that fails after the attempt opened tears the attempt down and leaves the host ready for the
-/// next one.
+/// config until their attempt is gone, a shutdown cancels sessions still opening and waits for them, closes every session
+/// when one close fails, and an <c>open_session</c> that fails after the attempt opened tears the attempt down and leaves
+/// the host ready for the next one.
 /// </summary>
 public sealed class SessionHostTests : IAsyncLifetime
 {
@@ -59,25 +60,19 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Tells_the_engine_it_serves_a_live_session_which_no_test_run_is()
-    {
-        var fake = new FakeEngine();
-        var session = Host(fake);
-        await session.OpenAsync(new Mcp.OpenSessionOptions());
-        Assert.True(fake.Inits[0].LiveSession);
-        await session.CloseAsync("done");
-    }
-
-    [Fact]
     public async Task Boots_the_engine_headed_when_asked_and_headless_otherwise()
     {
         var headedValues = new List<bool>();
         var fake = new FakeEngine();
         var headed = Host(fake, headedValues, headed: true);
-        Assert.Contains("), headed;", await headed.OpenAsync(new Mcp.OpenSessionOptions()), StringComparison.Ordinal);
+        Assert.Contains(
+            "), headed;",
+            await headed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
+            StringComparison.Ordinal
+        );
         await headed.CloseAsync("done");
         var headless = Host(fake, headedValues, headed: false);
-        await headless.OpenAsync(new Mcp.OpenSessionOptions());
+        await headless.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await headless.CloseAsync("done");
         Assert.Equal([true, false], headedValues);
         Assert.Equal(2, fake.AttemptsStarted);
@@ -92,14 +87,14 @@ public sealed class SessionHostTests : IAsyncLifetime
         var headless = Host(fake, headedValues, headed: false);
         Assert.Contains(
             "), headed;",
-            await headless.OpenAsync(new Mcp.OpenSessionOptions { Headed = true }),
+            await headless.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Headed = true }),
             StringComparison.Ordinal
         );
         await headless.CloseAsync("done");
         var headed = Host(fake, headedValues, headed: true);
         Assert.Contains(
             "), headless;",
-            await headed.OpenAsync(new Mcp.OpenSessionOptions { Headed = false }),
+            await headed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Headed = false }),
             StringComparison.Ordinal
         );
         await headed.CloseAsync("done");
@@ -111,7 +106,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     {
         var fake = new FakeEngine();
         var idle = Host(fake, idle: TimeSpan.FromMilliseconds(100));
-        await idle.OpenAsync(new Mcp.OpenSessionOptions());
+        await idle.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.True(idle.IsOpen);
         await UntilAsync(() => !idle.IsOpen);
         Assert.Contains(_logs, line => line.Contains("idle for", StringComparison.Ordinal));
@@ -124,10 +119,49 @@ public sealed class SessionHostTests : IAsyncLifetime
     {
         var fake = new FakeEngine();
         var short_ = Host(fake, lifetime: TimeSpan.FromMilliseconds(500));
-        await short_.OpenAsync(new Mcp.OpenSessionOptions());
+        await short_.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await UntilAsync(() => !short_.IsOpen);
         await UntilAsync(() => _logs.Any(line => line.Contains("reached its time limit", StringComparison.Ordinal)));
         await UntilAsync(() => fake.Disposes == 1);
+    }
+
+    [Fact]
+    public async Task Closes_every_session_at_shutdown_when_one_close_fails_and_waits_for_the_others()
+    {
+        // The second session takes a while to close, so it is still closing when the first one fails.
+        var engines = new List<FakeEngine>();
+        var made = 0;
+        var ends = 0;
+        var failing = Host(
+            new FakeEngine(),
+            maxSessions: 2,
+            create: () =>
+                new FakeEngine { OnDispose = Interlocked.Increment(ref made) == 2 ? () => Task.Delay(300) : null },
+            made: engines,
+            onSessionEnd: () =>
+            {
+                if (Interlocked.Increment(ref ends) == 1)
+                {
+                    throw new InvalidOperationException("session end hook failed");
+                }
+            }
+        );
+        var first = SessionId(await failing.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+        var second = SessionId(await failing.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+        var summary = await failing.CloseAllAsync("server shutdown");
+        Assert.Contains(
+            $"Session {first} did not close cleanly (server shutdown): session end hook failed",
+            summary,
+            StringComparison.Ordinal
+        );
+        Assert.Contains($"Session {second} closed (server shutdown)", summary, StringComparison.Ordinal);
+        Assert.Equal(2, ends);
+        Assert.Equal(2, engines.Count);
+        Assert.All(engines, engine =>
+        {
+            Assert.Equal(1, engine.AttemptsStarted);
+            Assert.Equal(1, engine.Disposes);
+        });
     }
 
     [Fact]
@@ -136,8 +170,8 @@ public sealed class SessionHostTests : IAsyncLifetime
         var engines = new List<FakeEngine>();
         var pair = Host(new FakeEngine(), maxSessions: 2, create: () => new FakeEngine(), made: engines);
         var opened = await Task.WhenAll(
-            pair.OpenAsync(new Mcp.OpenSessionOptions()),
-            pair.OpenAsync(new Mcp.OpenSessionOptions())
+            pair.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
+            pair.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         var first = SessionId(opened[0]);
         var second = SessionId(opened[1]);
@@ -147,7 +181,9 @@ public sealed class SessionHostTests : IAsyncLifetime
             opened[0],
             StringComparison.Ordinal
         );
-        var full = await Assert.ThrowsAsync<ConfigurationException>(() => pair.OpenAsync(new Mcp.OpenSessionOptions()));
+        var full = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            pair.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
         Assert.Equal("SESSION_OPEN", full.Code);
         var slots = string.Join(", ", new[] { first, second }.Select(id => $"{id} on \"web\""));
         Assert.Equal(
@@ -211,9 +247,9 @@ public sealed class SessionHostTests : IAsyncLifetime
             },
         };
         var pair = Host(fake, maxSessions: 2);
-        var first = pair.OpenAsync(new Mcp.OpenSessionOptions());
+        var first = pair.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await navigating.Task.WaitAsync(Patience);
-        var second = SessionId(await pair.OpenAsync(new Mcp.OpenSessionOptions()));
+        var second = SessionId(await pair.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         held.SetResult();
         var firstId = SessionId(await first);
         Assert.NotEqual(second, firstId);
@@ -235,19 +271,19 @@ public sealed class SessionHostTests : IAsyncLifetime
             },
         };
         var single = Host(fake, maxSessions: 2);
-        var id = SessionId(await single.OpenAsync(new Mcp.OpenSessionOptions()));
+        var id = SessionId(await single.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         var closing = single.CloseAsync("done", id);
         await disposing.Task.WaitAsync(Patience);
         var again = single.CloseAsync("again", id);
         var catalog = Assert.Throws<ConfigurationException>(() => single.Catalog(id, null));
         Assert.Equal($"session \"{id}\" is closing (done)", catalog.Message);
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            single.OpenAsync(new Mcp.OpenSessionOptions { Config = "other.config.json" })
+            single.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Config = "other.config.json" })
         );
         Assert.Equal("CONFIG_IN_USE", other.Code);
-        var second = SessionId(await single.OpenAsync(new Mcp.OpenSessionOptions()));
+        var second = SessionId(await single.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         var full = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            single.OpenAsync(new Mcp.OpenSessionOptions())
+            single.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         Assert.Equal("SESSION_OPEN", full.Code);
         released.SetResult();
@@ -255,7 +291,7 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.Equal(await closing, await again);
         Assert.Contains(
             "\n\nScreen: revision ",
-            await single.OpenAsync(new Mcp.OpenSessionOptions()),
+            await single.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
             StringComparison.Ordinal
         );
         await single.CloseAsync("done", second);
@@ -266,19 +302,19 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Refuses_a_session_on_another_config_while_one_is_open()
     {
         var mixed = Host(new FakeEngine(), maxSessions: 2);
-        var first = SessionId(await mixed.OpenAsync(new Mcp.OpenSessionOptions()));
+        var first = SessionId(await mixed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            mixed.OpenAsync(new Mcp.OpenSessionOptions { Config = "other.config.json" })
+            mixed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Config = "other.config.json" })
         );
         Assert.Equal("CONFIG_IN_USE", other.Code);
         Assert.Equal(
-            $"session {first} is open on config {Path.Combine(_dir, "e2e.config.json")}; sessions open at once share one config, because the secrets they redact are shared process-wide; open this one on that config, or close every session on it first",
+            $"session {first} is open on config {Path.Combine(_dir, "e2e.config.json")}; sessions open at once share one config, because credentials and secrets resolve process-wide; open this one the same way, or close every session on it first",
             other.Message
         );
         await mixed.CloseAsync("done");
         Assert.Contains(
             $"config {Path.Combine(_dir, "other.config.json")}",
-            await mixed.OpenAsync(new Mcp.OpenSessionOptions { Config = "other.config.json" }),
+            await mixed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Config = "other.config.json" }),
             StringComparison.Ordinal
         );
         await mixed.CloseAsync("done");
@@ -296,7 +332,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             )
             .RootElement;
         var engine = new EngineRef("@e2e-dev/mobile", null, JsonDocument.Parse("""{"platform":"ios"}""").RootElement);
-        await host.OpenAsync(new Mcp.OpenSessionOptions { Engine = engine, App = app });
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Engine = engine, App = app });
         var received = Assert.Single(targets).App;
         Assert.Equal("com.example.greeter", received.BundleId);
         Assert.Equal(["--profile", "a b"], received.LaunchArguments);
@@ -308,11 +344,11 @@ public sealed class SessionHostTests : IAsyncLifetime
     [Fact]
     public async Task Opens_sessions_on_a_named_engine_without_a_config_file_apart_from_sessions_on_one()
     {
-        var asked = new List<Mcp.EngineSession>();
+        var asked = new List<E2E.Cli.Session.EngineSession>();
         var app = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement;
         var bare = Host(new FakeEngine(), maxSessions: 3, onEngineSession: asked.Add);
         var text = await bare.OpenAsync(
-            new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), App = app }
+            new E2E.Cli.Session.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), App = app }
         );
         Assert.Contains(
             "), headless; no config file: one target on @e2e-dev/web, every other setting at its default.",
@@ -323,10 +359,10 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.Equal("@e2e-dev/web", Assert.Single(asked).Engine.Package);
         // Engine sessions hold no secrets, so a second one opens beside the first; a config's session does not.
         var second = SessionId(
-            await bare.OpenAsync(new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web") })
+            await bare.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web") })
         );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            bare.OpenAsync(new Mcp.OpenSessionOptions())
+            bare.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         Assert.Equal("CONFIG_IN_USE", refused.Code);
         Assert.Contains("is open on engine defaults, with no config file;", refused.Message, StringComparison.Ordinal);
@@ -348,14 +384,18 @@ public sealed class SessionHostTests : IAsyncLifetime
         var fake = new FakeEngine();
         var options = argument switch
         {
-            "target" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Target = "web" },
-            "config" => new Mcp.OpenSessionOptions
+            "target" => new E2E.Cli.Session.OpenSessionOptions
+            {
+                Engine = new EngineRef("@e2e-dev/web"),
+                Target = "web",
+            },
+            "config" => new E2E.Cli.Session.OpenSessionOptions
             {
                 Engine = new EngineRef("@e2e-dev/web"),
                 Config = "e2e.config.json",
             },
-            "test" => new Mcp.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Test = "A.B.C" },
-            _ => new Mcp.OpenSessionOptions
+            "test" => new E2E.Cli.Session.OpenSessionOptions { Engine = new EngineRef("@e2e-dev/web"), Test = "A.B.C" },
+            _ => new E2E.Cli.Session.OpenSessionOptions
             {
                 App = JsonDocument.Parse("""{"url":"http://127.0.0.1:1"}""").RootElement,
             },
@@ -371,9 +411,9 @@ public sealed class SessionHostTests : IAsyncLifetime
     {
         var read = new List<string>();
         var mixed = Host(new FakeEngine(), maxSessions: 2, onLoad: path => read.Add(Path.GetFileName(path)));
-        var first = SessionId(await mixed.OpenAsync(new Mcp.OpenSessionOptions()));
+        var first = SessionId(await mixed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            mixed.OpenAsync(new Mcp.OpenSessionOptions { Config = "other.config.json" })
+            mixed.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Config = "other.config.json" })
         );
         Assert.Equal("CONFIG_IN_USE", other.Code);
         Assert.Contains(
@@ -386,12 +426,53 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Threads_per_call_cancellation_into_screenshot_file_writes_and_leaves_no_file_behind_when_cancelled()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seenSignal = default(CancellationToken);
+        var fake = new FakeEngine
+        {
+            Also = EngineCapabilities.Screenshot,
+            OnScreenshot = async (_, context) =>
+            {
+                seenSignal = context.Signal;
+                started.TrySetResult();
+                await release.Task.WaitAsync(Patience);
+                return Blob.FromBytes([1], "image/png");
+            },
+        };
+        var coded = Host(fake);
+        var id = SessionId(await coded.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+        try
+        {
+            using var cancel = new CancellationTokenSource();
+            var pending = coded.CallAsync(id, "screenshot", Json("""{"path":"shots/aborted.png"}"""), cancel.Token);
+            await started.Task.WaitAsync(Patience);
+            Assert.False(seenSignal.IsCancellationRequested);
+            await cancel.CancelAsync();
+            Assert.True(seenSignal.IsCancellationRequested);
+            var result = await pending.WaitAsync(Patience);
+            Assert.True(result.Result.IsError);
+            Assert.Equal("CANCELLED", result.ErrorCode);
+            release.TrySetResult();
+            await coded.CallAsync(id, "observe", Json("{}"), CancellationToken.None).WaitAsync(Patience);
+            Assert.False(File.Exists(Path.Combine(_dir, "shots/aborted.png")));
+        }
+        finally
+        {
+            release.TrySetResult();
+            await coded.CloseAsync("done", id);
+        }
+    }
+
+    [Fact]
     public async Task Cancels_a_session_still_opening_when_it_shuts_down_waits_for_it_and_admits_none_meanwhile()
     {
         var loading = new TaskCompletionSource();
         var fake = new FakeEngine();
         var shutting = Host(fake, loaded: loading.Task);
-        var opening = shutting.OpenAsync(new Mcp.OpenSessionOptions());
+        var opening = shutting.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var shutDown = false;
         var closed = shutting
             .CloseAllAsync("server shutdown")
@@ -404,14 +485,14 @@ public sealed class SessionHostTests : IAsyncLifetime
                 TaskScheduler.Default
             );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            shutting.OpenAsync(new Mcp.OpenSessionOptions())
+            shutting.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         Assert.Equal("SESSION_OPEN", refused.Code);
         Assert.Equal("the server is shutting down; no session can open", refused.Message);
         await Task.Delay(50);
         Assert.False(shutDown);
         loading.SetResult();
-        var cancelled = await Assert.ThrowsAsync<E2EException>(() => opening);
+        var cancelled = await Assert.ThrowsAsync<InfrastructureException>(() => opening);
         Assert.Equal("CANCELLED", cancelled.Code);
         Assert.Null(await closed);
         Assert.False(shutting.IsOpen);
@@ -433,8 +514,12 @@ public sealed class SessionHostTests : IAsyncLifetime
             },
         };
         var flaky = Host(fake);
-        // The engine-to-session adapter reports the engine's plain exception as ENGINE_FAILURE, keeping it as the cause.
-        var failure = await Assert.ThrowsAsync<EngineException>(() => flaky.OpenAsync(new Mcp.OpenSessionOptions()));
+        // The engine-to-session adapter reports the engine's plain exception as ENGINE_FAILURE, keeping it as the cause; the phase hands
+        // it on as an agent error (upstream's toAgentError), the engine error as its cause.
+        var agentFailure = await Assert.ThrowsAsync<AgentException>(() =>
+            flaky.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
+        var failure = Assert.IsType<EngineException>(agentFailure.InnerException);
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.IsType<InvalidOperationException>(failure.InnerException);
         Assert.Contains("screen unavailable", failure.Message, StringComparison.Ordinal);
@@ -444,7 +529,7 @@ public sealed class SessionHostTests : IAsyncLifetime
         broken = false;
         Assert.Contains(
             "\n\nScreen: revision ",
-            await flaky.OpenAsync(new Mcp.OpenSessionOptions()),
+            await flaky.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
             StringComparison.Ordinal
         );
         await flaky.CloseAsync("done");
@@ -460,14 +545,14 @@ public sealed class SessionHostTests : IAsyncLifetime
             OnDispose = () => throw new InvalidOperationException("end failed for admin:kiosk-pw"),
         };
         var leaky = Host(fake, secrets: "\"adminPassword\": \"kiosk-pw\"");
-        var specs = leaky.ToolSpecs().ToDictionary(spec => spec.Name);
+        var specs = E2E.Cli.Mcp.McpTools.McpToolSpecs(leaky).ToDictionary(spec => spec.Name);
         await specs["open_session"].Call(Json("{}"), CancellationToken.None);
         var closed = await specs["close_session"].Call(Json("{}"), CancellationToken.None);
         var text = Text(closed);
         Assert.Contains("Cleanup:", text, StringComparison.Ordinal);
         Assert.Contains("admin:<secret:adminPassword>", text, StringComparison.Ordinal);
         Assert.DoesNotContain("kiosk-pw", text, StringComparison.Ordinal);
-        await leaky.OpenAsync(new Mcp.OpenSessionOptions());
+        await leaky.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var summary = await leaky.CloseAllAsync("server shutdown");
         Assert.Contains("admin:<secret:adminPassword>", summary, StringComparison.Ordinal);
         Assert.DoesNotContain("kiosk-pw", summary, StringComparison.Ordinal);
@@ -481,7 +566,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             OnStart = () => throw new InvalidOperationException("boot failed with token open-fail-token-1"),
         };
         var leaky = Host(fake, secrets: "\"bootToken\": \"open-fail-token-1\"");
-        var result = await leaky.ToolSpecs()[0].Call(Json("{}"), CancellationToken.None);
+        var result = await E2E.Cli.Mcp.McpTools.McpToolSpecs(leaky)[0].Call(Json("{}"), CancellationToken.None);
         var text = Text(result);
         Assert.True(result.IsError);
         Assert.Contains("<secret:bootToken>", text, StringComparison.Ordinal);
@@ -528,7 +613,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                 ),
             }.ToJsonString()
         );
-        var text = await started.OpenAsync(new Mcp.OpenSessionOptions());
+        var text = await started.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var port = Regex
             .Match(
                 text,
@@ -552,7 +637,7 @@ public sealed class SessionHostTests : IAsyncLifetime
         var external = Host(new FakeEngine());
         Assert.Contains(
             "Process: none; the target declares no app.command, so the app runs outside e2e.",
-            await external.OpenAsync(new Mcp.OpenSessionOptions()),
+            await external.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
             StringComparison.Ordinal
         );
         await external.CloseAsync("done");
@@ -562,14 +647,14 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Catalogs_a_pointer_verb_only_for_the_action_kind_the_engine_declares()
     {
         var host = Host(new FakeEngine { Kinds = ["tap", "doubleTap", "hover", "dragTo"] });
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var names = ServedCli.CatalogNames(opened);
         Assert.Equal(
             ["observe", "tap", "double_tap", "hover", "type", "press", "drag", "navigate", "locate", "test_lines"],
             names
         );
         Assert.Contains("- drag {target, to}: ", opened, StringComparison.Ordinal);
-        var call = host.ToolSpecs().Single(spec => spec.Name == "call");
+        var call = E2E.Cli.Mcp.McpTools.McpToolSpecs(host).Single(spec => spec.Name == "call");
         var pressed = await call.Call(
             Json("""{ "tool": "long_press", "args": { "target": "k-1" } }"""),
             CancellationToken.None
@@ -584,7 +669,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Catalogs_the_point_tools_after_the_screenshot_and_hover_at_and_drag_at_only_for_their_pointer_kinds()
     {
         var host = Host(new FakeEngine { Also = EngineCapabilities.Screenshot, Pointer = ["tap"] });
-        var names = ServedCli.CatalogNames(await host.OpenAsync(new Mcp.OpenSessionOptions()));
+        var names = ServedCli.CatalogNames(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         // The fake engine lists the hover and drag node verbs, so hover_at and drag_at are offered too (they fall back to the node verbs).
         Assert.Equal(
             ["screenshot", "tap_at", "hover_at", "drag_at", "type_at", "press_at", "select_at"],
@@ -595,7 +680,7 @@ public sealed class SessionHostTests : IAsyncLifetime
         var pointing = Host(
             new FakeEngine { Also = EngineCapabilities.Screenshot, Pointer = ["tap", "hover", "dragTo"] }
         );
-        var all = ServedCli.CatalogNames(await pointing.OpenAsync(new Mcp.OpenSessionOptions()));
+        var all = ServedCli.CatalogNames(await pointing.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         Assert.Equal(
             ["tap_at", "hover_at", "drag_at", "type_at", "press_at", "select_at"],
             all.Where(name => name.EndsWith("_at", StringComparison.Ordinal))
@@ -604,8 +689,9 @@ public sealed class SessionHostTests : IAsyncLifetime
 
         // Without a screenshot there is nothing to read a point from.
         var blind = Host(new FakeEngine { Pointer = ["tap"] });
-        Assert.DoesNotContain(ServedCli.CatalogNames(await blind.OpenAsync(new Mcp.OpenSessionOptions())), name =>
-            name.EndsWith("_at", StringComparison.Ordinal)
+        Assert.DoesNotContain(
+            ServedCli.CatalogNames(await blind.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())),
+            name => name.EndsWith("_at", StringComparison.Ordinal)
         );
         await blind.CloseAsync("done");
     }
@@ -614,7 +700,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Catalogs_only_the_verbs_the_engine_declares()
     {
         var host = Host(new FakeEngine());
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var names = ServedCli.CatalogNames(opened);
         Assert.Equal(
             [
@@ -637,7 +723,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             ],
             names
         );
-        var call = host.ToolSpecs().Single(spec => spec.Name == "call");
+        var call = E2E.Cli.Mcp.McpTools.McpToolSpecs(host).Single(spec => spec.Name == "call");
         var scrolled = await call.Call(
             Json("""{ "tool": "scroll", "args": { "direction": "down" } }"""),
             CancellationToken.None
@@ -654,19 +740,19 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Catalogs_a_node_verb_only_for_the_action_kinds_the_engine_declares()
     {
         var host = Host(new FakeEngine { Kinds = ["tap", "fill", "press", "selectOption", "check"] });
-        var names = ServedCli.CatalogNames(await host.OpenAsync(new Mcp.OpenSessionOptions()));
+        var names = ServedCli.CatalogNames(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         Assert.Equal(["observe", "tap", "type", "press", "select", "navigate", "locate", "test_lines"], names);
         await host.CloseAsync("done");
 
         var both = Host(new FakeEngine { Kinds = ["check", "uncheck", "clear", "doubleTap"] });
         Assert.Equal(
             ["observe", "double_tap", "type", "press", "check", "uncheck", "clear", "navigate", "locate", "test_lines"],
-            ServedCli.CatalogNames(await both.OpenAsync(new Mcp.OpenSessionOptions()))
+            ServedCli.CatalogNames(await both.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()))
         );
         await both.CloseAsync("done");
 
         var keyboard = Host(new FakeEngine { Kinds = [], Also = EngineCapabilities.Keyboard });
-        var opened = await keyboard.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await keyboard.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.Equal(["observe", "type", "press", "navigate", "locate", "test_lines"], ServedCli.CatalogNames(opened));
         Assert.Contains("- type {text, replace?}: ", opened, StringComparison.Ordinal);
         Assert.Contains("- press {key, times?}: ", opened, StringComparison.Ordinal);
@@ -681,7 +767,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             fake,
             config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
         );
-        var text = await device.OpenAsync(new Mcp.OpenSessionOptions());
+        var text = await device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.Contains("App: com.example.greeter, launched fresh.", text, StringComparison.Ordinal);
         Assert.Matches(@"\n\nScreen: revision \S+, path /, \d+ nodes, not listed\..*\z", text);
         Assert.Equal(["restart", "observe"], fake.Operations.Take(2));
@@ -700,7 +786,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             fake,
             config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
         );
-        var text = await device.OpenAsync(new Mcp.OpenSessionOptions());
+        var text = await device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.Contains(
             "App: com.example.greeter; attached to the copy of Greeter the user already runs (process 42).\n",
             text,
@@ -729,7 +815,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
         );
         using var request = new CancellationTokenSource();
-        var opening = device.OpenAsync(new Mcp.OpenSessionOptions(), request.Token);
+        var opening = device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions(), request.Token);
         await launching.Task.WaitAsync(Patience);
         await request.CancelAsync();
         // The step is cut on the cancel, as upstream's execute cuts it with a TestError('CANCELLED'): a TestException, which is an E2EException.
@@ -744,7 +830,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Catalogs_no_navigate_for_an_engine_that_pins_an_app()
     {
         var host = Host(new FakeEngine { Also = EngineCapabilities.PinnedApp });
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.DoesNotContain("navigate", ServedCli.CatalogNames(opened));
         await host.CloseAsync("done");
     }
@@ -806,12 +892,12 @@ public sealed class SessionHostTests : IAsyncLifetime
                     )
         );
         var pathed = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions { Target = "kiosk", Path = "/menu" })
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "kiosk", Path = "/menu" })
         );
         Assert.True(pathed.Code == "INVALID_ARGUMENT", pathed.Message);
         Assert.Contains("open_session: path opens a page", pathed.Message, StringComparison.Ordinal);
         Assert.False(host.IsOpen);
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "kiosk" });
+        var opened = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "kiosk" });
         var id = SessionId(opened);
         Assert.Contains("platform kiosk, engine kiosk", opened, StringComparison.Ordinal);
         Assert.Contains("- seed_data {tenant}: Seed a tenant with demo data.", opened, StringComparison.Ordinal);
@@ -917,7 +1003,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                     }
                 )
         );
-        var opened = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var id = SessionId(opened);
 
         var message = await host.CallAsync(id, "render_message", Json("{}"), CancellationToken.None);
@@ -942,9 +1028,9 @@ public sealed class SessionHostTests : IAsyncLifetime
         await host.CloseAsync("done", id);
     }
 
-    /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that reads a node or keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
+    /// <summary>.NET-only: no upstream <c>it</c> covers a project tool of an MCP session that keeps a screenshot, which upstream's session context supports (<c>mcp-step-attachment.test.ts</c> covers only the attached path).</summary>
     [Fact]
-    public async Task Serves_a_project_tool_that_reads_a_node_and_attaches_a_screenshot()
+    public async Task Serves_a_project_tool_that_attaches_a_screenshot()
     {
         var empty = new JsonObject
         {
@@ -959,27 +1045,6 @@ public sealed class SessionHostTests : IAsyncLifetime
                 config.WithTools(
                     new Dictionary<string, AgentTool>
                     {
-                        ["read_color"] = new AgentTool(
-                            "Read the color of a node.",
-                            empty,
-                            mutates: false,
-                            async (_, context, cancellationToken) =>
-                            {
-                                var observation = await context.ObserveAsync(null, cancellationToken);
-                                var node = Regex.Match(
-                                    observation.Text,
-                                    @"#(\S+) button",
-                                    RegexOptions.None,
-                                    TimeSpan.FromSeconds(5)
-                                );
-                                await context.ReadAsync(
-                                    new ExecutorTarget(node.Groups[1].Value),
-                                    new ExecutorReadOptions { Style = ["color"] },
-                                    cancellationToken
-                                );
-                                return "read";
-                            }
-                        ),
                         ["capture_evidence"] = new AgentTool(
                             "Keep a screenshot as evidence.",
                             empty,
@@ -994,12 +1059,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                     }
                 )
         );
-        var id = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions()));
-
-        // The read reaches the engine: the fake declares no computed-style capability, which is not the host refusing a read.
-        var read = await host.CallAsync(id, "read_color", Json("{}"), CancellationToken.None);
-        Assert.NotEqual("read", Text(read));
-        Assert.DoesNotContain("cannot read node properties", Text(read), StringComparison.Ordinal);
+        var id = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
 
         var attached = Text(await host.CallAsync(id, "capture_evidence", Json("{}"), CancellationToken.None));
         Assert.Equal(id + ":artifact:0", attached);
@@ -1007,6 +1067,100 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.Single(saved);
         Assert.Contains(Path.Combine("mcp", id), saved[0], StringComparison.Ordinal);
         await host.CloseAsync("done", id);
+    }
+
+    [Fact]
+    public async Task Redacts_URL_credentials_query_strings_and_fragments_when_open_session_fails_to_navigate()
+    {
+        var failing = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at /login?token=secret123#frag and https://user:hunter2@app.test/login?token=secret123#frag"
+                    ),
+            }
+        );
+        var opened = await failing.OpenAsync(
+            new E2E.Cli.Session.OpenSessionOptions { Path = "/login?token=secret123#frag" }
+        );
+        var id = SessionId(opened);
+        try
+        {
+            Assert.Contains("Opening /login failed:", opened, StringComparison.Ordinal);
+            Assert.DoesNotMatch("hunter2|secret123|frag", opened);
+        }
+        finally
+        {
+            await failing.CloseAsync("done", id);
+        }
+
+        var initial = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at https://app.test/login?token=secret123#frag"
+                    ),
+            },
+            config: """{ "targets": [{ "name": "web", "app": { "url": "https://app.test/login" } }] }"""
+        );
+        var initialOpened = await initial.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+        var initialId = SessionId(initialOpened);
+        try
+        {
+            Assert.Contains("Opening https://app.test/login failed:", initialOpened, StringComparison.Ordinal);
+            Assert.DoesNotMatch("secret123|frag", initialOpened);
+        }
+        finally
+        {
+            await initial.CloseAsync("done", initialId);
+        }
+
+        // Redirected URL extending the input query (with & or ;) and bracketed echoes must all be redacted.
+        var redirected = Host(
+            new FakeEngine
+            {
+                OnNavigate = () =>
+                    throw new InvalidOperationException(
+                        "net::ERR_ABORTED at https://app.test/login?token=abc&session=SECRET_SESSION and /login?token=abc;session=SECRET_SEMI and /login?token=abc&filter[x]=1&session=SECRET_BRACKET and (/login?token=abc&next=(a)&session=SECRET_PAREN) and [/login?token=abc]"
+                    ),
+            }
+        );
+        var redirOpened = await redirected.OpenAsync(
+            new E2E.Cli.Session.OpenSessionOptions { Path = "/login?token=abc" }
+        );
+        var redirId = SessionId(redirOpened);
+        try
+        {
+            Assert.DoesNotMatch("SECRET_SESSION|SECRET_SEMI|SECRET_BRACKET|SECRET_PAREN|token=abc", redirOpened);
+        }
+        finally
+        {
+            await redirected.CloseAsync("done", redirId);
+        }
+
+        // Without app.url the port refuses a path before the engine runs (INVALID_ARGUMENT, where upstream's engine refuses it as
+        // APP_URL_REQUIRED), and the refusal never echoes the path, so whitespace-padded, spaced, and userinfo paths cannot leak.
+        var noBase = Host(
+            new FakeEngine(),
+            config: """{ "targets": [{ "name": "web", "platform": "web", "app": {} }] }"""
+        );
+        foreach (
+            var badPath in new[]
+            {
+                " /reset?token=secret999#frag ",
+                "/cb?q=a b&token=secret999",
+                " /user:secret999@sso.test/cb?code=xyz ",
+            }
+        )
+        {
+            var refusal = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                noBase.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Path = badPath })
+            );
+            Assert.Equal("INVALID_ARGUMENT", refusal.Code);
+            Assert.DoesNotMatch("secret999|frag|code=xyz", refusal.Message);
+        }
     }
 
     /// <summary>.NET-only: no upstream <c>it</c> covers the refusal of <c>open_session {path}</c> on a target that declares no <c>app.url</c>.</summary>
@@ -1018,7 +1172,7 @@ public sealed class SessionHostTests : IAsyncLifetime
             config: """{ "targets": [{ "name": "device", "platform": "ios", "app": { "bundleId": "com.example.greeter" } }] }"""
         );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions { Path = "/menu" })
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Path = "/menu" })
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
         Assert.Contains("declares no app.url", refused.Message, StringComparison.Ordinal);
@@ -1030,14 +1184,14 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Refuses_a_second_session_on_a_device_target_until_the_first_closes()
     {
         var device = Host(new FakeEngine { Also = EngineCapabilities.PinnedApp }, maxSessions: 2);
-        var first = SessionId(await device.OpenAsync(new Mcp.OpenSessionOptions()));
+        var first = SessionId(await device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            device.OpenAsync(new Mcp.OpenSessionOptions())
+            device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
         );
         Assert.Equal("ENGINE_IN_USE", other.Code);
         Assert.Contains($"session {first} is driving it", other.Message, StringComparison.Ordinal);
         await device.CloseAsync("done", first);
-        await device.OpenAsync(new Mcp.OpenSessionOptions());
+        await device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await device.CloseAsync("done");
     }
 
@@ -1058,7 +1212,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     {
         var fake = new FakeEngine { Also = EngineCapabilities.Video | EngineCapabilities.Screenshot };
         var recording = Host(fake);
-        var opened = await recording.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await recording.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.Matches(
             new Regex(
                 @"^- start_recording \{name\?\}: Start recording a video of the app, for a person to watch: .*\.$",
@@ -1132,7 +1286,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     public async Task Lists_no_recording_tools_when_the_engine_records_no_video()
     {
         var plain = Host(new FakeEngine());
-        var opened = await plain.OpenAsync(new Mcp.OpenSessionOptions());
+        var opened = await plain.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         Assert.DoesNotContain("start_recording", opened, StringComparison.Ordinal);
         var closed = await plain.CloseAsync("done");
         Assert.DoesNotContain("Recording", closed, StringComparison.Ordinal);
@@ -1153,7 +1307,7 @@ public sealed class SessionHostTests : IAsyncLifetime
               "command": { "executable": "dotnet", "args": [{{app}}, "serve-crash", "{{port}}"], "log": "app.log" } } }] }
             """
         );
-        var first = SessionId(await shared.OpenAsync(new Mcp.OpenSessionOptions()));
+        var first = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         try
         {
             await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
@@ -1169,7 +1323,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                 }
             });
             File.Delete(Path.Combine(_dir, "crash"));
-            var second = SessionId(await shared.OpenAsync(new Mcp.OpenSessionOptions()));
+            var second = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
             Assert.Equal("app\napp\n", await File.ReadAllTextAsync(Path.Combine(_dir, "startup.log")));
             await shared.CloseAsync("done", second);
         }
@@ -1229,10 +1383,11 @@ public sealed class SessionHostTests : IAsyncLifetime
         Func<FakeEngine>? create = null,
         List<FakeEngine>? made = null,
         string? config = null,
-        Action<Mcp.EngineSession>? onEngineSession = null,
+        Action<E2E.Cli.Session.EngineSession>? onEngineSession = null,
         bool engineConfig = false,
         Action<TargetConfig>? onTarget = null,
-        Func<E2EConfig, FakeEngine, E2EConfig>? configure = null
+        Func<E2EConfig, FakeEngine, E2EConfig>? configure = null,
+        Action? onSessionEnd = null
     )
     {
         var host = new SessionHost(
@@ -1255,7 +1410,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                     onEngineSession?.Invoke(session);
                     if (engineConfig)
                     {
-                        return Task.FromResult(Mcp.Config.LoadEngineConfig(_dir, null, session));
+                        return Task.FromResult(E2E.Cli.Session.Config.LoadEngineConfig(_dir, null, session));
                     }
 
                     return Task.FromResult(E2EConfig.Parse(config ?? FixtureProject.Config(Url, secrets), _dir));
@@ -1284,6 +1439,7 @@ public sealed class SessionHostTests : IAsyncLifetime
                         _logs.Add(level + ": " + message);
                     }
                 },
+                OnSessionEnd = onSessionEnd,
             }
         );
         _hosts.Add(host);

@@ -50,7 +50,7 @@ Whose progress a notification is: IDs join live progress to the report. Step ind
 | `AttemptIndex` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | The attempt's index. |
 | `StepId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The step's id. |
 | `StepIndex` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | The step's index. |
-| `Actor` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The session the step ran on when it is not the test's own, such as `launch-1`; absent for the test's own session. |
+| `Actor` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The session the step ran on when it is not the test's own, such as `reviewer`; absent for the test's own session. |
 | `ParentStepId` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The id of the `Step` the step runs inside; absent for a step outside one. |
 
 ## Properties
@@ -66,7 +66,7 @@ public string? Actor { get; init; }
 ```
 
 
-The session the step ran on when it is not the test's own, such as `launch-1`; absent for the test's own session.
+The session the step ran on when it is not the test's own, such as `reviewer`; absent for the test's own session.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

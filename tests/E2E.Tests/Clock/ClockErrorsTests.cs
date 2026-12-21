@@ -7,7 +7,7 @@ using Microsoft.Playwright;
 
 namespace E2E.Tests.Clock;
 
-/// <summary>Upstream's <c>describe('clock errors')</c> (<c>packages/web/tests/unit/clock.test.ts</c>, tester-army/e2e#2256).</summary>
+/// <summary>Upstream's <c>describe('clock errors')</c> (<c>packages/web/tests/unit/clock.test.ts</c>, e2e-inc/e2e#2256).</summary>
 public sealed class ClockErrorsTests
 {
     private static PlaywrightException Failed(string text) => new(text);

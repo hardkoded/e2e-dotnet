@@ -14,7 +14,7 @@ public sealed class IframeFormTests : BenchmarkTest
     private static readonly Regex CouponCode = new(@"[A-Z]+-\d+");
 
     [SetUp]
-    public async Task OpenTheIframeForm() => await App.OpenAsync("/e/iframe-form");
+    public async Task OpenTheIframeForm() => await Screen.NavigateAsync("/e/iframe-form");
 
     [Test]
     public async Task A_wrong_code_is_refused_by_the_host_page()

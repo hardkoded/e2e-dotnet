@@ -27,7 +27,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task Screen_tapAt_taps_a_viewport_point_with_no_node_behind_it()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
 
         var box = await BoxOf(Screen.GetByRole("image", "Pointer pad"));
         await Screen.TapAtAsync(new Point(box.X + 40, box.Y + 30));
@@ -38,7 +38,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task Locator_tap_position_taps_at_an_offset_of_the_node()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
         var pad = Screen.GetByRole("image", "Pointer pad");
 
         await pad.TapAsync(new TapOptions { Position = new Point(300, 10) });
@@ -51,7 +51,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task A_position_tap_on_a_node_the_engine_cannot_bring_into_view_fails_as_the_engine_reports()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
 
         var started = System.Diagnostics.Stopwatch.StartNew();
         var error = await Failure(() =>
@@ -69,7 +69,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task Screen_swipe_from_to_moves_the_pointer_along_the_path()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
 
         var box = await BoxOf(Screen.GetByRole("image", "Pointer pad"));
         await Screen.SwipeAsync(
@@ -83,7 +83,7 @@ public sealed class PointerTests : E2ETest
     public async Task Screen_tapAt_and_screen_swipe_take_percentages_of_the_viewport()
     {
         await WebContext.SetViewportAsync(1000, 800);
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
         var box = await BoxOf(Screen.GetByRole("image", "Pointer pad"));
         string OnPad(double x, double y) =>
             $"{Math.Round(x - box.X, MidpointRounding.AwayFromZero)},{Math.Round(y - box.Y, MidpointRounding.AwayFromZero)}";
@@ -102,7 +102,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task A_path_swipe_drags_and_drops_on_the_board()
     {
-        await App.OpenAsync("/board");
+        await Screen.NavigateAsync("/board");
 
         var card = CenterOf(await BoxOf(Screen.GetByText("Design review", exact: true)));
         var done = CenterOf(await BoxOf(Screen.GetByLabel("Done column")));
@@ -114,7 +114,7 @@ public sealed class PointerTests : E2ETest
     [Test]
     public async Task Screen_doubleTapAt_edits_a_label_beneath_a_sibling_SVG()
     {
-        await App.OpenAsync("/pointer");
+        await Screen.NavigateAsync("/pointer");
         var label = Screen.GetByRole("textbox", "Edit label");
         var point = CenterOf(await BoxOf(label));
         var hit = await WebContext.EvaluateAsync<Dictionary<string, string?>>(

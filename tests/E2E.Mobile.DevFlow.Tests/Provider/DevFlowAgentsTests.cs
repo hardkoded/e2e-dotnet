@@ -32,7 +32,7 @@ public sealed class DevFlowAgentsTests
             TargetName = "mobileapp",
             Slot = 0,
             Slots = 1,
-            AgentDeviceVersion = "0.21.36",
+            AgentDeviceVersion = "0.22.6",
             App = app,
             ProjectRoot = "/work",
             Env = new Dictionary<string, string?>(),
@@ -339,7 +339,7 @@ public sealed class DevFlowAgentsTests
             {
                 Platform = MobilePlatform.Ios,
                 Provider = new DevFlowAgents(),
-                App = new MobileApp { BundleId = FakeAgent.PackageId },
+                App = new MobileAppDeclaration { BundleId = FakeAgent.PackageId },
             }
         );
 

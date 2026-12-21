@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace E2E.Tests.ArtifactSegment;
 
-/// <summary>Upstream's <c>describe('resultSegment')</c> (<c>tests/unit/artifact-segment.test.ts</c>, tester-army/e2e <c>f185ca8</c>).</summary>
+/// <summary>Upstream's <c>describe('resultSegment')</c> (<c>tests/unit/artifact-segment.test.ts</c>, e2e-inc/e2e <c>f185ca8</c>).</summary>
 public sealed partial class ResultSegmentTests
 {
     private const string Id = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d";

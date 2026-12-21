@@ -43,11 +43,17 @@ internal static class WebScreenshotRegion
             return null;
         }
 
-        return new TestException(
-            "INVALID_ARGUMENT",
-            $"screenshot clip {{ x: {Format(clip.X)}, y: {Format(clip.Y)}, width: {Format(clip.Width)}, height: {Format(clip.Height)} }} is outside the page",
-            cause
-        );
+        return OutsidePage(clip, cause);
+    }
+
+    /// <summary>The contract's refusal of <paramref name="clip"/> when nothing of the page is inside it.</summary>
+    public static TestException OutsidePage(BoundingBox clip, Exception? cause = null)
+    {
+        var message =
+            $"screenshot clip {{ x: {Format(clip.X)}, y: {Format(clip.Y)}, width: {Format(clip.Width)}, height: {Format(clip.Height)} }} is outside the page";
+        return cause is null
+            ? new TestException("INVALID_ARGUMENT", message)
+            : new TestException("INVALID_ARGUMENT", message, cause);
     }
 
     private static string Format(double value) =>

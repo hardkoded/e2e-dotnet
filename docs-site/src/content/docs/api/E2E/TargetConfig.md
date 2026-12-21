@@ -40,6 +40,22 @@ public required AppConfig App { get; init; }
 
 **Value:** [AppConfig](/api/E2E/AppConfig/)
 
+<a id="E2E_TargetConfig_Engine_"></a>
+<a id="E2E_TargetConfig_Engine"></a>
+
+### Engine
+
+
+```csharp
+public IEngineDefinition? Engine { get; init; }
+```
+
+
+The v2 engine this target runs, when it was set in code with `E2EConfig.WithTarget(string, Engine{TWorkerData})`.
+Null for a JSON target, whose engine its platform chooses.
+
+**Value:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/)
+
 <a id="E2E_TargetConfig_EngineHandle_"></a>
 <a id="E2E_TargetConfig_EngineHandle"></a>
 
@@ -59,6 +75,22 @@ target, whose engine its platform chooses. `WithTarget` sets it. The runner,
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
+<a id="E2E_TargetConfig_FailOnAppError_"></a>
+<a id="E2E_TargetConfig_FailOnAppError"></a>
+
+### FailOnAppError
+
+
+```csharp
+public bool FailOnAppError { get; init; }
+```
+
+
+Whether a test on this target fails when the app threw an error nothing caught (upstream's `failOnAppError` resolved): the target's
+own, else the config's, else false. A test's or group's own wins over it.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_TargetConfig_Name_"></a>
 <a id="E2E_TargetConfig_Name"></a>
 
@@ -71,6 +103,21 @@ public required string Name { get; init; }
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_TargetConfig_Needs_"></a>
+<a id="E2E_TargetConfig_Needs"></a>
+
+### Needs
+
+
+```csharp
+public IReadOnlyList<string> Needs { get; init; }
+```
+
+
+The names of `services` this target uses (upstream's `needs`): a service with `autoStart: false` starts only when a target lists its name here, and only this target sees its value.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_TargetConfig_Platform_"></a>
 <a id="E2E_TargetConfig_Platform"></a>

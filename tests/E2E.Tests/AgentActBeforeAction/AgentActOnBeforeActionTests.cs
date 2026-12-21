@@ -13,7 +13,7 @@ namespace E2E.Tests.AgentActBeforeAction;
 /// Upstream's <c>describe('agent.act onBeforeAction')</c> of <c>agent-act-before-action.test.ts</c>: the hook runs before each action on
 /// the screen it starts on, for model-chosen and replayed actions alike, through the built-in loop; a throw from it fails the step before
 /// the action runs; and a verification inside it never confirms the step it runs in. Upstream's hook takes a screenshot with
-/// <c>app.screenshot</c>, which the document engine (the counter page here, where upstream runs a real browser on its fixture app) keeps
+/// <c>screen.screenshot</c>, which the document engine (the counter page here, where upstream runs a real browser on its fixture app) keeps
 /// none of, so each hook records the label it would have given the screenshot in a list. The tests that use the built-in loop script
 /// its model. Two tests are <c>Partial_</c>: the first does not check that each hook step holds one screenshot artifact, and the last
 /// makes its refused dispatch from a hand-rolled executor, because the port's loop turns a target that names no control away before the
@@ -55,7 +55,7 @@ public sealed class AgentActOnBeforeActionTests
         bool confirm = true
     )
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             TwoTapCounter.Instruction,
             new ActOptions
@@ -114,7 +114,7 @@ public sealed class AgentActOnBeforeActionTests
     public async Task Stops_before_mutation_when_the_observer_throws()
     {
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), TwoTapCounter.Model());
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         AgentException? failure = null;
         try
         {
@@ -194,7 +194,7 @@ public sealed class AgentActOnBeforeActionTests
         });
         var labels = new List<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), null, executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "run tools",
             new ActOptions
@@ -218,7 +218,7 @@ public sealed class AgentActOnBeforeActionTests
         // before the dispatcher takes a slot, so a hand-rolled executor makes the same dispatcher call, and the refusal comes from the dispatcher.
         var executor = new TestExecutor("missing-target-executor", async (context, token) =>
         {
-            var refused = await Assert.ThrowsAsync<TestException>(() =>
+            var refused = await Assert.ThrowsAsync<AgentException>(() =>
                 context.Actions.TapAsync(new ExecutorTarget("n99999"), token)
             );
             Assert.Equal("LOCATOR_NOT_FOUND", refused.Code);
@@ -226,7 +226,7 @@ public sealed class AgentActOnBeforeActionTests
         });
         var labels = new List<string>();
         await using var session = await StartAsync(TwoTapCounter.NewDirectory(), null, executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "attempt a missing target",
             new ActOptions

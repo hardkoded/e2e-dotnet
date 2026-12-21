@@ -126,7 +126,7 @@ public sealed class LocatorPressSequentiallyTests
     {
         using var scene = CityScene(actions: [.. EngineActionKinds.Locator.Where(kind => kind != "focus")]);
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             scene.Screen.GetByLabel("City").PressSequentiallyAsync("W")
         );
 

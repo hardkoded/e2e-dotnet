@@ -3,11 +3,13 @@ title: Security rules
 description: "What the e2e .NET port redacts, and what the explorer and the MCP server read and send to a model, so you can judge the risk before a run."
 ---
 
-This page ports the parts of upstream's `docs/reference/security.mdx` (tester-army/e2e, `17a2e46`, #1711) that cover behavior the .NET port has. Rules of features the port lacks (serial groups, the runner, `cache.store`) have no counterpart here.
+This page ports the parts of upstream's `docs/reference/security.mdx` (e2e-inc/e2e, `17a2e46`, #1711) that cover behavior the .NET port has. Rules of features the port lacks (serial groups, the runner, `cache.store`) have no counterpart here.
 
 ## Redaction
 
 Text a model, a report, or a log would carry is redacted: a configured secret's value shows as its `<secret:name>` marker. Model input is redacted too: tool results, error messages, a tool's description with the `description`, `title` and `$comment` texts of its input schema, and the same three texts in an `ExtractAsync` schema (a `[Description]` on the type or a member). A schema nested deeper than 512 levels is not sent: the step fails with `POLICY_DENIED` before the request, naming the tool, or the response schema for an `ExtractAsync` schema.
+
+The files `logs/*.jsonl` that [an attempt that keeps its trace writes](/reference/config/#app-log-files) hold what `App.Logs` and `App.Errors` kept, redacted when the attempt ends, and are labeled `redaction: "complete"`.
 
 Redaction matches strings, so these pass through:
 
@@ -36,7 +38,12 @@ The keys your model provider or coding agent signs in with are redacted from the
 | Whole keys only | A key matches as a whole, in the forms above. Cut short at a length limit, it matches when at least half of it is there, and no fewer than 16 characters. Any other part of one isn't a match. |
 | Length | A value shorter than 20 characters, such as the placeholder `ollama` for a local model server, is left alone. Name a shorter real key under `secrets`. A value longer than 8,192 characters is left alone too. |
 | Keys loaded during a test | The named provider variables are read again before each step is recorded and when a session opens. |
+| Errors | When a step throws `MODEL_PROVIDER_FAILED`, `CONTEXT_OVERFLOW`, or `MODEL_OUTPUT_INVALID`, the caught error has redacted text and omits the provider SDK's raw cause. Match by `Code`. |
 | A key that is also a secret | A secret of the run that holds the key names it, and its fragments are redacted in downloads. |
+
+## Storage Blobs
+
+A `Blob` from [`Context.Storage.GetAsync()`](/docs/core/#keep-a-signed-in-state) holds the storage in plaintext, an accepted trade-off: a program holds its own storage. Inside one process, the context that restores it (through `Storage.SetAsync`, `CreateAsync(new ContextOptions { Storage = ... })`, or `LaunchOptions.Storage`) redacts the secret values the reading context knew, and refuses a blob another engine, engine version, or app read (`SESSION_MISMATCH`) or one past its expiry (`SESSION_EXPIRED`). Only the same `Blob` object carries the secrets, the identity, and the expiry: the blob holds none of them in its bytes, so a copy (`Blob.FromBytes(...)`) or a blob written to disk and loaded again restores without them, unchecked. If the app shows a stored value, give the restoring context that secret too (`LaunchOptions.Secrets`).
 
 ## Browser sandbox
 
@@ -47,8 +54,22 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | Entry point | Rule |
 | --- | --- |
 | `e2e mcp` | Uses stdio and the same action authorization as a test run. A secret value never leaves the server: every output shows it as its marker. |
+| `e2e session` | Talks to a detached daemon over a user-private Unix socket or Windows named pipe, authenticated with a 256-bit bearer token, and uses the same action authorization and redaction as `e2e mcp`. |
 | `e2e explore` | Offers every configured credential to every step. The explorer sees account names and usernames. Passwords stay handles and are filled by secret. |
 | `e2e explore --changed-since` | Sends the commit messages, the changed files' names, and the committed patches since the base to the model, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings, and runs of 8 or more of their characters, are redacted. A secret provider's value, and a secret committed to the repository that the config doesn't name, reach the model. |
+
+### Session daemon
+
+`e2e session` runs each project's live sessions in one detached daemon process, shared by the CLI commands that drive them.
+
+| Rule | Detail |
+| --- | --- |
+| Socket | On POSIX it is a Unix socket inside the session directory (`E2E_SESSION_DIR`, or `$TMPDIR/e2e-session-<uid>`), which must be a real directory owned by you with mode `0700`; another owner or group/other access fails with `POLICY_DENIED`. On Windows it is an unguessable named pipe in the global pipe namespace. |
+| Metadata and token | The daemon writes its pid, version, socket, token, cwd, scope, log path, and start time to a metadata file with mode `0600`, atomically. Clients read it there; a request must carry the matching bearer token or the daemon replies `POLICY_DENIED` and closes the socket. Anything sent before a valid hello, or not JSON, closes the socket with no reply. |
+| Environment | The daemon keeps the environment of the `open` that started it, including provider keys and `E2E_SESSION_DIR`; later shell exports reach it only after `e2e session close --all`. |
+| Redaction | The daemon registers configured secrets and provider keys, redacts every output, reply field, and log line, and strips MIME parameters from returned image parts. A screenshot path is saved at mode `0600`. Logs are deleted on clean exit and kept on a crash so the redacted last lines can be read. |
+| Code authority | Project tools declared in the config run their commands inside the daemon with the authority of a test file, like `e2e mcp`; the port has no `run_code` tool. Don't connect an agent you don't trust with the project's files and secrets. |
+| Teardown | `close --all` stops the daemon after its reply; a daemon that loses its last session, in-flight request, and client connection exits on its own. A stale metadata or socket left by a killed daemon is pruned under the scope lock and a replacement starts. |
 
 ### Attached desktop apps
 
@@ -65,12 +86,12 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 
 ## Navigation
 
-Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist.
+Navigation is `POLICY_DENIED` for any scheme but `http:` and `https:`, other than the exact `about:blank`. `data:`, `javascript:`, and wrappers such as `view-source:file:` would load local or inline content, so the rule is an allowlist. The [`request`](/reference/request) fixture is likewise `POLICY_DENIED` for any scheme but `http:` and `https:`, `about:blank` included, and refuses credentials in a URL.
 
 A target whose `app.url` is a `file:` URL has two more rules, because the agent names navigation URLs and a page can tell it to. Without them it could open any file you can read and carry it to an http(s) address.
 
 - Navigation takes a `file:` URL only for a file in the directory of the app's file or below it, with symbolic links resolved. A file outside it and any directory are `POLICY_DENIED`: a directory listing links to its parent. A path that starts with `/` is the disk's root, so write it relative.
-- A link or a script in a local page can still take the browser to a file outside the directory, where a typed URL cannot. Once it has, no model observation, trace screen, or failure screen text is taken: the observation is `POLICY_DENIED` (`a file app stays in the directory of the app's file`), and the trace and the failure evidence keep only where the page was. Your test's own reads (`Locator.TextContentAsync`, `Screen.TreeAsync`, `App.ScreenshotAsync`) still work, as test code is trusted.
+- A link or a script in a local page can still take the browser to a file outside the directory, where a typed URL cannot. Once it has, no model observation, trace screen, or failure screen text is taken: the observation is `POLICY_DENIED` (`a file app stays in the directory of the app's file`), and the trace and the failure evidence keep only where the page was. Your test's own reads (`Locator.TextContentAsync`, `Screen.TreeAsync`, `Screen.ScreenshotAsync`) still work, as test code is trusted.
 - No screenshot of a file app is sent to a model or kept on its own. `Agent.AssertAsync` and a failure keep none, `Vision = VisionMode.On` judges from the tree, and `VisionMode.Only` is `POLICY_DENIED`. A local page can embed another file in a frame, which the tree leaves out and pixels would show. The tree reads a frame only while the browser shows it blank or `srcdoc`, which includes a blank frame the page wrote into (Firefox shows such a frame at the page's URL, so there it stays out). The check applies to the document the engine read and to the frame's URL after the read, so a frame that moves to another file during the read stays out. Observations of a page on a site leave out child frames from other sites, and `data:` frames. An observation that read a local file the browser no longer shows reports that file as its location.
 - A video you turn on records the browser wherever it goes, a file outside the directory included.
 - The directory of the app's file is the whole readable scope. In a project root that includes `.env` and `.git`: keep the file in a folder that holds only the app.

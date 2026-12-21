@@ -23,12 +23,22 @@ internal sealed class DeviceActions : IDeviceActions
     /// </summary>
     public static readonly TimeSpan DefaultLongPress = TimeSpan.FromSeconds(1);
 
+    /// <summary>The iOS runner's recovery interval gives a live formatter time to commit each digit before the next edit. Upstream's <c>IOS_DIGIT_DELAY_MS</c>.</summary>
+    private static readonly TimeSpan IosDigitDelay = TimeSpan.FromMilliseconds(80);
+
+    /// <summary>Digit-only text of two or more digits: the strings a formatter can drop digits from while typing.</summary>
+    private static readonly System.Text.RegularExpressions.Regex IosPacedDigits = new(
+        @"^[0-9]{2,}\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
     /// <summary>The most presses agent-device's <c>press</c> sends in one <c>count</c>; it refuses more. Upstream's <c>MAX_TAP_COUNT</c>.</summary>
     public const int MaxTapCount = 200;
 
     /// <summary>
     /// The action kinds a device honors, declared so the harness offers exactly these: no <c>select</c> verb on a device
-    /// (<c>selectOption</c>, <c>setInputFiles</c>, and <c>scrollIntoView</c> have no touch equivalent), and an action
+    /// (<c>selectOption</c> and <c>setInputFiles</c> have no touch equivalent), and an action
     /// still refuses a declared kind one node cannot take (<c>check</c> on a toggle whose state is unknown,
     /// <c>focus</c> on anything but a field).
     /// </summary>
@@ -48,6 +58,7 @@ internal sealed class DeviceActions : IDeviceActions
         "dragTo",
         "swipe",
         "scrollTo",
+        "scrollIntoView",
     ];
 
     /// <summary>
@@ -77,27 +88,42 @@ internal sealed class DeviceActions : IDeviceActions
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(node);
         ArgumentNullException.ThrowIfNull(action);
+        session.RequireApp();
 
         // The harness's token does not abort at the action timeout, so each input enforces its own budget.
         // A scroll to an edge runs as long as the operation's budget says, however many drags that takes.
-        var input =
-            action is LocatorAction.ScrollTo && context.Timeout is { } scrollBudget
-                ? session.InputBudget(KindOf(action), scrollBudget, cancellationToken)
-                : session.InputBudget(KindOf(action), cancellationToken);
+        var input = session.InputBudget(
+            KindOf(action),
+            context.Timeout ?? session.ActionTimeout,
+            cancellationToken,
+            context.TimeoutSignal
+        );
 
-        // The observation root is the screen: a swipe on it scrolls the whole viewport, which is the one action a screen
-        // takes. It sends no amount and keeps agent-device's default for every momentum: agent-device centres the
-        // gesture on the viewport, so the finger starts at 0.5 + amount / 2 of the height, and a larger amount lands it
-        // in bottom chrome (a sticky footer, a tab bar) that swallows the drag.
+        // The observation root is the screen. A swipe on it scrolls the container under the screen's centre, or the whole screen when
+        // there isn't one.
         if (node.Ref.Id == SnapshotProjection.RootId)
         {
+            if (action is not (LocatorAction.Swipe or LocatorAction.ScrollTo))
+            {
+                throw DeviceSupport.NotActionable(
+                    $"the screen root takes swipe and scrollTo only, not {KindOf(action)}; act on a node"
+                );
+            }
+
+            var deterministic = context.Origin == OperationOrigin.Test;
+            var settle = deterministic ? new JsonObject() : session.SettleArgs();
+            if (deterministic)
+            {
+                // The search just checked the viewport again. Keep the full budget for a new gesture or a tap.
+                var transition = TimeSpan.FromMilliseconds(session.Options.TransitionMilliseconds);
+                var cap = TimeSpan.FromMilliseconds(MobileOptions.DefaultTransitionMilliseconds);
+                var interval =
+                    action is LocatorAction.Swipe { Continuation: true } && cap < transition ? cap : transition;
+                await session.WaitOutTransitionAsync(input, interval, cancellationToken).ConfigureAwait(false);
+            }
+
             if (action is LocatorAction.ScrollTo screenScroll)
             {
-                if (context.Origin == OperationOrigin.Test)
-                {
-                    await session.WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
-                }
-
                 var screenBefore = session.LatestScreen;
                 await session
                     .ActAsync(
@@ -110,15 +136,42 @@ internal sealed class DeviceActions : IDeviceActions
                 return;
             }
 
-            if (action is not LocatorAction.Swipe screenSwipe)
+            var screenSwipe = (LocatorAction.Swipe)action;
+            var (raw, projected) = await session.FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+            var region = session.ScrollRegion(null, raw, projected, screenSwipe.Direction);
+            try
             {
-                throw DeviceSupport.NotActionable(
-                    $"the screen root takes swipe and scrollTo only, not {KindOf(action)}; act on a node"
-                );
+                await session
+                    .CommandAsync(
+                        "swipe",
+                        async (client, token) =>
+                        {
+                            await session
+                                .PanAsync(
+                                    client,
+                                    DeviceSupport.SwipeDrags(region, screenSwipe.Direction, screenSwipe.Distance),
+                                    screenSwipe.Duration,
+                                    settle,
+                                    input,
+                                    token
+                                )
+                                .ConfigureAwait(false);
+                            return true;
+                        },
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                // A split swipe that fails after its first drag still moved the screen, so the next action waits for it to settle.
+                if (input.Sent)
+                {
+                    session.NoteGesture(context);
+                    session.MarkAction(projected);
+                }
             }
 
-            await ScrollScreenAsync(session, screenSwipe.Direction, context, input, cancellationToken)
-                .ConfigureAwait(false);
             return;
         }
 
@@ -150,68 +203,97 @@ internal sealed class DeviceActions : IDeviceActions
         }
 
         var before = session.LatestScreen;
-        await session
-            .ActAsync(
-                label,
-                async (client, token) =>
-                {
-                    var settle = session.ActionSettle(context);
-                    NodeBinding target;
-                    if (filling)
+        try
+        {
+            await session
+                .ActAsync(
+                    label,
+                    async (client, token) =>
                     {
-                        // The field is read again before it is typed into, and what it reads as may have changed.
-                        if (context.Origin == OperationOrigin.Test)
+                        var settle = session.ActionSettle(context);
+                        NodeBinding target;
+                        if (filling)
                         {
-                            await session.WaitForTransitionAsync(entry, input, token).ConfigureAwait(false);
-                        }
+                            // The field is read again before it is typed into, and what it reads as may have changed.
+                            if (context.Origin == OperationOrigin.Test)
+                            {
+                                await session.WaitForTransitionAsync(entry, input, token).ConfigureAwait(false);
+                            }
 
-                        target = await session
-                            .RelocatedAsync(entry, input, token, forInput: true)
-                            .ConfigureAwait(false);
-                        if (context.Origin == OperationOrigin.Test)
-                        {
                             target = await session
-                                .SteadiedAsync(target, input, token, forInput: true)
+                                .RelocatedAsync(entry, input, token, forInput: true)
                                 .ConfigureAwait(false);
+                            if (context.Origin == OperationOrigin.Test)
+                            {
+                                target = await session
+                                    .SteadiedAsync(target, input, token, forInput: true)
+                                    .ConfigureAwait(false);
+                            }
+
+                            if (!target.TakesText)
+                            {
+                                throw RefuseFill(action, target);
+                            }
+                        }
+                        else
+                        {
+                            target =
+                                context.Origin == OperationOrigin.Test
+                                    ? await session.SettledAsync(entry, input, token, action).ConfigureAwait(false)
+                                    : entry;
+                            if (context.Origin == OperationOrigin.Test)
+                            {
+                                target = await session.SteadiedAsync(target, input, token).ConfigureAwait(false);
+                            }
                         }
 
-                        if (!target.TakesText)
-                        {
-                            throw RefuseFill(action, target);
-                        }
-                    }
-                    else
-                    {
-                        target =
-                            context.Origin == OperationOrigin.Test
-                                ? await session.SettledAsync(entry, input, token).ConfigureAwait(false)
-                                : entry;
-                        if (context.Origin == OperationOrigin.Test)
-                        {
-                            target = await session.SteadiedAsync(target, input, token).ConfigureAwait(false);
-                        }
-                    }
+                        await RunAsync(
+                                session,
+                                client,
+                                target,
+                                action,
+                                context,
+                                before,
+                                settle,
+                                MobileSurface.GestureStabilization(context),
+                                input,
+                                token
+                            )
+                            .ConfigureAwait(false);
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // A split swipe that fails after its first drag still moved the screen, so the next action waits for it to settle.
+            if (action is LocatorAction.Swipe or LocatorAction.ScrollIntoView && input.Sent)
+            {
+                session.NoteGesture(context);
+                session.MarkAction(before);
+            }
 
-                    await RunAsync(
-                            session,
-                            client,
-                            target,
-                            action,
-                            settle,
-                            MobileSurface.GestureStabilization(context),
-                            input,
-                            token
-                        )
-                        .ConfigureAwait(false);
-                    if (action is LocatorAction.Swipe)
-                    {
-                        session.NoteGesture(context);
-                    }
-                },
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        session.MarkAction(before);
+            throw;
+        }
+
+        if (input.Sent && action is LocatorAction.Swipe or LocatorAction.ScrollIntoView)
+        {
+            session.NoteGesture(context);
+        }
+
+        // A check or uncheck marks its tap itself, before it reads the state back, and one that found the control already set
+        // sent nothing to mark.
+        if (action is LocatorAction.Check or LocatorAction.Uncheck)
+        {
+            return;
+        }
+
+        // Keeping focus or finding the control already in view sends no input, so the next control doesn't wait on a no-op.
+        if (action is not (LocatorAction.Focus or LocatorAction.ScrollIntoView) || input.Sent)
+        {
+            session.MarkAction(before);
+        }
     }
 
     private static EngineException RefuseFill(LocatorAction action, NodeBinding binding) =>
@@ -224,6 +306,8 @@ internal sealed class DeviceActions : IDeviceActions
         IDeviceClient client,
         NodeBinding target,
         LocatorAction action,
+        OperationContext context,
+        ProjectedSnapshot? before,
         JsonObject settle,
         JsonObject stabilization,
         InputBudget input,
@@ -233,70 +317,69 @@ internal sealed class DeviceActions : IDeviceActions
         switch (action)
         {
             case LocatorAction.Tap:
-                await input
-                    .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
+                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
-                // A touch surface focuses by tapping, and a tap on anything but an editable field activates it. Focus is
-                // offered for fields only.
-                if (target.Node.Role != "textbox")
-                {
-                    throw DeviceSupport.Unsupported(
-                        $"agent-device can only focus editable fields; node {target.Id} is {target.Node.Role ?? "unknown"}"
-                    );
-                }
-
-                await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(target))).ConfigureAwait(false);
+                await session
+                    .FocusFieldAsync(client, target, context, settle, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.DoubleTap:
-                await input
-                    .PressAsync(
+                await PressAsync(
+                        session,
                         client,
-                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(2)))
+                        target,
+                        settle,
+                        [("count", JsonValue.Create(2))],
+                        input,
+                        cancellationToken
                     )
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.MultiTap multi:
-                await input
-                    .PressAsync(
+                await PressAsync(
+                        session,
                         client,
-                        Args(settle, MobileSurface.ActionTarget(target), ("count", JsonValue.Create(multi.Count)))
-                    )
-                    .ConfigureAwait(false);
-                break;
-            case LocatorAction.Fill fill:
-                await MobileSurface
-                    .SendInputAsync(
+                        target,
+                        settle,
+                        [("count", JsonValue.Create(multi.Count))],
                         input,
-                        () =>
-                            client.CallAsync(
-                                DeviceMethods.InteractionsFill,
-                                Args(
-                                    settle,
-                                    MobileSurface.ActionTarget(target),
-                                    ("text", JsonValue.Create(fill.Value))
-                                ),
-                                cancellationToken
-                            ),
                         cancellationToken
                     )
                     .ConfigureAwait(false);
                 break;
-            case LocatorAction.Clear:
+            case LocatorAction.Fill or LocatorAction.Clear:
+            {
+                var text = action is LocatorAction.Fill typed ? typed.Value : "";
+
+                // iOS doesn't expose the formatter. Pace raw digits in one bound replacement because a formatted read-back can't
+                // distinguish lost digits from an app edit.
+                var paced =
+                    session.Options.Platform == MobilePlatform.Ios
+                    && (
+                        session.LeaseProvider is not { } provider
+                        || !MobileSurface.ProviderTextBackends.Contains(provider)
+                    )
+                    && action is LocatorAction.Fill { Sensitive: false }
+                    && !(target.States.TryGetValue("secure", out var secure) && secure)
+                    && IosPacedDigits.IsMatch(text);
+                var fillArgs = Args(
+                    settle,
+                    MobileSurface.ActionTarget(target),
+                    ("text", JsonValue.Create(text)),
+                    ("delayMs", paced ? JsonValue.Create((int)IosDigitDelay.TotalMilliseconds) : null)
+                );
                 await MobileSurface
                     .SendInputAsync(
                         input,
-                        () =>
-                            client.CallAsync(
-                                DeviceMethods.InteractionsFill,
-                                Args(settle, MobileSurface.ActionTarget(target), ("text", JsonValue.Create(""))),
-                                cancellationToken
-                            ),
-                        cancellationToken
+                        () => client.CallAsync(DeviceMethods.InteractionsFill, fillArgs, cancellationToken),
+                        cancellationToken,
+                        paced ? IosDigitDelay * (text.Length - 1) : null
                     )
                     .ConfigureAwait(false);
                 break;
+            }
             case LocatorAction.Check or LocatorAction.Uncheck:
                 // A toggle whose state the tree does not expose (a radio or checkbox the app gives no checked state)
                 // cannot be set, only flipped. Flipping blind could undo a correct state.
@@ -307,29 +390,42 @@ internal sealed class DeviceActions : IDeviceActions
                     );
                 }
 
-                if (isChecked != (action is LocatorAction.Check))
+                var wanted = action is LocatorAction.Check;
+                if (isChecked == wanted)
                 {
-                    await input
-                        .PressAsync(client, Args(settle, MobileSurface.ActionTarget(target, control: true)))
-                        .ConfigureAwait(false);
+                    break;
                 }
 
+                if (!wanted && target.Node.Role == "radio")
+                {
+                    throw DeviceSupport.NotActionable(
+                        "uncheck cannot clear a radio button; select another radio in its group"
+                    );
+                }
+
+                // The read the tap aims at, after any settle or steady read: lookalikes in `before` may have left since,
+                // and a toggle now alone is followed.
+                var pressed = session.LatestScreen;
+                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
+                    .ConfigureAwait(false);
+
+                // The tap went out whatever the reads find, and the next control's transition counts from it, not from the
+                // end of the reads.
+                session.MarkAction(before);
+                await session
+                    .ConfirmCheckedAsync(target, wanted, pressed, input, cancellationToken)
+                    .ConfigureAwait(false);
                 break;
             case LocatorAction.Press press:
                 await PressKeyAsync(session, client, target, press.Key, settle, input, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Swipe swipe:
-                await SwipeNodeAsync(
-                        client,
-                        target,
-                        swipe.Direction,
-                        swipe.Momentum,
-                        stabilization,
-                        input,
-                        cancellationToken
-                    )
+                await SwipeNodeAsync(session, client, target, swipe, settle, input, cancellationToken)
                     .ConfigureAwait(false);
+                break;
+            case LocatorAction.ScrollIntoView:
+                await session.ScrollIntoViewAsync(client, target, input, cancellationToken).ConfigureAwait(false);
                 break;
             case LocatorAction.ScrollTo scroll:
                 await session
@@ -337,7 +433,7 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.LongPress hold:
-                await LongPressNodeAsync(client, target, hold.Duration, settle, input, cancellationToken)
+                await LongPressNodeAsync(session, client, target, hold.Duration, settle, input, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Hover:
@@ -405,7 +501,7 @@ internal sealed class DeviceActions : IDeviceActions
                 );
             }
 
-            await input.PressAsync(client, Args(settle, MobileSurface.ActionTarget(entry))).ConfigureAwait(false);
+            await PressAsync(session, client, entry, settle, [], input, cancellationToken).ConfigureAwait(false);
         }
 
         await MobileSurface
@@ -414,90 +510,32 @@ internal sealed class DeviceActions : IDeviceActions
     }
 
     private static async Task SwipeNodeAsync(
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
-        ScrollDirection direction,
-        Momentum? momentum,
-        JsonObject stabilization,
+        LocatorAction.Swipe swipe,
+        JsonObject settle,
         InputBudget? input,
         CancellationToken cancellationToken
     )
     {
-        if (target.Node.Rect is not { } rect)
+        if (target.Node.Rect is null)
         {
             throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to swipe within");
         }
 
-        if (target.OriginUnknown)
-        {
-            throw DeviceSupport.NotActionable(
-                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
-            );
-        }
-
-        var (from, to) = DeviceSupport.SwipeWithin(
-            new Rect(rect.X, rect.Y, rect.Width, rect.Height),
-            direction,
-            momentum
-        );
-        await MobileSurface
-            .SendInputAsync(
-                input,
-                () =>
-                    client.CallAsync(
-                        DeviceMethods.InteractionsSwipe,
-                        Args(
-                            stabilization,
-                            ("from", MobileSurface.PointNode(from)),
-                            ("to", MobileSurface.PointNode(to))
-                        ),
-                        cancellationToken
-                    ),
-                cancellationToken,
-                swipe: true
-            )
-            .ConfigureAwait(false);
-    }
-
-    private static async Task ScrollScreenAsync(
-        MobileSurface session,
-        ScrollDirection direction,
-        OperationContext context,
-        InputBudget? input,
-        CancellationToken cancellationToken
-    )
-    {
-        // A test's swipe of the screen waits out the transition the last action started, as a test's tap waits for its control.
-        if (context.Origin == OperationOrigin.Test)
-        {
-            await session.WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
-        }
-
-        var before = session.LatestScreen;
+        // The gesture runs inside the node's box cut off above the soft keyboard, as scrollTo does.
+        var region = await session.SwipeRegionAsync(target, input, cancellationToken).ConfigureAwait(false);
         await session
-            .CommandAsync(
-                "swipe",
-                (client, token) =>
-                    MobileSurface.SendInputAsync(
-                        input,
-                        () =>
-                            client.CallAsync(
-                                DeviceMethods.InteractionsScroll,
-                                Args(
-                                    session.ActionSettle(context),
-                                    MobileSurface.GestureStabilization(context),
-                                    ("direction", JsonValue.Create(DirectionName(direction)))
-                                ),
-                                token
-                            ),
-                        token,
-                        swipe: true
-                    ),
+            .PanAsync(
+                client,
+                DeviceSupport.SwipeDrags(region, swipe.Direction, swipe.Distance),
+                swipe.Duration,
+                settle,
+                input!,
                 cancellationToken
             )
             .ConfigureAwait(false);
-        session.NoteGesture(context);
-        session.MarkAction(before);
     }
 
     public Task PressAsync(MobileSurface session, string key, CancellationToken cancellationToken) =>
@@ -506,6 +544,7 @@ internal sealed class DeviceActions : IDeviceActions
     public Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return PressFocusedAsync(session, key, session.InputBudget(budgetLabel, cancellationToken), cancellationToken);
     }
 
@@ -530,23 +569,23 @@ internal sealed class DeviceActions : IDeviceActions
         session.MarkAction(before);
     }
 
-    public Task SwipeAsync(MobileSurface session, ScrollDirection direction, CancellationToken cancellationToken) =>
-        SwipeAsync(session, direction, session.DefaultContext, cancellationToken);
+    public Task SwipeAsync(MobileSurface session, LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        SwipeAsync(session, swipe, session.DefaultContext, cancellationToken);
 
     public Task SwipeAsync(
         MobileSurface session,
-        ScrollDirection direction,
+        LocatorAction.Swipe swipe,
         OperationContext context,
         CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(context);
-        return ScrollScreenAsync(
+        return PerformAsync(
             session,
-            direction,
+            new SemanticNode(new NodeRef(SnapshotProjection.RootId, "")),
+            swipe,
             context,
-            session.InputBudget("swipe", cancellationToken),
             cancellationToken
         );
     }
@@ -554,6 +593,7 @@ internal sealed class DeviceActions : IDeviceActions
     public Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return session.MaskedScreenshotAsync(session.InputBudget("screenshot", cancellationToken), cancellationToken);
     }
 
@@ -564,6 +604,7 @@ internal sealed class DeviceActions : IDeviceActions
     )
     {
         ArgumentNullException.ThrowIfNull(session);
+        session.RequireApp();
         return session.MaskedScreenshotAsync(
             session.InputBudget("screenshot", timeout, cancellationToken),
             cancellationToken
@@ -584,33 +625,51 @@ internal sealed class DeviceActions : IDeviceActions
             node,
             "longPress",
             (client, target, settle, input, token) =>
-                LongPressNodeAsync(client, target, duration, settle, input, token),
+                LongPressNodeAsync(session, client, target, duration, settle, input, token),
             cancellationToken
         );
 
-    private static Task LongPressNodeAsync(
+    private static async Task LongPressNodeAsync(
+        MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
         TimeSpan? duration,
         JsonObject settle,
         InputBudget input,
         CancellationToken token
-    ) =>
-        MobileSurface.SendInputAsync(
-            input,
-            () =>
-                client.CallAsync(
-                    DeviceMethods.InteractionsLongPress,
-                    Args(
-                        settle,
-                        MobileSurface.ActionTarget(target),
-                        ("durationMs", JsonValue.Create((duration ?? DefaultLongPress).TotalMilliseconds))
-                    ),
-                    token
-                ),
-            token,
-            hold: duration ?? DefaultLongPress
-        );
+    )
+    {
+        var held = duration ?? DefaultLongPress;
+        JsonObject Options(NodeBinding node) =>
+            Args(settle, MobileSurface.ActionTarget(node), ("durationMs", JsonValue.Create(held.TotalMilliseconds)));
+        try
+        {
+            await MobileSurface
+                .SendInputAsync(
+                    input,
+                    () => client.CallAsync(DeviceMethods.InteractionsLongPress, Options(target), token),
+                    token,
+                    minimum: held
+                )
+                .ConfigureAwait(false);
+        }
+        catch (AgentDeviceError cause) when (IsButtonLabelCovered(cause, session, target))
+        {
+            await MobileSurface
+                .SendInputAsync(
+                    input,
+                    () =>
+                        client.CallAsync(
+                            DeviceMethods.InteractionsLongPress,
+                            PointArgs(settle, target, [("durationMs", JsonValue.Create(held.TotalMilliseconds))]),
+                            token
+                        ),
+                    token,
+                    minimum: held
+                )
+                .ConfigureAwait(false);
+        }
+    }
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>
     internal static Task HoverAsync(MobileSurface session, SemanticNode node, CancellationToken cancellationToken) =>
@@ -683,42 +742,13 @@ internal sealed class DeviceActions : IDeviceActions
         );
     }
 
-    /// <summary>A swipe inside a node's bounds, as far as <paramref name="momentum"/> says.</summary>
+    /// <summary>A swipe over one node, through the harness's action path.</summary>
     internal static Task SwipeAsync(
         MobileSurface session,
         SemanticNode node,
-        ScrollDirection direction,
-        Momentum? momentum,
+        LocatorAction.Swipe swipe,
         CancellationToken cancellationToken
-    ) =>
-        node.Ref.Id == SnapshotProjection.RootId
-            ? ScrollScreenAsync(
-                session,
-                direction,
-                OperationContext.Test,
-                session.InputBudget("swipe", cancellationToken),
-                cancellationToken
-            )
-            : RunNodeAsync(
-                session,
-                node,
-                "swipe",
-                async (client, target, _, input, token) =>
-                {
-                    await SwipeNodeAsync(
-                            client,
-                            target,
-                            direction,
-                            momentum,
-                            MobileSurface.GestureStabilization(OperationContext.Test),
-                            input,
-                            token
-                        )
-                        .ConfigureAwait(false);
-                    session.NoteGesture(OperationContext.Test);
-                },
-                cancellationToken
-            );
+    ) => session.PerformAsync(node, swipe, session.DefaultContext, cancellationToken);
 
     /// <summary>One action the fixture methods above run: a test's own step, as upstream marks every action a test performs.</summary>
     private static async Task RunNodeAsync(
@@ -889,6 +919,120 @@ internal sealed class DeviceActions : IDeviceActions
 
         return args;
     }
+
+    /// <summary>
+    /// Taps a node, falling back to its centre point when the iOS runner refuses a UIKit button whose own title label
+    /// (<c>UIButtonLabel</c>) it counts as an interactive descendant of the button.
+    /// </summary>
+    internal static async Task PressAsync(
+        MobileSurface session,
+        IDeviceClient client,
+        NodeBinding target,
+        JsonObject settle,
+        (string Key, JsonNode? Value)[] extras,
+        InputBudget input,
+        CancellationToken cancellationToken,
+        bool control = false
+    )
+    {
+        try
+        {
+            await input
+                .PressAsync(client, Args(settle, [MobileSurface.ActionTarget(target, control), .. extras]))
+                .ConfigureAwait(false);
+        }
+        catch (AgentDeviceError cause) when (IsButtonLabelCovered(cause, session, target))
+        {
+            await input.PressAsync(client, PointArgs(settle, target, extras)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Whether the failure is agent-device refusing a button on iOS because its own title label is reported as an
+    /// interactive descendant covering the button's touch point. Every competitor must be a descendant the runner
+    /// spells <c>UIButtonLabel</c>; any other interactive descendant is the app's to tap.
+    /// </summary>
+    private static bool IsButtonLabelCovered(AgentDeviceError cause, MobileSurface session, NodeBinding target)
+    {
+        if (
+            cause.Code != "COMMAND_FAILED"
+            || session.Options.Platform != MobilePlatform.Ios
+            || target.Node.Role != "button"
+            || target.Node.Rect is not { }
+        )
+        {
+            return false;
+        }
+
+        var details = cause.Details;
+        if (
+            details?.GetValueOrDefault("reason") is not string reason
+            || reason != "covered_by_interactive_descendants"
+            || details.GetValueOrDefault("competitorRefs") is not JsonArray competitors
+            || competitors.Count == 0
+            || session.LatestScreen is not { } screen
+        )
+        {
+            return false;
+        }
+
+        var entry = screen.Index.FirstOrDefault(item => item.Id == target.Id);
+        if (entry is null)
+        {
+            return false;
+        }
+
+        foreach (var competitor in competitors)
+        {
+            if (competitor is not JsonValue value || !value.TryGetValue<string>(out var reference))
+            {
+                return false;
+            }
+
+            var name = reference.StartsWith('@') ? reference[1..] : reference;
+            var node = screen.Index.FirstOrDefault(item => item.Ref == name);
+            if (
+                node is null
+                || !IsDescendant(node, entry)
+                || !string.Equals(node.Raw.Role, "UIButtonLabel", StringComparison.Ordinal)
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsDescendant(ProjectedNode node, ProjectedNode ancestor)
+    {
+        for (var parent = node.Parent; parent is not null; parent = parent.Parent)
+        {
+            if (ReferenceEquals(parent, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The options of a point action at the node's centre, with the action's own fields and settle wait.</summary>
+    private static JsonObject PointArgs(
+        JsonObject settle,
+        NodeBinding target,
+        (string Key, JsonNode? Value)[] extras
+    ) =>
+        target.Node.Rect is { } rect
+            ? Args(
+                settle,
+                [
+                    ("x", JsonValue.Create(rect.X + (rect.Width / 2))),
+                    ("y", JsonValue.Create(rect.Y + (rect.Height / 2))),
+                    .. extras.Select(extra => (extra.Key, extra.Value?.DeepClone())),
+                ]
+            )
+            : throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to press at");
 
     /// <summary>The options of one command: the settle wait, then the fields the action names.</summary>
     private static JsonObject Args(JsonObject settle, params (string Key, JsonNode? Value)[] fields)

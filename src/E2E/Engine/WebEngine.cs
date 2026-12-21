@@ -172,13 +172,44 @@ public sealed class WebEngineOptions
     public bool? ChromiumSandbox { get; init; }
 
     /// <summary>
+    /// Whether every client launches a browser of its own instead of sharing the worker's, closed with its client; default
+    /// <see langword="false"/>. A client can ask for the opposite for itself with <see cref="WebLaunchOptions.DedicatedProcess"/>. Needs a browser the
+    /// engine launches: <see cref="Connect"/> and <see cref="Browser"/> refuse it (<c>INVALID_CONFIG</c>). Upstream's <c>dedicatedProcess</c>.
+    /// </summary>
+    public bool DedicatedProcess { get; init; }
+
+    /// <summary>
     /// Initial viewport of every attempt's page; default 1280 by 720. <see langword="null"/>
     /// emulates no size: the page fills the browser window, whatever size it has. A side below 1 is <c>INVALID_CONFIG</c>.
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
+    /// <summary>
+    /// How many device pixels draw one CSS pixel, such as <c>2</c> for a Retina display; default <c>1</c>. <c>screen.screenshot()</c>
+    /// is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
+    /// state reset and a session restore. Must be a number above 0 and needs a <see cref="Viewport"/> size: <c>Viewport = null</c> leaves
+    /// the window at its own scale. A persistent context
+    /// (<c>Connect.ReconnectEndpoint</c>, or a provider with <c>Scope = Attempt</c>) refuses it.
+    /// </summary>
+    public double? DeviceScaleFactor { get; init; }
+
     /// <summary>The attribute that carries an element's test id: what <c>GetByTestId</c> resolves and <see cref="SemanticNode.TestId"/> reports.</summary>
     public string TestIdAttribute { get; init; } = "data-testid";
+
+    /// <summary>
+    /// Emulates a touchscreen in every attempt's context. Defaults to <see langword="false"/>.
+    /// <para>
+    /// Touch operations (<c>tap()</c>, <c>doubleTap()</c>, <c>check()</c>, <c>uncheck()</c>, <c>longPress()</c>, <c>dragTo()</c>, <c>swipe()</c>,
+    /// <c>screen.tapAt()</c>, <c>screen.doubleTapAt()</c>, <c>screen.swipe()</c>, and file-chooser taps) dispatch touch input. <c>click()</c>,
+    /// <c>dblclick()</c>, <c>hover()</c>, <c>secondaryTap()</c>, and <c>screen.mouse</c> stay mouse input.
+    /// </para>
+    /// <para>
+    /// Chromium only: on Firefox or WebKit the config fails to load with <c>UNSUPPORTED_CAPABILITY</c>. <see langword="true"/> throws
+    /// <c>INVALID_CONFIG</c> on a persistent context (<see cref="WebConnectOptions.ReconnectEndpoint"/>, or a provider with
+    /// <see cref="BrowserProviderScope.Attempt"/>). Upstream's <c>touchscreen</c>.
+    /// </para>
+    /// </summary>
+    public bool? Touchscreen { get; init; }
 
     /// <summary>
     /// Headers added to every request the browser starts at the app's origin (the
@@ -235,6 +266,15 @@ public sealed class WebEngineOptions
     public IReadOnlyList<WebInitScript>? InitScripts { get; init; }
 
     /// <summary>
+    /// Launches the browser with WebMCP, the experimental browser API a page registers tools through (<c>--enable-features=WebMCP</c> on
+    /// Chromium, two <c>dom.modelcontext</c> preferences on Firefox), so <see cref="WebMcp"/> can list and call them. Off by default:
+    /// the API is experimental, and a page that finds it may behave differently. A launch setting, so it is refused with
+    /// <see cref="Connect"/> or a <see cref="Browser"/> provider, which start the browser elsewhere (start it with
+    /// <c>--enable-features=WebMCP</c> instead), and on WebKit, which has no WebMCP.
+    /// </summary>
+    public bool WebMcp { get; init; }
+
+    /// <summary>
     /// How the engine's own screencast records an attempt that records video, when the browser provider does not record
     /// it. Which attempts record is the config's <c>video</c>.
     /// </summary>
@@ -286,15 +326,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;
 
     /// <summary>The fixtures of a session on this engine: its <c>Browser</c> and its <c>App</c> with the base URL set. A web target always declares <c>app.url</c>, so a session with none is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public WebFixtures CreateFixtures(IEngineSession session, Session controls)
+    public WebFixtures CreateFixtures(IEngineSession session, Context context)
     {
-        ArgumentNullException.ThrowIfNull(controls);
+        ArgumentNullException.ThrowIfNull(context);
         return new WebFixtures(
-            new WebApp(
-                controls.App,
-                controls.App.BaseUrl
-                    ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
-            )
+            context.App as WebApp
+                ?? throw new EngineException("WORKER_PROTOCOL", "a web target always declares app.url")
         );
     }
 
@@ -381,7 +418,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } = Playwright.CreateAsync;
 
     /// <summary>The clock operation budgets read; tests replace it to control elapsed time.</summary>
-    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+    internal TimeProvider Clock
+    {
+        get;
+        init
+        {
+            field = value;
+            _leases?.Clock = value;
+        }
+    } = TimeProvider.System;
 
     /// <summary>What reads a route's upstream response; tests replace it to hand the harness a response whose body is gone.</summary>
     internal Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> FetchRoute { get; init; } =
@@ -404,6 +449,45 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     public string Version => EngineVersion;
 
+    /// <summary>
+    /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
+    /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
+    /// </summary>
+    public JsonObject? ReplayProfile(object? overrides = null)
+    {
+        var settings = ContextSettings(_options, overrides);
+        var viewport = settings.Viewport;
+        var defaultSize = viewport is { Width: 1280, Height: 720 };
+        var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
+        if (defaultBrowser && defaultSize && settings.Locale is null && settings.TimezoneId is null)
+        {
+            return null;
+        }
+
+        var profile = new JsonObject { ["browser"] = BrowserConnection.NameOf(_options.BrowserName) };
+        if (viewport is not null)
+        {
+            profile["viewport"] = new JsonObject { ["width"] = viewport.Width, ["height"] = viewport.Height };
+        }
+
+        if (settings.Locale is { } locale)
+        {
+            profile["locale"] = locale;
+        }
+
+        if (settings.TimezoneId is { } timezoneId)
+        {
+            profile["timezoneId"] = timezoneId;
+        }
+
+        if (_options.Touchscreen == true)
+        {
+            profile["touchscreen"] = true;
+        }
+
+        return profile;
+    }
+
     // Upstream's STATE_FORMAT (web/src/surface.ts): the format of the state a web session captures.
     private const string StateFormat = "playwright-storage-state";
 
@@ -420,10 +504,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Resize
         | EngineCapabilities.SwitchTab
         | EngineCapabilities.CloseTab
-        | EngineCapabilities.ComputedStyle
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.Upload
-        | EngineCapabilities.State;
+        | EngineCapabilities.State
+        | EngineCapabilities.Logs
+        | EngineCapabilities.Errors;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
@@ -476,6 +561,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
+        ContextSettings(_options, options.Overrides);
         foreach (
             var (key, declared) in new[]
             {
@@ -544,23 +630,34 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     private BrowserName PermissionBrowser(WebConnectOptions? connect) =>
         connect is null && _options.Browser is null ? _options.BrowserName : BrowserName.Chromium;
 
-    // Upstream's `members` of the web worker: the handles counted from the moment they start opening until their session is disposed.
+    // Upstream's `members` of the web worker: the handles open on it, in the order they began, from the moment they start opening until their session is disposed.
     private readonly object _attemptGate = new();
-    private int _openAttempts;
+    private readonly List<object> _members = [];
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The client's own settings are checked before anything is leased or launched, as upstream's worker start does.
+        var settings = ContextSettings(_options, options.Overrides);
+
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
-        ReserveAttempt();
+        var handle = Begin();
         try
         {
             IEngineSession session;
             if (_leases is null)
             {
-                session = await StartSessionAsync(options, _options.Connect, UsedContexts, null, cancellationToken)
+                session = await StartSessionAsync(
+                        options,
+                        settings,
+                        _options.Connect,
+                        UsedContexts,
+                        null,
+                        handle,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
             }
             else
@@ -571,9 +668,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     session = await StartSessionAsync(
                             options,
+                            settings,
                             lease.Connect,
                             lease.UsedContexts,
                             lease,
+                            handle,
                             cancellationToken
                         )
                         .ConfigureAwait(false);
@@ -588,7 +687,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = ReleaseAttempt;
+                web.Retired = () => Forget(handle);
                 web.BaseUrl = options.BaseUrl;
 
                 // Nobody owns the dispose of an engine a caller started on its own, so its last attempt closes what the connection holds.
@@ -599,18 +698,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
         catch
         {
-            ReleaseAttempt();
+            Forget(handle);
             throw;
         }
     }
 
-    /// <summary>Counts a handle from the moment it starts opening. Upstream's <c>begin</c> of the web worker.</summary>
-    private void ReserveAttempt()
+    /// <summary>Adds a handle to the worker's open set when it starts opening. Upstream's <c>begin</c> of the web worker.</summary>
+    private object Begin()
     {
         lock (_attemptGate)
         {
             // `reconnectEndpoint(signal)` cannot say which of two persistent browsers dropped: one live handle at a time.
-            if (_options.Connect?.ReconnectEndpoint is not null && _openAttempts > 0)
+            if (_options.Connect?.ReconnectEndpoint is not null && _members.Count > 0)
             {
                 throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
@@ -619,7 +718,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            _openAttempts++;
+            var handle = new object();
+            _members.Add(handle);
+            return handle;
+        }
+    }
+
+    /// <summary>Whether another handle was open before this one, so it shares the worker's browser instead of holding its own. Upstream's <c>shares</c> of the web worker.</summary>
+    private bool Shares(object handle)
+    {
+        lock (_attemptGate)
+        {
+            return _members.Count > 0 && !ReferenceEquals(_members[0], handle);
         }
     }
 
@@ -632,24 +742,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         lock (_attemptGate)
         {
-            return _openAttempts > 1;
+            return _members.Count > 1;
         }
     }
 
     /// <summary>Forgets a handle that disposed itself. Upstream's <c>forget</c> of the web worker.</summary>
-    private void ReleaseAttempt()
+    private void Forget(object handle)
     {
         lock (_attemptGate)
         {
-            _openAttempts--;
+            _members.Remove(handle);
         }
     }
 
     private async Task<IEngineSession> StartSessionAsync(
         EngineStartOptions options,
+        WebEngineOptions settings,
         WebConnectOptions? connect,
         HashSet<string> usedContexts,
         LeaseScope? lease,
+        object handle,
         CancellationToken cancellationToken
     )
     {
@@ -684,7 +796,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
             // A worker-scope lease shares the connection too (upstream's `connection.acquire` with a connector); an attempt-scope lease or a run of its own does not outlive its attempt.
-            var shared = connect is not { ReconnectEndpoint: not null } && (lease is null || lease.SharesConnection);
+            // A dedicated client launches a browser of its own on a driver of its own, closed with it (upstream's `dedicated` connection).
+            var dedicated = settings.DedicatedProcess;
+            var shared =
+                !dedicated
+                && connect is not { ReconnectEndpoint: not null }
+                && (lease is null || lease.SharesConnection);
             BrowserConnection? connection = null;
             IPlaywright playwright;
             if (shared)
@@ -694,6 +811,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             else
             {
                 playwright = await CreatePlaywright().ConfigureAwait(false);
+                if (dedicated)
+                {
+                    connection = new BrowserConnection(playwright, LaunchLocal);
+                }
             }
 
             var seams = new SessionSeams(
@@ -713,18 +834,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         playwright,
                         new PersistentConnect(persistent.CdpEndpoint, reconnect, usedContexts, _options.Browser),
                         options.ActionTimeout,
-                        _options,
+                        settings,
+                        options,
                         documentSetup,
                         context => SetUpContextAsync(context, origins, options, connect),
                         url => ConfiguredHeadersFor(url, origins),
                         SiteOf(app),
                         seams,
                         lease,
-                        VideoSetupOf(options, lease),
+                        VideoSetupOf(options, lease, handle),
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                return persistentSession.TraceTo(options);
+                return persistentSession;
             }
 
             IBrowser? browser = null;
@@ -740,7 +862,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var credentials = options.BasicAuth is { } basicAuth
                     ? HttpCredentials(basicAuth, origins, _options.BrowserName)
                     : null;
-                if (shared)
+                if (connection is not null)
                 {
                     // The engine owns the browser and the driver; the connection relaunches or reattaches one that dropped.
                     browser = await connection!
@@ -751,6 +873,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Headed = !(_headless && !options.Headed),
                                 ChromiumSandbox = _options.ChromiumSandbox
                                     ?? BrowserConnection.DefaultChromiumSandbox(),
+                                Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
                                 Connect = connect is null
                                     ? null
                                     : async () =>
@@ -807,7 +930,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright,
                     browser,
                     options.ActionTimeout,
-                    _options,
+                    settings,
                     documentSetup,
                     context => SetUpContextAsync(context, origins, options, connect),
                     url => ConfiguredHeadersFor(url, origins),
@@ -817,7 +940,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 )
                 {
                     OwnsBrowser = !shared,
-                    Video = VideoSetupOf(options, lease),
+                    Dedicated = dedicated ? connection : null,
+                    Video = VideoSetupOf(options, lease, handle),
                     ArtifactsDir = options.ArtifactsDir,
                     Site = SiteOf(app),
                 };
@@ -849,6 +973,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw;
                 }
 
+                if (dedicated && connection is not null)
+                {
+                    // Closes a launch still in flight too, which `browser` does not hold yet.
+                    await connection.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
                 if (browser is not null)
                 {
                     await browser.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -859,9 +989,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright.Dispose();
                 }
 #pragma warning disable CA1031 // A driver that fails to stop must not hide why the start failed.
-                catch (Exception)
+                catch (Exception stopping)
 #pragma warning restore CA1031
-                { }
+                {
+                    // Already failing: the start's own error is the one the caller needs.
+                    _ = stopping;
+                }
 
                 throw;
             }
@@ -905,7 +1038,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             target = await connect.CdpEndpoint(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or EngineException))
+        catch (Exception ex) when (ex is not (OperationCanceledException or E2EException))
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
@@ -1109,6 +1242,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
         }
 
+        if (options.DedicatedProcess && (options.Connect is not null || options.Browser is not null))
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ dedicatedProcess }) requires a local browser");
+        }
+
+        if (options.Touchscreen == true && options.BrowserName != BrowserName.Chromium)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                "web({ touchscreen: true }) is only supported on Chromium, got \""
+                    + BrowserConnection.NameOf(options.BrowserName)
+                    + "\". Use browser: 'chromium'"
+            );
+        }
+
         if (!AttributeNamePattern().IsMatch(options.TestIdAttribute ?? ""))
         {
             throw new EngineException(
@@ -1122,6 +1270,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         if (options.Viewport is { } viewport)
         {
             ValidatePixelSize("web({ Viewport })", viewport);
+        }
+
+        if (options.DeviceScaleFactor is { } deviceScaleFactor)
+        {
+            ValidateDeviceScaleFactor(deviceScaleFactor, options.Viewport);
         }
 
         foreach (var (name, value) in options.Headers ?? new Dictionary<string, string>())
@@ -1189,6 +1342,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         ValidateMedia(options);
+        ValidateWebMcp(options);
         ValidateScreencast(options.Screencast);
 
         for (var index = 0; index < (options.InitScripts?.Count ?? 0); index++)
@@ -1208,30 +1362,43 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         // The options applied when the engine creates a browser context, which a persistent context never is.
-        // A per-attempt lease rides the same persistent context as reconnectEndpoint, with the same limits.
-        if (options.Connect?.ReconnectEndpoint is not null || options.Browser?.Scope == BrowserProviderScope.Attempt)
+        if (PersistentCreationProblem(options) is { } persistentProblem)
         {
-            var creationOptions = new (string Name, bool Set)[]
-            {
-                ("headers", options.Headers is not null),
-                ("userAgent", options.UserAgent is not null),
-                ("locale", options.Locale is not null),
-                ("timezoneId", options.TimezoneId is not null),
-            }
-                .Where(option => option.Set)
-                .Select(option => option.Name)
-                .ToList();
-            if (creationOptions.Count > 0)
-            {
-                throw new EngineException(
-                    "INVALID_CONFIG",
-                    PersistentMode(options.Browser)
-                        + " uses a persistent context; "
-                        + string.Join(", ", creationOptions)
-                        + (creationOptions.Count == 1 ? " requires" : " require")
-                        + " a newly created context"
-                );
-            }
+            throw new EngineException("INVALID_CONFIG", persistentProblem);
+        }
+    }
+
+    /// <summary>
+    /// <c>web({ WebMcp })</c> changes how the browser is launched, so it needs a browser the engine launches, and one that has WebMCP:
+    /// WebKit does not (upstream <c>validateWebMcp</c>).
+    /// </summary>
+    private static void ValidateWebMcp(WebEngineOptions options)
+    {
+        if (!options.WebMcp)
+        {
+            return;
+        }
+
+        var elsewhere =
+            options.Browser is { } provider ? "browser provider \"" + provider.Name + "\""
+            : options.Connect is not null ? "connect"
+            : null;
+        if (elsewhere is not null)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ WebMcp }) is a launch setting, and with "
+                    + elsewhere
+                    + " the engine does not launch the browser; start that browser with --enable-features=WebMCP and remove WebMcp"
+            );
+        }
+
+        if (options.BrowserName == BrowserName.Webkit)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ WebMcp }) requires the chromium or firefox browser; WebKit does not implement WebMCP"
+            );
         }
     }
 
@@ -1249,6 +1416,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     + string.Join(", ", BrowserConnection.BrowserNames)
                     + ", or a browser provider, got "
                     + ((int)browser).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            );
+        }
+    }
+
+    /// <summary><c>web({ DeviceScaleFactor })</c>: a number above 0, beside a viewport size the browser can scale (upstream <c>validateDeviceScaleFactor</c>).</summary>
+    private static void ValidateDeviceScaleFactor(double factor, WebViewport? viewport)
+    {
+        if (!double.IsFinite(factor) || factor <= 0)
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ deviceScaleFactor }) must be a number above 0");
+        }
+
+        if (viewport is null)
+        {
+            throw new EngineException(
+                "INVALID_CONFIG",
+                "web({ deviceScaleFactor }) needs a viewport size; viewport: null leaves the window at its own scale"
             );
         }
     }
@@ -1402,6 +1586,41 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     Func<IEngineSession, EngineFixtureContext, object>? IEngine.ContextMembers =>
         (session, context) => new PageMembers(PageMembersOrThrow(session), context, "context");
 
+    /// <summary>Upstream's web surface <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart.</summary>
+    Func<IEngineSession, object?, OperationContext, Task>? IEngine.OpenApp =>
+        (session, options, operation) =>
+            ((WebSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
+
+    /// <summary>
+    /// What this engine adds over an attempt: each screen's <c>screen.Keyboard</c> as a <see cref="WebKeyboard"/>, whose
+    /// <c>TypeAsync</c> takes <see cref="WebTypeOptions.Delay"/> and types paced on the test's budget. Upstream's <c>extend.keyboard</c>.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? IEngine.Extend =>
+        (session, _, _) =>
+        {
+            var web =
+                EngineSession.Unwrap(session) as WebSession
+                ?? throw new EngineException(
+                    "WORKER_PROTOCOL",
+                    "a web engine builds its extension from the web session it started"
+                );
+            return new EngineExtension
+            {
+                Keyboard = (core, _, screenStep) =>
+                    WebKeyboard.Create(
+                        core,
+                        screenStep,
+                        new WebTabKeyboard(
+                            web.TabPressAsync,
+                            web.TabDownAsync,
+                            web.TabUpAsync,
+                            web.TabInsertTextAsync,
+                            (text, delay, operation, token) => web.TypeTextAsync(text, false, delay, operation, token)
+                        )
+                    ),
+            };
+        };
+
     private static IPageMembers PageMembersOrThrow(IEngineSession session) =>
         PageMembersOf(session)
         ?? throw new EngineException(
@@ -1413,8 +1632,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     internal static IPageMembers? PageMembersOf(IEngineSession session) =>
         EngineSession.Unwrap(session) as IPageMembers;
 
+    /// <summary>Whether what a page logs is left out of the attempt (upstream's <c>AttemptSession.isLeftOut</c>), for tests.</summary>
+    internal static bool IsLeftOut(IEngineSession session, IPage page) =>
+        ((WebSession)EngineSession.Unwrap(session)).IsLeftOut(page);
+
     /// <summary>The tabs of a web session (upstream's <c>AttemptSession.tabs</c>), for tests.</summary>
     internal static TabSet TabsOf(IEngineSession session) => ((WebSession)EngineSession.Unwrap(session)).TabSet;
+
+    /// <summary>Whether a failed navigation reads as offline on a web session (upstream's <c>AttemptSession.navigatedOffline</c>), for tests.</summary>
+    internal static bool NavigatedOffline(IEngineSession session) =>
+        ((WebSession)EngineSession.Unwrap(session)).NavigatedOffline();
+
+    /// <summary>Sets the recording a web session reports its pages to (upstream's tests spy <c>VideoRecorder.prototype.pageOpened</c>); for tests.</summary>
+    internal static void SetVideo(IEngineSession session, IAttemptVideo video) =>
+        ((WebSession)EngineSession.Unwrap(session)).SetVideo(video);
+
+    /// <summary>Opens the active page of a web session (upstream's <c>AttemptSession.ensurePage(first, signal)</c>); for tests.</summary>
+    internal static Task<IPage> EnsurePageAsync(
+        IEngineSession session,
+        bool first = false,
+        CancellationToken cancellationToken = default
+    ) => ((WebSession)EngineSession.Unwrap(session)).EnsurePageAsync(first, cancellationToken);
 
     /// <summary>Settles once every tab change queued on a web session has finished (upstream's <c>AttemptSession.tabsSettled</c>); for tests.</summary>
     internal static Task TabsSettledAsync(IEngineSession session) =>
@@ -1441,10 +1679,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         CancellationToken cancellationToken,
         Func<Task<T>> work
     ) => ((WebSession)EngineSession.Unwrap(session)).GuardAsync(label, cancellationToken, work);
-
-    /// <summary>Latches an error on a web session as a handler nobody awaits would (upstream's <c>surface.latch.latch</c>); for tests.</summary>
-    internal static void Latch(IEngineSession session, Exception error) =>
-        ((WebSession)EngineSession.Unwrap(session)).Latch(error);
 
     // Refuses a locale that is not a BCP 47 tag, and one an accept-language
     // header would override on the app's origin while navigator.language kept
@@ -1755,7 +1989,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     }
 
     // A clean context: the viewport the session holds now (setViewport
-    // outlives restart and clearState), or no emulation when there is none.
+    // outlives restart and context.storage.clear), or no emulation when there is none.
     private static BrowserNewContextOptions ContextOptions(
         WebEngineOptions options,
         ViewportSize? viewport,
@@ -1768,6 +2002,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             Locale = options.Locale,
             TimezoneId = options.TimezoneId,
         };
+
+        // Playwright enables touch emulation for every document of the context when it has touch (`web({ touchscreen: true })`).
+        if (options.Touchscreen == true)
+        {
+            context.HasTouch = true;
+        }
+
+        // A device scale only rides a viewport size: a null viewport leaves the window at its own scale.
+        if (options.DeviceScaleFactor is { } deviceScaleFactor && viewport is not null)
+        {
+            context.DeviceScaleFactor = (float)deviceScaleFactor;
+        }
 
         // On the context too, so a tab the app opens itself starts with the configured values before the session reaches it.
         ConfiguredMedia(options).ApplyTo(context);
@@ -1885,7 +2131,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly AsyncLocal<long?> _operationStart = new();
 
         // Attempt-scoped routes, registered on the context so they cover every page,
-        // and registered again on each context ClearStateAsync opens or a reconnect attaches.
+        // and registered again on each context context.storage.clear replaces or a reconnect attaches.
         private readonly List<(
             Func<string, bool> Matches,
             Func<IRoute, Task> PlaywrightHandler,
@@ -1901,8 +2147,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly ClockState _clockState = new();
         private IBrowserContext? _context;
 
-        // Errors raised where nobody awaits them (a dialog handler, a route handler) wait here and fail the next step that enters the session.
-        private readonly ErrorLatch _latch = new();
+        // The handlers nobody awaits (dialog routing, route handlers): what they fail with reaches the engine's event sink as an error event,
+        // which core throws from the next step that enters the session.
+        private readonly BackgroundHandlers _handlers;
         private readonly DialogRouter _dialogs;
         private int _artifactCounter;
         private readonly object _downloadGate = new();
@@ -1917,9 +2164,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly object _pageLock = new();
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
+        private readonly double? _captureDeviceScaleFactor;
 
         // The media features every page the attempt opens emulates: the configured ones, until EmulateMediaAsync changes them.
         private WebMedia _media;
+
+        // Whether a test took the attempt's browser offline (upstream's AttemptSession.offline).
+        private volatile bool _offline;
+
+        // Orders network state changes with context publication, so a restore, reset, or reconnect never publishes a context configured before a toggle.
+        private readonly SemaphoreSlim _networkGate = new(1, 1);
+
+        // Pages whose latest failed navigation's chrome-error:// commit may still be in flight when the next one starts (upstream's pendingErrorNavigation).
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<IPage, bool> _pendingErrorPages = new();
 
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
@@ -1929,6 +2186,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The refs of a call before any tab is open: nothing is ever minted there, but a lookup finds it empty rather than failing.
         private readonly RefRegistry _noTabRefs;
+
+        // Which screen each page's console messages and errors name (upstream's pageLogs).
+        private readonly PageLogTracker _pageLogs;
 
         /// <summary>The refs of the tab the current call is on: the tab it names, else the tab shown (upstream's <c>TabTarget.refs</c>).</summary>
         internal RefRegistry Refs => (_scope.Value?.Tab ?? ShownTab())?.Refs ?? _noTabRefs;
@@ -1951,6 +2211,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private volatile object _shownEpoch = new();
         private object _generation = new();
 
+        // The lifecycle queue of the surface (upstream's `mutate`): open, close, restart, reset and storage writes take turns.
+        private readonly LifecycleQueue _lifecycle = new();
+
         public WebSession(
             IPlaywright playwright,
             IBrowser browser,
@@ -1967,7 +2230,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             _lease = lease;
             _noTabRefs = new RefRegistry(_ids);
-            _dialogs = new DialogRouter(_latch);
+            _handlers = new BackgroundHandlers(Report);
+            _dialogs = new DialogRouter(_handlers);
             _playwright = playwright;
             _documentSetup = documentSetup;
             _browser = browser;
@@ -1979,17 +2243,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _testIdAttribute = options.TestIdAttribute;
             _credentials = credentials;
             _media = ConfiguredMedia(options);
+            _captureDeviceScaleFactor = options.Viewport is null ? null : options.DeviceScaleFactor ?? 1;
             _viewport = options.Viewport is { } viewport
                 ? new ViewportSize { Width = viewport.Width, Height = viewport.Height }
                 : null;
             _actionTimeout = actionTimeout;
+            _pageLogs = new PageLogTracker(page =>
+                _persistent is not null && !_ownPages.TryGetValue(page, out _) && !_claimed.TryGetValue(page, out _)
+            );
         }
 
         private IPage Page
         {
             get
             {
-                ThrowPending();
                 return _scope.Value?.Page
                     ?? _page
                     ?? throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
@@ -1999,6 +2266,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private float ActionMs => (float)_actionTimeout.TotalMilliseconds;
 
         internal IPage LivePage => Page;
+
+        /// <summary>Whether what <paramref name="page"/> logs is left out: a tab a persistent browser had open beside its own or another client opened later, or its own tab until the attempt's first page moves it (upstream's <c>AttemptSession.isLeftOut</c>).</summary>
+        internal bool IsLeftOut(IPage page) => _pageLogs.IsLeftOut(page);
 
         internal IBrowserContext LiveContext => RequireContext();
 
@@ -2015,36 +2285,58 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken)
         {
             var resolved = Urls.ResolveNavigationUrl(url, AppBase);
-            return OnTabAsync(
+            // A navigation that can open the first page takes a turn in the lifecycle queue; one a named background tab owns runs directly.
+            if (operation.Screen is null || operation.Screen == OperationContext.FirstScreen)
+            {
+                return MutateAsync("navigation", operation, cancellationToken, (current, signal) =>
+                    OpenOnTabAsync(resolved, current, signal)
+                );
+            }
+
+            return OpenOnTabAsync(resolved, operation, cancellationToken);
+        }
+
+        private Task OpenOnTabAsync(string resolved, OperationContext operation, CancellationToken cancellationToken) =>
+            OnTabAsync(
                 operation,
-                () => ActedAsync(cancellationToken, () => GuardAsync("navigation", cancellationToken, async () =>
+                () =>
+                    ActedAsync(cancellationToken, () => GuardMutationAsync("navigation", cancellationToken, async () =>
                         {
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
-                                await NavigatingAsync(async () =>
-                                    {
-                                        await EnsurePageAsync().ConfigureAwait(false);
+                                await NavigatingAsync(
+                                        async () =>
+                                        {
+                                            await EnsurePageAsync(first: false, cancellationToken: cancellationToken)
+                                                .ConfigureAwait(false);
 
-                                        // The budget is the navigation's: opening the first page does not spend it.
-                                        var budget = Budget(
-                                            "navigate to " + resolved,
-                                            cancellationToken,
-                                            operation.Timeout
-                                        );
-                                        await budget
-                                            .WithinAsync(
-                                                Page.GotoAsync(
-                                                    resolved,
-                                                    new PageGotoOptions
-                                                    {
-                                                        WaitUntil = WaitUntilState.Load,
-                                                        Timeout = budget.PlaywrightTimeout,
-                                                    }
+                                            // The budget is the navigation's: opening the first page does not spend it.
+                                            var budget = Budget(
+                                                "navigate to " + resolved,
+                                                cancellationToken,
+                                                operation.Timeout
+                                            );
+                                            await SettlePendingErrorAsync(Page, budget, cancellationToken)
+                                                .ConfigureAwait(false);
+                                            await budget
+                                                .WithinAsync(
+                                                    Page.GotoAsync(
+                                                        resolved,
+                                                        new PageGotoOptions
+                                                        {
+                                                            // Upstream's navigationEvent: app.open and screen.navigate default to
+                                                            // DOMContentLoaded, so a stalled image does not hold them.
+                                                            WaitUntil = WaitUntilState.DOMContentLoaded,
+                                                            Timeout = budget.PlaywrightTimeout,
+                                                        }
+                                                    )
                                                 )
-                                            )
-                                            .ConfigureAwait(false);
-                                    })
+                                                .ConfigureAwait(false);
+                                        },
+                                        openPage: true,
+                                        cancellationToken: cancellationToken
+                                    )
                                     .ConfigureAwait(false);
                             }
                             catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -2064,7 +2356,56 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 openPage: true,
                 cancellationToken: cancellationToken
             );
-        }
+
+        /// <summary>
+        /// Upstream's web <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart. A running
+        /// app keeps its page and brings its first tab forward.
+        /// </summary>
+        public Task OpenAppAsync(object? options, OperationContext operation, CancellationToken cancellationToken) =>
+            MutateAsync("app.open", operation, cancellationToken, (current, signal) =>
+                GuardMutationAsync("app.open", signal, async () =>
+                {
+                    Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
+                    var restart = options is AppOpenOptions { Restart: true };
+                    var first = OpenTabs().FirstOrDefault(tab => IsFirst(tab) && IsOpen(tab));
+                    if (!restart && first is { NeedsNavigation: false })
+                    {
+                        if (!ReferenceEquals(first, ShownTab()))
+                        {
+                            await GuardMutationAsync("tab", signal, () => ShowTabAsync(first)).ConfigureAwait(false);
+                        }
+
+                        return;
+                    }
+
+                    var url = AppBase?.Href ?? Urls.ResolveNavigationUrl("", AppBase);
+                    var deadline = new OperationBudget(
+                        current.Timeout ?? _actionTimeout,
+                        "app.open",
+                        signal,
+                        _seams.Clock
+                    );
+                    if (restart)
+                    {
+                        await GuardMutationAsync("close", signal, () => CloseTabsAsync(signal)).ConfigureAwait(false);
+                    }
+                    else if (first is { NeedsNavigation: true })
+                    {
+                        await GuardMutationAsync("tab", signal, () => CloseTabAsync(first)).ConfigureAwait(false);
+                    }
+
+                    await OpenOnTabAsync(
+                            url,
+                            current with
+                            {
+                                Screen = OperationContext.FirstScreen,
+                                Timeout = deadline.Left,
+                            },
+                            signal
+                        )
+                        .ConfigureAwait(false);
+                })
+            );
 
         public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
             ObserveAsync(null, _actionTimeout, cancellationToken);
@@ -2197,7 +2538,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // The initial image is independent of the reader. A fallback always takes a fresh one.
                 var pixelCapture =
                     options?.Pixels == true
-                        ? InitialPixelsAsync(page, semantic, options.FullPage)
+                        ? InitialPixelsAsync(page, semantic, options.FullPage, options?.Scale)
                         : Task.FromResult<PixelCapture?>(null);
                 // A cancel that ends the image after the read failed has nobody awaiting it.
                 _ = pixelCapture.ContinueWith(
@@ -2231,7 +2572,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await pixelCapture.ConfigureAwait(false);
                     var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                     var pixels = await WebObserve
-                        .CapturePixelsAsync(page, budget, viewport, options?.FullPage == true, _seams.CapturePage)
+                        .CapturePixelsAsync(
+                            page,
+                            budget,
+                            viewport,
+                            options?.FullPage == true,
+                            options?.Scale,
+                            CaptureForScreenshot,
+                            _captureDeviceScaleFactor
+                        )
                         .ConfigureAwait(false);
                     if (!pixels.MaskingProven)
                     {
@@ -2269,13 +2618,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The pixels taken with the semantic read, best effort: a screenshot that cannot be taken costs the observation its image, not the
         // step (upstream's `.catch(() => undefined)`). A cancel is not swallowed: it surfaces when the capture awaits them.
-        private async Task<PixelCapture?> InitialPixelsAsync(IPage page, OperationBudget budget, bool fullPage)
+        private async Task<PixelCapture?> InitialPixelsAsync(
+            IPage page,
+            OperationBudget budget,
+            bool fullPage,
+            ScreenshotScale? scale = null
+        )
         {
             try
             {
                 var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
                 return await WebObserve
-                    .CapturePixelsAsync(page, budget, viewport, fullPage, _seams.CapturePage)
+                    .CapturePixelsAsync(
+                        page,
+                        budget,
+                        viewport,
+                        fullPage,
+                        scale,
+                        CaptureForScreenshot,
+                        _captureDeviceScaleFactor
+                    )
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -2323,9 +2685,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ArgumentNullException.ThrowIfNull(expression);
             try
             {
-                var located = await GuardAsync("locate", cancellationToken, () =>
-                        ReadingTabAsync(() => LocateNowAsync(expression, timeout, cancellationToken), cancellationToken)
-                    )
+                var located = await GuardAsync("locate", cancellationToken, () => ReadingTabAsync(
+                            async () =>
+                            {
+                                var budget = LocateBudget(timeout, cancellationToken);
+                                return FrameProbe.Of(expression) is { } probe
+                                    ? await ProbeObservedAsync(probe, budget, cancellationToken).ConfigureAwait(false)
+                                    : await LocateNowAsync(expression, budget, cancellationToken).ConfigureAwait(false);
+                            },
+                            cancellationToken
+                        ))
                     .ConfigureAwait(false);
                 return [.. located];
             }
@@ -2343,24 +2712,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>The body of <see cref="LocateAsync(LocatorExpression, TimeSpan, CancellationToken)"/>, inside its guard (upstream's <c>locateNow</c>).</summary>
         private async Task<IReadOnlyList<SemanticNode>> LocateNowAsync(
             LocatorExpression expression,
-            TimeSpan timeout,
-            CancellationToken cancellationToken
+            OperationBudget budget,
+            CancellationToken cancellationToken,
+            ObservedScope? observed = null
         )
         {
-            var budget = Budget(
-                "locate",
-                cancellationToken,
-                timeout < _actionTimeout
-                    ? TimeSpan.FromMilliseconds(Math.Max(timeout.TotalMilliseconds, MinLocateRead.TotalMilliseconds))
-                    : null
-            );
             // Handles a predicate query pins, disposed on every path that hands none of them out.
             IReadOnlyList<IElementHandle>? handles = null;
             var handed = false;
             try
             {
                 RefuseCaptures(expression);
-                var frame = await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
+                var frame = observed?.Frame
+                    ?? await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -2374,7 +2738,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
                 var reading = projected.Locator.Locator(read.Selector);
-                if (projected.DisplayValue is not null || projected.Name is not null)
+                if (observed is not null)
+                {
+                    handles = await ObservedFrame
+                        .ProbeMatchesAsync(observed.Target, reading, budget)
+                        .ConfigureAwait(false);
+                }
+                else if (projected.DisplayValue is not null || projected.Name is not null)
                 {
                     handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
                 }
@@ -2423,8 +2793,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                     if (frame.InFrame)
                     {
-                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it.
-                        Place([raw], frame.Content);
+                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it, the frame's scale included.
+                        if (frame.Scale is { } scale)
+                        {
+                            ScaleBoxes([raw], scale);
+                        }
+
+                        Place([raw], frame.Content, frame.Bounds);
                     }
                 }
 
@@ -2453,11 +2828,54 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             projected.Steps,
                             // A filter after a position runs on that one element alone.
                             async (candidate, options) =>
-                                await budget
-                                    .WithinAsync(projected.Locator.Nth(candidate.Index).Filter(options).CountAsync())
-                                    .ConfigureAwait(false) > 0
+                            {
+                                var filtered = projected.Locator.Nth(candidate.Index).Filter(options);
+                                if (observed is null)
+                                {
+                                    return await budget.WithinAsync(filtered.CountAsync()).ConfigureAwait(false) > 0;
+                                }
+
+                                var hits = await ObservedFrame
+                                    .ProbeMatchesAsync(observed.Target, filtered, budget)
+                                    .ConfigureAwait(false);
+                                try
+                                {
+                                    return hits.Count == 1
+                                        && await budget
+                                            .WithinAsync(
+                                                hits[0]
+                                                    .EvaluateAsync<bool>(
+                                                        "(hit, selected) => hit === selected",
+                                                        handles![candidate.Index]
+                                                    )
+                                            )
+                                            .ConfigureAwait(false);
+                                }
+                                finally
+                                {
+                                    foreach (var hit in hits)
+                                    {
+                                        WebSupport.DisposeQuietly(hit);
+                                    }
+                                }
+                            }
                         )
                         .ConfigureAwait(false);
+                if (observed is not null && handles is not null && matches.Count > 0)
+                {
+                    // The probe holds only if the observed element is among the matches; the finally releases every handle otherwise.
+                    var elements = matches.Select(match => handles[match.Index]).ToList();
+                    var found = await budget
+                        .WithinAsync(
+                            observed.Target.EvaluateAsync<bool>("(target, hits) => hits.includes(target)", elements)
+                        )
+                        .ConfigureAwait(false);
+                    if (!found)
+                    {
+                        return [];
+                    }
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (handles is not null)
@@ -2511,6 +2929,68 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>The budget of one locate: the wait's own time when it is shorter than the action timeout, floored at <see cref="MinLocateRead"/>.</summary>
+        private OperationBudget LocateBudget(TimeSpan timeout, CancellationToken cancellationToken) =>
+            Budget(
+                "locate",
+                cancellationToken,
+                timeout < _actionTimeout
+                    ? TimeSpan.FromMilliseconds(Math.Max(timeout.TotalMilliseconds, MinLocateRead.TotalMilliseconds))
+                    : null
+            );
+
+        /// <summary>
+        /// Runs the query of an <c>observedTarget</c> expression inside the document of the node an observation listed, when the path the
+        /// observation read for it still holds; every other state answers no matches. Each match carries the observed frame path.
+        /// </summary>
+        private async Task<IReadOnlyList<SemanticNode>> ProbeObservedAsync(
+            FrameProbeTarget probe,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (probe.Path.Any(selector => selector.Contains(" >>> ", StringComparison.Ordinal)))
+            {
+                return [];
+            }
+
+            var matches = await ObservedFrame
+                .WithAsync<IReadOnlyList<SemanticNode>>(
+                    Page,
+                    Refs,
+                    _seams.FrameUrl,
+                    Site,
+                    probe.Id,
+                    probe.Selectors,
+                    budget,
+                    async (target, frames) =>
+                    {
+                        var hidden = false;
+                        foreach (var frame in frames)
+                        {
+                            hidden |=
+                                await budget
+                                    .WithinAsync(frame.QuerySelectorAsync(ShownSelector.Selector))
+                                    .ConfigureAwait(false)
+                                    is null;
+                        }
+
+                        var scope = new ObservedScope(
+                            target,
+                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
+                        );
+                        var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
+                            .ConfigureAwait(false);
+                        return [.. found.Select(node => node with { FramePath = probe.Path })];
+                    }
+                )
+                .ConfigureAwait(false);
+            return matches ?? [];
+        }
+
+        /// <summary>What a probe reads inside: the observed element, and the frame it sits in, measured through the frame elements pinned for the probe.</summary>
+        private sealed record ObservedScope(IElementHandle Target, FrameScope Frame);
+
         /// <summary>Refuses a <c>selector</c> that captures with <c>*</c>, wherever the expression holds one.</summary>
         private static void RefuseCaptures(LocatorExpression expression)
         {
@@ -2551,6 +3031,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             ILocator? element = null;
             IFrameLocator? scope = null;
             var hidden = false;
+            var frameElements = new List<ILocator>();
             foreach (var selector in frames)
             {
                 element = scope is null ? Page.Locator(selector) : scope.Locator(selector);
@@ -2577,12 +3058,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false) == 0;
                 }
 
+                frameElements.Add(element);
                 scope = scope is null ? Page.FrameLocator(selector) : scope.FrameLocator(selector);
             }
 
             if (element is null)
             {
-                return new FrameScope(Hidden: false, InFrame: false, Content: null);
+                return new FrameScope(Hidden: false, InFrame: false, Content: null, Bounds: null);
             }
 
             // A selector counts one element; only an iframe is a frame boundary. Read without waiting for the element: an iframe that went since the count is no frame, not an element to wait for.
@@ -2603,146 +3085,156 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            // Read through a handle: a locator's boundingBox and evaluate wait for a match, so an iframe removed after the count would
-            // hold the read until the budget ran out instead of reading as no frame.
-            var elements = await budget.WithinAsync(element.ElementHandlesAsync()).ConfigureAwait(false);
-            if (elements.Count == 0)
-            {
-                throw NoFrame(frames[^1]);
-            }
-
-            WebRect? content = null;
+            // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
+            var handles = new List<IElementHandle>();
             try
             {
-                var handle = elements[0];
-                var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
-                if (border is not null)
+                foreach (var frameElement in frameElements)
                 {
-                    var inset = await budget
-                        .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
+                    var elementHandles = await budget
+                        .WithinAsync(frameElement.ElementHandlesAsync())
                         .ConfigureAwait(false);
-                    content = new WebRect
+                    if (elementHandles.Count != 1)
                     {
-                        X = border.X + inset.X,
-                        Y = border.Y + inset.Y,
-                        Width = inset.Width,
-                        Height = inset.Height,
-                    };
+                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                    }
+
+                    handles.Add(elementHandles[0]);
                 }
+
+                return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
             }
             finally
             {
-                foreach (var handle in elements)
+                foreach (var handle in handles)
                 {
                     WebSupport.DisposeQuietly(handle);
                 }
             }
-
-            return new FrameScope(hidden, InFrame: true, content);
         }
 
-        /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box).</summary>
-        private sealed record FrameScope(bool Hidden, bool InFrame, WebRect? Content);
+        /// <summary>
+        /// What <see cref="FrameTransform.ReadFrame"/> reads of an iframe element. Chromium also draws a frame upright through a transform
+        /// that is more than a move and a scale (a 3D one, a perspective): such a frame is scaled by its drawn size over its laid-out size
+        /// (upstream's <c>frameGeometry</c> in <c>chromium/page.ts</c>).
+        /// </summary>
+        private async Task<FrameRead> ReadFrameElementAsync(IElementHandle element, OperationBudget budget)
+        {
+            var read = await budget
+                .WithinAsync(element.EvaluateAsync<FrameRead>(FrameTransform.ReadFrame))
+                .ConfigureAwait(false);
+            if (
+                read.Scale is not null
+                || read.Box is null
+                || Page.Context.Browser?.BrowserType.Name != "chromium"
+                || !await FrameUpright.IsDrawnUprightAsync(Page, element, budget).ConfigureAwait(false)
+            )
+            {
+                return read;
+            }
+
+            read.Scale = new FrameScale
+            {
+                X = FrameTransform.DrawnRatio(read.Box.Width, read.Width),
+                Y = FrameTransform.DrawnRatio(read.Box.Height, read.Height),
+            };
+            return read;
+        }
+
+        /// <summary>
+        /// Where the innermost of the iframe elements in <paramref name="frames"/> (outermost first) draws its document in the top-level
+        /// viewport, through the transform each of them has. Each frame is read in the document around it; the origin and scale of
+        /// the frames before it carry its box into the top-level viewport, and the clip is the part of every frame's content box showing.
+        /// A frame with no box, or one a transform does more to than move and scale, shows nothing of its document. Upstream's <c>frameGeometry</c>.
+        /// </summary>
+        private async Task<FrameScope> FrameGeometryAsync(
+            IReadOnlyList<IElementHandle> frames,
+            bool hidden,
+            OperationBudget budget
+        )
+        {
+            var scale = new FrameScale();
+            var origin = new FrameRect();
+            WebRect? bounds = null;
+            WebRect? content = null;
+            var first = true;
+            var clipped = false;
+            foreach (var handle in frames)
+            {
+                var read = await ReadFrameElementAsync(handle, budget).ConfigureAwait(false);
+                if (read.Box is null || read.Scale is null)
+                {
+                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                }
+
+                var border = new FrameRect
+                {
+                    X = origin.X + (read.Box.X * scale.X),
+                    Y = origin.Y + (read.Box.Y * scale.Y),
+                    Width = read.Box.Width * scale.X,
+                    Height = read.Box.Height * scale.Y,
+                };
+                scale = new FrameScale { X = scale.X * read.Scale.X, Y = scale.Y * read.Scale.Y };
+                var inset = FrameTransform.ScaleRect(read.Inset, scale);
+                origin = new FrameRect { X = border.X + inset.X, Y = border.Y + inset.Y };
+                content = new WebRect
+                {
+                    X = border.X + inset.X,
+                    Y = border.Y + inset.Y,
+                    Width = inset.Width,
+                    Height = inset.Height,
+                };
+                if (!clipped)
+                {
+                    bounds = first ? content : IntersectRect(bounds!, content);
+                    clipped = bounds is null;
+                }
+
+                first = false;
+            }
+
+            return content is null
+                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
+                : new FrameScope(hidden, InFrame: true, content, bounds, scale);
+        }
+
+        /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
+        private sealed record FrameScope(
+            bool Hidden,
+            bool InFrame,
+            WebRect? Content,
+            WebRect? Bounds,
+            FrameScale? Scale = null
+        );
+
+        /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
+        private static WebRect? IntersectRect(WebRect a, WebRect b)
+        {
+            var x = Math.Max(a.X, b.X);
+            var y = Math.Max(a.Y, b.Y);
+            var width = Math.Min(a.X + a.Width, b.X + b.Width) - x;
+            var height = Math.Min(a.Y + a.Height, b.Y + b.Height) - y;
+            return width > 0 && height > 0
+                ? new WebRect
+                {
+                    X = x,
+                    Y = y,
+                    Width = width,
+                    Height = height,
+                }
+                : null;
+        }
 
         private static EngineException NoFrame(string selector) =>
             new(EngineErrorCodes.FrameNotFound, $"no frame matches {selector}", retryable: true);
-
-        /// <summary>
-        /// Reads computed styles from the element an observation ref names, without input or actionability waits (upstream's
-        /// <c>PlaywrightSurface.readStyle</c>). The properties are checked before any page access.
-        /// </summary>
-        public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            SemanticNode node,
-            IReadOnlyList<string> properties,
-            OperationContext context,
-            CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
-                context,
-                () => ReadStyleOnTabAsync(node, properties, context, cancellationToken),
-                cancellationToken: cancellationToken
-            );
-
-        private Task<IReadOnlyDictionary<string, string>> ReadStyleOnTabAsync(
-            SemanticNode node,
-            IReadOnlyList<string> properties,
-            OperationContext context,
-            CancellationToken cancellationToken
-        )
-        {
-            ArgumentNullException.ThrowIfNull(node);
-            ArgumentNullException.ThrowIfNull(context);
-            IReadOnlyList<string> requested;
-            try
-            {
-                requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-            }
-            catch (TestException refused)
-            {
-                return Task.FromException<IReadOnlyDictionary<string, string>>(refused);
-            }
-
-            return GuardAsync("read computed style", cancellationToken, async () =>
-            {
-                var budget = Budget("readstyle", cancellationToken, context.Timeout);
-                var lookup = Refs.LookupObservedPinnedAsync(node.Ref.Id);
-                IElementHandle element;
-                IDisposable pin;
-                try
-                {
-                    var (target, held) = await budget.WithinAsync(lookup).ConfigureAwait(false);
-                    element = ((ElementTarget)target).Element;
-                    pin = held;
-                }
-                catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
-                {
-                    // A lookup the deadline abandoned still pins its list when it settles.
-                    WebSupport.DisposePinWhenSettled(lookup);
-                    throw;
-                }
-                catch
-                {
-                    // A cancelled or failed wait leaves the lookup running, and it still pins its list when it settles.
-                    WebSupport.DisposePinWhenSettled(lookup);
-                    throw;
-                }
-
-                using (pin)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        var style = await budget
-                            .WithinAsync(
-                                element.EvaluateAsync<Dictionary<string, string>?>(
-                                    PageScript.ComputedStyle,
-                                    requested.ToArray()
-                                )
-                            )
-                            .ConfigureAwait(false);
-                        return style is null
-                            ? throw new EngineException(
-                                EngineErrorCodes.NodeStale,
-                                "node is detached; observe again before reading",
-                                retryable: true
-                            )
-                            : (IReadOnlyDictionary<string, string>)style;
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        throw WebErrors.NavigationStaleOr(ex, "read computed style");
-                    }
-                }
-            });
-        }
 
         public bool MeasuresViewport => true;
 
         /// <summary>
         /// Measures how much of a located or observed element is inside the viewport with the page's <c>IntersectionObserver</c>, the check
         /// Playwright's <c>toBeInViewport</c> makes, so scrolling, overflow ancestors and frames clip it. An element with no box, or an empty
-        /// one, is outside. It runs in the page's own world, as <see cref="ReadStyleAsync"/> does, so an app that replaces
-        /// <c>IntersectionObserver</c> changes what it reads. Upstream's <c>viewportIntersection</c>.
+        /// one, is outside. It runs in the page's own world, so an app that replaces <c>IntersectionObserver</c>
+        /// changes what it reads. Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
             SemanticNode node,
@@ -2877,6 +3369,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken: cancellationToken
             );
 
+        [SlopwatchSuppress("SW003", "Input that closed its own tab succeeded, as upstream catches and ignores")]
         private Task PerformOnTabAsync(
             SemanticNode node,
             LocatorAction action,
@@ -2915,6 +3408,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             var (drop, dropPin) = await FindElementAsync(drag.Target, action, budget)
                                 .ConfigureAwait(false);
                             using var keepDrop = dropPin;
+                            if (_options.Touchscreen == true)
+                            {
+                                await budget
+                                    .WithinAsync(
+                                        WebTouch.DragToNodeAsync(
+                                            Page,
+                                            element,
+                                            drop,
+                                            () => RequireNoNewTwinAsync(drag.Target, budget),
+                                            budget,
+                                            () => _dialogs.HasOpenDialog
+                                        )
+                                    )
+                                    .ConfigureAwait(false);
+                                return;
+                            }
+
                             await budget
                                 .WithinAsync(DragAsync(element, drop, drag.Target, budget))
                                 .ConfigureAwait(false);
@@ -2936,7 +3446,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
                     catch (Exception ex)
-                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))
+                        when (action is not (LocatorAction.Check or LocatorAction.Uncheck)
+                            && WebErrors.IsPlaywright(ex)
+                            && WebErrors.DispatchedInput(ex)
+                            && TabClosed(shown)
+                        )
                     {
                         // The input went out and its own tab closed: closing was what it did.
                     }
@@ -3117,23 +3631,130 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             PointerAction action,
             OperationContext context,
             CancellationToken cancellationToken
-        ) => ActedAsync(cancellationToken, () => GuardAsync("perform", cancellationToken, () =>
+        ) => ActedAsync(cancellationToken, () => GuardAsync("perform", cancellationToken, async () =>
                 {
                     ArgumentNullException.ThrowIfNull(action);
                     ArgumentNullException.ThrowIfNull(context);
                     RequireObservation();
                     var label = EngineActionKinds.Of(action) + " at point";
+                    if (
+                        _options.Touchscreen == true
+                        && action
+                            is PointerAction.Tap
+                                or PointerAction.DoubleTap
+                                or PointerAction.LongPress
+                                or PointerAction.DragTo
+                                or PointerAction.SwipeTo
+                                or PointerAction.Swipe
+                    )
+                    {
+                        var budget = Budget(label, cancellationToken, context.Timeout);
+                        try
+                        {
+                            await DispatchTouchPointerActionAsync(point, action, budget, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                        {
+                            throw WebErrors.ClassifyInput(ex, label);
+                        }
+
+                        return;
+                    }
+
                     if (action is PointerAction.SwipeTo or PointerAction.DragTo)
                     {
-                        return DragAtPointAsync(point, action, label, cancellationToken, context.Timeout);
+                        await DragAtPointAsync(point, action, label, cancellationToken, context.Timeout)
+                            .ConfigureAwait(false);
+                        return;
                     }
-                    return InputAsync(
-                        () => DispatchPointerActionAsync(point, action, cancellationToken),
-                        label,
-                        cancellationToken,
-                        context.Timeout
-                    );
+
+                    var page = Page;
+                    await InputAsync(
+                            budget => DispatchPointerActionClosingAsync(page, point, action, budget, cancellationToken),
+                            label,
+                            cancellationToken,
+                            context.Timeout
+                        )
+                        .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// A mouse action at a point that may close its own tab (upstream's <c>performAt</c>, <c>surface.ts</c>): once the input is sent, a failure
+        /// of a page that closed as a tab does is the action done, whatever the browser says of the calls still in flight.
+        /// </summary>
+        private async Task DispatchPointerActionClosingAsync(
+            IPage page,
+            Point point,
+            PointerAction action,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var sent = false;
+            try
+            {
+                await DispatchPointerActionAsync(point, action, cancellationToken, () => sent = !page.IsClosed)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (sent && WebErrors.IsPlaywright(ex) && !cancellationToken.IsCancellationRequested)
+            {
+                if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false) || !TabClosed(page))
+                {
+                    throw;
+                }
+            }
+        }
+
+        /// <summary>
+        /// One touchscreen pointer action at a point (upstream's touch branches of <c>performAt</c>): taps, long presses, drags, swipes between
+        /// two points, and directional swipes. Pointer actions that stay the mouse's (a hover, a secondary tap, and a tap the test asked to
+        /// click) take the mouse path.
+        /// </summary>
+        private async Task DispatchTouchPointerActionAsync(
+            Point at,
+            PointerAction action,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            bool DialogOpen() => _dialogs.HasOpenDialog;
+            var page = Page;
+            switch (action)
+            {
+                case PointerAction.Tap tap:
+                    if (tap.Pointer == TapPointer.Mouse)
+                    {
+                        await DispatchPointerActionAsync(at, tap, cancellationToken).ConfigureAwait(false);
+                        return;
+                    }
+
+                    await WebTouch.TapPointAsync(page, at, 1, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.DoubleTap:
+                    await WebTouch.TapPointAsync(page, at, 2, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.LongPress press:
+                    await WebTouch
+                        .LongPressPointAsync(page, at, press.Duration ?? DefaultLongPress, budget, DialogOpen)
+                        .ConfigureAwait(false);
+                    break;
+                case PointerAction.DragTo drag:
+                    await WebTouch.DragPointAsync(page, at, drag.Target, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                case PointerAction.SwipeTo swipe:
+                    await WebTouch
+                        .SwipeToPointAsync(page, at, swipe.Target, swipe.Duration, budget, DialogOpen)
+                        .ConfigureAwait(false);
+                    break;
+                case PointerAction.Swipe swipe:
+                    await WebTouch.SwipePointAsync(page, at, swipe, budget, DialogOpen).ConfigureAwait(false);
+                    break;
+                default:
+                    await DispatchPointerActionAsync(at, action, cancellationToken).ConfigureAwait(false);
+                    break;
+            }
+        }
 
         /// <summary>
         /// A pointer drag under the operation's budget (upstream's <c>dispatchPointerAction</c> takes the operation's signal). The drag ends with
@@ -3178,12 +3799,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DispatchPointerActionAsync(
             Point at,
             PointerAction action,
-            CancellationToken cancellationToken
+            CancellationToken cancellationToken,
+            Action? onInputSent = null
         )
         {
             var mouse = Page.Mouse;
             var x = (float)Math.Round(at.X, MidpointRounding.AwayFromZero);
             var y = (float)Math.Round(at.Y, MidpointRounding.AwayFromZero);
+            if (action is not PointerAction.Swipe)
+            {
+                onInputSent?.Invoke();
+            }
+
             switch (action)
             {
                 case PointerAction.Tap:
@@ -3221,9 +3848,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.Swipe swipe:
-                    // The pointer moves to the point first so the scrollable under it receives the wheel.
-                    await mouse.MoveAsync(x, y).ConfigureAwait(false);
-                    await PerformViewportSwipeAsync(swipe.Direction, swipe.Momentum ?? Momentum.None)
+                    await PerformPointSwipeAsync(new Point(x, y), swipe.Direction, swipe.Distance, cancellationToken)
                         .ConfigureAwait(false);
                     break;
                 default:
@@ -3329,13 +3954,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) =>
             OnTabAsync(
                 context,
-                () => TypeTextOnTabAsync(text, replace, context, cancellationToken),
+                () => TypeTextOnTabAsync(text, replace, TimeSpan.Zero, context, cancellationToken),
+                cancellationToken: cancellationToken
+            );
+
+        /// <summary><see cref="TypeTextAsync(string, bool, OperationContext, CancellationToken)"/> with <paramref name="delay"/> between keys: upstream's web screen keyboard <c>type</c>.</summary>
+        public Task TypeTextAsync(
+            string text,
+            bool replace,
+            TimeSpan delay,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => TypeTextOnTabAsync(text, replace, delay, context, cancellationToken),
                 cancellationToken: cancellationToken
             );
 
         private Task TypeTextOnTabAsync(
             string text,
             bool replace,
+            TimeSpan delay,
             OperationContext context,
             CancellationToken cancellationToken
         ) => ActedAsync(cancellationToken, () => GuardAsync("keyboard.type", cancellationToken, async () =>
@@ -3357,7 +3997,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     checkpoint();
                                 }
 
-                                await page.Keyboard.TypeAsync(text).ConfigureAwait(false);
+                                await PageTyping
+                                    .TypeTextAsync(page.Keyboard, text, delay.TotalMilliseconds, cancellationToken)
+                                    .ConfigureAwait(false);
                             },
                             "keyboard.type",
                             cancellationToken,
@@ -3365,6 +4007,103 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// Sends one key or chord to a tab, for whatever holds focus there: Playwright's key names, and a character off the US layout. An
+        /// unknown key is <c>INVALID_ARGUMENT</c>, without the key in the message. Upstream's <c>tabKeyboard.press</c>.
+        /// </summary>
+        public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.press",
+                "screen.keyboard.press",
+                budget =>
+                {
+                    var character = CharacterPressing.RequireCharacterPress(key, _options.BrowserName);
+                    var page = Page;
+                    return character is null
+                        ? page.Keyboard.PressAsync(key)
+                        : CharacterPressing.PressCharacterAsync(page, character, Checkpoint(budget, cancellationToken));
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
+        public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.down",
+                "screen.keyboard.down",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.DownAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyDown(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Releases a key held on a tab. Upstream's <c>tabKeyboard.up</c>.</summary>
+        public Task TabUpAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.up",
+                "screen.keyboard.up",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.UpAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyUp(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Inserts text on a tab as an input method's commit would: an <c>input</c> event and no key events. Upstream's <c>tabKeyboard.insertText</c>.</summary>
+        public Task TabInsertTextAsync(string text, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.insertText",
+                "screen.keyboard.insertText",
+                _ => Page.Keyboard.InsertTextAsync(text),
+                context,
+                cancellationToken
+            );
+
+        // One keyboard input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))), where a key Playwright does
+        // not know is the test's mistake (upstream's `sendKey`), named without the key.
+        private Task TabKeyAsync(
+            string name,
+            string api,
+            Func<OperationBudget, Task> send,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => GuardAsync(name, cancellationToken, () => InputAsync(
+                                async budget =>
+                                {
+                                    try
+                                    {
+                                        await send(budget).ConfigureAwait(false);
+                                    }
+                                    catch (Exception ex)
+                                        when (WebErrors.IsPlaywright(ex)
+                                            && ex.Message.Contains("Unknown key: ", StringComparison.Ordinal)
+                                        )
+                                    {
+                                        throw new TestException(
+                                            "INVALID_ARGUMENT",
+                                            api
+                                                + ": Unknown key; name a key such as \"Enter\", \"Digit5\", or \"ControlOrMeta+KeyA\""
+                                        );
+                                    }
+                                },
+                                name,
+                                cancellationToken,
+                                context.Timeout
+                            ))),
+                cancellationToken: cancellationToken
+            );
 
         /// <summary>
         /// Refuses focused typing when nothing that takes keystrokes has focus, in any frame of the page. Text fields and contenteditable
@@ -3437,6 +4176,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         await NavigatingAsync(async () =>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
+                                await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                                 await budget
                                     .WithinAsync(
                                         Page.GoBackAsync(
@@ -3469,6 +4209,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("forward", cancellationToken);
+                            await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             await budget
                                 .WithinAsync(
                                     Page.GoForwardAsync(
@@ -3521,26 +4262,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    await NavigatingAsync(async () =>
-                        {
-                            await EnsurePageAsync().ConfigureAwait(false);
-
-                            var budget = Budget("goto " + url, cancellationToken, timeout);
-                            var until = waitUntil switch
+                    await NavigatingAsync(
+                            async () =>
                             {
-                                GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
-                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
-                                _ => WaitUntilState.Load,
-                            };
-                            await budget
-                                .WithinAsync(
-                                    Page.GotoAsync(
-                                        url,
-                                        new PageGotoOptions { WaitUntil = until, Timeout = budget.PlaywrightTimeout }
+                                await EnsurePageAsync().ConfigureAwait(false);
+
+                                var budget = Budget("goto " + url, cancellationToken, timeout);
+                                var until = waitUntil switch
+                                {
+                                    GotoWaitUntil.DomContentLoaded => WaitUntilState.DOMContentLoaded,
+                                    GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
+                                    _ => WaitUntilState.Load,
+                                };
+                                await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
+                                await budget
+                                    .WithinAsync(
+                                        Page.GotoAsync(
+                                            url,
+                                            new PageGotoOptions
+                                            {
+                                                WaitUntil = until,
+                                                Timeout = budget.PlaywrightTimeout,
+                                            }
+                                        )
                                     )
-                                )
-                                .ConfigureAwait(false);
-                        })
+                                    .ConfigureAwait(false);
+                            },
+                            openPage: true,
+                            cancellationToken: cancellationToken
+                        )
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
@@ -3558,6 +4308,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             });
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Documented Chromium error-page reload while offline resolves, as upstream catches and ignores"
+        )]
         public Task ReloadAsync(CancellationToken cancellationToken) =>
             GuardAsync("reload", cancellationToken, async () =>
             {
@@ -3566,17 +4320,40 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("reload", cancellationToken);
-                            await budget
-                                .WithinAsync(
-                                    Page.ReloadAsync(
-                                        new PageReloadOptions
-                                        {
-                                            WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.PlaywrightTimeout,
-                                        }
+                            var page = Page;
+                            var pendingError =
+                                _options.BrowserName == BrowserName.Chromium
+                                && _pendingErrorPages.TryRemove(page, out _);
+                            var wasErrorPage = pendingError
+                                // Wait briefly for a preceding failed navigation to finish committing chrome-error:// before reading reload state.
+                                ? await WaitForErrorPageCommitAsync(page, budget, cancellationToken)
+                                    .ConfigureAwait(false)
+                                : ShowsErrorPage(page);
+
+                            try
+                            {
+                                await budget
+                                    .WithinAsync(
+                                        page.ReloadAsync(
+                                            new PageReloadOptions
+                                            {
+                                                WaitUntil = WaitUntilState.Load,
+                                                Timeout = budget.PlaywrightTimeout,
+                                            }
+                                        )
                                     )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (PlaywrightException ex)
+                                when (wasErrorPage
+                                    && _offline
+                                    && WebErrors
+                                        .Message(ex)
+                                        .Contains("net::ERR_INTERNET_DISCONNECTED", StringComparison.Ordinal)
                                 )
-                                .ConfigureAwait(false);
+                            {
+                                // Documented Chromium behavior: reloading its own error page while still offline resolves so the test can assert on it.
+                            }
                         })
                         .ConfigureAwait(false);
                 }
@@ -3586,34 +4363,113 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             });
 
+        /// <summary>Whether the main frame shows Chromium's own error page (<c>chrome-error://</c>) in place of a document that failed to load.</summary>
+        private static bool ShowsErrorPage(IPage page) =>
+            page.Url.StartsWith("chrome-error://", StringComparison.Ordinal);
+
+        /// <summary>Waits for a preceding failed navigation on <paramref name="page"/> to commit its Chromium error page before the next navigation starts.</summary>
+        private async Task SettlePendingErrorAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_options.BrowserName == BrowserName.Chromium && _pendingErrorPages.TryRemove(page, out _))
+            {
+                await WaitForErrorPageCommitAsync(page, budget, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Waits up to 500 ms for a preceding failed navigation to commit its error page, as upstream's <c>reload</c> does; true when it shows the error page.</summary>
+        private static async Task<bool> WaitForErrorPageCommitAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (ShowsErrorPage(page))
+            {
+                return true;
+            }
+
+            var grace = (long)Math.Min(500, Math.Max(0, budget.Left.TotalMilliseconds));
+            if (grace <= 0)
+            {
+                return false;
+            }
+
+            var started = Environment.TickCount64;
+            while (!ShowsErrorPage(page) && Environment.TickCount64 - started < grace)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+            }
+
+            return ShowsErrorPage(page);
+        }
+
         public Task RestartAsync(CancellationToken cancellationToken) =>
             RestartAsync(OperationContext.Test, cancellationToken);
 
-        // The operation's timeout bounds closing the old page and opening the new one (upstream's restart(operation)).
+        // The operation's timeout bounds the wait for the restart; its turn keeps the queue until it settles.
         public Task RestartAsync(OperationContext operation, CancellationToken cancellationToken) =>
-            GuardAsync("restart", cancellationToken, async () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                var budget = Budget("restart", cancellationToken, operation.Timeout);
-                await VideoPageClosingAsync().ConfigureAwait(false);
-
-                // The old page's nodes are gone with it: refs observed there read as stale, not as a closed target.
-                Invalidate();
-                _page = null;
-                ForgetTabs();
-                foreach (var page in context.Pages.ToList())
+            MutateAsync("restart", operation, cancellationToken, (_, signal) =>
+                GuardMutationAsync("restart", signal, async () =>
                 {
-                    await Within(budget, page.CloseAsync()).ConfigureAwait(false);
-                }
+                    var context = RequireContext();
+                    Invalidate();
+                    lock (_pageLock)
+                    {
+                        _page = null;
+                        _pendingPage = null;
+                        ForgetTabs();
+                    }
 
-                await Within(budget, NewPageAsync(context)).ConfigureAwait(false);
-            });
+                    await VideoPageClosingAsync().ConfigureAwait(false);
+                    foreach (var page in context.Pages.ToList())
+                    {
+                        await page.CloseAsync().ConfigureAwait(false);
+                    }
+
+                    await NewPageAsync(context, signal).ConfigureAwait(false);
+                })
+            );
+
+        public Task CloseAppAsync(CancellationToken cancellationToken) =>
+            CloseAppAsync(OperationContext.Test, cancellationToken);
+
+        // Upstream's closeApp: every tab closes and the context stays, with its storage, routes, and scripts; the next navigation opens a fresh first tab.
+        // The close keeps its lifecycle turn through video finalization even when its caller times out.
+        public Task CloseAppAsync(OperationContext operation, CancellationToken cancellationToken) =>
+            MutateAsync("close", operation, cancellationToken, (_, signal) =>
+                GuardMutationAsync("close", signal, () => CloseTabsAsync(signal))
+            );
+
+        /// <summary>Closes every tab while retaining the context's storage; the next page the attempt opens is the first (upstream's <c>closeTabs</c>).</summary>
+        private async Task CloseTabsAsync(CancellationToken cancellationToken)
+        {
+            var context = RequireContext();
+            Invalidate();
+            lock (_pageLock)
+            {
+                _page = null;
+                _pendingPage = null;
+                ForgetTabs();
+            }
+
+            await VideoPageClosingAsync().ConfigureAwait(false);
+            foreach (var page in context.Pages.ToList())
+            {
+                await page.CloseAsync().ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+        }
 
         public Task ClearStateAsync(CancellationToken cancellationToken) =>
             ClearStateAsync(OperationContext.Test, cancellationToken);
 
-        public async Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken)
+        public Task ClearStateAsync(OperationContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_persistent is not null)
@@ -3621,37 +4477,70 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // A per-attempt lease starts every attempt on a fresh browser already, and worker scope has the reset.
                 var remedy = _persistent.Provider is null
                     ? ""
-                    : "; every attempt already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
+                    : "; every context already starts on a fresh browser, and scope \"worker\" can clear one mid-test";
                 throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
-                    $"app.clearState() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context{remedy}"
+                    $"context.storage.clear() is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the context rides one persistent context{remedy}"
                 );
             }
 
-            await ReplaceContextAsync(null, Budget("app.clearState", cancellationToken, context.Timeout))
-                .ConfigureAwait(false);
+            return MutateAsync("context.storage.clear", context, cancellationToken, (current, signal) =>
+                GuardMutationAsync("context.storage.clear", signal, () =>
+                    ReplaceContextAsync(null, Budget("context.storage.clear", signal, current.Timeout))
+                )
+            );
         }
 
-        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and app.clearState() bound each wait
-        // by its operation budget (upstream's transition budget); app.clearState() takes one too, as upstream's guard does.
+        // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
+        // by their operation budget (upstream's transition budget); context.storage.clear() takes one too, as upstream's guard does.
         private async Task ReplaceContextAsync(string? storageState, OperationBudget? budget = null)
         {
-            ThrowPending();
-            await VideoPageClosingAsync().ConfigureAwait(false);
-            var context = _context;
-            _context = null;
-
-            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
-            Invalidate();
-            _page = null;
-            ForgetTabs();
-            if (context is not null)
+            _ = RequireContext();
+            await _networkGate.WaitAsync(budget?.CancellationToken ?? CancellationToken.None).ConfigureAwait(false);
+            try
             {
-                await Within(budget, context.CloseAsync()).ConfigureAwait(false);
+                await VideoPageClosingAsync().ConfigureAwait(false);
+                var context = _context;
+                lock (_pageLock)
+                {
+                    // Under the lock a page open publishes with: one that finishes after this belongs to the context being replaced,
+                    // and the next open must not share it.
+                    _context = null;
+                    _page = null;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+                Invalidate();
+
+                if (context is not null)
+                {
+                    await Within(budget, context.CloseAsync()).ConfigureAwait(false);
+                }
+
+                try
+                {
+                    await Within(budget, NewContextCoreAsync(storageState)).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // A reset that could not replace the context leaves the surface without one: every later call reports why
+                    // (upstream's `failure` in `replaceStorage`).
+                    if (storageState is null && _context is null)
+                    {
+                        _failure = ex;
+                    }
+
+                    throw;
+                }
+            }
+            finally
+            {
+                _networkGate.Release();
             }
 
-            await Within(budget, NewContextAsync(storageState)).ConfigureAwait(false);
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         private static Task Within(OperationBudget? budget, Task call) =>
@@ -3682,7 +4571,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var envelope = new JsonObject
                     {
                         ["format"] = StateFormat,
-                        ["version"] = 1,
+                        ["version"] = 2,
                         ["state"] = JsonNode.Parse(storageState),
                     };
                     return new EngineStorageData(Encoding.UTF8.GetBytes(envelope.ToJsonString()));
@@ -3698,7 +4587,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             RestoreStateAsync(state, OperationContext.Test, cancellationToken);
 
         /// <summary>Upstream's <c>state.restore</c> within <paramref name="context"/>'s timeout.</summary>
-        public async Task RestoreStateAsync(
+        public Task RestoreStateAsync(
             EngineStorageData state,
             OperationContext context,
             CancellationToken cancellationToken
@@ -3706,25 +4595,32 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             ArgumentNullException.ThrowIfNull(state);
             cancellationToken.ThrowIfCancellationRequested();
-            var data = StorageStateOf(state.Data);
+            // Upstream's storage.set: the whole write, from reading the state to replacing the context, keeps one lifecycle turn.
+            return MutateAsync("state restore", context, cancellationToken, (current, signal) =>
+                GuardMutationAsync("state restore", signal, async () =>
+                {
+                    signal.ThrowIfCancellationRequested();
+                    var data = StorageStateOf(state.Data);
 
-            if (_persistent is not null)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
-                );
-            }
+                    if (_persistent is not null)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.UnsupportedCapability,
+                            $"restoring a state is unavailable with {PersistentMode(_persistent.Provider)}: it replaces the browser context, and the attempt rides one persistent context"
+                        );
+                    }
 
-            var budget = Budget("state restore", cancellationToken, context.Timeout);
-            try
-            {
-                await RestoreContextAsync(data, budget).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-            {
-                throw WebErrors.Translate(ex, "state restore");
-            }
+                    var budget = Budget("state restore", signal, current.Timeout);
+                    try
+                    {
+                        await RestoreContextAsync(data, budget).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                    {
+                        throw WebErrors.Translate(ex, "state restore");
+                    }
+                })
+            );
         }
 
         /// <summary>
@@ -3734,40 +4630,58 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RestoreContextAsync(JsonObject data, OperationBudget? budget = null)
         {
-            ThrowPending();
-            var previous = _context;
-            // Seed only the unpublished context so a provider refusing a new context remains an engine error.
-            var candidate = await Within(
-                    budget,
-                    _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
-                )
-                .ConfigureAwait(false);
+            await _networkGate.WaitAsync(budget?.CancellationToken ?? CancellationToken.None).ConfigureAwait(false);
             try
             {
-                await RestoreStorageAsync(candidate, data.ToJsonString(), budget).ConfigureAwait(false);
-                await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
+                var previous = _context;
+                // Seed only the unpublished context so a provider refusing a new context remains an engine error.
+                var candidate = await Within(
+                        budget,
+                        _browser.NewContextAsync(ContextOptions(_options, _viewport, _credentials))
+                    )
+                    .ConfigureAwait(false);
+                try
+                {
+                    await RestoreStorageAsync(
+                            candidate,
+                            StorageState.ToPlaywrightStorageState(data).ToJsonString(),
+                            budget
+                        )
+                        .ConfigureAwait(false);
+                    await Within(budget, ConfigureAsync(candidate)).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The candidate was never published, and a shared browser outlives this attempt.
+                    await CloseDroppedAsync(() => candidate.CloseAsync())
+                        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    throw;
+                }
+
+                await VideoPageClosingAsync().ConfigureAwait(false);
+
+                // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
+                Invalidate();
+                lock (_pageLock)
+                {
+                    // Swapped under the lock a page open publishes with, so one that finishes after this is refused as a page of the old context.
+                    _page = null;
+                    _context = candidate;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                if (previous is not null)
+                {
+                    await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
+                }
             }
-            catch
+            finally
             {
-                // The candidate was never published, and a shared browser outlives this attempt.
-                await CloseDroppedAsync(() => candidate.CloseAsync())
-                    .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                throw;
+                _networkGate.Release();
             }
 
-            await VideoPageClosingAsync().ConfigureAwait(false);
-
-            // The old context's nodes are gone with it: refs observed there read as stale, not as a closed target.
-            Invalidate();
-            _page = null;
-            ForgetTabs();
-            _context = candidate;
-            if (previous is not null)
-            {
-                await Within(budget, previous.CloseAsync()).ConfigureAwait(false);
-            }
-
-            await Within(budget, NewPageAsync(_context!)).ConfigureAwait(false);
+            // No page opens until the app does, as upstream's replace leaves `page: null`.
         }
 
         /// <summary>
@@ -3843,7 +4757,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 || formatText != StateFormat
                 || version is not JsonValue versionValue
                 || !versionValue.TryGetValue<double>(out var versionNumber)
-                || versionNumber != 1
+                || (versionNumber != 1 && versionNumber != 2)
             )
             {
                 throw new ConfigurationException("SESSION_INVALID", "unsupported browser storage format or version");
@@ -3965,7 +4879,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary><see cref="GetUrlAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>url</c> of <c>page-members.ts</c>).</summary>
         public Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken) =>
-            OnTabAsync(context, () => GetUrlOnTabAsync(cancellationToken), cancellationToken: cancellationToken);
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab).
+            OnTabAsync(
+                context,
+                () => GetUrlOnTabAsync(cancellationToken),
+                cancellationToken: cancellationToken,
+                requireOpenTab: true
+            );
 
         private Task<string> GetUrlOnTabAsync(CancellationToken cancellationToken) =>
             GuardAsync("url", cancellationToken, () =>
@@ -4001,6 +4921,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken: cancellationToken
             );
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Best-effort handle disposal: a page that navigated or closed took the handle with it"
+        )]
         private Task<System.Text.Json.JsonElement?> EvaluateOnTabAsync(
             string expression,
             object? arg,
@@ -4032,18 +4956,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
                     }
                 }
-                catch (PlaywrightException ex) when (ex.Message.StartsWith("SyntaxError", StringComparison.Ordinal))
+                catch (PlaywrightException ex) when (WebErrors.IsSyntaxError(ex))
                 {
                     throw new TestException("EVALUATE_FAILED", PageMessage(ex), ex);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
-                    // A failure of the browser, not of the page code: the page code's own exceptions come back as a result. Unless the page
-                    // broke the engine's own in-page code, which is the test's to fix.
-                    var pageFailure = await WebErrors
-                        .PageScriptFailureAsync(Page, ex, "evaluate", budget.PlaywrightTimeout)
-                        .ConfigureAwait(false);
-                    throw pageFailure is null ? WebErrors.Translate(ex, "evaluate") : pageFailure;
+                    if (_options.BrowserName == BrowserName.Chromium && WebErrors.IsPageUtilityFailure(ex))
+                    {
+                        // Playwright 1.66's in-page utility script parses arguments with the page's own Array, which a page that deleted or
+                        // replaced it breaks. The port's boundary needs no page built-in, so Chromium runs it straight over CDP instead.
+                        report = await EvaluateViaCdpAsync(expression, arg, hasArg, budget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // A failure of the browser, not of the page code: the page code's own exceptions come back as a result. Unless the
+                        // page broke the engine's own in-page code, which is the test's to fix.
+                        var pageFailure = await WebErrors
+                            .PageScriptFailureAsync(Page, ex, "evaluate", budget.PlaywrightTimeout)
+                            .ConfigureAwait(false);
+                        throw pageFailure is null ? WebErrors.Translate(ex, "evaluate") : pageFailure;
+                    }
                 }
                 catch (ArgumentException ex)
                 {
@@ -4054,10 +4988,110 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 return Evaluation.DecodeEvaluation(report);
             });
 
+        // Runs the evaluation boundary in Chromium's main world over CDP, which does not parse its argument with the page's own built-ins.
+        private async Task<string?> EvaluateViaCdpAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var session = await budget.WithinAsync(Page.Context.NewCDPSessionAsync(Page)).ConfigureAwait(false);
+                try
+                {
+                    var global = await budget
+                        .WithinAsync(
+                            session.SendAsync(
+                                "Runtime.evaluate",
+                                new Dictionary<string, object> { ["expression"] = "globalThis" }
+                            )
+                        )
+                        .ConfigureAwait(false);
+                    var objectId = global!.Value.GetProperty("result").GetProperty("objectId").GetString();
+                    var parameters = new Dictionary<string, object>
+                    {
+                        ["objectId"] = objectId!,
+                        ["functionDeclaration"] = Evaluation.CompileEvaluation(expression, hasArg),
+                        ["arguments"] = new object[]
+                        {
+                            new Dictionary<string, object?> { ["value"] = CdpArgument(arg, hasArg) },
+                        },
+                        ["returnByValue"] = true,
+                        ["awaitPromise"] = true,
+                    };
+                    var response = await budget
+                        .WithinAsync(session.SendAsync("Runtime.callFunctionOn", parameters))
+                        .ConfigureAwait(false);
+                    if (response is not { } value)
+                    {
+                        return null;
+                    }
+
+                    if (value.TryGetProperty("exceptionDetails", out var details))
+                    {
+                        throw new TestException("EVALUATE_FAILED", CdpExceptionMessage(details));
+                    }
+
+                    var result = value.GetProperty("result");
+                    return
+                        result.TryGetProperty("value", out var resultValue)
+                        && resultValue.ValueKind is JsonValueKind.String
+                        ? resultValue.GetString()
+                        : null;
+                }
+                finally
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+            }
+            catch (PlaywrightException ex)
+            {
+                throw WebErrors.Translate(ex, "evaluate");
+            }
+        }
+
+        // The argument as the protocol's JSON value, without Playwright's serializer changing property names. Playwright passes one argument
+        // even for an evaluation with none, which the page's own code can observe through `arguments.length`.
+        private static object? CdpArgument(object? arg, bool hasArg)
+        {
+            if (!hasArg || arg is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return JsonSerializer.SerializeToElement(arg);
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
+            {
+                throw new TestException("INVALID_ARGUMENT", "evaluate argument is not JSON: " + ex.Message, ex);
+            }
+        }
+
+        // What the protocol says of an exception the evaluation boundary itself raised, on one line.
+        private static string CdpExceptionMessage(JsonElement details)
+        {
+            var text =
+                details.TryGetProperty("exception", out var exception)
+                && exception.TryGetProperty("description", out var description)
+                && description.ValueKind is JsonValueKind.String
+                    ? description.GetString() ?? string.Empty
+                : details.TryGetProperty("text", out var summary) && summary.ValueKind is JsonValueKind.String
+                    ? summary.GetString() ?? string.Empty
+                : string.Empty;
+            var line = text.IndexOf('\n', StringComparison.Ordinal);
+            return line < 0 ? text : text[..line];
+        }
+
         // What the page code threw, without the stack Playwright appends or the "Error: " it prefixes to an Error's message.
         private static string PageMessage(PlaywrightException ex)
         {
-            var message = ex.Message;
+            var message = WebErrors.SyntaxErrorMessage(ex);
             var stack = message.IndexOf("\n    at ", StringComparison.Ordinal);
             if (stack >= 0)
             {
@@ -4209,6 +5243,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 Url = response.Url,
                 Status = response.Status,
+                StatusText = response.StatusText,
                 Headers = response.Headers,
                 Request = RequestView(response.Request),
                 Body = AsText(read.Task),
@@ -4301,11 +5336,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
-                // Tracked so the attempt end waits for a handler still running and collects what it latched.
+                // Tracked so the attempt end waits for a handler still running and reports what it fails with.
                 Func<IRoute, Task> playwrightHandler = route =>
                 {
                     var work = HandleRouteAsync(route, handler);
-                    _latch.Track("route", work);
+                    _handlers.Track("route", work);
                     return work;
                 };
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
@@ -4556,14 +5591,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         await budget.WithinAsync(reported).ConfigureAwait(false);
                     }
 
-                    files.Add(
-                        new BrowserDownload
-                        {
-                            Path = absolute,
-                            AbsolutePath = absolute,
-                            SuggestedFilename = suggested,
-                        }
-                    );
+                    files.Add(new BrowserDownload { Path = absolute, SuggestedFilename = suggested });
                 }
 
                 finished = true;
@@ -4775,6 +5803,91 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>
+        /// Whether a navigation that just failed ran on a live browser a test holds offline. A browser that dropped or a page
+        /// that closed is an engine fault whatever the network state (upstream's <c>AttemptSession.navigatedOffline</c>).
+        /// </summary>
+        internal bool NavigatedOffline(IPage? page = null)
+        {
+            if (!_offline || _failure is not null || _context is null || _disposed)
+            {
+                return false;
+            }
+
+            return _browser.IsConnected && (page ?? _page) is { IsClosed: false };
+        }
+
+        /// <summary>Cuts or restores the network of every tab and service worker of the attempt's context, and of each one opened after (upstream's <c>AttemptSession.setOffline</c>).</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A cancelled or timed-out gate waiter releases the gate only if it acquired it; the cancellation has no failure of its own"
+        )]
+        public Task SetOfflineAsync(bool offline, CancellationToken cancellationToken) =>
+            GuardAsync("setNetwork", cancellationToken, async () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var budget = Budget("setNetwork", cancellationToken);
+                // Gate admission is part of the operation's deadline: a timed-out waiter is cancelled, never acquiring later.
+                Task? admission = null;
+                using var cancel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                try
+                {
+                    admission = _networkGate.WaitAsync(cancel.Token);
+                    await budget.WithinAsync(admission).ConfigureAwait(false);
+                }
+                catch
+                {
+                    await cancel.CancelAsync().ConfigureAwait(false);
+                    if (admission is not null)
+                    {
+                        try
+                        {
+                            await admission.ConfigureAwait(false);
+                            _networkGate.Release();
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // The cancelled wait never acquired the gate.
+                        }
+                    }
+
+                    throw;
+                }
+
+                // Recorded only once admitted, and held through the dispatched update, so a cancelled queued toggle changes nothing.
+                _offline = offline;
+                Task changing;
+                try
+                {
+                    changing = AppLog.SetContextOfflineAsync(RequireContext(), offline);
+                }
+                catch
+                {
+                    _networkGate.Release();
+                    throw;
+                }
+
+                _ = changing.ContinueWith(
+                    static (done, state) =>
+                    {
+                        _ = done.Exception;
+                        ((SemaphoreSlim)state!).Release();
+                    },
+                    _networkGate,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                try
+                {
+                    await budget.WithinAsync(changing).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    throw WebErrors.Translate(ex, "setNetwork");
+                }
+            });
+
+        /// <summary>
         /// Runs <paramref name="emulate"/> on every open tab but the attempt's own. A tab the app closes
         /// meanwhile fails its own call only; an error on a tab still open propagates.
         /// </summary>
@@ -4798,24 +5911,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        // Emulates the attempt's media on each tab as it appears, so a tab the app opens itself follows a test's change
-        // too, on a persistent context as well, where the engine sets no context options. Playwright emulates per page, so
-        // a test's change reaches it once it exists: its scripts may read the context's configured values until then. A tab the
-        // attempt opens awaits the same work in NewPageAsync; a tab the app opens is not awaited.
-        private void WatchPages(IBrowserContext context)
+        // A tab the app opens itself follows a test's change too, on a persistent context as well, where the engine sets no context options.
+        // Playwright emulates per page, so a test's change reaches it once it exists: its scripts may read the context's configured values
+        // until then. A tab the attempt opens awaits the same work in NewPageAsync; a tab the app opens is not awaited.
+        private void WatchPage(IPage page)
         {
-            context.Page += (_, page) =>
-            {
-                var applied = ApplyMediaAsync(page);
-                _emulated.AddOrUpdate(page, applied);
-                _ = applied.ContinueWith(
-                    static task => task.Exception,
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted,
-                    TaskScheduler.Default
-                );
-                Orphaned(page);
-            };
+            var applied = ApplyMediaAsync(page);
+            _emulated.AddOrUpdate(page, applied);
+            _ = applied.ContinueWith(
+                static task => task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            Orphaned(page);
         }
 
         public Task AddInitScriptAsync(string source, CancellationToken cancellationToken) =>
@@ -4844,11 +5953,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var setup = _documentSetup;
-                    var clock = RequireContext().Clock;
+                    var context = RequireContext();
                     _clockState.Used = true;
                     try
                     {
-                        await budget.WithinAsync(WebClock.ApplyClockCallAsync(clock, call)).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(WebClock.ApplyClockCallAsync(context, call, cancellationToken))
+                            .ConfigureAwait(false);
                     }
                     finally
                     {
@@ -4909,14 +6020,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
 
         public Task KeyboardDownAsync(string key, CancellationToken cancellationToken) =>
-            GuardAsync("keyboard.down", cancellationToken, () =>
-                InputAsync(() => Page.Keyboard.DownAsync(key), "keyboard.down " + key, cancellationToken)
-            );
+            GuardAsync("keyboard.down", cancellationToken, async () =>
+            {
+                var page = Page;
+                await InputAsync(() => page.Keyboard.DownAsync(key), "keyboard.down " + key, cancellationToken)
+                    .ConfigureAwait(false);
+                WebTouch.RecordKeyDown(page, key);
+            });
 
         public Task KeyboardUpAsync(string key, CancellationToken cancellationToken) =>
-            GuardAsync("keyboard.up", cancellationToken, () =>
-                InputAsync(() => Page.Keyboard.UpAsync(key), "keyboard.up " + key, cancellationToken)
-            );
+            GuardAsync("keyboard.up", cancellationToken, async () =>
+            {
+                var page = Page;
+                await InputAsync(() => page.Keyboard.UpAsync(key), "keyboard.up " + key, cancellationToken)
+                    .ConfigureAwait(false);
+                WebTouch.RecordKeyUp(page, key);
+            });
 
         public Task MouseMoveAsync(float x, float y, CancellationToken cancellationToken) =>
             GuardAsync("mouse.move", cancellationToken, () =>
@@ -4941,6 +6060,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>Opens a clean context at the current viewport. Its first page opens on the first navigation.</summary>
         public async Task NewContextAsync(string? storageState = null)
         {
+            await _networkGate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await NewContextCoreAsync(storageState).ConfigureAwait(false);
+            }
+            finally
+            {
+                _networkGate.Release();
+            }
+        }
+
+        private async Task NewContextCoreAsync(string? storageState = null)
+        {
             var options = ContextOptions(_options, _viewport, _credentials);
             options.StorageState = storageState;
             var context = await _browser.NewContextAsync(options).ConfigureAwait(false);
@@ -4959,36 +6091,30 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _context = context;
         }
 
-        public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-            SwipeAsync(direction, null, cancellationToken);
+        public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+            SwipeAsync(swipe, OperationContext.Test, cancellationToken);
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-            SwipeAsync(direction, momentum, OperationContext.Test, cancellationToken);
-
-        /// <summary><see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
+        /// <summary><see cref="SwipeAsync(LocatorAction.Swipe, CancellationToken)"/> on the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown.</summary>
         public Task SwipeAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
+            LocatorAction.Swipe swipe,
             OperationContext context,
             CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
-                context,
-                () => SwipeOnTabAsync(direction, momentum, cancellationToken),
-                cancellationToken: cancellationToken
-            );
+        ) => OnTabAsync(context, () => SwipeOnTabAsync(swipe, cancellationToken), cancellationToken: cancellationToken);
 
-        private Task SwipeOnTabAsync(
-            ScrollDirection direction,
-            Momentum? momentum,
-            CancellationToken cancellationToken
-        ) => ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
+        private Task SwipeOnTabAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+            ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
                 {
                     RequireObservation();
                     var budget = Budget("scroll", cancellationToken);
                     try
                     {
-                        await budget.WithinAsync(PerformViewportSwipeAsync(direction, momentum)).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(
+                                _options.Touchscreen == true
+                                    ? WebTouch.SwipeViewportAsync(Page, swipe, budget, () => _dialogs.HasOpenDialog)
+                                    : PerformViewportSwipeAsync(swipe, budget, cancellationToken)
+                            )
+                            .ConfigureAwait(false);
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
@@ -4997,7 +6123,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
                     {
                         // As upstream's viewport swipe, a scroll the deadline cut off may have moved the page.
-                        throw WebErrors.ClassifyAction(ex, new LocatorAction.Swipe(direction, momentum));
+                        throw WebErrors.ClassifyAction(ex, swipe);
                     }
                 }));
 
@@ -5034,17 +6160,68 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }));
 
-        /// <summary>Upstream's <c>performViewportSwipe</c>: a wheel gesture of the viewport's extent, sized by the momentum.</summary>
-        private async Task PerformViewportSwipeAsync(ScrollDirection direction, Momentum? momentum)
+        /// <summary>
+        /// Upstream's <c>swipeViewport</c>: a wheel at the viewport's center, sized by the scroll container under it. The page needs no observation
+        /// named behind it.
+        /// </summary>
+        private async Task PerformViewportSwipeAsync(
+            LocatorAction.Swipe swipe,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
         {
-            var viewport = await VideoRecorder.CurrentViewportAsync(Page).ConfigureAwait(false);
-            var distance = SwipeDistance(
-                direction is ScrollDirection.Up or ScrollDirection.Down ? viewport.Height : viewport.Width,
-                momentum
+            var viewport = await WebSupport.CurrentViewportAsync(Page, budget).ConfigureAwait(false);
+            await PerformPointSwipeAsync(
+                    new Point(viewport.Width / 2.0, viewport.Height / 2.0),
+                    swipe.Direction,
+                    swipe.Distance,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Upstream's <c>performPointSwipe</c>: sends a wheel event at <paramref name="point"/> for <paramref name="distance"/> of the nearest
+        /// element under it that scrolls in <paramref name="direction"/>, or the viewport if none does. Sends no further input once
+        /// <paramref name="cancellationToken"/> is cancelled.
+        /// </summary>
+        private async Task PerformPointSwipeAsync(
+            Point point,
+            ScrollDirection direction,
+            double distance,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await Page.Mouse.MoveAsync((float)point.X, (float)point.Y).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var measured = await Page.EvaluateAsync<WebTouch.ScrollExtentDto>(
+                    PageScript.ScrollExtent,
+                    new
+                    {
+                        direction = DirectionName(direction),
+                        at = new { x = point.X, y = point.Y },
+                        closedRootsKey = DocumentScripts.ClosedShadowRootsKey,
+                    }
+                )
+                .ConfigureAwait(false);
+            var extent = measured?.Extent ?? 0;
+            cancellationToken.ThrowIfCancellationRequested();
+            var (deltaX, deltaY) = WheelDelta(
+                direction,
+                Math.Max(1, Math.Round(extent * distance, MidpointRounding.AwayFromZero))
             );
-            var (deltaX, deltaY) = WheelDelta(direction, distance);
             await WheelRenderedAsync(deltaX, deltaY).ConfigureAwait(false);
         }
+
+        private static string DirectionName(ScrollDirection direction) =>
+            direction switch
+            {
+                ScrollDirection.Up => "up",
+                ScrollDirection.Down => "down",
+                ScrollDirection.Left => "left",
+                _ => "right",
+            };
 
         /// <summary>
         /// Upstream's <c>performElementSwipe</c>: a wheel gesture over the node, sized by its own box. A node the pointer
@@ -5087,10 +6264,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            var distance = SwipeDistance(
-                swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width,
-                swipe.Momentum
-            );
+            var extent = swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
+            var distance = Math.Max(1, Math.Round(extent * swipe.Distance, MidpointRounding.AwayFromZero));
             var (deltaX, deltaY) = WheelDelta(swipe.Direction, distance);
             if (aimed.Aim == "centre")
             {
@@ -5135,7 +6310,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
                     var png = await ScreenshotCaret
                         .WithHiddenCaretAsync(page, () => budget.WithinAsync(
-                                page.ScreenshotAsync(
+                                CaptureScreenshotWithFallbackAsync(
+                                    page,
                                     new PageScreenshotOptions
                                     {
                                         Type = ScreenshotType.Png,
@@ -5144,12 +6320,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         Mask = masks,
                                         MaskColor = "#000000",
                                         Timeout = budget.PlaywrightTimeout,
-                                    }
+                                    },
+                                    budget,
+                                    cancellationToken,
+                                    static (candidate, options) => candidate.ScreenshotAsync(options)
                                 )
                             ))
                         .ConfigureAwait(false);
-                    var scale = await budget
-                        .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken)
                         .ConfigureAwait(false);
                     return new EngineScreenshot(png, scale > 0 ? scale : 1, masked);
                 }
@@ -5158,6 +6336,259 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.NavigationStaleOr(ex, "screenshot");
                 }
             });
+
+        /// <summary>
+        /// The screenshot capture the attempt uses: the engine's own seam, or, under touchscreen emulation, one that restores touch
+        /// emulation after the capture, which Chromium can clear during a beyond-viewport screenshot (upstream's <c>restoreTouchEmulation</c>).
+        /// </summary>
+        private Func<IPage, PageScreenshotOptions, Task<byte[]>> CaptureForScreenshot =>
+            _options.Touchscreen == true ? CaptureRestoringTouchAsync : _seams.CapturePage;
+
+        private Task<byte[]> CaptureRestoringTouchAsync(IPage page, PageScreenshotOptions options) =>
+            CaptureWithTouchRestoreAsync(page, options, _seams.CapturePage);
+
+        // Captures through the page's Playwright screenshot, and on Chromium re-runs a capture that Playwright's in-page utility script
+        // failed (a page that deleted or replaced a built-in) over CDP. A secure-field mask that matches anything keeps Playwright's
+        // failure, so no image without its masks can leave the engine.
+        private Task<byte[]> CaptureScreenshotWithFallbackAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken,
+            Func<IPage, PageScreenshotOptions, Task<byte[]>> capture
+        )
+        {
+            async Task<byte[]> AttemptAsync(IPage candidate, PageScreenshotOptions candidateOptions)
+            {
+                try
+                {
+                    return await capture(candidate, candidateOptions).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (_options.BrowserName == BrowserName.Chromium
+                        && WebErrors.IsPlaywright(ex)
+                        && WebErrors.IsPageUtilityFailure(ex)
+                    )
+                {
+                    if (
+                        !await NoMasksMatchAsync(candidate, candidateOptions, budget, cancellationToken)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        throw;
+                    }
+
+                    return await CaptureViaCdpAsync(candidate, candidateOptions, budget, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
+            return _options.Touchscreen == true
+                ? CaptureWithTouchRestoreAsync(page, options, AttemptAsync)
+                : AttemptAsync(page, options);
+        }
+
+        // Counts a frame's secure fields, light DOM and every open or closed shadow root, without relying on the page's built-ins.
+        private static readonly string SecureFieldCountExpression = $$"""
+            () => {
+            {{PageScript.ClosedShadowHelpersSource}}
+              if (!tracked) return -1;
+              const selector = {{JsonSerializer.Serialize(ReadNode.SecureFieldSelector)}};
+              const found = matchesIn(document, selector, []);
+              for (const closed of closedRootsUnder(document, [])) matchesIn(closed, selector, found);
+              return found.length;
+            }
+            """;
+
+        // Whether none of the secure-field masks covers anything. A capture over CDP places no masks, so any mask that matches, or cannot
+        // be read, keeps the Playwright capture's failure. The fields are counted over CDP because Playwright's own mask locators fail on
+        // the same page that needs the fallback.
+        private async Task<bool> NoMasksMatchAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (options.Mask is null)
+            {
+                return true;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var frame in page.Frames)
+            {
+                try
+                {
+                    var session = await budget
+                        .WithinAsync(page.Context.NewCDPSessionAsync(frame))
+                        .ConfigureAwait(false);
+                    try
+                    {
+                        var response = await budget
+                            .WithinAsync(
+                                session.SendAsync(
+                                    "Runtime.evaluate",
+                                    new Dictionary<string, object>
+                                    {
+                                        ["expression"] = "(" + SecureFieldCountExpression + ")()",
+                                        ["returnByValue"] = true,
+                                        ["awaitPromise"] = true,
+                                    }
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        var value = response!.Value;
+                        if (
+                            value.TryGetProperty("exceptionDetails", out _)
+                            || !value.TryGetProperty("result", out var result)
+                            || !result.TryGetProperty("value", out var count)
+                            || count.ValueKind is not JsonValueKind.Number
+                            || count.GetDouble() != 0
+                        )
+                        {
+                            return false;
+                        }
+                    }
+                    finally
+                    {
+                        await DetachQuietlyAsync(session).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private async Task<byte[]> CaptureViaCdpAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var session = await budget.WithinAsync(page.Context.NewCDPSessionAsync(page)).ConfigureAwait(false);
+                try
+                {
+                    var parameters = new Dictionary<string, object> { ["format"] = "png", ["optimizeForSpeed"] = true };
+                    if (options.FullPage == true)
+                    {
+                        var metrics = (
+                            await budget.WithinAsync(session.SendAsync("Page.getLayoutMetrics")).ConfigureAwait(false)
+                        )!.Value;
+                        var viewport = metrics.GetProperty("cssVisualViewport");
+                        var content = metrics.GetProperty("cssContentSize");
+                        var zoom =
+                            viewport.TryGetProperty("zoom", out var zoomValue)
+                            && zoomValue.ValueKind is JsonValueKind.Number
+                                ? zoomValue.GetDouble()
+                                : 1;
+                        var wholeWidth = Math.Ceiling(content.GetProperty("width").GetDouble());
+                        var wholeHeight = Math.Ceiling(content.GetProperty("height").GetDouble());
+                        var keptX = 0d;
+                        var keptY = 0d;
+                        var keptWidth = wholeWidth;
+                        var keptHeight = wholeHeight;
+                        if (options.Clip is { } clip)
+                        {
+                            keptX = Math.Max((double)clip.X, 0);
+                            keptY = Math.Max((double)clip.Y, 0);
+                            keptWidth = Math.Min((double)clip.X + clip.Width, wholeWidth) - keptX;
+                            keptHeight = Math.Min((double)clip.Y + clip.Height, wholeHeight) - keptY;
+                            if (keptWidth <= 0 || keptHeight <= 0)
+                            {
+                                throw WebScreenshotRegion.OutsidePage(
+                                    new BoundingBox(clip.X, clip.Y, clip.Width, clip.Height)
+                                );
+                            }
+                        }
+
+                        parameters["clip"] = new Dictionary<string, object>
+                        {
+                            ["x"] = keptX * zoom,
+                            ["y"] = keptY * zoom,
+                            ["width"] = keptWidth * zoom,
+                            ["height"] = keptHeight * zoom,
+                            ["scale"] = 1,
+                        };
+                        parameters["captureBeyondViewport"] = true;
+                    }
+
+                    var response = await budget
+                        .WithinAsync(session.SendAsync("Page.captureScreenshot", parameters))
+                        .ConfigureAwait(false);
+                    return Convert.FromBase64String(response!.Value.GetProperty("data").GetString()!);
+                }
+                finally
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+            }
+            catch (PlaywrightException ex)
+            {
+                throw WebErrors.Translate(ex, "screenshot");
+            }
+        }
+
+        private async Task<double> ScreenshotDevicePixelRatioAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex)
+                when (_options.BrowserName == BrowserName.Chromium && WebErrors.IsPageUtilityFailure(ex))
+            {
+                var report = await EvaluateViaCdpAsync(
+                        "() => window.devicePixelRatio",
+                        null,
+                        false,
+                        budget,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                var value = Evaluation.DecodeEvaluation(report);
+                return value is { } element && element.ValueKind is JsonValueKind.Number ? element.GetDouble() : 1;
+            }
+        }
+
+        private async Task<byte[]> CaptureWithTouchRestoreAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            Func<IPage, PageScreenshotOptions, Task<byte[]>> capture
+        )
+        {
+            if (_options.Touchscreen != true)
+            {
+                return await capture(page, options).ConfigureAwait(false);
+            }
+
+            try
+            {
+                var png = await capture(page, options).ConfigureAwait(false);
+                await WebTouch.RestoreTouchEmulationAsync(page, touchscreen: true).ConfigureAwait(false);
+                return png;
+            }
+            catch
+            {
+                // The capture's own failure is the one to report.
+                await WebTouch.RestoreTouchEmulationAsync(page, touchscreen: true, quiet: true).ConfigureAwait(false);
+                throw;
+            }
+        }
 
         // How many regions the masks cover, which a caller proves the image is at least as redacted as the tree with.
         private static async Task<int> CountMasksAsync(List<ILocator> masks, OperationBudget budget)
@@ -5255,154 +6686,56 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 // The masks are resolved in the document showing when the capture starts. A capture that fails while the page replaces that
                 // document is taken of the replacing one, masked by the same rule, within the step's own deadline.
-                byte[] png;
-                for (; ; )
+                try
                 {
-                    var page = Page;
-                    using var documents = new DocumentWatch(page);
-                    try
-                    {
-                        // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
-                        var masks = await budget
-                            .WithinAsync(WebObserve.SecureFieldMasksAsync(page))
-                            .ConfigureAwait(false);
-                        png = await budget
-                            .WithinAsync(
-                                _seams.CapturePage(
-                                    page,
-                                    WebScreenshotRegion.Apply(
-                                        new PageScreenshotOptions
-                                        {
-                                            Type = ScreenshotType.Png,
-                                            Mask = masks,
-                                            MaskColor = "#000000",
-                                            Timeout = budget.PlaywrightTimeout,
-                                        },
-                                        screenshotOptions
+                    return await NavigationReads
+                        .ReadThroughNavigationAsync(Page, budget, cancellationToken, "screenshot", async read =>
+                        {
+                            var page = Page;
+                            try
+                            {
+                                // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
+                                var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
+                                    .ConfigureAwait(false);
+                                return await read.WithinAsync(
+                                        CaptureScreenshotWithFallbackAsync(
+                                            page,
+                                            WebScreenshotRegion.Apply(
+                                                new PageScreenshotOptions
+                                                {
+                                                    Type = ScreenshotType.Png,
+                                                    Mask = masks,
+                                                    MaskColor = "#000000",
+                                                    Timeout = read.PlaywrightTimeout,
+                                                },
+                                                screenshotOptions
+                                            ),
+                                            read,
+                                            cancellationToken,
+                                            _seams.CapturePage
+                                        )
                                     )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                                when (ex is not (System.TimeoutException or OperationCanceledException)
+                                    && WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions) is not null
                                 )
-                            )
-                            .ConfigureAwait(false);
-                        break;
-                    }
-                    catch (Exception ex)
-                        when (ex is not (System.TimeoutException or OperationCanceledException)
-                            && !cancellationToken.IsCancellationRequested
-                        )
-                    {
-                        if (WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions) is { } outside)
-                        {
-                            throw outside;
-                        }
-
-                        // The destroyed context is reported before the frame's new document is announced: one round trip to the page lets
-                        // the announcement land (upstream's caret cleanup is that round trip).
-                        await SettleDocumentEventsAsync(page, documents, budget).ConfigureAwait(false);
-
-                        // The capture can reject before FrameNavigated is delivered. The event is already in flight when the context was
-                        // destroyed, so a short wait tells a real navigation from an error that only looks like one.
-                        if (!documents.Replaced && WebErrors.IsNavigationRace(ex) && ex is not System.TimeoutException)
-                        {
-                            var grace = TimeSpan.FromMilliseconds(
-                                Math.Min(NavigationEventGraceMs, Math.Max(0, budget.Remaining().TotalMilliseconds))
-                            );
-                            await documents.WhenReplacedAsync(grace, cancellationToken).ConfigureAwait(false);
-                        }
-
-                        if (!documents.Replaced)
-                        {
-                            throw WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "screenshot") : ex;
-                        }
-
-                        if (budget.Expired)
-                        {
-                            throw new EngineException(
-                                EngineErrorCodes.OperationTimeout,
-                                $"screenshot timed out: the page replaced its document during every capture for {budget.TimeoutMs}ms",
-                                retryable: false,
-                                ex
-                            );
-                        }
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        throw WebErrors.Translate(ex, "screenshot");
-                    }
+                            {
+                                throw WebScreenshotRegion.ClipOutsidePage(ex, screenshotOptions)!;
+                            }
+                        })
+                        .ConfigureAwait(false);
                 }
-
-                return png;
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+                {
+                    throw WebErrors.Translate(ex, "screenshot");
+                }
             });
 
-        /// <summary>How long a screenshot waits for the navigation event after Playwright has already reported the document's context destroyed (upstream's <c>NAVIGATION_EVENT_GRACE_MS</c>).</summary>
-        private const int NavigationEventGraceMs = 250;
-
-        // Round trips to the page until one is answered or the watch heard of a new document: a page mid-navigation fails them too, until its new document is announced.
-        private static async Task SettleDocumentEventsAsync(IPage page, DocumentWatch documents, OperationBudget budget)
-        {
-            for (var attempt = 0; attempt < 5 && !documents.Replaced; attempt++)
-            {
-                try
-                {
-                    await budget.WithinAsync(page.EvaluateAsync("0")).ConfigureAwait(false);
-                    return;
-                }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
-                {
-                    await Task.Delay(10).ConfigureAwait(false);
-                }
-            }
-        }
-
-        /// <summary>Watches a page until disposed for a frame that commits a new document or detaches, either of which replaces a document a capture is reading (upstream's <c>watchDocuments</c>).</summary>
-        private sealed class DocumentWatch : IDisposable
-        {
-            private readonly IPage _page;
-            private volatile bool _replaced;
-            private readonly TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-            public DocumentWatch(IPage page)
-            {
-                _page = page;
-                page.FrameNavigated += Mark;
-                page.FrameDetached += Mark;
-            }
-
-            public bool Replaced => _replaced;
-
-            /// <summary>Completes when a document has been replaced, or after <paramref name="timeout"/> if none was.</summary>
-            public async Task WhenReplacedAsync(TimeSpan timeout, CancellationToken cancellationToken)
-            {
-                if (_replaced || timeout <= TimeSpan.Zero)
-                {
-                    return;
-                }
-
-                try
-                {
-                    await _signal.Task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
-                }
-                catch (System.TimeoutException) { }
-            }
-
-            public void Dispose()
-            {
-                _page.FrameNavigated -= Mark;
-                _page.FrameDetached -= Mark;
-            }
-
-            private void Mark(object? sender, IFrame frame)
-            {
-                _replaced = true;
-                _signal.TrySetResult();
-            }
-        }
-
-        /// <summary>
-        /// Waits for a route or dialog handler still running, then rethrows the error one of them latched after the last step, so it fails
-        /// this attempt instead of the next one's first operation.
-        /// </summary>
+        /// <summary>Waits for the route and dialog handlers still running, whose failures go out as <c>error</c> events; never throws. Upstream's <c>flush</c>.</summary>
         public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-            _latch.SettleAsync(timeout, cancellationToken);
+            _handlers.FlushAsync(timeout, cancellationToken);
 
         /// <inheritdoc />
         public Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended)
@@ -5416,8 +6749,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         "the attempt this browser belongs to has ended"
                     );
                 }
-
-                ThrowPending();
                 if (_failure is not null)
                 {
                     throw _failure;
@@ -5473,6 +6804,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (OwnsBrowser)
                     {
                         await CloseDroppedAsync(() => _browser.CloseAsync()).ConfigureAwait(false);
+                        if (Dedicated is { } dedicated)
+                        {
+                            await dedicated.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        }
                     }
                 }
                 finally
@@ -5515,6 +6850,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Runs once, after this session closed its own resources: lets an engine nobody disposes close its shared connection. .NET-only.</summary>
         internal Func<Task>? ReleaseShared { get; set; }
+
+        /// <summary>The connection of a dedicated client's own browser, closed with the client (upstream's <c>dedicated</c> of the surface); null for a client on the worker's.</summary>
+        internal BrowserConnection? Dedicated { get; init; }
 
         /// <summary>Whether this session closes its browser and stops its driver when it ends. False for a session on the engine's shared <see cref="BrowserConnection"/>.</summary>
         internal bool OwnsBrowser { get; init; } = true;
@@ -5682,7 +7020,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     continue;
                 }
 
-                var (owner, inset) = await budget.WithinAsync(OwnerOfAsync(child)).ConfigureAwait(false);
+                var (owner, geometry) = await budget.WithinAsync(OwnerOfAsync(child, budget)).ConfigureAwait(false);
                 if (owner is not null && owners.TryGetValue(owner, out var node))
                 {
                     // A frame whose navigation has not committed shows nothing yet.
@@ -5716,7 +7054,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         continue;
                     }
 
-                    node.Children = PlaceInFrame(read, node.Rect, inset);
+                    node.Children = PlaceInFrame(read, node, geometry);
                     if (node.Hidden)
                     {
                         // The frame element's own hidden state, read in the document around it, counts for every node in its document.
@@ -5862,8 +7200,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             switch (action)
             {
+                case LocatorAction.Tap tap when _options.Touchscreen == true && tap.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, 1, tap.Modifiers, budget, () => _dialogs.HasOpenDialog)
+                        .ConfigureAwait(false);
+                    break;
                 case LocatorAction.Tap tap:
                     await ClickControlAsync(element, "tap", budget, Held(tap.Modifiers)).ConfigureAwait(false);
+                    break;
+                case LocatorAction.DoubleTap doubleTap
+                    when _options.Touchscreen == true && doubleTap.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, 2, doubleTap.Modifiers, budget, () => _dialogs.HasOpenDialog)
+                        .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
                     await element
@@ -5874,6 +7223,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Modifiers = Held(doubleTap.Modifiers),
                             }
                         )
+                        .ConfigureAwait(false);
+                    break;
+                case LocatorAction.MultiTap multi
+                    when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
+                    await WebTouch
+                        .TapNodeAsync(Page, element, multi.Count, multi.Modifiers, budget, () => _dialogs.HasOpenDialog)
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.MultiTap multi:
@@ -5907,6 +7262,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Button = MouseButton.Right,
                                 Modifiers = Held(secondary.Modifiers),
                             }
+                        )
+                        .ConfigureAwait(false);
+                    break;
+                case LocatorAction.LongPress press when _options.Touchscreen == true:
+                    await WebTouch
+                        .LongPressNodeAsync(Page, element, press.Duration ?? DefaultLongPress, budget, () =>
+                            _dialogs.HasOpenDialog
                         )
                         .ConfigureAwait(false);
                     break;
@@ -5994,6 +7356,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                     break;
+                case LocatorAction.Swipe swipe when _options.Touchscreen == true:
+                    await WebTouch
+                        .SwipeNodeAsync(Page, element, swipe, budget, () => _dialogs.HasOpenDialog)
+                        .ConfigureAwait(false);
+                    break;
                 case LocatorAction.Swipe swipe:
                     await PerformElementSwipeAsync(element, swipe, budget).ConfigureAwait(false);
                     break;
@@ -6005,14 +7372,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task<(string? Ref, WebRect? Inset)> OwnerOfAsync(IFrame frame)
+        private async Task<(string? Ref, FrameRead? Geometry)> OwnerOfAsync(IFrame frame, OperationBudget budget)
         {
             try
             {
                 var element = await frame.FrameElementAsync().ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
                 var owner = await element.EvaluateAsync<string?>(PageScript.RefOf).ConfigureAwait(false);
-                return (owner, await element.EvaluateAsync<WebRect?>(PageScript.FrameInset).ConfigureAwait(false));
+                return (owner, await ReadFrameElementAsync(element, budget).ConfigureAwait(false));
             }
             catch (PlaywrightException)
             {
@@ -6049,24 +7416,85 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Moves a child document's boxes into the top-level viewport's space: shifted by the frame element's content box
-        /// and clipped to it, so a node that overflows its frame claims no point of the page around it. A box left empty
-        /// by the clip, or inside a frame with no box, is dropped. A frame under a CSS transform is not unwound.
+        /// Moves a child document's boxes into the top-level viewport's space: scaled by the transform the frame element is drawn
+        /// with, shifted by the frame element's content box and clipped to it, so a node that overflows its frame claims no point of the
+        /// page around it. A box left empty by the clip, or inside a frame with no box or one a transform does more to than move and
+        /// scale, is dropped. The frame node itself takes the box it is drawn in (upstream's <c>withFrameBox</c>, <c>scaledChild</c> and
+        /// <c>withoutBoxes</c>).
         /// </summary>
-        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebRect? border, WebRect? inset)
+        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebNode frame, FrameRead? geometry)
         {
-            WebRect? content =
-                border is null || inset is null
+            if (frame.Rect is null || geometry is null)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            var box = geometry.Box;
+            if (frame.Origin is { } corner)
+            {
+                frame.Origin = box is null
                     ? null
-                    : new WebRect
-                    {
-                        X = border.X + inset.X,
-                        Y = border.Y + inset.Y,
-                        Width = inset.Width,
-                        Height = inset.Height,
-                    };
-            Place(nodes, content);
+                    : new WebPoint { X = corner.X + box.X - frame.Rect.X, Y = corner.Y + box.Y - frame.Rect.Y };
+            }
+
+            frame.Rect = box is null
+                ? null
+                : new WebRect
+                {
+                    X = box.X,
+                    Y = box.Y,
+                    Width = box.Width,
+                    Height = box.Height,
+                };
+            if (box is null || geometry.Scale is not { } scale)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            ScaleBoxes(nodes, scale);
+            var inset = FrameTransform.ScaleRect(geometry.Inset, scale);
+            var content = new WebRect
+            {
+                X = box.X + inset.X,
+                Y = box.Y + inset.Y,
+                Width = inset.Width,
+                Height = inset.Height,
+            };
+            Place(nodes, content, content);
             return nodes;
+        }
+
+        /// <summary>Scales the boxes of every node, and of the nodes inside it, about the origin of their viewport (upstream's <c>scaledChild</c>).</summary>
+        private static void ScaleBoxes(List<WebNode>? nodes, FrameScale scale)
+        {
+            if (scale.X == 1 && scale.Y == 1)
+            {
+                return;
+            }
+
+            foreach (var node in nodes ?? [])
+            {
+                if (node.Rect is { } rect)
+                {
+                    node.Rect = new WebRect
+                    {
+                        X = rect.X * scale.X,
+                        Y = rect.Y * scale.Y,
+                        Width = rect.Width * scale.X,
+                        Height = rect.Height * scale.Y,
+                    };
+                }
+
+                if (node.Origin is { } origin)
+                {
+                    node.Origin = new WebPoint { X = origin.X * scale.X, Y = origin.Y * scale.Y };
+                }
+
+                ScaleBoxes(node.Children, scale);
+                ScaleBoxes(node.Inline, scale);
+            }
         }
 
         /// <summary>Reads every node of a hidden frame's document as hidden, the frames nested in it included.</summary>
@@ -6080,11 +7508,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static void Place(List<WebNode>? nodes, WebRect? content)
+        private static void Place(List<WebNode>? nodes, WebRect? frame, WebRect? bounds)
         {
             foreach (var node in nodes ?? [])
             {
-                if (content is null || node.Rect is not { } rect)
+                if (frame is null || bounds is null || node.Rect is not { } rect)
                 {
                     node.Rect = null;
                     node.Origin = null;
@@ -6094,7 +7522,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var (placed, origin) = FramePlacement.PlaceBoxInFrame(
                         new BoundingBox(rect.X, rect.Y, rect.Width, rect.Height),
                         node.Origin is { } corner ? new Point(corner.X, corner.Y) : null,
-                        new BoundingBox(content.X, content.Y, content.Width, content.Height)
+                        new BoundingBox(frame.X, frame.Y, frame.Width, frame.Height),
+                        new BoundingBox(bounds.X, bounds.Y, bounds.Width, bounds.Height)
                     );
                     node.Rect = placed is { } box
                         ? new WebRect
@@ -6108,8 +7537,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     node.Origin = origin is { } at ? new WebPoint { X = at.X, Y = at.Y } : null;
                 }
 
-                Place(node.Children, content);
-                Place(node.Inline, content);
+                Place(node.Children, frame, bounds);
+                Place(node.Inline, frame, bounds);
             }
         }
 
@@ -6203,41 +7632,101 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        /// <summary>Opens the active page once; concurrent callers share it.</summary>
-        private Task<IPage> EnsurePageAsync()
+        /// <summary>
+        /// Opens the active page once; concurrent callers share it. With <paramref name="first"/>, a missing first tab is replaced while other tabs
+        /// are open, and the call stops at <paramref name="cancellationToken"/> (upstream's <c>ensurePage(first, signal)</c>).
+        /// </summary>
+        internal Task<IPage> EnsurePageAsync(
+            bool first = false,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
             lock (_pageLock)
             {
-                if (_page is { IsClosed: false } open)
+                if (_page is { IsClosed: false } open && (!first || _tabs.FirstOpen))
                 {
                     return Task.FromResult(open);
                 }
 
+                if (first && _tabs.AnyOpen)
+                {
+                    return OpenReplacementFirstTabAsync(cancellationToken);
+                }
+
                 return _pendingPage is { IsCompleted: false } pending
                     ? pending
-                    : _pendingPage = NewPageAsync(RequireContext());
+                    : _pendingPage = NewPageAsync(RequireContext(), cancellationToken, needsNavigation);
             }
         }
 
-        private async Task<IPage> NewPageAsync(IBrowserContext context)
+        private async Task<IPage> OpenReplacementFirstTabAsync(CancellationToken cancellationToken) =>
+            (await OpenFirstTabAsync(cancellationToken).ConfigureAwait(false)).Page;
+
+        private async Task<IPage> NewPageAsync(
+            IBrowserContext context,
+            CancellationToken cancellationToken = default,
+            bool needsNavigation = false
+        )
         {
+            Invalidate();
+            var generation = Token();
             var page = await NextPageAsync(context).ConfigureAwait(false);
-            page.SetDefaultTimeout(ActionMs);
-            if (_viewport is { } viewport)
+            try
             {
-                await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
-            }
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                page.SetDefaultTimeout(ActionMs);
+                if (_viewport is { } viewport)
+                {
+                    await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
+                }
 
-            await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
-                false
-            );
+                await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
+                    false
+                );
 
-            if (_persistent is not null)
-            {
-                var target = await TargetIdentityAsync(page).ConfigureAwait(false);
+                if (_persistent is not null)
+                {
+                    var target = await TargetIdentityAsync(page).ConfigureAwait(false);
 
-                // An identity that arrives after the attempt ended belongs to no page of the next one.
-                if (_disposed)
+                    // An identity that arrives after the attempt ended or its surface moved on belongs to no page of it.
+                    Check(generation);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    _target = target;
+                }
+
+                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // A context replaced while this page opened (a storage clear or set), or a surface that moved on while it opened
+                // (a close, restart, reset or dispose), leaves the page on a superseded surface: it must not become the shown one.
+                bool replaced;
+                bool superseded;
+                lock (_pageLock)
+                {
+                    replaced = !ReferenceEquals(_context, context);
+                    superseded = !ReferenceEquals(_generation, generation) || _disposed;
+                    if (!replaced && !superseded)
+                    {
+                        _page = page;
+                        var tab = Adopt(page, null, _target, TabOrigin.Attempt);
+                        tab.NeedsNavigation = needsNavigation;
+                        tab.ShownAt = Interlocked.Increment(ref _shownCount);
+                    }
+                }
+
+                if (replaced)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "the context was replaced while the page opened",
+                        retryable: true
+                    );
+                }
+
+                if (superseded)
                 {
                     throw new EngineException(
                         EngineErrorCodes.NodeStale,
@@ -6246,22 +7735,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                _target = target;
-            }
-
-            try
-            {
-                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                return page;
             }
             catch
             {
                 await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 throw;
             }
-
-            _page = page;
-            Adopt(page, null, _target, TabOrigin.Attempt).ShownAt = Interlocked.Increment(ref _shownCount);
-            return page;
         }
 
         /// <summary>
@@ -6274,30 +7754,84 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task<IPage> NextPageAsync(IBrowserContext context)
         {
+            var first = _firstPage;
+            _firstPage = false;
             if (
-                _firstPage
+                first
                 && _persistent is not null
-                && context.Pages.FirstOrDefault(page => !page.IsClosed) is { } initial
+                && context.Pages.FirstOrDefault(page => !page.IsClosed && _pageLogs.IsLeftOutUntilTaken(page))
+                    is { } initial
             )
             {
-                // A navigation that failed leaves the tab to the next attempt at opening the first page.
                 await initial
                     .GotoAsync("about:blank", new PageGotoOptions { Timeout = ActionMs })
                     .ConfigureAwait(false);
-                _firstPage = false;
+                _pageLogs.Take(initial);
                 return initial;
             }
 
-            _firstPage = false;
             return await CreatePageAsync(context).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Leaves out what a persistent browser's tabs log or throw before the
+        /// attempt, from before <c>configure</c> reports the context's console messages
+        /// and errors: its own tab's until the attempt's first page moves it off
+        /// that document (<see cref="NextPageAsync"/>), and every other tab's for good,
+        /// since none of them is ever one of the attempt's.
+        /// </summary>
+        private async Task LeaveOutEarlierTabsAsync(IBrowserContext context)
+        {
+            var pages = context.Pages.Where(page => !page.IsClosed).ToList();
+            if (pages.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var page in pages.Skip(1))
+            {
+                if (await OpenTargetIdentityAsync(page).ConfigureAwait(false) is { } identity)
+                {
+                    _pageLogs.Ignore(page, identity.TargetId);
+                }
+            }
+
+            if (await OpenTargetIdentityAsync(pages[0]).ConfigureAwait(false) is { } initial)
+            {
+                _pageLogs.LeaveOutUntilTaken(pages[0], initial.TargetId);
+            }
         }
 
         /// <summary>
         /// Installs what every context of the attempt carries: the closed-root hook, the
         /// init scripts configured then added, the configured headers, and the test's routes.
         /// </summary>
-        private async Task ConfigureAsync(IBrowserContext context)
+        private async Task ConfigureAsync(IBrowserContext context, bool leaveOutEarlier = false)
         {
+            // What a page logs before it joins the tabs waits for its screen. A page that opens while the attempt reads
+            // which tabs are already open and configures the context, as another client's tab may, waits until then to
+            // be sorted.
+            var gate = new object();
+            List<IPage>? opening = [];
+            context.Page += (_, page) =>
+            {
+                _pageLogs.Hold(page);
+                lock (gate)
+                {
+                    if (opening is not null)
+                    {
+                        opening.Add(page);
+                        return;
+                    }
+                }
+
+                WatchPage(page);
+            };
+            if (leaveOutEarlier)
+            {
+                await LeaveOutEarlierTabsAsync(context).ConfigureAwait(false);
+            }
+
             foreach (var script in DocumentScripts.ReaderInitScripts)
             {
                 await context.AddInitScriptAsync(script).ConfigureAwait(false);
@@ -6311,7 +7845,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
                 else
                 {
-                    await WebClock.ApplyClockCallAsync(context.Clock, setup.Clock!.Value).ConfigureAwait(false);
+                    await WebClock
+                        .ApplyClockCallAsync(context, setup.Clock!.Value, CancellationToken.None)
+                        .ConfigureAwait(false);
                 }
             }
 
@@ -6322,14 +7858,39 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             AppLog.Install(
                 context,
                 entry => _appLog?.Invoke(entry),
-                new NavigationLog(line => _navigation?.Invoke(line), Navigates, OpenPage)
+                new NavigationLog(
+                    line => _navigation?.Invoke(line),
+                    Navigates,
+                    OpenPage,
+                    _pageLogs.IsLeftOut,
+                    (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
+                )
             );
             foreach (var (matches, playwrightHandler, _) in _routes)
             {
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }
 
-            WatchPages(context);
+            List<IPage> opened;
+            lock (gate)
+            {
+                opened = opening ?? [];
+                opening = null;
+            }
+
+            foreach (var page in opened)
+            {
+                if (!_pageLogs.IsLeftOut(page))
+                {
+                    WatchPage(page);
+                }
+            }
+
+            // Offline belongs to the context and to the CDP session that set it, so a replaced context and a new transport take it again.
+            if (_offline)
+            {
+                await AppLog.SetContextOfflineAsync(context, true).ConfigureAwait(false);
+            }
         }
 
         /// <summary>
@@ -6341,7 +7902,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             IPlaywright playwright,
             PersistentConnect persistent,
             TimeSpan actionTimeout,
-            WebEngineOptions options,
+            WebEngineOptions engineOptions,
+            EngineStartOptions options,
             List<DocumentSetup> documentSetup,
             Func<IBrowserContext, Task> setUpContext,
             Func<string, IReadOnlyDictionary<string, string>?> configuredHeaders,
@@ -6382,7 +7944,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 playwright,
                 binding.Browser,
                 actionTimeout,
-                options,
+                engineOptions,
                 documentSetup,
                 setUpContext,
                 configuredHeaders,
@@ -6406,7 +7968,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 session._context = binding.Context;
                 session._contextId = binding.ContextId;
-                await session.ConfigureAsync(binding.Context).ConfigureAwait(false);
+                // The attempt's sinks are installed before the context's dialog listener is enabled (upstream's surface constructor).
+                session.TraceTo(options);
+                await session.ConfigureAsync(binding.Context, leaveOutEarlier: true).ConfigureAwait(false);
                 return session;
             }
             catch
@@ -6437,15 +8001,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>
-        /// The single entry of every operation (upstream's <c>PlaywrightSurface.guard</c>): rethrows an error latched on
-        /// an unawaited path before it runs anything, refuses a cancelled operation, and stops waiting on the call once the
+        /// The single entry of every operation (upstream's <c>PlaywrightSurface.guard</c>): refuses a cancelled operation, and stops waiting on the call once the
         /// operation aborts, so an abort mid-call surfaces as <c>CANCELLED</c> instead of waiting out Playwright. On a
         /// persistent context whose transport dropped, it first shares one reconnect, then dispatches once with the time
         /// that remains. An operation is never retried.
         /// </summary>
         internal async Task<T> GuardAsync<T>(string label, CancellationToken cancellationToken, Func<Task<T>> work)
         {
-            ThrowPending();
             if (_request.Value is { } request && request.Take())
             {
                 var named = work;
@@ -6454,6 +8016,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             try
             {
+                if (_failure is not null)
+                {
+                    throw _failure;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
 
                 // A tab change already queued (a tab that closed, one a test showed) lands before the operation reads or acts on one.
@@ -6475,9 +8042,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex)
             {
-                // A handler error latched while the operation ran is its cause: a route that refused its own arguments
-                // aborts the request the step waited on.
-                ThrowPending();
                 // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
                 if (
                     _persistent is null
@@ -6490,6 +8054,264 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 throw;
             }
+        }
+
+        /// <summary>
+        /// Upstream's <c>guard</c> bound as a mutation: the operation keeps its turn until <paramref name="work"/> settles, even when
+        /// <paramref name="cancellationToken"/> ends at the deadline, so a page that opens late retires itself instead of joining a
+        /// superseded surface. A cancelled caller is left to the queue's caller.
+        /// </summary>
+        private Task GuardMutationAsync(string label, CancellationToken cancellationToken, Func<Task> work) =>
+            GuardMutationAsync(label, cancellationToken, async () =>
+            {
+                await work().ConfigureAwait(false);
+                return true;
+            });
+
+        /// <inheritdoc cref="GuardMutationAsync(string, CancellationToken, Func{Task})"/>
+        private async Task<T> GuardMutationAsync<T>(
+            string label,
+            CancellationToken cancellationToken,
+            Func<Task<T>> work
+        )
+        {
+            if (_request.Value is { } request && request.Take())
+            {
+                var named = work;
+                work = () => RunOnTabAsync(request, named, cancellationToken);
+            }
+
+            if (_failure is not null)
+            {
+                throw _failure;
+            }
+
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // A tab change already queued (a tab that closed, one a test showed) lands before the operation reads or acts on one.
+                await SettleTabsAsync(label, cancellationToken).ConfigureAwait(false);
+                var running = _persistent is null ? work() : RunPersistentAsync(label, cancellationToken, work);
+                return await running.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
+                if (
+                    _persistent is null
+                    && ex is OperationCanceledException
+                    && cancellationToken.IsCancellationRequested
+                )
+                {
+                    throw new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, ex);
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Runs one lifecycle mutation in queue order (upstream's <c>mutate</c>): the wait, including admission, is bounded by the
+        /// operation's timeout, but its turn keeps the queue until it settles, even after the caller timed out. The signal handed to
+        /// <paramref name="work"/> ends with the call's deadline too, so work that checks it retires a late page.
+        /// </summary>
+        private async Task<T> MutateAsync<T>(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<OperationContext, CancellationToken, Task<T>> work
+        )
+        {
+            var timeout = operation.Timeout ?? _actionTimeout;
+            var started = _seams.Clock.GetTimestamp();
+            var timeoutCts = new CancellationTokenSource(timeout, _seams.Clock);
+            var timeoutSignal = timeoutCts.Token;
+            var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                operation.Signal,
+                timeoutSignal
+            );
+            var signal = deadline.Token;
+            TimeoutSignals.Set(signal, timeoutSignal);
+            var turn = _lifecycle.RunAsync(
+                async () =>
+                {
+                    signal.ThrowIfCancellationRequested();
+                    var left = timeout - _seams.Clock.GetElapsedTime(started);
+                    if (left <= TimeSpan.Zero)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.OperationTimeout,
+                            label + " timed out",
+                            retryable: false
+                        );
+                    }
+
+                    var current = operation with
+                    {
+                        Timeout = left < Time.Unbounded ? left : Time.Unbounded,
+                        Signal = signal,
+                        TimeoutSignal = timeoutSignal,
+                    };
+                    return await work(current, signal).ConfigureAwait(false);
+                },
+                signal
+            );
+            // The queue turn owns the signals until it settles, even after the caller stopped waiting for it.
+            _ = turn.ContinueWith(
+                done =>
+                {
+                    _ = done.Exception;
+                    TimeoutSignals.Remove(signal);
+                    deadline.Dispose();
+                    timeoutCts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+
+            try
+            {
+                return await turn.WaitAsync(signal).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (signal.IsCancellationRequested)
+            {
+                throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+            }
+            catch (EngineException ex)
+                when (ex.Code == EngineErrorCodes.Cancelled
+                    && signal.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested
+                    && timeoutSignal.IsCancellationRequested
+                )
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    ex
+                );
+            }
+        }
+
+        /// <inheritdoc cref="MutateAsync{T}(string, OperationContext, CancellationToken, Func{OperationContext, CancellationToken, Task{T}})"/>
+        private Task MutateAsync(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<OperationContext, CancellationToken, Task> work
+        ) => MutateAsync(label, operation, cancellationToken, async (current, signal) =>
+            {
+                await work(current, signal).ConfigureAwait(false);
+                return true;
+            });
+
+        /// <summary>
+        /// Bounds one call by the operation's timeout the way a plain <c>guard</c> does (upstream's <c>withConnectionBudget</c>):
+        /// the wait ends at the deadline with <c>OPERATION_TIMEOUT</c>, while the work keeps its signal and retires what it opened
+        /// late.
+        /// </summary>
+        private async Task<T> DeadlineAsync<T>(
+            string label,
+            OperationContext operation,
+            CancellationToken cancellationToken,
+            Func<CancellationToken, Task<T>> work
+        )
+        {
+            var timeout = operation.Timeout ?? _actionTimeout;
+            var timeoutCts = new CancellationTokenSource(timeout, _seams.Clock);
+            var timeoutSignal = timeoutCts.Token;
+            var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                operation.Signal,
+                timeoutSignal
+            );
+            var signal = deadline.Token;
+            TimeoutSignals.Set(signal, timeoutSignal);
+            Task<T> running;
+            try
+            {
+                signal.ThrowIfCancellationRequested();
+                running = work(signal);
+            }
+            catch (Exception ex)
+            {
+                TimeoutSignals.Remove(signal);
+                deadline.Dispose();
+                timeoutCts.Dispose();
+                if (ex is OperationCanceledException && signal.IsCancellationRequested)
+                {
+                    throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+                }
+
+                throw;
+            }
+
+            _ = running.ContinueWith(
+                done =>
+                {
+                    _ = done.Exception;
+                    TimeoutSignals.Remove(signal);
+                    deadline.Dispose();
+                    timeoutCts.Dispose();
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+
+            try
+            {
+                return await running.WaitAsync(signal).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (signal.IsCancellationRequested)
+            {
+                throw AbortedMutation(label, ex, cancellationToken, timeoutSignal);
+            }
+            catch (EngineException ex)
+                when (ex.Code == EngineErrorCodes.Cancelled
+                    && signal.IsCancellationRequested
+                    && !cancellationToken.IsCancellationRequested
+                    && timeoutSignal.IsCancellationRequested
+                )
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    ex
+                );
+            }
+        }
+
+        private Exception AbortedMutation(
+            string label,
+            Exception cause,
+            CancellationToken cancellationToken,
+            CancellationToken timeout
+        )
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // A persistent context keeps the port's OperationCanceledException for a caller's cancel (see COMPATIBILITY.md).
+                return _persistent is null
+                    ? new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, cause)
+                    : new OperationCanceledException(label + " cancelled", cause, cancellationToken);
+            }
+
+            if (timeout.IsCancellationRequested)
+            {
+                return new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    label + " timed out",
+                    retryable: false,
+                    cause
+                );
+            }
+
+            return new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false, cause);
         }
 
         private static readonly TimeSpan CancelGrace = TimeSpan.FromSeconds(1);
@@ -6512,12 +8334,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             var started = _seams.Clock.GetTimestamp();
+            // Read now: the operation's timeout signal is forgotten when its turn settles, which can be before the reconnect, still running, fails.
+            var timeoutSignal = TimeoutSignals.For(cancellationToken);
             Task recovery;
             lock (_recoveryLock)
             {
                 // Started on the pool, so the resolver, which is user code, never runs under the lock.
                 recovery = _recovery ??= Task.Run(
-                    () => ReconnectAsync(label, started, cancellationToken),
+                    () => ReconnectAsync(label, started, cancellationToken, timeoutSignal),
                     CancellationToken.None
                 );
             }
@@ -6551,79 +8375,109 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// observed ref is retired. A failure ends the attempt: a failed reconnect never
         /// quietly provisions another session.
         /// </summary>
-        private async Task ReconnectAsync(string label, long started, CancellationToken cancellationToken)
+        private async Task ReconnectAsync(
+            string label,
+            long started,
+            CancellationToken cancellationToken,
+            CancellationToken timeoutSignal
+        )
         {
-            var previous = (_contextId!, _target);
-            var size = _page?.ViewportSize is { } current
-                ? new ViewportSize { Width = current.Width, Height = current.Height }
-                : _viewport;
-            foreach (var tab in _tabs.Open)
-            {
-                tab.Observed = false;
-            }
-
-            Invalidate();
-            _strict.Clear();
+            var acquired = false;
             try
             {
-                // The open documents keep their fake clock, but Playwright's clock script and state belonged to the old connection:
-                // replaying the calls would run their timers again, so the attempt fails instead.
-                if (_clockState.Used)
+                var previous = (_contextId!, _target);
+                var size = _page?.ViewportSize is { } current
+                    ? new ViewportSize { Width = current.Width, Height = current.Height }
+                    : _viewport;
+                foreach (var tab in _tabs.Open)
                 {
-                    throw RecoveryFailed("the page clock cannot be carried across a reconnect");
+                    tab.Observed = false;
                 }
 
-                await VideoPageClosingAsync().ConfigureAwait(false);
-                var binding = await AttachWithinAsync(
-                        _playwright,
-                        _seams,
-                        _persistent!.Reconnect,
-                        _actionTimeout,
-                        started,
-                        previous,
-                        label,
+                Invalidate();
+                _strict.Clear();
+                try
+                {
+                    using var waiting = CancellationTokenSource.CreateLinkedTokenSource(
                         cancellationToken,
-                        _lifetime.Token,
-                        async candidate =>
-                        {
-                            await ConfigureAsync(candidate.Context).ConfigureAwait(false);
-                            await RemapTabsAsync(candidate.Context).ConfigureAwait(false);
-                            if (candidate.Page is { } page)
+                        _lifetime.Token
+                    );
+                    await _networkGate.WaitAsync(waiting.Token).ConfigureAwait(false);
+                    acquired = true;
+                    // The open documents keep their fake clock, but Playwright's clock script and state belonged to the old connection:
+                    // replaying the calls would run their timers again, so the attempt fails instead.
+                    if (_clockState.Used)
+                    {
+                        throw RecoveryFailed("the page clock cannot be carried across a reconnect");
+                    }
+
+                    await VideoPageClosingAsync().ConfigureAwait(false);
+                    var binding = await AttachWithinAsync(
+                            _playwright,
+                            _seams,
+                            _persistent!.Reconnect,
+                            _actionTimeout,
+                            started,
+                            previous,
+                            label,
+                            cancellationToken,
+                            _lifetime.Token,
+                            async candidate =>
                             {
-                                page.SetDefaultTimeout(ActionMs);
-                                if (size is { } viewport)
+                                // What the pages a reconnect finds log waits, until `RemapTabsAsync` maps them.
+                                foreach (var existing in candidate.Context.Pages)
                                 {
-                                    await page.SetViewportSizeAsync(viewport.Width, viewport.Height)
-                                        .ConfigureAwait(false);
+                                    _pageLogs.Hold(existing);
                                 }
 
-                                // Emulation belongs to the CDP session that set it, so the new transport sets it again, on the app's own tabs too.
-                                await ApplyMediaAsync(page).ConfigureAwait(false);
-                                await EmulateOnOthersAsync(candidate.Context, page, ApplyMediaAsync)
-                                    .ConfigureAwait(false);
-                                await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                                await ConfigureAsync(candidate.Context).ConfigureAwait(false);
+                                await RemapTabsAsync(candidate.Context).ConfigureAwait(false);
+                                if (candidate.Page is { } page)
+                                {
+                                    page.SetDefaultTimeout(ActionMs);
+                                    if (size is { } viewport)
+                                    {
+                                        await page.SetViewportSizeAsync(viewport.Width, viewport.Height)
+                                            .ConfigureAwait(false);
+                                    }
+
+                                    // Emulation belongs to the CDP session that set it, so the new transport sets it again, on the app's own tabs too.
+                                    await ApplyMediaAsync(page).ConfigureAwait(false);
+                                    await EmulateOnOthersAsync(candidate.Context, page, ApplyMediaAsync)
+                                        .ConfigureAwait(false);
+                                    await VideoPageOpenedAsync(page).ConfigureAwait(false);
+                                }
                             }
-                        }
-                    )
-                    .ConfigureAwait(false);
-                _browser = binding.Browser;
-                _context = binding.Context;
-                _page = binding.Page;
-                _target = binding.Target;
+                        )
+                        .ConfigureAwait(false);
+                    _browser = binding.Browser;
+                    _context = binding.Context;
+                    _page = binding.Page;
+                    _target = binding.Target;
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
+                {
+                    _failure = timeoutSignal.IsCancellationRequested
+                        ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
+                        : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _failure =
+                        ex is EngineException ? ex
+                        : WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "connection")
+                        : ex;
+                    throw _failure;
+                }
             }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
+            finally
             {
-                _failure = new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _failure =
-                    ex is EngineException ? ex
-                    : WebErrors.IsPlaywright(ex) ? WebErrors.Translate(ex, "connection")
-                    : ex;
-                throw _failure;
+                if (acquired)
+                {
+                    _networkGate.Release();
+                }
             }
         }
 
@@ -6813,6 +8667,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary>
+        /// The target of <paramref name="page"/>, or null once it has closed: a tab that closes
+        /// while it is looked up logs nothing more, so it needs no identity, and the
+        /// attempt does not fail for it. A tab still open that cannot be read fails.
+        /// </summary>
+        private static async Task<TargetIdentity?> OpenTargetIdentityAsync(IPage page)
+        {
+            try
+            {
+                return await TargetIdentityAsync(page).ConfigureAwait(false);
+            }
+            catch (Exception) when (page.IsClosed)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Reads protocol identity, independent of URL, document contents, and tab order.</summary>
         private static async Task<TargetIdentity> TargetIdentityAsync(IPage page)
         {
@@ -6882,19 +8753,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         private IBrowserContext RequireContext()
         {
-            ThrowPending();
+            if (_failure is not null)
+            {
+                throw _failure;
+            }
+
             return _context ?? throw new EngineException(EngineErrorCodes.InvalidState, "The browser has no context.");
         }
 
-        /// <summary>
-        /// Rethrows, once, the first error a route or dialog handler raised since the last
-        /// operation. Nothing awaits a handler, so its error fails the next
-        /// operation that reaches the page or the context.
-        /// </summary>
-        private void ThrowPending() => _latch.ThrowPending();
-
-        /// <summary>Latches an error as a handler nobody awaits would; for tests that drive the operation entry.</summary>
-        internal void Latch(Exception error) => _latch.Latch(error);
+        /// <summary>Hands one failure of a handler nobody awaits to the engine's event sink. Upstream's <c>emit({ type: 'error' })</c>.</summary>
+        private void Report(Exception error) => _onEvent?.Invoke(new EngineEvent.Failure(error));
 
         /// <summary>
         /// Runs one handler on one request. The error is kept before an undecided
@@ -6909,7 +8777,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex)
             {
-                _latch.Latch(ex);
+                _handlers.Fail(ex);
                 if (!decision.Decided)
                 {
                     await decision.AbortQuietlyAsync().ConfigureAwait(false);
@@ -7043,9 +8911,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default
             );
-            await element
-                .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
-                .ConfigureAwait(false);
+            if (_options.Touchscreen == true)
+            {
+                await WebTouch
+                    .TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await element
+                    .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
+                    .ConfigureAwait(false);
+            }
             IFileChooser chooser;
             try
             {
@@ -7077,13 +8954,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Clicks a control with Playwright's actionability checks, through its own label when <c>PageScript.PickStandIn</c> names one
         /// (upstream's <c>clickControl</c>, <c>actions.ts</c>). The checks then run on the label, so anything else on top, such as a modal,
-        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline.
+        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
+        /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
         /// </summary>
         private static async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
-            IEnumerable<KeyboardModifier>? modifiers
+            IEnumerable<KeyboardModifier>? modifiers,
+            bool trial = false
         )
         {
             IElementHandle? label = null;
@@ -7128,7 +9007,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 budget.ThrowIfExpired();
                 await element
                     .ClickAsync(
-                        new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout, Modifiers = modifiers }
+                        new ElementHandleClickOptions
+                        {
+                            Timeout = budget.PlaywrightTimeout,
+                            Modifiers = modifiers,
+                            Trial = trial,
+                        }
                     )
                     .ConfigureAwait(false);
                 return;
@@ -7144,6 +9028,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Timeout = budget.PlaywrightTimeout,
                     Modifiers = modifiers,
+                    Trial = trial,
                 };
                 if (point is { ValueKind: System.Text.Json.JsonValueKind.Object } position)
                 {
@@ -7179,69 +9064,328 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// shows it, as it does after a tap. The reads and the click share one element, so
         /// the state before and after the click is one control's.
         /// </summary>
-        private static async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
+        private async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
         {
             var verb = @checked ? "check" : "uncheck";
-            if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+            IJSHandle? control = null;
+            IJSHandle? watch = null;
+            var settled = false;
+            try
             {
+                control = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                var resolved = control;
+                async Task<(bool Checked, string? Radio)> ReadAsync()
+                {
+                    var state = await resolved
+                        .EvaluateAsync<System.Text.Json.JsonElement>(PageScript.CheckedState)
+                        .ConfigureAwait(false);
+                    if (state.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        throw state.GetString() == "detached"
+                            ? new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                verb + ": element is not attached to the DOM",
+                                retryable: true
+                            )
+                            : new EngineException(
+                                EngineErrorCodes.NotActionable,
+                                verb + ": Not a checkbox or radio button",
+                                retryable: false
+                            );
+                    }
+
+                    return (state.GetProperty("checked").GetBoolean(), state.GetProperty("radio").GetString());
+                }
+
+                var (initialChecked, radio) = await ReadAsync().ConfigureAwait(false);
+                if (initialChecked == @checked)
+                {
+                    return;
+                }
+
+                if (!@checked && radio == "native")
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "uncheck cannot clear a radio button; select another radio in its group",
+                        retryable: false
+                    );
+                }
+
+                var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
+                    ?? throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        "element is detached from every frame",
+                        retryable: false
+                    );
+                var page = frame.Page;
+                var inChildFrame = frame != page.MainFrame;
+
+                // A native box reports the state it ends in from its change event, before its page can close under the click.
+                watch = await control
+                    .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
+                    .ConfigureAwait(false);
+                var report = ReadReportAsync(watch);
+                _ = report.ContinueWith(
+                    _ => settled = true,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+
+                var hint =
+                    radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
+                EngineException Unchanged(string detail = "") =>
+                    new(
+                        EngineErrorCodes.NotActionable,
+                        verb + " clicked the control but its checked state did not change" + detail + hint,
+                        retryable: false
+                    );
+                async Task ClosedOutcomeAsync(Exception cause)
+                {
+                    var reported = await report.ConfigureAwait(false);
+                    if (reported == @checked)
+                    {
+                        return;
+                    }
+
+                    if (reported == !@checked)
+                    {
+                        throw Unchanged(" before its page closed");
+                    }
+
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        verb
+                            + " clicked the control, but its page closed before its checked state could be read"
+                            + hint,
+                        retryable: false,
+                        cause
+                    );
+                }
+
+                try
+                {
+                    if (_options.Touchscreen == true)
+                    {
+                        await WebTouch
+                            .TapNodeAsync(
+                                Page,
+                                element,
+                                1,
+                                null,
+                                budget,
+                                () => _dialogs.HasOpenDialog,
+                                async () => (await ReadAsync().ConfigureAwait(false)).Checked == @checked
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
+                        // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
+                        await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+
+                        await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex))
+                {
+                    if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false))
+                    {
+                        throw;
+                    }
+
+                    await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                    return;
+                }
+
+                var firstRead = true;
+                while (true)
+                {
+                    var first = firstRead;
+                    firstRead = false;
+                    try
+                    {
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                        when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
+                    {
+                        if (
+                            await ClosedUnderAsync(
+                                    page,
+                                    ex,
+                                    budget,
+                                    first && inChildFrame && WebErrors.IsNavigationRace(ex)
+                                )
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            if (!first)
+                            {
+                                throw Unchanged(" before its page closed");
+                            }
+
+                            await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (!WebErrors.IsDetached(ex) && !WebErrors.IsNavigationRace(ex))
+                        {
+                            throw;
+                        }
+
+                        if (first)
+                        {
+                            return;
+                        }
+
+                        throw Unchanged(" before the control was replaced");
+                    }
+
+                    // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
+                    var left = budget.PollWindowLeft;
+                    if (left <= TimeSpan.Zero)
+                    {
+                        throw Unchanged();
+                    }
+
+                    // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
+                    var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+                    await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if (watch is not null)
+                {
+                    ReleaseWatch(watch, settled);
+                }
+
+                if (control is not null)
+                {
+                    WebSupport.DisposeQuietly(control);
+                }
+            }
+        }
+
+        /// <summary>The state the watch reports, or null when its box never changed in time, was not a native box, or the page is gone (upstream's <c>report</c>).</summary>
+        private static async Task<bool?> ReadReportAsync(IJSHandle watch)
+        {
+            try
+            {
+                return await watch
+                    .EvaluateAsync<bool?>("(entry) => (entry === null ? null : entry.promise)")
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Releases the watch: one still waiting takes its listener off first.</summary>
+        private static void ReleaseWatch(IJSHandle watch, bool settled)
+        {
+            if (settled)
+            {
+                WebSupport.DisposeQuietly(watch);
                 return;
             }
 
-            var radio = @checked
-                ? null
-                : await element.EvaluateAsync<string?>(PageScript.RadioKind).ConfigureAwait(false);
-            if (radio == "native")
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    "uncheck cannot clear a radio button; select another radio in its group",
-                    retryable: false
-                );
-            }
+            _ = StopAndDisposeAsync(watch);
 
-            await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
-            var hint =
-                radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
-            EngineException Unchanged(string detail = "") =>
-                new(
-                    EngineErrorCodes.NotActionable,
-                    verb + " clicked the control but its checked state did not change" + detail + hint,
-                    retryable: false
-                );
-            var firstRead = true;
-            while (true)
+            static async Task StopAndDisposeAsync(IJSHandle handle)
             {
                 try
                 {
-                    if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
-                    {
-                        return;
-                    }
+                    await handle.EvaluateAsync("(entry) => entry?.stop()").ConfigureAwait(false);
                 }
-                catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
-                    if (firstRead)
-                    {
-                        return;
-                    }
-
-                    throw Unchanged(" before the control was replaced");
+                    // The page is gone, so its listener went with it.
+                    return;
                 }
-
-                firstRead = false;
-
-                // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
-                var left = budget.PollWindowLeft;
-                if (left <= TimeSpan.Zero)
+                finally
                 {
-                    throw Unchanged();
+                    WebSupport.DisposeQuietly(handle);
                 }
-
-                // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
-                var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
-                await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="page"/> closed as a tab does, with the browser still connected, after <paramref name="cause"/> failed an
+        /// action on it (upstream's <c>closedUnder</c>). A failure that says the target closed waits for the close event for up to a second,
+        /// and a failure in a child frame that may have left with its process (<paramref name="frameGone"/>) probes the page first.
+        /// </summary>
+        private static async Task<bool> ClosedUnderAsync(
+            IPage page,
+            Exception cause,
+            OperationBudget budget,
+            bool frameGone = false
+        )
+        {
+            var signal = budget.CancellationToken;
+            if (!page.IsClosed && !signal.IsCancellationRequested)
+            {
+                var waitForClose = WebErrors.IsTargetClosed(cause);
+                if (!waitForClose && frameGone)
+                {
+                    try
+                    {
+                        await page.EvaluateAsync("() => 0").ConfigureAwait(false);
+                        return false;
+                    }
+                    catch (Exception probe) when (WebErrors.IsPlaywright(probe))
+                    {
+                        waitForClose = WebErrors.IsTargetClosed(probe);
+                    }
+                }
+
+                if (!page.IsClosed && !signal.IsCancellationRequested && waitForClose)
+                {
+                    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Done(object? sender, IPage closing) => closed.TrySetResult();
+                    page.Close += Done;
+                    using var cancelled = signal.Register(() => closed.TrySetResult());
+                    using var bounded = new CancellationTokenSource();
+                    try
+                    {
+                        if (!page.IsClosed)
+                        {
+                            var bound = TimeSpan.FromMilliseconds(
+                                Math.Min(Math.Max(1, budget.Left.TotalMilliseconds), CloseEventWait.TotalMilliseconds)
+                            );
+                            await Task.WhenAny(closed.Task, Task.Delay(bound, bounded.Token)).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        page.Close -= Done;
+                        bounded.Cancel();
+                    }
+                }
+            }
+
+            if (!page.IsClosed)
+            {
+                return false;
+            }
+
+            await Task.Delay(0).ConfigureAwait(false);
+            return page.Context.Browser?.IsConnected != false;
+        }
+
+        /// <summary>How long a failure that says its page closed waits for the close event (upstream's <c>CLOSE_EVENT_WAIT_MS</c>).</summary>
+        private static readonly TimeSpan CloseEventWait = TimeSpan.FromSeconds(1);
 
         // How long a long press holds the button when the action names no duration, as upstream's DEFAULT_LONG_PRESS_MS.
         private static readonly TimeSpan DefaultLongPress = TimeSpan.FromMilliseconds(500);
@@ -7257,20 +9401,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     KeyModifier.Meta => KeyboardModifier.Meta,
                     _ => KeyboardModifier.ControlOrMeta,
                 }
-            );
-
-        // Upstream's swipeDistance: none half the extent, slow three quarters, fast one and a half.
-        // A swipe naming no momentum keeps the port's three quarters.
-        private static double SwipeDistance(double extent, Momentum? momentum) =>
-            Math.Round(
-                extent
-                    * momentum switch
-                    {
-                        Momentum.None => 0.5,
-                        Momentum.Fast => 1.5,
-                        _ => 0.75,
-                    },
-                MidpointRounding.AwayFromZero
             );
 
         // Upstream's wheelDelta.
@@ -7556,6 +9686,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     Url = response.Url,
                     Status = response.Status,
+                    StatusText = response.StatusText,
                     Headers = response.Headers.ToDictionary(
                         pair => pair.Key.ToLowerInvariant(),
                         pair => pair.Value,
@@ -7916,6 +10047,9 @@ internal sealed class OperationBudget
     /// <summary>The budget in milliseconds, as the messages that name it.</summary>
     public long TimeoutMs => (long)_timeout.TotalMilliseconds;
 
+    /// <summary>The operation's cancellation token (the caller's, ending with the phase's); .NET-only accessor for the touch gesture timers.</summary>
+    internal CancellationToken CancellationToken => _cancellationToken;
+
     /// <summary>The time left before the deadline, zero once it has passed. Unlike the other members it does not throw at the deadline.</summary>
     public TimeSpan Left
     {
@@ -7990,18 +10124,29 @@ internal static partial class WebErrors
         return AnsiPattern().Replace(cause.Message, "");
     }
 
-    /// <summary>An unexpected failure: a timeout becomes <c>OPERATION_TIMEOUT</c>, anything else <c>ENGINE_FAILURE</c>.</summary>
-    public static EngineException Translate(Exception cause, string label)
+    /// <summary>
+    /// An unexpected failure: a selector Playwright cannot parse is a test-code <c>INVALID_LOCATOR</c>, a timeout becomes
+    /// <c>OPERATION_TIMEOUT</c>, anything else <c>ENGINE_FAILURE</c> (upstream's <c>translatePwError</c>).
+    /// </summary>
+    public static E2EException Translate(Exception cause, string label)
     {
-        if (cause is EngineException classified)
+        if (cause is E2EException classified)
         {
             return classified;
         }
 
         var text = label + ": " + Message(cause);
-        return cause is System.TimeoutException
-            ? new EngineException(EngineErrorCodes.OperationTimeout, text, cause)
-            : new EngineException(EngineErrorCodes.EngineFailure, text, cause);
+        if (cause is System.TimeoutException)
+        {
+            return new EngineException(EngineErrorCodes.OperationTimeout, text, cause);
+        }
+
+        if (IsSelectorParseError(cause))
+        {
+            return new TestException("INVALID_LOCATOR", label + " failed: " + Message(cause), cause);
+        }
+
+        return new EngineException(EngineErrorCodes.EngineFailure, text, cause);
     }
 
     /// <summary>
@@ -8009,7 +10154,8 @@ internal static partial class WebErrors
     /// failed (upstream's <c>pageScriptFailure</c>). A page that deletes or replaces a JavaScript built-in (<c>Map</c>, <c>Object</c>) breaks
     /// every script Playwright runs in its main world. Told apart by asking the frame in both worlds: Playwright's utility world still reads
     /// the document before and after a main-world query that runs no e2e code fails, so the frame lives throughout and e2e's own code is not
-    /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator).
+    /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator). Playwright for .NET 1.66
+    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe.
     /// </summary>
     public static Task<TestException?> PageScriptFailureAsync(
         IPage page,
@@ -8021,7 +10167,19 @@ internal static partial class WebErrors
         var root = page.Locator(":root");
         return PageScriptFailureAsync(
             () => root.CountAsync(),
-            () => root.EvaluateAsync("() => 0", null, new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }),
+            async () =>
+            {
+                var value = await root.EvaluateAsync(
+                        "() => 0",
+                        null,
+                        new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }
+                    )
+                    .ConfigureAwait(false);
+                if (value is null)
+                {
+                    throw new PlaywrightException("the main world evaluate returned no value");
+                }
+            },
             cause,
             operation
         );
@@ -8085,6 +10243,9 @@ internal static partial class WebErrors
         );
     }
 
+    /// <summary>Whether Playwright's words for <paramref name="cause"/> say its page, context, or browser closed (upstream's <c>TARGET_CLOSED_PATTERN</c>).</summary>
+    public static bool IsTargetClosed(Exception cause) => TargetClosedPattern().IsMatch(Message(cause));
+
     /// <summary>Whether Playwright's words for <paramref name="cause"/> say the element left the DOM.</summary>
     public static bool IsDetached(Exception cause)
     {
@@ -8097,10 +10258,29 @@ internal static partial class WebErrors
         return NavigationRacePattern().IsMatch(Message(cause));
     }
 
-    /// <summary>A read that lost its document to a navigation is a retryable <c>NODE_STALE</c>, so the caller observes the new document.</summary>
-    public static EngineException NavigationStaleOr(Exception cause, string label)
+    /// <summary>Whether Playwright refused to parse the selector it was given (upstream's <c>isSelectorParseError</c>).</summary>
+    public static bool IsSelectorParseError(Exception cause)
     {
-        if (cause is not EngineException && cause is not System.TimeoutException && IsNavigationRace(cause))
+        var text = Message(cause);
+        return SelectorParsePattern().IsMatch(text) || LocatorExpressionParsePattern().IsMatch(text);
+    }
+
+    /// <summary>Whether Playwright raised a JavaScript syntax error, with or without the API-call prefix Playwright for .NET 1.66 adds.</summary>
+    public static bool IsSyntaxError(Exception cause) => SyntaxErrorPattern().IsMatch(Message(cause));
+
+    /// <summary>The syntax error's message without Playwright for .NET 1.66's `<c>Class.MethodAsync: </c>` prefix.</summary>
+    public static string SyntaxErrorMessage(Exception cause) => SyntaxErrorPattern().Replace(Message(cause), "$1", 1);
+
+    /// <summary>
+    /// Whether a Playwright failure comes from Playwright's own in-page utility script, which needs the page's built-ins. The port's
+    /// evaluation boundary does not, so Chromium runs it over CDP instead when this is so.
+    /// </summary>
+    public static bool IsPageUtilityFailure(Exception cause) => PageUtilityFailurePattern().IsMatch(Message(cause));
+
+    /// <summary>A read that lost its document to a navigation is a retryable <c>NODE_STALE</c>, so the caller observes the new document.</summary>
+    public static E2EException NavigationStaleOr(Exception cause, string label)
+    {
+        if (cause is not E2EException && cause is not System.TimeoutException && IsNavigationRace(cause))
         {
             return new EngineException(
                 EngineErrorCodes.NodeStale,
@@ -8129,6 +10309,12 @@ internal static partial class WebErrors
             return Translate(cause, label);
         }
 
+        // Before the stale words are read: an unparsable selector is a test-code mistake whatever else its message says.
+        if (IsSelectorParseError(cause))
+        {
+            return Translate(cause, label);
+        }
+
         var text = Message(cause);
         if (StalePattern().IsMatch(text) || IsNavigationRace(cause))
         {
@@ -8138,11 +10324,16 @@ internal static partial class WebErrors
         return Translate(cause, label);
     }
 
+    /// <summary>
+    /// Whether a failed navigation got no document: Chromium aborts one that answers <c>204 No Content</c> or starts a download, Firefox
+    /// and WebKit say so in words (the match of upstream's <c>navigating</c>). Playwright for .NET writes the message bare, with no call prefix.
+    /// </summary>
+    public static bool IsNavigationWithoutDocument(Exception cause) =>
+        NavigationWithoutDocumentPattern().IsMatch(Message(cause));
+
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
-    public static EngineException ClassifyInput(Exception cause, string label)
-    {
-        return InputCutOff(cause, label) ?? Translate(cause, label);
-    }
+    public static E2EException ClassifyInput(Exception cause, string label) =>
+        InputCutOff(cause, label) ?? Translate(cause, label);
 
     /// <summary>
     /// Whether a failed Playwright action had dispatched its input, read from its call log: in the message for a timeout, and for an
@@ -8161,6 +10352,20 @@ internal static partial class WebErrors
         }
 
         var kind = EngineActionKinds.Of(action);
+
+        // A timeout the engine itself threw with its own timeout cause, before any input went out (as the touch swipe whose drags do not fit
+        // the timeout does), is not an input that may have been dispatched: keep it as the engine reported it.
+        if (
+            rawCause is EngineException
+            {
+                Code: EngineErrorCodes.OperationTimeout,
+                InnerException: EngineException { Code: EngineErrorCodes.OperationTimeout }
+            }
+        )
+        {
+            return (EngineException)rawCause;
+        }
+
         if (InputCutOff(rawCause, kind) is { } cut)
         {
             return cut;
@@ -8180,6 +10385,15 @@ internal static partial class WebErrors
         }
 
         var cause = sensitive ? null : rawCause;
+        // A selector the engine cannot parse says nothing about the element, so it is decided before every message-shaped branch:
+        // a selector that happens to contain "not found" or "not editable" is not read as stale or unactionable.
+        if (IsSelectorParseError(rawCause))
+        {
+            return cause is null
+                ? new TestException("INVALID_LOCATOR", kind + " failed: " + text)
+                : new TestException("INVALID_LOCATOR", kind + " failed: " + text, cause);
+        }
+
         // A strict mode violation is a located match that turned ambiguous: stale before any input, so the runner
         // locates again; possibly committed once the call log shows the input went out.
         if (StrictModePattern().IsMatch(text))
@@ -8215,13 +10429,44 @@ internal static partial class WebErrors
             var shown = rawCause is System.TimeoutException ? RoundTimeoutHeadline(text) : text;
             return new EngineException(
                 EngineErrorCodes.NotActionable,
-                kind + " did not become actionable in time: " + Summary(shown),
+                ActionabilitySummary(shown, action),
                 retryable: false,
                 cause
             );
         }
 
-        if (NotEditablePattern().IsMatch(text))
+        // Playwright for .NET fails a call whose target closes under it at once, with its own wording, where upstream's Playwright times
+        // out and names the blocker the call log recorded. Classify that failure as the blocker's NOT_ACTIONABLE (a disabled box in a popup
+        // that closes itself), as the ported Firefox and WebKit rows expect.
+        if ((IsTargetClosed(rawCause) || PlaywrightClosedPattern().IsMatch(text)) && CallLogNamesBlocker(text))
+        {
+            return new EngineException(
+                EngineErrorCodes.NotActionable,
+                ActionabilitySummary(text, action),
+                retryable: false,
+                cause
+            );
+        }
+
+        if (
+            action is LocatorAction.SetInputFiles or LocatorAction.SetInputFilePayloads
+            && text.Contains("Non-multiple file input can only accept single file", StringComparison.Ordinal)
+        )
+        {
+            return cause is null
+                ? new TestException("INVALID_ARGUMENT", text)
+                : new TestException("INVALID_ARGUMENT", text, cause);
+        }
+
+        // Firefox and WebKit word an incompatible fill as Playwright's own error: read from the raw message, as a sensitive value
+        // redacted from `text` cannot cut it short.
+        if (
+            NotEditablePattern().IsMatch(text)
+            || (
+                action is LocatorAction.Fill or LocatorAction.Clear
+                && IncompatibleFillPattern().IsMatch(Message(rawCause))
+            )
+        )
         {
             return new EngineException(EngineErrorCodes.NotActionable, text, retryable: false, cause);
         }
@@ -8255,20 +10500,87 @@ internal static partial class WebErrors
             );
     }
 
-    // The headline and the last blocker the call log names; a log without a blocker is kept whole.
-    private static string Summary(string text)
+    // The last blocker in Playwright's call log explains the timeout. A select can become disabled after a missing option, or vice
+    // versa. Keep the log for a missing option or an unknown blocker, and condense repeated actionability failures to the headline and
+    // the blocker (upstream's `actionabilitySummary`).
+    private static string ActionabilitySummary(string text, LocatorAction action)
     {
         var lines = text.Split('\n');
-        var blocker = lines
-            .Skip(1)
-            .Select(line => line.Trim())
-            .Select(line => line.StartsWith("- ", StringComparison.Ordinal) ? line[2..] : line)
-            .LastOrDefault(line => BlockerPattern().IsMatch(line));
-        return blocker is null ? text : lines[0] + " " + blocker;
+        var headline = lines[0];
+        var prefix = EngineActionKinds.Of(action) + " did not become actionable in time: ";
+        for (var index = lines.Length - 1; index >= 1; index--)
+        {
+            var entry = lines[index].Trim();
+            if (action is LocatorAction.Select select && entry == "- did not find some options")
+            {
+                return "selectOption found no option " + WantedOption(select) + ": " + text;
+            }
+
+            var blocker = BlockerLine(lines[index]);
+            if (BlockerPattern().IsMatch(blocker))
+            {
+                return prefix + headline + " " + blocker;
+            }
+        }
+
+        return prefix + text;
+    }
+
+    // Whether Playwright's call log holds a line naming what kept the node from being acted on.
+    private static bool CallLogNamesBlocker(string text)
+    {
+        var lines = text.Split('\n');
+        for (var index = lines.Length - 1; index >= 1; index--)
+        {
+            if (BlockerPattern().IsMatch(BlockerLine(lines[index])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A call-log entry without its leading "- " bullet.
+    private static string BlockerLine(string line)
+    {
+        var entry = line.Trim();
+        return entry.StartsWith("- ", StringComparison.Ordinal) ? entry[2..] : entry;
+    }
+
+    // What `selectOption` was asked for, in the words of the headline: `labeled "Poland"`, `with value "pl"`, `at index 9`
+    // (upstream's `wantedOption`).
+    private static string WantedOption(LocatorAction.Select select)
+    {
+        if (select.Option is not { } option)
+        {
+            return "labeled " + JsonQuote.Of(select.Text ?? string.Empty);
+        }
+
+        if (option.Index is { } index)
+        {
+            return "at index " + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return option.Value is { } value
+            ? "with value " + JsonQuote.Of(value)
+            : "labeled " + JsonQuote.Of(option.Label ?? string.Empty);
     }
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
     private static partial Regex AnsiPattern();
+
+    [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
+    private static partial Regex TargetClosedPattern();
+
+    // Playwright for .NET's words for a target that closed under an action (Chromium and WebKit), where upstream's Playwright says its
+    // TARGET_CLOSED_PATTERN. .NET-only: Playwright for .NET reports these instead of a timeout while the box stays disabled. 1.66 adds the
+    // API-call prefix (`Page.BringToFrontAsync: `).
+    [GeneratedRegex(
+        @"^\s*(?:[\w.]+: )?(?:Unable to adopt element handle from a different document|Frame has been detached\.)\s*$",
+        RegexOptions.Multiline
+    )]
+    private static partial Regex PlaywrightClosedPattern();
 
     [GeneratedRegex("strict mode violation", RegexOptions.IgnoreCase)]
     private static partial Regex StrictModePattern();
@@ -8297,12 +10609,21 @@ internal static partial class WebErrors
     )]
     private static partial Regex PostDispatchPattern();
 
-    // A call log line naming what kept a node from being acted on: an element over it, or a state it never reached.
+    // A call log line naming what kept a node from being acted on: an element over it, a state it never reached, or a disabled option to
+    // select.
     [GeneratedRegex(
-        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport)$| intercepts pointer events$",
+        "^element is (?:not (?:visible|enabled|stable|editable)|outside of the viewport|inert)$|^option being selected is not enabled$| intercepts pointer events$",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex BlockerPattern();
+
+    [GeneratedRegex(
+        @"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b|Aborted: 204 No Content|Download is starting)"
+    )]
+    private static partial Regex NavigationWithoutDocumentPattern();
+
+    [GeneratedRegex(@"Input of type ""[^""]+"" cannot be filled|Cannot type text into input\[type=number\]")]
+    private static partial Regex IncompatibleFillPattern();
 
     [GeneratedRegex("not an? <?(input|checkbox|radio|select)|not editable|not checkable", RegexOptions.IgnoreCase)]
     private static partial Regex NotEditablePattern();
@@ -8312,4 +10633,25 @@ internal static partial class WebErrors
         RegexOptions.IgnoreCase
     )]
     private static partial Regex NavigationRacePattern();
+
+    /// <summary>Playwright's words for a selector it cannot parse (upstream's <c>SELECTOR_PARSE_PATTERN</c>).</summary>
+    [GeneratedRegex("while parsing (?:css )?selector|Malformed selector:", RegexOptions.IgnoreCase)]
+    private static partial Regex SelectorParsePattern();
+
+    /// <summary>A locator call's invalid XPath or regular expression, which the browser reports generically (upstream's <c>LOCATOR_EXPRESSION_PARSE_PATTERN</c>).</summary>
+    [GeneratedRegex(
+        @"\blocator\.\w+:.*(?:is not a valid XPath expression|Invalid regular expression)",
+        RegexOptions.IgnoreCase
+    )]
+    private static partial Regex LocatorExpressionParsePattern();
+
+    /// <summary>A JavaScript syntax error's first words, with or without Playwright for .NET 1.66's `<c>Class.MethodAsync: </c>` prefix.</summary>
+    [GeneratedRegex(@"^\s*(?:[A-Za-z_][\w.]*: )?(SyntaxError\b)")]
+    private static partial Regex SyntaxErrorPattern();
+
+    /// <summary>A stack frame of Playwright's own in-page utility script, which runs in the page's main world and needs its built-ins.</summary>
+    [GeneratedRegex(
+        @"\bat (?:parseEvaluationResultValue|serializeAsCallArgument|UtilityScript\.(?:evaluate|jsonValue))\b"
+    )]
+    private static partial Regex PageUtilityFailurePattern();
 }

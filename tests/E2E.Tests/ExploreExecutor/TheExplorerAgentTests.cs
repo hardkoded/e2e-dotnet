@@ -8,7 +8,7 @@ using State = E2E.ExploreState;
 
 namespace E2E.Tests.ExploreExecutor;
 
-/// <summary>Upstream's "the explorer agent" describe (explore-executor.test.ts, tester-army/e2e#1993).</summary>
+/// <summary>Upstream's "the explorer agent" describe (explore-executor.test.ts, e2e-inc/e2e#1993).</summary>
 public sealed class TheExplorerAgentTests
 {
     [Fact]
@@ -42,7 +42,7 @@ public sealed class TheExplorerAgentTests
     }
 }
 
-/// <summary>Upstream's "the finding tool" describe (explore-executor.test.ts, tester-army/e2e#2270).</summary>
+/// <summary>Upstream's "the finding tool" describe (explore-executor.test.ts, e2e-inc/e2e#2270).</summary>
 public sealed class TheFindingToolTests
 {
     private static readonly JsonObject Report = new()

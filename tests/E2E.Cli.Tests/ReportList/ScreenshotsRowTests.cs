@@ -29,7 +29,7 @@ public sealed class ScreenshotsRowTests
     private static ReportArtifact Shot(string id, string file) => new(id, "screenshot", file);
 
     [Fact]
-    public void Names_each_app_screenshot_and_locator_screenshot_file_ordinary_and_serial_and_leaves_out_assertion_and_failure_screenshots()
+    public void Names_each_screen_screenshot_and_locator_screenshot_file_ordinary_and_serial_and_leaves_out_assertion_and_failure_screenshots()
     {
         var output = new Capture();
         var reporter = PlainReporter(output);
@@ -38,7 +38,7 @@ public sealed class ScreenshotsRowTests
         reporter.Handle(
             SerialGroup(
                 "g1",
-                [new GroupAttempt([SerialMember("m1", steps: [Step("app.screenshot", "g:0")])])],
+                [new GroupAttempt([SerialMember("m1", steps: [Step("screen.screenshot", "g:0")])])],
                 artifacts: [Shot("g:0", "wizard/attempt-1/screenshots/001-wizard.png")]
             )
         );
@@ -46,7 +46,7 @@ public sealed class ScreenshotsRowTests
             Finished(Result(ResultStatus.Passed, id: "m1", title: ["wizard", "step 1"], serialGroupId: "g1"))
         );
         var taken = Attempt([
-            Step("app.screenshot", "a:0"),
+            Step("screen.screenshot", "a:0"),
             Step("agent.assert", "a:1"),
             Step("locator.screenshot", "a:3"),
         ]) with
@@ -79,7 +79,7 @@ public sealed class ScreenshotsRowTests
         reporter.Handle(RunStarted());
         reporter.Handle(Plan(("tests/case.e2e.ts", 1)));
         var ids = Enumerable.Range(0, 12).Select(index => $"a:{index}").ToArray();
-        var attempt = Attempt([Step("app.screenshot", ids)]) with
+        var attempt = Attempt([Step("screen.screenshot", ids)]) with
         {
             Artifacts = [.. ids.Select((id, index) => Shot(id, $"s/{index}.png"))],
         };

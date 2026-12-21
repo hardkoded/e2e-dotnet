@@ -45,7 +45,7 @@ public sealed class ModelCallUsageTests
             }
         );
 
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.ActAsync("increment the counter once");
         await session.Context.Agent.AssertAsync("the counter shows 1");
         session.Complete(null);

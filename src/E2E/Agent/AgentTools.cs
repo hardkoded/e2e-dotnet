@@ -137,14 +137,14 @@ public static class AgentTools
         return withTarget
             ? Tool(
                 "scroll",
-                "Scroll the viewport, or one scrollable node when target is given, by a screen or a few. The result reports the rows that came into or left the tree. For a row far down a long or windowed list, prefer scroll_to with the row's text: it pages until the row shows, as one action.",
+                "Scroll the target node by half its size, or scroll the screen by half when target is omitted. On web and mobile, scrolling the screen moves the scroll container under the screen's center. The result reports which rows entered or left the tree. For a row far down a long or windowed list, prefer scroll_to with the row's text so it pages until the row appears in one action.",
                 WithOptionalTarget(
                     Extend(Target, $$"""{ "direction": {{Directions}}, "times": {{times}} }""", "direction")
                 )
             )
             : Tool(
                 "scroll",
-                "Scroll the viewport by a screen or a few. The result reports the rows that came into or left the tree. For a row far down a long list, prefer scroll_to with the row's text: it pages until the row shows, as one action.",
+                "Scroll the screen by half. On web and mobile, this moves the scroll container under the screen's center. The result reports which rows entered or left the tree. For a row far down a long list, prefer scroll_to with the row's text so it pages until the row appears in one action.",
                 Parse(
                     $$"""{ "type": "object", "properties": { "direction": {{Directions}}, "times": {{times}} }, "required": ["direction"] }"""
                 )
@@ -466,7 +466,7 @@ public static class AgentTools
         {
             "type" when typeText && !verbs.Contains(ExecutorVerb.Type) => WithoutTarget(
                 FillFocused,
-                "Type a plain-text value into whatever has focus. After tap_at on a field the screen does not list, call type: the value is inserted at the caret of the focused field; set replace to clear it first. Several fields can be typed in one turn."
+                "Type a plain-text value into whatever has focus. The value is inserted at the caret; set replace to clear it first. Several fields can be typed in one turn."
             ),
             "type" when typeText => FillFocused,
             "press" when verbs.Contains(ExecutorVerb.PressKey) && !verbs.Contains(ExecutorVerb.Press) => WithoutTarget(

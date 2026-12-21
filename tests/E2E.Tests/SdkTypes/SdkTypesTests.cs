@@ -9,8 +9,8 @@ using E2E.Engine;
 namespace E2E.Tests.SdkTypes;
 
 /// <summary>
-/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (tester-army/e2e#960) and the
-/// <c>onBeforeAction</c> commit adds (tester-army/e2e#1387). Upstream checks
+/// Upstream's <c>tests/types/sdk-types.ts</c>, the lines the <c>grammar-tools-export</c> commit adds (e2e-inc/e2e#960), the
+/// <c>onBeforeAction</c> commit adds (e2e-inc/e2e#1387), and the request-header-value commit adds (e2e-inc/e2e#3308). Upstream checks
 /// them with the type checker; here they are reflection checks of the public API. Not ported: the lines upstream's checks keep for the
 /// AI SDK's <c>ToolSet</c>, which the port has no counterpart of (<see cref="ToolLoopTool"/> stands in for it).
 /// </summary>
@@ -106,7 +106,7 @@ public sealed class SdkTypesTests
         );
     }
 
-    // The lines the onBeforeAction commit adds (tester-army/e2e#1387): the event holds an index and a source and nothing a dispatch has not
+    // The lines the onBeforeAction commit adds (e2e-inc/e2e#1387): the event holds an index and a source and nothing a dispatch has not
     // committed ("before dispatch has no committed summary", "no engine target or geometry is exposed"), the hook is a function, and an
     // assertion has no before-action observer. Upstream's `onBeforeAction: true` check has no counterpart: a delegate cannot be anything else.
     [Fact]
@@ -132,48 +132,25 @@ public sealed class SdkTypesTests
         Assert.Null(typeof(AssertOptions).GetProperty("OnBeforeAction"));
     }
 
-    // The lines the computed-style commit adds (tester-army/e2e#1633): a project tool and an executor read the allow-listed style of a node
-    // by `{ id }` and `{ style }`. Upstream's `@ts-expect-error` lines for `content` and `--token` (a property outside the allow-list) have no
-    // counterpart: a property name is a string here, refused when the read is made (see `ComputedStylePropertiesTests`); the target is
-    // a node id and never a selector, and the options hold the style list and nothing that evaluates code.
+    // Upstream e2e-inc/e2e#3007 removes the computed-style reads: a project tool observes, an executor observes, and neither has
+    // a style reader; `readStyle` is not a member of the engine handle, and the read options and result types are gone.
     [Fact]
-    public void Partial_a_tool_and_an_executor_read_the_style_of_a_listed_node_and_nothing_else()
+    public void A_tool_and_an_executor_have_no_computed_style_reader()
     {
-        var tool = typeof(AgentToolContext).GetMethod(
-            nameof(AgentToolContext.ReadAsync),
-            BindingFlags.Public | BindingFlags.Instance
-        )!;
-        var executor = typeof(StepExecutorContext).GetMethod(
-            nameof(StepExecutorContext.ReadAsync),
-            BindingFlags.Public | BindingFlags.Instance
-        )!;
-        foreach (var read in new[] { tool, executor })
-        {
-            Assert.Equal(
-                [typeof(ExecutorTarget), typeof(ExecutorReadOptions), typeof(CancellationToken)],
-                read.GetParameters().Select(parameter => parameter.ParameterType)
-            );
-            Assert.Equal(typeof(Task<ExecutorReadResult>), read.ReturnType);
-        }
-
-        Assert.Equal(
-            [nameof(ExecutorReadOptions.Style)],
-            typeof(ExecutorReadOptions)
-                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Select(property => property.Name)
+        Assert.NotNull(
+            typeof(AgentToolContext).GetMethod(
+                nameof(AgentToolContext.ObserveAsync),
+                BindingFlags.Public | BindingFlags.Instance
+            )
         );
-        Assert.Equal(
-            typeof(IReadOnlyList<string>),
-            typeof(ExecutorReadOptions).GetProperty(nameof(ExecutorReadOptions.Style))!.PropertyType
-        );
-        Assert.Equal(
-            typeof(IReadOnlyDictionary<string, string>),
-            typeof(ExecutorReadResult).GetProperty(nameof(ExecutorReadResult.Style))!.PropertyType
-        );
-        Assert.Null(typeof(ExecutorTarget).GetMethod("op_Implicit"));
+        Assert.Null(typeof(AgentToolContext).GetMethod("ReadAsync", BindingFlags.Public | BindingFlags.Instance));
+        Assert.Null(typeof(StepExecutorContext).GetMethod("ReadAsync", BindingFlags.Public | BindingFlags.Instance));
+        Assert.Null(typeof(EngineSessionHandle).GetProperty("ReadStyle"));
+        Assert.Null(typeof(AgentToolContext).Assembly.GetType("E2E.ExecutorReadOptions"));
+        Assert.Null(typeof(AgentToolContext).Assembly.GetType("E2E.ExecutorReadResult"));
     }
 
-    // The lines the toBeEditable commit adds (tester-army/e2e#1962): "toBeEditable takes Playwright's editable flag and a timeout" (also
+    // The lines the toBeEditable commit adds (e2e-inc/e2e#1962): "toBeEditable takes Playwright's editable flag and a timeout" (also
     // negated, returning Promise<void>), "@ts-expect-error the flag is a boolean" and "@ts-expect-error toBeEditable has no enabled flag".
     // Upstream checks them with the type checker; here they are reflection checks of the public API.
     [Fact]
@@ -196,7 +173,7 @@ public sealed class SdkTypesTests
         Assert.NotNull(typeof(LocatorExpect).GetProperty(nameof(LocatorExpect.Not)));
     }
 
-    // The lines the blur commit adds (tester-army/e2e#1919): "void (blurTarget.blur satisfies (options?: ActionOptions) => Promise<void>)",
+    // The lines the blur commit adds (e2e-inc/e2e#1919): "void (blurTarget.blur satisfies (options?: ActionOptions) => Promise<void>)",
     // "@ts-expect-error blur accepts action options, not a selector", and a LocatorActionKind outside KNOWN_LOCATOR_ACTION_KINDS is a
     // compile error. Upstream checks them with the type checker; here they are reflection checks of the public API.
     [Fact]
@@ -216,5 +193,175 @@ public sealed class SdkTypesTests
             .ToList();
         Assert.NotEmpty(kinds);
         Assert.Empty(kinds.Except(EngineActionKinds.KnownLocator));
+    }
+
+    // The lines the request-header-value commit adds (e2e-inc/e2e#3308), in upstream's "request" test: header values take a
+    // string, number, boolean, or bigint in objects and entries ("{ 'x-n': 1, flag: false, count: 2n }", "[['x-n', 1], ['flag', false]]"),
+    // optional headers and HeadersInit are accepted, and the three "@ts-expect-error" lines reject null and undefined in
+    // objects and tuple entries. Upstream checks them with the type checker; here they are reflection checks of the public
+    // API. Not portable: `undefined` is `default(RequestHeaderValue)` in C#, which a struct cannot refuse at compile time,
+    // and `HeadersInit` has no C# counterpart (the port takes entries only).
+    [Fact]
+    public void Partial_request_header_values_reject_null_and_undefined()
+    {
+        var headersType = typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Headers))!.PropertyType;
+        Assert.Equal(typeof(IEnumerable<KeyValuePair<string, RequestHeaderValue>>), headersType);
+        var pair = headersType.GetGenericArguments()[0];
+        Assert.Equal(typeof(KeyValuePair<string, RequestHeaderValue>), pair);
+        var value = pair.GetGenericArguments()[1];
+        Assert.Equal(typeof(RequestHeaderValue), value);
+        Assert.True(value.IsValueType);
+        Assert.Null(Nullable.GetUnderlyingType(value));
+
+        var conversions = typeof(RequestHeaderValue)
+            .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(method => method.Name == "op_Implicit")
+            .Select(method => method.GetParameters()[0].ParameterType)
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[] { typeof(bool), typeof(int), typeof(long), typeof(string) }
+                .OrderBy(type => type.Name, StringComparer.Ordinal)
+                .ToArray(),
+            conversions
+        );
+
+        var accepted = new Dictionary<string, RequestHeaderValue>
+        {
+            ["x-n"] = 1,
+            ["flag"] = false,
+            ["count"] = 2L,
+            ["authorization"] = "Bearer t",
+        };
+        var optional = new Dictionary<string, RequestHeaderValue>();
+        var entries = new List<KeyValuePair<string, RequestHeaderValue>> { new("x-n", 1), new("flag", false) };
+        Assert.Same(accepted, new APIRequestOptions { Headers = accepted }.Headers);
+        Assert.Same(optional, new APIRequestOptions { Headers = optional }.Headers);
+        Assert.Same(entries, new APIRequestFetchOptions { Headers = entries }.Headers);
+    }
+
+    // The Fetch Response lines of the request commit (e2e-inc/e2e#3404) in upstream's "request" test, as reflection checks of the public
+    // API instead of the type checker. Not portable: C# has no `@ts-expect-error`, so the two refused calls (`body()` as a method and
+    // `json<T>()`) are not checked, and `blob()` has no counterpart (hardkoded/e2e-dotnet#4141 tracks it and multipart `formData()`).
+    [Fact]
+    public void Partial_request_returns_a_Fetch_Response()
+    {
+        foreach (
+            var name in new[]
+            {
+                "FetchAsync",
+                "GetAsync",
+                "PostAsync",
+                "PutAsync",
+                "PatchAsync",
+                "DeleteAsync",
+                "HeadAsync",
+            }
+        )
+        {
+            Assert.Equal(typeof(Task<Response>), typeof(APIRequest).GetMethod(name)!.ReturnType);
+        }
+
+        Assert.Equal(typeof(int), typeof(Response).GetProperty(nameof(Response.Status))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.Ok))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(Response).GetProperty(nameof(Response.StatusText))!.PropertyType);
+        Assert.Equal(typeof(Headers), typeof(Response).GetProperty(nameof(Response.Headers))!.PropertyType);
+        Assert.Equal(typeof(Stream), typeof(Response).GetProperty(nameof(Response.Body))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.BodyUsed))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.Redirected))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(Response).GetProperty(nameof(Response.Type))!.PropertyType);
+        Assert.Equal(typeof(Response), typeof(Response).GetMethod(nameof(Response.Clone))!.ReturnType);
+        Assert.Equal(typeof(Task<byte[]>), typeof(Response).GetMethod(nameof(Response.BytesAsync))!.ReturnType);
+        Assert.Equal(
+            typeof(IReadOnlyList<string>),
+            typeof(Headers).GetMethod(nameof(Headers.GetSetCookie))!.ReturnType
+        );
+        Assert.Equal(typeof(string), typeof(Headers).GetMethod(nameof(Headers.Get))!.ReturnType);
+        // A browser response keeps its own readers, and now has `Ok` and `StatusText` for certain.
+        Assert.Equal(typeof(bool), typeof(WebResponse).GetProperty(nameof(WebResponse.Ok))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(WebResponse).GetProperty(nameof(WebResponse.StatusText))!.PropertyType);
+        Assert.Equal(typeof(Task<byte[]>), typeof(WebResponse).GetMethod(nameof(WebResponse.BodyAsync))!.ReturnType);
+    }
+
+    // The streamed uploads and Fetch options lines of the request commit (e2e-inc/e2e#3415) in upstream's "request" test. Upstream checks
+    // them with the type checker; here they are reflection checks of the public API. Not portable: C# has no async iterable body (the
+    // port streams a StreamContent), no duplex option (a stream needs none), and no credentials or mode options to reject at compile time.
+    [Fact]
+    public void Partial_request_accepts_streamed_bodies_and_fetch_options()
+    {
+        Assert.True(typeof(StreamContent).IsSubclassOf(typeof(HttpContent)));
+        var options = typeof(APIRequestOptions)
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Select(property => property.Name)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            new[]
+            {
+                nameof(APIRequestOptions.Body),
+                nameof(APIRequestOptions.Cache),
+                nameof(APIRequestOptions.Headers),
+                nameof(APIRequestOptions.Integrity),
+                nameof(APIRequestOptions.Json),
+                nameof(APIRequestOptions.KeepAlive),
+                nameof(APIRequestOptions.Params),
+                nameof(APIRequestOptions.Priority),
+                nameof(APIRequestOptions.Query),
+                nameof(APIRequestOptions.Redirect),
+                nameof(APIRequestOptions.Referrer),
+                nameof(APIRequestOptions.ReferrerPolicy),
+                nameof(APIRequestOptions.Timeout),
+            }
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray(),
+            options
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Referrer))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestReferrerPolicy),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.ReferrerPolicy))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestCache),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Cache))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Integrity))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(bool),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.KeepAlive))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RequestPriority),
+            typeof(APIRequestOptions).GetProperty(nameof(APIRequestOptions.Priority))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(string),
+            typeof(APIRequestFetchOptions).GetProperty(nameof(APIRequestFetchOptions.Method))!.PropertyType
+        );
+
+        var created = new APIRequestOptions
+        {
+            Body = new StreamContent(new MemoryStream()),
+            Referrer = "https://example.com/",
+            ReferrerPolicy = RequestReferrerPolicy.Origin,
+            Cache = RequestCache.NoStore,
+            Integrity = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            KeepAlive = true,
+            Priority = RequestPriority.High,
+        };
+        Assert.IsType<StreamContent>(created.Body);
+        Assert.Equal(RequestReferrerPolicy.Origin, created.ReferrerPolicy);
+        Assert.Equal(RequestCache.NoStore, created.Cache);
+        Assert.Equal(RequestPriority.High, created.Priority);
+        Assert.True(created.KeepAlive);
+        var fetched = new APIRequestFetchOptions { Method = "pAtCh", Cache = RequestCache.NoStore };
+        Assert.Equal("pAtCh", fetched.Method);
+        Assert.Equal(RequestCache.OnlyIfCached, RequestCache.OnlyIfCached);
     }
 }

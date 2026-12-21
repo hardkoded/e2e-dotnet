@@ -67,7 +67,7 @@ public abstract class MobileAppTest : E2ETest
     {
         // TUnit runs the base class hooks before the derived ones, and the base hook creates the engine. So the shared engine is made here.
         MobileAppHost.ShareEngine(CreateMobileOptions);
-        return MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
+        return MobileAppHost.Engine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
     }
 
     /// <summary>A device is slower than a browser: each action waits for the screen to settle, and the model sees a new snapshot after it.</summary>

@@ -27,7 +27,7 @@ internal sealed record ArtifactRegistration
     /// </summary>
     public ArtifactRedaction? Redaction { get; init; }
 
-    /// <summary>A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecording</c>). Upstream's <c>recording</c>.</summary>
+    /// <summary>A video <c>Screen.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecording</c>). Upstream's <c>recording</c>.</summary>
     public bool Recording { get; init; }
 }
 
@@ -36,7 +36,7 @@ internal sealed record ArtifactRegistration
 /// <param name="StartedAt">When the recording began.</param>
 /// <param name="Actor">The session that produced it when it is not the test's own; see <see cref="StepRecord.Actor"/>.</param>
 /// <param name="StepId">The step that produced it, when not the recorder's currently running own step.</param>
-/// <param name="Recording">A video <c>app.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecordingLink</c>).</param>
+/// <param name="Recording">A video <c>Screen.StartRecordingAsync</c> recorded, which the sink tells its owner of (<c>OnRecordingLink</c>).</param>
 internal sealed record ArtifactLink(
     string MediaType,
     DateTimeOffset StartedAt,
@@ -79,6 +79,7 @@ public class App
 
     private readonly StepRecorder? _steps;
     private readonly bool _pinnedApp;
+    private readonly bool _hasAppIdentity;
     private readonly string _target;
 
     internal App(
@@ -87,26 +88,67 @@ public class App
         Func<CancellationToken> token,
         StepRecorder? steps,
         bool pinnedApp,
-        string target
+        string target,
+        bool hasAppIdentity = false
     )
     {
         _session = session;
         _pinnedApp = pinnedApp;
+        _hasAppIdentity = hasAppIdentity;
         _target = target;
         _baseUrl = baseUrl;
         _token = token;
         _steps = steps;
+        (Logs, Errors) = (steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
+            new LogViewParts("app", null, steps, session)
+        );
     }
 
-    /// <summary>Copies an app, which <see cref="WebApp"/> extends (upstream's <c>WebApp extends App</c>).</summary>
-    private protected App(App other)
+    /// <summary>
+    /// What the app wrote to its console during the attempt, on every screen (upstream's <c>app.logs</c>). Reads before <see cref="OpenAsync"/>
+    /// and after a screen closes hold what was kept. Needs an engine that declares <see cref="EngineCapabilities.Logs"/>; any other fails with
+    /// <c>UNSUPPORTED_CAPABILITY</c>. See <see cref="LogStream{T}"/>.
+    /// </summary>
+    public LogStream<LogEntry> Logs { get; }
+
+    /// <summary>
+    /// The errors nothing in the app caught during the attempt, on every screen (upstream's <c>app.errors</c>). Needs an engine that declares
+    /// <see cref="EngineCapabilities.Errors"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. See <see cref="LogStream{T}"/>.
+    /// </summary>
+    public LogStream<AppError> Errors { get; }
+
+    /// <summary>The target's <c>app.linkBase</c>, the base a deep link is named against when the target has no <c>app.url</c> (upstream's <c>labelBaseOf</c>).</summary>
+    internal string? LinkBase { get; set; }
+
+    /// <summary>The name of the target's engine, which the refusal of a navigate it cannot run names.</summary>
+    internal string? EngineName { get; set; }
+
+    /// <summary>What the engine adds to the app, set by the context that made it.</summary>
+    internal EngineMembers? EngineMembers { get; set; }
+
+    /// <summary>
+    /// What the engine adds to the app (<see cref="EngineExtension.App"/>), as <typeparamref name="T"/>, the type it declares. Throws
+    /// <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>createApp</c> copies them onto the app through <c>addMembers</c>; a C#
+    /// object takes no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("the app")).Get<T>("app.Members");
+
+    /// <summary>Copies an app onto one screen (<see cref="OnScreen"/>).</summary>
+    private App(App other)
     {
         _session = other._session;
         _baseUrl = other._baseUrl;
         _token = other._token;
         _steps = other._steps;
+        Logs = other.Logs;
+        Errors = other.Errors;
+        EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
+        _hasAppIdentity = other._hasAppIdentity;
         _target = other._target;
+        LinkBase = other.LinkBase;
+        EngineName = other.EngineName;
         PinnedScreen = other.PinnedScreen;
         OperationBudget = other.OperationBudget;
         LifecycleBudget = other.LifecycleBudget;
@@ -115,6 +157,7 @@ public class App
         ArtifactsDir = other.ArtifactsDir;
         Redact = other.Redact;
         Attach = other.Attach;
+        UnreachableHint = other.UnreachableHint;
     }
 
     /// <summary>
@@ -125,54 +168,274 @@ public class App
     public string? BaseUrl => _baseUrl is null ? null : Urls.BaseUrlOf(_baseUrl);
 
     /// <summary>
-    /// Opens a path or URL as written: the engine's navigate resolves it against the app it drives and enforces its scheme policy.
-    /// No URL opens the base URL itself.
-    /// Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no base URL, and <c>POLICY_DENIED</c>
-    /// for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is admitted). Throws
-    /// <c>APP_UNREACHABLE</c>, naming the URL, when the network refused the navigation because nothing answers there (a refused connection, a
-    /// name that does not resolve, an unreachable host, or a connection that timed out); any other failed navigation is <c>ENGINE_FAILURE</c>.
-    /// On a device with no <c>app.bundleId</c>, throws <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed with <c>Device.InstallAppAsync</c>.
+    /// Opens the app: its base URL on the web, the pinned app on a device. A running app keeps its page. With
+    /// <see cref="AppOpenOptions.Restart"/> it opens the app again, keeping cookies and storage. To open a path or URL, call
+    /// <see cref="Screen.NavigateAsync(string, CancellationToken)"/>. Upstream's <c>app.open</c>.
+    /// Throws <c>APP_URL_REQUIRED</c> when the test declares no base URL, and <c>APP_UNREACHABLE</c>, naming the URL, when the network refused
+    /// the navigation because nothing answers there (a refused connection, a name that does not resolve, an unreachable host, or a connection
+    /// that timed out); any other failed navigation is <c>ENGINE_FAILURE</c>. On a device with no <c>app.bundleId</c>, throws
+    /// <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed with <c>Device.InstallAppAsync</c>.
     /// </summary>
-    public Task OpenAsync(string? url = null, CancellationToken cancellationToken = default)
+    /// <param name="options">What to open with; see <see cref="AppOpenOptions"/>.</param>
+    /// <param name="cancellationToken">Cancels the open.</param>
+    public Task OpenAsync(AppOpenOptions? options = null, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        if (options is not null)
         {
-            return LaunchPinnedAppAsync(url, cancellationToken);
+            Time.CheckStepTimeout(options.Timeout, "app.open option");
         }
 
-        return RunStepAsync("app.open", url ?? "/", () => OpenAtAsync(url ?? _baseUrl ?? "", Token(cancellationToken)));
+        if (_session.App.HasOpen)
+        {
+            return RunStepAsync("app.open", options?.Restart == true ? "{ restart: true }" : "", () =>
+                OpenAppAsync(options, cancellationToken)
+            );
+        }
+
+        if (options?.Restart == true)
+        {
+            return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
+                    ? _session.App.OpenAppAsync(
+                        OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
+                        Options.WithoutTimeout(options)
+                    )
+                : string.IsNullOrWhiteSpace(_baseUrl)
+                    ? Task.FromException(
+                        new TestException(
+                            "APP_URL_REQUIRED",
+                            "app.open({ restart: true }) needs an app URL; the target declares no app.url"
+                        )
+                    )
+                : SteerAsync(
+                    "app.open",
+                    (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                    Token(cancellationToken),
+                    options
+                ));
+        }
+
+        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        {
+            return LaunchPinnedAppAsync(null, cancellationToken, openOptions: options);
+        }
+
+        return RunStepAsync("app.open", "", () =>
+            OpenAtAsync(
+                _baseUrl ?? "",
+                Token(cancellationToken),
+                failedOpen: !string.IsNullOrWhiteSpace(_baseUrl),
+                openOptions: options
+            )
+        );
+    }
+
+    /// <summary>
+    /// Opens the app through the engine's <see cref="ISessionApp.OpenAppAsync"/> hook: the web keeps a running page and brings the first
+    /// tab forward, and a device launches or foregrounds its pinned app (upstream's <c>open</c> through the engine's <c>openApp</c>).
+    /// </summary>
+    private async Task OpenAppAsync(AppOpenOptions? options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _session
+                .App.OpenAppAsync(
+                    OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
+                    Options.WithoutTimeout(options)
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+            when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(_baseUrl ?? "")), UnreachableHint)
+                    is { } unreachable
+            )
+        {
+            throw unreachable;
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException && !string.IsNullOrWhiteSpace(_baseUrl))
+        {
+            var failed = FailedOpen(_baseUrl, LabelBase, _baseUrl, cause);
+            if (ReferenceEquals(failed, cause))
+            {
+                throw;
+            }
+
+            throw failed;
+        }
+    }
+
+    /// <summary>
+    /// Opens the configured URL or pinned app before the first observation, and says whether anything opened. A target with no <c>app.url</c> whose engine
+    /// has no app to launch (<c>APP_URL_REQUIRED</c> on a browser, <c>UNSUPPORTED_CAPABILITY</c> on a device with no pinned app) has nothing to open yet.
+    /// Upstream's <c>openInitial</c> of the app lifecycle, behind <c>openInitialApp</c> (<c>run/app.ts</c>).
+    /// </summary>
+    internal async Task<bool> OpenInitialAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await OpenAsync(null, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (E2EException cause)
+            when (string.IsNullOrWhiteSpace(_baseUrl)
+                && (
+                    cause.Code == "APP_URL_REQUIRED"
+                    || (!_hasAppIdentity && cause.Code == EngineErrorCodes.UnsupportedCapability)
+                )
+            )
+        {
+            return false;
+        }
     }
 
     /// <summary>
     /// <c>app.open()</c> on a target with no URL whose engine pins an app, a device: it launches the pinned app fresh, and is what a test
-    /// calls before it looks at the screen. The engine's navigate opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
+    /// calls before it looks at the screen. <see cref="NavigateAsync"/> opens a path as a link in the app when the target declares <c>app.linkBase</c> (<c>APP_URL_REQUIRED</c>
     /// without it) and a link on http(s) or the base's scheme; any other scheme is <c>POLICY_DENIED</c>. Upstream's <c>launchPinnedApp</c> in <c>run/fixtures.ts</c>.
     /// </summary>
-    private Task LaunchPinnedAppAsync(string? url, CancellationToken cancellationToken)
+    private Task LaunchPinnedAppAsync(
+        string? url,
+        CancellationToken cancellationToken,
+        string? screen = null,
+        ActionOptions? options = null,
+        AppOpenOptions? openOptions = null
+    )
     {
-        return RunStepAsync("app.open", url ?? "", async () =>
+        return RunStepAsync(url is null && screen is null ? "app.open" : "screen.navigate", url ?? "", async () =>
         {
+            if (url is not null && RefuseWithoutNavigate() is { } refused)
+            {
+                await refused.ConfigureAwait(false);
+            }
+
+            var context = OpenWithin(Lifecycle(OperationContext.Test), openOptions);
+            if (screen is not null)
+            {
+                context = context with { Screen = screen };
+            }
+
+            if (options?.Timeout is { } timeout)
+            {
+                context = context with { Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout };
+            }
+
             if (url is not null)
             {
                 // The engine joins a path to the target's `app.linkBase` and checks the scheme: `APP_URL_REQUIRED` for a path with no base,
                 // `POLICY_DENIED` for a refused scheme.
                 await _session
-                    .App.OpenLinkAsync(url, Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                    .App.OpenLinkAsync(url, context.WithSignal(Token(cancellationToken)), EngineOptionsOf(options))
                     .ConfigureAwait(false);
                 return;
             }
 
             await _session
-                .App.RestartAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
+                .App.OpenAppAsync(context.WithSignal(Token(cancellationToken)), Options.WithoutTimeout(openOptions))
                 .ConfigureAwait(false);
         });
     }
 
-    /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
-    public Task BackAsync(CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Opens <paramref name="url"/> as written on the screen <paramref name="screen"/> names (null for the active one), as the engine's navigate resolves it: the
+    /// <c>screen.navigate</c> step. Upstream's <c>navigate</c> of the app lifecycle (<c>run/app.ts</c>); <see cref="Screen.NavigateAsync(string, CancellationToken)"/> and
+    /// <c>context.NewScreenAsync(url)</c> call it.
+    /// </summary>
+    internal Task NavigateAsync(
+        string? screen,
+        string url,
+        CancellationToken cancellationToken,
+        ActionOptions? options = null
+    )
     {
-        return RunStepAsync("app.back", "", () =>
-            _session.App.BackAsync(Operation("app.back", OperationContext.Test).WithSignal(Token(cancellationToken)))
+        ArgumentNullException.ThrowIfNull(url);
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, "screen.navigate option");
+        }
+
+        if (string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp)
+        {
+            return LaunchPinnedAppAsync(url, cancellationToken, screen, options);
+        }
+
+        return RunStepAsync("screen.navigate", Urls.NavigationLabel(url, LabelBase), () =>
+            RefuseWithoutNavigate()
+            ?? OpenAtAsync(url, Token(cancellationToken), screen, failedOpen: true, options: options)
+        );
+    }
+
+    /// <summary>
+    /// The engine-specific part of <c>screen.navigate</c>'s <paramref name="options"/>: core strips <see cref="ActionOptions.Timeout"/>, so a
+    /// plain <see cref="ActionOptions"/> forwards nothing and a subclass (an engine's own options, such as the mobile engine's) forwards itself.
+    /// Upstream's destructuring of <c>timeout</c> out of the options in <c>navigate</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private static ActionOptions? EngineOptionsOf(ActionOptions? options) =>
+        options is not null ? Options.WithoutTimeout(options) : null;
+
+    /// <summary>
+    /// The refusal of <c>screen.navigate</c> on an engine that opens no URL or link (an Electron, desktop, or mobile target with no <c>app.linkBase</c>):
+    /// it launches the app and takes no path. Null when the engine navigates. Upstream's check of <c>verbs.has('navigate')</c> in <c>navigate</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private Task? RefuseWithoutNavigate() =>
+        _session.Verbs.Contains("navigate")
+            ? null
+            : Task.FromException(
+                new ConfigurationException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    $"screen.navigate() cannot run on target \"{_target}\": engine {EngineName} opens no URL or link, it launches the app and takes no path"
+                )
+            );
+
+    /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds the call; upstream's options have no key beyond <c>timeout</c>.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    internal Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, "screen.back option");
+        }
+        return RunStepAsync("screen.back", "", () => RefuseWithoutBack() ?? BackCoreAsync(options, cancellationToken));
+    }
+
+    /// <summary>
+    /// The refusal of <c>screen.back</c> on an engine that has no back verb: it takes no path. Null when the engine backs.
+    /// Upstream's check of <c>verbs.has('back')</c> in <c>back</c> (<c>run/app.ts</c>).
+    /// </summary>
+    private Task? RefuseWithoutBack() =>
+        _session.Verbs.Contains("back")
+            ? null
+            : Task.FromException(
+                new ConfigurationException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    $"screen.back() is unavailable on target \"{_target}\""
+                )
+            );
+
+    /// <summary>
+    /// The back itself: the target's back verb runs the operation, whose timeout the options may set.
+    /// </summary>
+    private Task BackCoreAsync(ActionOptions? options, CancellationToken cancellationToken)
+    {
+        var operation = Operation("screen.back", OperationContext.Test);
+        if (options?.Timeout is { } timeout)
+        {
+            operation = operation with { Timeout = timeout };
+        }
+        return _session.App.BackAsync(operation.WithSignal(Token(cancellationToken)));
+    }
+
+    /// <summary>
+    /// Closes the app and keeps the context: a browser closes every tab while keeping its cookies, storage, routes, and scripts, and a device,
+    /// Electron, or desktop app quits. Storage, cookies, and routes stay, and the next <see cref="OpenAsync"/> starts the app fresh. Screen reads then fail with
+    /// <c>APP_NOT_OPEN</c> and <see cref="WindowScreen.IsClosedAsync"/> is true until <see cref="OpenAsync"/> opens the app again on the same first
+    /// screen; on the web, <see cref="Screen.NavigateAsync(string, CancellationToken)"/> opens a fresh tab. Upstream's <c>app.close</c>.
+    /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that cannot close its app.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the close.</param>
+    public Task CloseAsync(CancellationToken cancellationToken = default)
+    {
+        return RunStepAsync("app.close", "", () =>
+            _session.App.CloseAppAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)))
         );
     }
 
@@ -193,24 +456,8 @@ public class App
     }
 
     /// <summary>
-    /// Discards cookies, storage, and history, and reopens the app at <see cref="BaseUrl"/>. The reopen, which happens when a base URL is set, throws
-    /// <c>APP_UNREACHABLE</c> when nothing answers, as <see cref="OpenAsync"/> does.
-    /// On a device with no <c>app.bundleId</c>, throws <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed.
-    /// </summary>
-    public Task ClearStateAsync(CancellationToken cancellationToken = default)
-    {
-        return RunStepAsync("app.clearState", "", () =>
-            SteerAsync(
-                "app.clearState",
-                (context, token) => _session.App.ResetAsync(context.WithSignal(token)),
-                Token(cancellationToken)
-            )
-        );
-    }
-
-    /// <summary>
     /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
-    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>app.screenshot</c>, <c>createApp</c> in <c>run/fixtures.ts</c>).
+    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>, <c>appLifecycle</c> in <c>run/app.ts</c>).
     /// A screenshot taken while the page navigates captures the document showing.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS and Android when a
     /// secure field on screen has no bounds to mask.
@@ -219,7 +466,7 @@ public class App
     /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
-    public async Task<string> ScreenshotAsync(
+    internal async Task<string> ScreenshotAsync(
         string? label = null,
         AppScreenshotOptions? options = null,
         CancellationToken cancellationToken = default
@@ -232,7 +479,7 @@ public class App
                 EngineErrorCodes.InvalidState,
                 "screenshot outside an attempt: the app has no artifact directory"
             );
-        await RunStepAsync("app.screenshot", AppScreenshots.DescribeAppScreenshot(call), async () =>
+        await RunStepAsync("screen.screenshot", AppScreenshots.DescribeAppScreenshot(call), async () =>
             {
                 // .NET-only hardening: the label joins the file name and the artifact path, so a secret spelled into it stops here.
                 var relative = await AppScreenshots
@@ -243,7 +490,7 @@ public class App
                         {
                             Label = label is null ? null : Redact(label),
                         },
-                        () => Operation("app.screenshot", OperationContext.Test),
+                        () => Operation("screen.screenshot", OperationContext.Test),
                         Token(cancellationToken)
                     )
                     .ConfigureAwait(false);
@@ -254,29 +501,31 @@ public class App
         return path;
     }
 
-    /// <inheritdoc cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
-    public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
-        ScreenshotAsync(null, options, cancellationToken);
+    /// <inheritdoc cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
+    internal Task<string> ScreenshotAsync(
+        AppScreenshotOptions options,
+        CancellationToken cancellationToken = default
+    ) => ScreenshotAsync(null, options, cancellationToken);
 
     /// <summary>
-    /// Captures a redacted evidence screenshot as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
+    /// Captures a redacted evidence screenshot as <see cref="Screen.ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does, of the viewport.
     /// </summary>
     /// <param name="label">Names the step and joins the file name.</param>
     /// <param name="cancellationToken">Cancels the capture.</param>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
-    public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
+    internal Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
         ScreenshotAsync(label, null, cancellationToken);
 
     /// <summary>
-    /// Starts recording the screen, until <see cref="StopRecordingAsync"/>. One recording at a time, and none while the test's
+    /// Starts recording the screen, until <see cref="Screen.StopRecordingAsync"/>. One recording at a time, and none while the test's
     /// <c>video</c> records, since the engine has one recorder: set the test's video to <c>off</c>. A recording still running when the
-    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>app.startRecording</c>.
+    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>screen.startRecording</c>.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> while the test's video records or when the engine records no video, and
-    /// <c>INVALID_ARGUMENT</c> when another recording is running.
+    /// <c>INVALID_ARGUMENT</c> when another recording is running or its stop is still finishing.
     /// </summary>
     /// <param name="options">Names the file: <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
-    public async Task StartRecordingAsync(
+    internal async Task StartRecordingAsync(
         RecordingOptions? options = null,
         CancellationToken cancellationToken = default
     )
@@ -292,12 +541,8 @@ public class App
                 "recording outside an attempt: the app has no artifact directory"
             );
         var name = options?.Name;
-        await RunStepAsync("app.startRecording", name ?? "", () =>
-                recordings.StartSpanAsync(
-                    name,
-                    Operation("app.startRecording", OperationContext.Test),
-                    Token(cancellationToken)
-                )
+        await RunStepAsync("screen.startRecording", name ?? "", () =>
+                recordings.StartSpanAsync(name, Recording("screen.startRecording"), Token(cancellationToken))
             )
             .ConfigureAwait(false);
     }
@@ -305,12 +550,12 @@ public class App
     /// <summary>
     /// Stops the recording and returns its videos, in play order: a file (absolute <c>Path</c>) under the attempt's <c>recordings/</c>,
     /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
-    /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>app.ClearStateAsync()</c>): then one per page.
-    /// The step links each video in the trace. Never empty. Upstream's <c>app.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
+    /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>context.Storage.ClearAsync()</c>): then one per page.
+    /// The step links each video in the trace. Never empty. Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
     /// recording is running and <c>ENGINE_FAILURE</c> when the engine wrote no video.
     /// </summary>
     /// <param name="cancellationToken">Cancels the stop.</param>
-    public async Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
+    internal async Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
     {
         var recordings = Recordings
             ?? throw new EngineException(
@@ -323,19 +568,18 @@ public class App
                 "recording outside an attempt: the app has no artifact directory"
             );
         IReadOnlyList<RecordedVideo> videos = [];
-        await RunStepAsync("app.stopRecording", "", async () =>
+        await RunStepAsync("screen.stopRecording", "", async () =>
             {
                 var stopped = await recordings
-                    .StopSpanAsync(
-                        sink,
-                        Operation("app.stopRecording", OperationContext.Test),
-                        Token(cancellationToken)
-                    )
+                    .StopSpanAsync(sink, Recording("screen.stopRecording"), Token(cancellationToken))
                     .ConfigureAwait(false);
                 foreach (var id in stopped.Ids)
                 {
                     _steps?.AttachArtifact(id);
                 }
+
+                // Save the recording before surfacing a pending engine error.
+                recordings.ThrowPending();
 
                 videos = stopped.Videos;
             })
@@ -358,6 +602,9 @@ public class App
     /// <summary>Keeps a file the fixture wrote as an artifact of the running step (upstream's <c>attachArtifact</c>). Nothing outside a session keeps it.</summary>
     internal Action<string, string> Attach { get; set; } = static (_, _) => { };
 
+    /// <summary>The hint an <c>APP_UNREACHABLE</c> error words: the target's app unreachable hint, from its command (upstream's <c>unreachableHint</c>); null outside a target with a command.</summary>
+    internal string? UnreachableHint { get; set; }
+
     // Each call that steers the app is a recorded step of the attempt, which maps the engine error the call throws (upstream's fixture
     // runtime), or runs as it is without a timeline.
     private Task RunStepAsync(string api, string label, Func<Task> body) =>
@@ -370,64 +617,178 @@ public class App
     private async Task SteerAsync(
         string api,
         Func<OperationContext, CancellationToken, Task> hook,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        AppOpenOptions? openOptions = null
     )
     {
-        await hook(Lifecycle(OperationContext.Test), cancellationToken).ConfigureAwait(false);
+        await hook(OpenWithin(Lifecycle(OperationContext.Test), openOptions), cancellationToken).ConfigureAwait(false);
         if (!string.IsNullOrWhiteSpace(_baseUrl))
         {
-            await OpenAtAsync(_baseUrl!, cancellationToken).ConfigureAwait(false);
+            await OpenAtAsync(_baseUrl!, cancellationToken, openOptions: openOptions).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Network-level failures a browser or device reports when nothing is listening where the app should be. Anything else that fails a
-    /// navigation (a certificate, a 500, a crash mid-load) stays an engine failure. Upstream's <c>NOTHING_LISTENING</c>.
+    /// A navigation the engine reported as <c>APP_UNREACHABLE</c> means the app is down, which is the first thing a new project runs into and the last thing an
+    /// engine failure message suggests. Named by its own code, with the URL and the three ways to fix it. The engine's message is echoed only as a bare network
+    /// error token, never as free-form text that could carry a query token. Upstream's <c>unreachableApp</c>.
     /// </summary>
-    private static readonly Regex NothingListening = new(
-        "ERR_CONNECTION_REFUSED|ECONNREFUSED|ERR_NAME_NOT_RESOLVED|ENOTFOUND|ERR_ADDRESS_UNREACHABLE|EHOSTUNREACH|ERR_CONNECTION_TIMED_OUT|ETIMEDOUT",
+    private static EngineException? UnreachableApp(Exception cause, string url, string? hint)
+    {
+        if (cause is not EngineException { Code: EngineErrorCodes.AppUnreachable } engine)
+        {
+            return null;
+        }
+
+        var reason = engine.Message.Trim();
+        var detail = BareToken.IsMatch(reason) ? reason : "";
+        var effectiveHint = hint ?? TargetApps.UnreachableHint(null);
+        return new EngineException(
+            EngineErrorCodes.AppUnreachable,
+            detail.Length == 0
+                ? $"nothing answered at {url}; {effectiveHint}"
+                : $"nothing answered at {url} ({detail}); {effectiveHint}",
+            // Driver errors and nested causes can echo the original URL.
+            new InvalidOperationException(detail.Length == 0 ? EngineErrorCodes.AppUnreachable : detail)
+        )
+        {
+            Mapped = true,
+        };
+    }
+
+    private static readonly Regex BareToken = new(
+        @"^[A-Za-z0-9_.-]{1,64}\z",
         RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(2)
     );
 
     /// <summary>
-    /// A navigation the network refused means the app is down, which is the first thing a new project runs into and the last thing an engine
-    /// failure message suggests. Named by its own code, with the URL and the three ways to fix it. Upstream's <c>unreachableApp</c>.
-    /// </summary>
-    private static EngineException? UnreachableApp(Exception cause, string url)
-    {
-        var match = NothingListening.Match(cause.Message);
-        return match.Success
-            ? new EngineException(
-                "APP_UNREACHABLE",
-                $"nothing answered at {url} ({match.Value}); start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it",
-                cause
-            )
-            {
-                Mapped = true,
-            }
-            : null;
-    }
-
-    /// <summary>
     /// Opens <paramref name="url"/> as written through the engine's navigate, which resolves it and enforces its scheme policy; a refused
     /// connection is reported as the app being down, at the URL resolved against the app's for display (upstream's <c>openAt</c>).
     /// </summary>
-    private async Task OpenAtAsync(string url, CancellationToken cancellationToken)
+    private async Task OpenAtAsync(
+        string url,
+        CancellationToken cancellationToken,
+        string? screen = null,
+        bool failedOpen = false,
+        ActionOptions? options = null,
+        AppOpenOptions? openOptions = null
+    )
     {
         try
         {
+            var context = OpenWithin(Lifecycle(OperationContext.Test), openOptions);
+            if (screen is not null)
+            {
+                context = context with { Screen = screen };
+            }
+
+            if (options?.Timeout is { } timeout)
+            {
+                context = context with { Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout };
+            }
+
             await _session
-                .App.OpenAsync(url, Lifecycle(OperationContext.Test).WithSignal(cancellationToken))
+                .App.OpenAsync(url, context.WithSignal(cancellationToken), EngineOptionsOf(options))
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
-            when (cause is not (OperationCanceledException or (E2EException and not EngineException))
-                && UnreachableApp(cause, ShownUrl(url)) is { } unreachable
-            )
+            when (UnreachableApp(cause, Urls.NavigationLabel(ShownUrl(url)), UnreachableHint) is { } unreachable)
         {
             throw unreachable;
         }
+        catch (Exception cause) when (failedOpen && cause is not OperationCanceledException)
+        {
+            var failed = FailedOpen(_baseUrl, LabelBase, url, cause);
+            if (ReferenceEquals(failed, cause))
+            {
+                throw;
+            }
+
+            throw failed;
+        }
+    }
+
+    /// <summary>The target's navigation base for step labels: the app's URL, else a declared deep-link base such as <c>app.linkBase</c>. Upstream's <c>labelBaseOf</c>.</summary>
+    private string? LabelBase =>
+        !string.IsNullOrWhiteSpace(_baseUrl) ? _baseUrl
+        : string.IsNullOrWhiteSpace(LinkBase) ? null
+        : LinkBase;
+
+    private static bool CauseHasSensitiveUrl(Exception? cause, HashSet<Exception>? seen = null)
+    {
+        if (cause is null)
+        {
+            return false;
+        }
+
+        seen ??= new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        if (!seen.Add(cause))
+        {
+            return false;
+        }
+
+        if (Urls.ContainsSensitiveUrl(cause.Message))
+        {
+            return true;
+        }
+
+        if (CauseHasSensitiveUrl(cause.InnerException, seen))
+        {
+            return true;
+        }
+
+        return cause is AggregateException aggregate
+            && aggregate.InnerExceptions.Any(each => CauseHasSensitiveUrl(each, seen));
+    }
+
+    /// <summary>
+    /// Preserves the error category and a scrubbed diagnostic without carrying a credential-bearing driver message or nested cause into the
+    /// report. Returns <paramref name="cause"/> itself when nothing in it is sensitive. Upstream's <c>failedOpen</c>.
+    /// </summary>
+    internal static Exception FailedOpen(string? baseHref, string? labelBase, string url, Exception cause)
+    {
+        var resolved = WhatwgUrl.Parse(url, baseHref);
+        var label = Urls.NavigationLabel(url, labelBase);
+        var trimmed = url.Trim();
+        var resolvedSensitive =
+            resolved is not null
+            && (resolved.Username != "" || resolved.Password != "" || resolved.Search != "" || resolved.Hash != "");
+        if (label == trimmed && !resolvedSensitive && !CauseHasSensitiveUrl(cause))
+        {
+            return cause;
+        }
+
+        // Keep URL-free configuration/setup diagnostics (APP_URL_REQUIRED, TEST_SETUP_FAILED) when they never echo the raw input.
+        var question = trimmed.IndexOf('?');
+        var hash = trimmed.IndexOf('#');
+        if (
+            cause
+                is E2EException
+                {
+                    Code: "APP_URL_REQUIRED" or "TEST_SETUP_FAILED" or "POLICY_DENIED" or "INVALID_ARGUMENT"
+                }
+            && !cause.Message.Contains(trimmed, StringComparison.Ordinal)
+            && !CauseHasSensitiveUrl(cause)
+            && (question == -1 || !cause.Message.Contains(trimmed[question..], StringComparison.Ordinal))
+            && (hash == -1 || !cause.Message.Contains(trimmed[hash..], StringComparison.Ordinal))
+        )
+        {
+            return cause;
+        }
+
+        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
+        var fallback = label == "" ? "navigation failed" : $"navigation to {label} failed";
+        // When the caller's own input or base URL carried sensitive parts, never echo driver text.
+        if (label != trimmed || resolvedSensitive)
+        {
+            return ErrorSerializer.Rebuild(category, code, fallback, retryable);
+        }
+
+        // For clean inputs whose driver error quoted a sensitive redirect URL, keep the scrubbed diagnostic if no residual query/fragment/userinfo remains; otherwise fail closed.
+        var scrubbed = Urls.RedactUrlsInText(cause.Message);
+        var safe = string.IsNullOrWhiteSpace(scrubbed) || Urls.HasResidualSensitiveUrl(scrubbed) ? fallback : scrubbed;
+        return ErrorSerializer.Rebuild(category, code, safe, retryable);
     }
 
     /// <summary><paramref name="url"/> resolved against the app's base for display, or as written when it cannot be.</summary>
@@ -446,6 +807,15 @@ public class App
     private CancellationToken Token(CancellationToken cancellationToken) => Time.Link(cancellationToken, _token());
 
     /// <summary>The context of an open, a restart, or a link open: <paramref name="context"/> with the lifecycle budget as its <c>Timeout</c>, or as it is outside a session.</summary>
+    /// <summary>The context of an open on <paramref name="options"/>: with its own <see cref="AppOpenOptions.Timeout"/> as the deadline when it has one; zero is no limit of the open's own. Upstream's <c>stepTimeout(requested, 'app.open') ?? lifecycleMs()</c> (<c>run/app.ts</c>).</summary>
+    private static OperationContext OpenWithin(OperationContext context, AppOpenOptions? options) =>
+        options?.Timeout is { } timeout
+            ? context with
+            {
+                Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout,
+            }
+            : context;
+
     private OperationContext Lifecycle(OperationContext context) =>
         LifecycleBudget is { } budget
             ? context with
@@ -471,12 +841,21 @@ public class App
                 Screen = PinnedScreen,
             };
 
+    /// <summary>The context of a recording call: the session recorder follows the active screen even when called on a background tab, so it names none (upstream's <c>recordingOperation</c>).</summary>
+    private OperationContext Recording(string api) => Operation(api, OperationContext.Test) with { Screen = null };
+
     /// <summary>
     /// The screen every call of this app names (<see cref="OperationContext.Screen"/>): <see cref="OperationContext.FirstScreen"/> where the engine
     /// addresses screens, so a test's <c>app</c> stays on the first screen as its <c>screen</c> does; null for the active one. Upstream's <c>createApp</c> builds
     /// the app over the pinned engine.
     /// </summary>
     internal string? PinnedScreen { get; set; }
+
+    /// <summary>
+    /// The lifecycle over the screen <paramref name="screenId"/> names, which a screen's <c>Back</c>, <c>Screenshot</c>, and recording members run on
+    /// (upstream's <c>lifecycle(context.engine)</c> of <c>screenLifecycle</c>, <c>run/screen-lifecycle.ts</c>).
+    /// </summary>
+    internal App OnScreen(string? screenId) => new(this) { PinnedScreen = screenId };
 }
 
 /// <summary>The fixtures for one test. Call <see cref="Skip"/> before the first step when a precondition is missing.</summary>
@@ -492,10 +871,30 @@ public sealed class TestContext
     public required Screen Screen { get; init; }
 
     /// <summary>
+    /// The <c>request</c> fixture: HTTP calls from the test, each one a step bounded by the attempt's budget (upstream's <c>request</c>
+    /// fixture, <c>run/fixtures.ts</c>). A path resolves against the target's app URL.
+    /// </summary>
+    public required APIRequest Request { get; init; }
+
+    /// <summary>
     /// The test's own context: its <see cref="App"/>, <see cref="Screen"/>, and <see cref="Agent"/>, and on an engine with tabs or windows (a
     /// <see cref="WindowContext"/>), its other screens. Upstream's <c>context</c> fixture.
     /// </summary>
     public Context? Context { get; init; }
+
+    /// <summary>
+    /// The test's persisted storage: cookies and local storage on a browser, app data on a device. <see cref="ContextStorage.SetAsync"/> and
+    /// <see cref="ContextStorage.ClearAsync"/> close the app and leave it closed: call <c>App.OpenAsync()</c> to load it. Upstream's
+    /// <c>context.storage</c>, on the test's own context, <see cref="Context"/>.
+    /// </summary>
+    public ContextStorage Storage =>
+        (
+            Context
+            ?? throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "context.Storage is unavailable: the test has no context"
+            )
+        ).Storage;
 
     /// <summary>
     /// The values the config's services yielded, keyed by name (upstream's <c>services</c> fixture, <c>TestFixtures.services</c>). Empty when the

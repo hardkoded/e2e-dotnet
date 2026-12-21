@@ -3,7 +3,7 @@ title: Runner
 description: "Reference for Explore.ExploreAsync and E2EHost.OpenAsync, the programmatic ways to run an e2e exploration or open hosted sessions, with options and errors."
 ---
 
-This page ports the `explore()` and `openHost()` parts of upstream's `docs/reference/runner.mdx` (tester-army/e2e, `17a2e46`, #1711). The port has no runner: tests run under `dotnet test`, so upstream's `run()` and `list()` entries have no counterpart here (see [Compatibility](/compatibility/)). The calls that have one are `Explore.ExploreAsync`, which `e2e explore` runs, and `E2EHost.OpenAsync`, upstream's `openHost`, which opens [hosted sessions](#hosted-sessions) for a runner of your own.
+This page ports the `explore()` and `openHost()` parts of upstream's `docs/reference/runner.mdx` (e2e-inc/e2e, `17a2e46`, #1711). The port has no runner: tests run under `dotnet test`, so upstream's `run()` and `list()` entries have no counterpart here (see [Compatibility](/compatibility/)). The calls that have one are `Explore.ExploreAsync`, which `e2e explore` runs, and `E2EHost.OpenAsync`, upstream's `openHost`, which opens [hosted sessions](#hosted-sessions) for a runner of your own.
 
 ```csharp
 var outcome = await Explore.ExploreAsync(new ExploreOptions
@@ -78,7 +78,7 @@ These reject first, as the matching `e2e explore` flags do. Recognize them with 
 ```csharp
 await using var host = await E2EHost.OpenAsync(new OpenHostOptions { Target = "web" });
 await using var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "checkout" });
-await session.App.OpenAsync("/checkout");
+await session.Screen.NavigateAsync("/checkout");
 ```
 
 - Your runner owns collection, retries, and reporting.
@@ -289,7 +289,7 @@ public class SettingsTests
         try
         {
             await session.Agent.ActAsync("open settings and turn on dark mode");
-            await session.App.ScreenshotAsync();
+            await session.Screen.ScreenshotAsync();
         }
         finally
         {
@@ -350,3 +350,9 @@ last test. `ctrf` is the built-in `CtrfReporter` (`ctrf.json` beside
 step needs `GITHUB_TOKEN` in its `env` and the job needs `permissions:
 pull-requests: write`. `E2E_GITHUB_KEY` (.NET-only) or `"options": { "key":
 "chromium" }` tells matrix jobs apart.
+
+A reporter that shows the run to a person in the terminal overrides
+`Reporter.Interactive` to return `true`, and handles the run's events with
+`OnEvent`. The run then prints no run error itself. Without one, the run prints
+each run error to stderr as `CODE: message`, so a run that stopped before its
+tests, such as on `NO_TESTS`, still says why.

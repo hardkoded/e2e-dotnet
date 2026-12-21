@@ -8,7 +8,7 @@ using E2E.Tests.ScreenPinning;
 namespace E2E.Tests.PinnedScreenHint;
 
 /// <summary>
-/// Upstream's <c>describe('a locator that finds nothing on the pinned screen')</c> of <c>pinned-screen-hint.test.ts</c> (tester-army/e2e#2689): the hint on a
+/// Upstream's <c>describe('a locator that finds nothing on the pinned screen')</c> of <c>pinned-screen-hint.test.ts</c> (e2e-inc/e2e#2689): the hint on a
 /// locator or an assertion that found nothing on the pinned <c>screen</c> while another screen is the active one.
 /// </summary>
 public sealed class ALocatorThatFindsNothingOnThePinnedScreenTests

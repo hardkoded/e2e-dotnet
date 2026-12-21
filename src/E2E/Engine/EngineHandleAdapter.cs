@@ -12,7 +12,7 @@ namespace E2E.Engine;
 /// <see cref="EngineSessionFactory.CreateEngineSession(EngineSessionOptions)"/> has an input before #2341 defines the engines as handles. Upstream's engines
 /// are handles; this adapter is removed with <see cref="IEngine"/>. The handle serves one attempt at a time, as one worker does. The pointer actions and the keyboard dismissal an <see cref="IEngineSession"/> declares per session are declared on the <see cref="IEngine"/> up front (<see cref="IEngine.PointerActionKinds"/>, <see cref="IEngine.CanDismissKeyboard"/>), as a handle declares them. Each node an
 /// observation or a locate returns is minted a <see cref="NodeRef"/> whose id is the engine's own <see cref="SemanticNode.Ref"/>, and the
-/// adapter keeps the nodes by id so a <c>Perform</c> or <c>ReadStyle</c> on a ref reaches the engine with the node it minted. A locator an
+/// adapter keeps the nodes by id so a <c>Perform</c> on a ref reaches the engine with the node it minted. A locator an
 /// engine does not resolve itself is resolved over its observation, so every handle has <c>Locate</c>, as upstream's engines do.
 /// </summary>
 public static class EngineHandleAdapter
@@ -153,7 +153,6 @@ public static class EngineHandleAdapter
             Name = engine.Name,
             Version = engine.Version,
             Platform = engine.Platform,
-            LaunchArgumentValues = engine.LaunchArgumentValues ? true : null,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
             Validate = engine.Validate,
@@ -165,6 +164,7 @@ public static class EngineHandleAdapter
                     (EnginePrepareResult?)await preparable.PrepareAsync(info, info.Signal).ConfigureAwait(false)
                 : null,
             Finish = engine is IPreparableEngine finishing ? info => finishing.FinishAsync(info, info.Signal) : null,
+            ReplayProfile = engine.ReplayProfile,
             Doctor = engine is IDoctorEngine doctor ? info => doctor.DoctorAsync(info, info.Signal) : null,
             Dispose = engine is IDisposableEngine disposable
                 ? context => disposable.DisposeAsync(context, context.Signal)
@@ -172,13 +172,33 @@ public static class EngineHandleAdapter
             StartAttempt = bound ? null : holder.StartAttemptAsync,
             SettleAttempt = bound ? null : holder.SettleAsync,
             EndAttempt = bound ? null : holder.EndAsync,
+            // A fresh handle over the same engine and template, with an attempt holder of its own: the adapter serves one attempt per
+            // handle, so a context made beside this one's runs on a sibling. Upstream's <c>sibling</c>.
+            Sibling = bound
+                ? null
+                : () =>
+                    ToHandle(
+                        engine,
+                        new AttemptHolder(engine, holder.HookApp, null)
+                        {
+                            Template = holder.Template,
+                            Wrap = holder.Wrap,
+                            Screen = holder.Screen,
+                            StartSession = holder.StartSession,
+                            RawIds = holder.RawIds,
+                        },
+                        false,
+                        null,
+                        shape
+                    ),
             Observe = holder.ObserveAsync,
             Locate = holder.LocateAsync,
             // An engine that lists no action kinds is observation-only: it declares neither perform nor actions.
             Perform = actionKinds.Length == 0 ? null : holder.PerformAsync,
             Actions = actionKinds.Length == 0 ? null : [.. actionKinds],
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
-            ReadStyle = capabilities.HasFlag(EngineCapabilities.ComputedStyle) ? holder.ReadStyleAsync : null,
+            Logs = capabilities.HasFlag(EngineCapabilities.Logs) ? true : null,
+            Errors = capabilities.HasFlag(EngineCapabilities.Errors) ? true : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
                 ? holder.ViewportIntersectionAsync
                 : null,
@@ -221,8 +241,14 @@ public static class EngineHandleAdapter
                             : null,
                     }
                     : null,
+            Extend = engine.Extend is { } extend
+                ? (step, screen) => extend(EngineSession.Unwrap(holder.Require()), step, screen)
+                : null,
             Session = new EngineSessionSpec
             {
+                OpenApp = engine.OpenApp is { } openApp
+                    ? (options, operation) => openApp(EngineSession.Unwrap(holder.Require()), options, operation)
+                    : null,
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
                 Open = capabilities.HasFlag(EngineCapabilities.PinnedApp)
                     ? null
@@ -246,6 +272,10 @@ public static class EngineHandleAdapter
                 // .NET-only: a pinned-app engine (desktop, Windows, mobile) restarts and clears its app without a back stack, so it has no History.
                 Restart = restarts ? op => holder.Require().RestartAsync(op, op.Signal) : null,
                 Reset = restarts ? op => holder.Require().ClearStateAsync(op, op.Signal) : null,
+                Close =
+                    (capabilities & (EngineCapabilities.CloseTab | EngineCapabilities.CloseApp)) != 0
+                        ? op => holder.Require().CloseAppAsync(op, op.Signal)
+                        : null,
             },
             State = capabilities.HasFlag(EngineCapabilities.State)
                 ? new EngineStateSpec
@@ -342,6 +372,9 @@ public static class EngineHandleAdapter
         private readonly bool _bound = started is not null;
 
         internal IEngineSession? Session { get; private set; } = started;
+
+        /// <summary>The app this holder's starts are given, which a sibling holder starts with too.</summary>
+        internal EngineAppInfo? HookApp => app;
 
         /// <summary>
         /// The factory of the fixture the engine contributes, called with the attempt's context. The browser surface of a web session is the
@@ -469,10 +502,10 @@ public static class EngineHandleAdapter
                     AppPath = template.AppPath,
                     LinkBase = template.LinkBase,
                     LaunchArguments = template.LaunchArguments,
-                    LaunchArgumentValues = template.LaunchArgumentValues,
                     Permissions = template.Permissions,
                     AllPermissions = template.AllPermissions,
                     BasicAuth = template.BasicAuth,
+                    Overrides = context.Overrides ?? template.Overrides,
                     ActionTimeout = template.ActionTimeout,
                     ProjectRoot = template.ProjectRoot,
                     Env = template.Env,
@@ -484,6 +517,7 @@ public static class EngineHandleAdapter
                     Navigation = context.Navigation,
                     Environment = context.Environment,
                     OnTiming = context.OnTiming,
+                    OnEvent = context.OnEvent,
                     // The raw observation the caller's trace takes: a snapshot would drop what the trace reads.
                     Screen = Screen,
                     Download = context.Download,
@@ -501,11 +535,13 @@ public static class EngineHandleAdapter
                 LaunchArgumentValues = app?.LaunchArgumentValues,
                 Permissions = app?.Permissions,
                 AllPermissions = app?.AllPermissions ?? false,
+                Overrides = context.Overrides,
                 ResolveSecret = context.ResolveSecret,
                 AppLog = context.AppLog,
                 Navigation = context.Navigation,
                 Environment = context.Environment,
                 Download = context.Download,
+                OnEvent = context.OnEvent,
                 // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.
                 Screen = context.Screen is { } screen
                     ? observation => screen(ToSnapshot(observation, Qualify(NextGeneration())))
@@ -593,12 +629,7 @@ public static class EngineHandleAdapter
                         operation,
                         operation.Signal
                     ),
-                    LocatorAction.Swipe swipe => session.SwipeAsync(
-                        swipe.Direction,
-                        swipe.Momentum,
-                        operation,
-                        operation.Signal
-                    ),
+                    LocatorAction.Swipe swipe => session.SwipeAsync(swipe, operation, operation.Signal),
                     _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
                 };
             }
@@ -614,12 +645,6 @@ public static class EngineHandleAdapter
 
         internal Task PerformAtAsync(Point point, PointerAction action, OperationContext operation) =>
             Require().PerformAtAsync(point, action, operation, operation.Signal);
-
-        internal Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        ) => Require().ReadStyleAsync(Node(reference), properties, operation, operation.Signal);
 
         internal Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation) =>
             Require().ViewportIntersectionAsync(Node(reference), operation, operation.Signal);

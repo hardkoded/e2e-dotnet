@@ -35,10 +35,57 @@ public sealed class WebConnectTests
         var error = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Equal(
-            "app.clearState() is unavailable with connect.reconnectEndpoint: it replaces the browser context, and the attempt rides one persistent context",
+            "context.storage.clear() is unavailable with connect.reconnectEndpoint: it replaces the browser context, and the context rides one persistent context",
             error.Message
         );
         await session.RestartAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Refuses_launch_overrides_requiring_a_new_context_before_requesting_a_persistent_endpoint()
+    {
+        var requested = 0;
+        Task<CdpTarget> Endpoint(CancellationToken _)
+        {
+            Interlocked.Increment(ref requested);
+            return Task.FromResult<CdpTarget>("ws://localhost:0");
+        }
+
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Connect = new WebConnectOptions { CdpEndpoint = Endpoint, ReconnectEndpoint = Endpoint },
+            }
+        );
+        foreach (
+            var overrides in new[]
+            {
+                new WebLaunchOptions { Locale = "de-DE" },
+                new WebLaunchOptions { TimezoneId = "Europe/Berlin" },
+            }
+        )
+        {
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                engine.StartAsync(
+                    new EngineStartOptions { BaseUrl = "https://app.test", Overrides = overrides },
+                    CancellationToken.None
+                )
+            );
+            Assert.Contains("persistent context", refused.Message, StringComparison.Ordinal);
+        }
+
+        var dedicated = await Assert.ThrowsAsync<TestException>(() =>
+            engine.StartAsync(
+                new EngineStartOptions
+                {
+                    BaseUrl = "https://app.test",
+                    Overrides = new WebLaunchOptions { DedicatedProcess = true },
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Contains("requires a local browser", dedicated.Message, StringComparison.Ordinal);
+        Assert.Equal(0, requested);
     }
 
     [Fact]
@@ -86,6 +133,17 @@ public sealed class WebConnectTests
             Refused(new WebEngineOptions { Connect = connect, TimezoneId = "Europe/Berlin" }),
             StringComparison.Ordinal
         );
+        Assert.Contains(
+            "persistent context; deviceScaleFactor requires",
+            Refused(new WebEngineOptions { Connect = connect, DeviceScaleFactor = 2 }),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "persistent context; touchscreen requires",
+            Refused(new WebEngineOptions { Connect = connect, Touchscreen = true }),
+            StringComparison.Ordinal
+        );
+        _ = new WebEngine(new WebEngineOptions { Connect = connect, Touchscreen = false });
     }
 
     [Fact]

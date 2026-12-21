@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
@@ -27,7 +28,7 @@ public sealed class InvokeToolTests
             },
         };
 
-        var error = await Assert.ThrowsAsync<E2EException>(() =>
+        var error = await Assert.ThrowsAsync<InfrastructureException>(() =>
             Tools.InvokeToolAsync("tap", tool, Json("""{ "target": "n4" }"""), new CancellationToken(canceled: true))
         );
 
@@ -186,5 +187,29 @@ public sealed class InvokeToolTests
         );
 
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
+    }
+
+    [Fact]
+    public async Task Keeps_test_lines_for_a_windowless_desktop_app_with_no_open_screens()
+    {
+        var engine = new FakeEngine { Windowless = true };
+        await using var context = await SessionContext.StartAsync(engine);
+        var catalog = SessionCatalog.Create(
+            context,
+            engine.Capabilities,
+            secrets: [],
+            projectRoot: "/project",
+            attemptDir: "/project/.e2e/results/attempt",
+            actionKinds: EngineActionKinds.Locator
+        );
+        await Tools.InvokeToolAsync("observe", catalog.Find("observe")!, Json("{}"), Extra);
+
+        var result = await Tools.InvokeToolAsync("tap", catalog.Find("tap")!, Json("""{ "target": "k-1" }"""), Extra);
+
+        Assert.Contains(
+            "Test line: await Screen.GetByRole(\"button\", \"Submit\").TapAsync();",
+            string.Join('\n', Parts(result).Select(part => part.Value)),
+            StringComparison.Ordinal
+        );
     }
 }

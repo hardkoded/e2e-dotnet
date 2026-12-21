@@ -10,7 +10,7 @@ namespace WebBenchmark.E2ETests.PriceSorting;
 public sealed class PriceSortingTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenThePriceSorting() => await App.OpenAsync("/e/price-sorting");
+    public async Task OpenThePriceSorting() => await Screen.NavigateAsync("/e/price-sorting");
 
     [Test]
     public async Task Opens_in_the_featured_order_with_sale_prices_struck_through()

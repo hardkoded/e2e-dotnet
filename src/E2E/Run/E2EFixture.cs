@@ -27,6 +27,7 @@ public abstract class E2EFixture
     private E2ESession? _session;
     private IEngine? _engine;
     private EngineHandle? _engineHandle;
+    private Engine<object>? _engineDefinition;
 
     protected App App => Session.App;
 
@@ -43,6 +44,9 @@ public abstract class E2EFixture
 
     protected Screen Screen => Session.Screen;
 
+    /// <summary>The <c>request</c> fixture: HTTP calls from the test, each one a step in the report (upstream's <c>request</c> fixture).</summary>
+    protected APIRequest Request => Session.Context.Request;
+
     protected TestContext Context => Session.Context;
 
     /// <summary>The browser object of the session, for the tests of the engine contract that run on an engine without a web context. .NET-only.</summary>
@@ -53,6 +57,12 @@ public abstract class E2EFixture
 
     /// <summary>Whether the session launches a serial group's engine session and runs no test of its own (<see cref="E2ESessionOptions.LaunchesSerialGroup"/>).</summary>
     internal virtual bool LaunchesSerialGroup => false;
+
+    /// <summary>
+    /// Whether this fixture starts an attempt that is a test's own, checked for <c>failOnAppError</c> as the session opens: false for a serial group's
+    /// launching session and a suite hook's short attempt, which run no test (.NET-only).
+    /// </summary>
+    internal virtual bool RunsTestAttempt => true;
 
     /// <summary>The discovered <c>e2e.config.json</c>, or the defaults when there is none. Loaded once per test run.</summary>
     protected virtual E2EConfig Config => DiscoveredConfig.Value;
@@ -77,6 +87,9 @@ public abstract class E2EFixture
 
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
+
+    /// <summary>The run's host reservations, whose fixed ids are what <see cref="Prepared"/> reserved; a context the test makes opens beside the run with them. .NET-only.</summary>
+    internal virtual HostReservations Reservations => HostRun.Reservations;
 
     /// <summary>The environment the workers of this run start with, under what prepare leaves them. Defaults to the process's.</summary>
     protected virtual IReadOnlyDictionary<string, string?> RunEnvironment => PreparedEngines.ProcessEnvironment();
@@ -152,6 +165,30 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual IArtifactStore? ArtifactStore => Config.ArtifactStore;
 
+    /// <summary>Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).</summary>
+    protected virtual bool TargetScopedResults => false;
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine). A target another than the fixture's runs on the engine its config declares, or on the
+    /// platform's engine; override to drive it as the fixture's own.
+    /// </summary>
+    internal virtual SessionTargetRuntime? ResolveSessionTarget(string name)
+    {
+        var target = Config.Targets.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, name, StringComparison.Ordinal)
+        );
+        if (target is null)
+        {
+            return null;
+        }
+
+        var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var handle = definition is null ? target.EngineHandle : null;
+        var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+    }
+
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
     protected virtual string? AgentContext => HostedConfig.Agent.Context;
 
@@ -177,6 +214,127 @@ public abstract class E2EFixture
     protected virtual IReadOnlyDictionary<string, System.Text.Json.JsonElement>? ProviderOptions =>
         HostedConfig.Agent.ProviderOptions;
 
+    /// <summary>The test's own <c>failOnAppError</c> option, over the target's (upstream's <c>failOnAppError</c> of a test or group); null leaves it to the target.</summary>
+    internal virtual bool? FailOnAppErrorOption(System.Reflection.MethodBase? testMethod) =>
+        TestTargetOptions.FailOnAppErrorOf(GetType(), testMethod);
+
+    /// <summary>Whether the attempt of <paramref name="testMethod"/> fails on the app's uncaught errors: the test's or group's option, else its target's (upstream's <c>failsOnAppError</c>).</summary>
+    internal bool FailsOnAppError(System.Reflection.MethodBase? testMethod) =>
+        FailOnAppErrorOption(testMethod) ?? DeclaredTarget.FailOnAppError;
+
+    /// <summary>
+    /// Checks the app's uncaught errors when the test body ended, before teardown: notes what was verified and captures the screen the app threw on
+    /// there, so teardown that navigates away cannot replace it (upstream's <c>failOnAppError</c> check before <c>enter('afterEach')</c>). The
+    /// returned failure stays pending until the teardown is over, since a teardown failure comes first.
+    /// </summary>
+    internal Task<TestException?> AppErrorsAfterBodyAsync(System.Reflection.MethodBase? testMethod) =>
+        AppErrorsAfterBodyAsync(CurrentSession, testMethod);
+
+    /// <inheritdoc cref="AppErrorsAfterBodyAsync(System.Reflection.MethodBase?)"/>
+    internal async Task<TestException?> AppErrorsAfterBodyAsync(
+        E2ESession? session,
+        System.Reflection.MethodBase? testMethod
+    )
+    {
+        if (!FailsOnAppError(testMethod) || session is null)
+        {
+            return null;
+        }
+
+        var failure = session.UncaughtAppErrorFailure();
+        if (failure is null)
+        {
+            return null;
+        }
+
+        session.NoteAppErrorAtBody();
+        await session.CaptureFailureEvidenceAsync(failure).ConfigureAwait(false);
+        return failure;
+    }
+
+    /// <summary>
+    /// Checks the app's uncaught errors once the hooks and teardown settled: closes the clients the test left open first, so an error one reports
+    /// while it closes counts (upstream's <c>guests.closeAll()</c> and final <c>failOnAppError</c> check). Null when none did.
+    /// </summary>
+    internal async Task<TestException?> AppErrorsAfterTeardownAsync(System.Reflection.MethodBase? testMethod) =>
+        await AppErrorsAfterTeardownAsync(CurrentSession, testMethod).ConfigureAwait(false);
+
+    /// <inheritdoc cref="AppErrorsAfterTeardownAsync(System.Reflection.MethodBase?)"/>
+    internal async Task<TestException?> AppErrorsAfterTeardownAsync(
+        E2ESession? session,
+        System.Reflection.MethodBase? testMethod
+    )
+    {
+        if (!FailsOnAppError(testMethod) || session is null)
+        {
+            return null;
+        }
+
+        await session.CloseGuestsAsync().ConfigureAwait(false);
+        if (session.UncaughtAppErrorFailure() is not { } failure)
+        {
+            return null;
+        }
+
+        // The body's check already captured the screen it threw on; one thrown in teardown captures where the teardown left it.
+        await session.CaptureFailureEvidenceAsync(failure).ConfigureAwait(false);
+        return failure;
+    }
+
+    /// <summary>
+    /// Checks the session's <c>failOnAppError</c> once it started, and favours the refusal by disposing the session first: an adapter's setup hook
+    /// fails the test, and a test that never ran its teardown must not leak the session.
+    /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The refusal is the failure to report, so a failure while disposing the refused session is dropped"
+    )]
+    internal async Task RequireAppErrorsForSessionAsync()
+    {
+        try
+        {
+            CurrentSession?.RequireFailOnAppError();
+        }
+        catch
+        {
+            if (TakeSession() is { } refused)
+            {
+                try
+                {
+                    await refused.DisposeAsync().ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The refusal is the failure to report; a shutdown failure must not replace it.
+                catch (Exception) { }
+#pragma warning restore CA1031
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Refuses a serial group member whose own or group's <c>failOnAppError</c> asks for errors that the shared session reports none of
+    /// (upstream's <c>requireAppErrors</c> per member, once the handle opens).
+    /// </summary>
+    internal void RequireAppErrorsForMember(System.Reflection.MethodBase? testMethod, string? title = null)
+    {
+        if (CurrentSession is not { } session)
+        {
+            return;
+        }
+
+        var option = FailOnAppErrorOption(testMethod);
+        AppErrors.RequireAppErrors(
+            TargetName,
+            session.EngineName,
+            option ?? DeclaredTarget.FailOnAppError,
+            option == true,
+            title ?? session.TestTitle,
+            session.TestFile,
+            session.ReportsErrors
+        );
+    }
+
     /// <summary>The target this fixture runs on: <see cref="TargetName"/>, which needs overriding when the config declares several.</summary>
     private TargetConfig DeclaredTarget =>
         SelectTarget.Select(Config.Targets, TargetName, "override E2EFixture.TargetName");
@@ -200,7 +358,7 @@ public abstract class E2EFixture
     protected virtual IStepCache? CacheStore => HostedConfig.Cache.Store;
 
     /// <summary><c>cache.mode</c>. Unset, it is read-write locally and read-only in CI.</summary>
-    protected virtual CacheMode CacheMode => HostedConfig.Cache.Mode;
+    protected virtual CacheMode CacheMode => HostedConfig.Cache.Mode ?? CacheMode.ReadWrite;
 
     /// <summary><c>cache.strict</c>.</summary>
     protected virtual bool CacheStrict => HostedConfig.Cache.Strict;
@@ -241,6 +399,9 @@ public abstract class E2EFixture
     /// <summary>The shared session of the serial group attempt this fixture runs a member of (.NET-only: upstream's <c>AttemptContext</c> of kind <c>serial</c>); null for a test that runs alone.</summary>
     internal virtual SharedSerialSession? Shared => null;
 
+    /// <summary>The id the member this fixture runs has in the report (upstream's <c>memberId</c> of <c>AttemptContext</c>); null for a test that runs alone.</summary>
+    internal virtual string? SerialMemberId => null;
+
     /// <summary>The video a session this fixture launches records, given by the group attempt that plans it (upstream's <c>recordings.video</c>); null plans it from <see cref="Video"/>.</summary>
     internal virtual VideoRecording? GivenVideo => null;
 
@@ -255,8 +416,8 @@ public abstract class E2EFixture
 
     /// <summary>
     /// <c>E2E_AI_TRACE</c>: when set to <c>1</c> or <c>true</c>, the port's counterpart of <c>--ai-trace</c>. Each test records every model call
-    /// in the AI SDK devtools shape. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
-    /// (<c>.e2e</c> by default); read it with <c>npx unbox-ai</c>. Override to turn it on in code.
+    /// as OpenTelemetry spans. The process writes them to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory
+    /// (<c>.e2e</c> by default) as local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
     /// </summary>
     protected virtual bool AiTrace => IsOn("E2E_AI_TRACE");
 
@@ -357,16 +518,34 @@ public abstract class E2EFixture
         var baseUrl = BaseUrl;
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
-        // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
-        var handle = declared.EngineHandle ?? CreateEngineHandle();
+        // A target that declares an engine runs it as it is (upstream's target.engine is always an engine).
+        var definition = declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
         // Services start before the app commands, so the app boots with them ready, and the test reads their values.
-        // A test a host runs (open_session {test}) takes the services the host holds, as upstream's test runs with the host's; it starts none of its own.
-        var services = SessionHandover.HostConfig is { } host
-            ? RunApps.ServicesOf(host)
-            : await RunApps
-                .StartServicesAsync(Config, null, cancellationToken, null, ForceSignal)
-                .ConfigureAwait(false);
+        // A test a host runs (open_session {test}) takes the services the host acquired for that open, as upstream's test runs with the
+        // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
+        var hostConfig = SessionHandover.HostConfig;
+        ServiceValues services;
+        if (hostConfig is { } host)
+        {
+            services = SessionHandover.HostServices
+                ?? TargetServiceValues.Of(
+                    RunApps.ServicesOf(host),
+                    host.ServiceEntries,
+                    SessionHandover.HostTarget ?? declared
+                );
+        }
+        else
+        {
+            services = TargetServiceValues.Of(
+                await RunApps
+                    .StartServicesAsync(Config, [declared], null, cancellationToken, null, ForceSignal)
+                    .ConfigureAwait(false),
+                Config.ServiceEntries,
+                declared
+            );
+        }
         // The factories of the agents this session runs are called now, before the app command starts, so a factory that
         // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
         // with the run's own in-memory agents merged over them; here the fixture's agents are that merge). The session
@@ -391,15 +570,28 @@ public abstract class E2EFixture
         {
             // A test a host runs uses the app the host started, so no command starts for it.
             // A fixture that points BaseUrl somewhere else does not use the declared app, so the command does not start for it.
-            baseUrl = (await RunApps.StartAsync(Config, declared, null, cancellationToken).ConfigureAwait(false))
+            baseUrl = (
+                await RunApps
+                    .StartAsync(Config, declared, null, cancellationToken, null, services)
+                    .ConfigureAwait(false)
+            )
                 .App
                 .Url;
         }
 
         // The replay cache keys on the declared app: its identity keeps a free port at :0, so entries survive the port changing every run.
         // A fixture that points BaseUrl somewhere else is keyed by that URL, in the declared app's identity and environment.
-        var engine = handle is null ? CreateEngine() : null;
-        if (handle is null)
+        var engine = handle is null && definition is null ? CreateEngine() : null;
+        if (definition is not null)
+        {
+            TargetApps.CheckAllPermissions(
+                AllPermissions && Permissions is null,
+                definition.Name,
+                false,
+                $"target \"{declared.Name}\" app"
+            );
+        }
+        else if (handle is null)
         {
             TargetApps.CheckAllPermissions(
                 AllPermissions && Permissions is null,
@@ -418,6 +610,7 @@ public abstract class E2EFixture
 
         _engine = engine;
         _engineHandle = handle;
+        _engineDefinition = definition;
         var declaredApp = string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
             ? declared.App
             : new AppConfig
@@ -434,14 +627,22 @@ public abstract class E2EFixture
         // fixture's URL in place of its own, so a fixture that supplies the URL is validated against the URL it supplies. The checks
         // beyond its own ran at config load.
         var effectiveApp = declared.App.WithUrl(configuredUrl);
-        var appIdentity = handle is null
-            ? TargetApps.ValidateIdentity(declared.Name, engine!, effectiveApp)
+        var appIdentity =
+            definition is not null ? TargetApps.ValidateIdentity(declared.Name, definition, effectiveApp)
+            : handle is null ? TargetApps.ValidateIdentity(declared.Name, engine!, effectiveApp)
             : TargetApps.ValidateIdentity(declared.Name, handle, effectiveApp);
         var resolvedApp = TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot, appIdentity: appIdentity);
-        var sessionIdentity = handle is null
-            ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
+        var sessionIdentity =
+            definition is not null ? Sessions.TargetIdentity(TargetName, declared.Platform, definition, resolvedApp)
+            : handle is null ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
+        // Replay cache entries key on the identity with the engine's replay profile folded in; sessions and storage on the bare target's.
         var identity = sessionIdentity.AppIdentity;
+        var replayIdentity = (
+            definition is not null ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp)
+            : handle is null ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp)
+            : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp)
+        ).AppIdentity;
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
         var (restore, saves, consumed) = SessionNames(testMethod);
@@ -471,153 +672,205 @@ public abstract class E2EFixture
 
         var defaultModel = CreateModel();
         var defaultJudge = CreateJudge();
+        var failOnAppErrorOption = FailOnAppErrorOption(testMethod);
+        var failOnAppError = RunsTestAttempt && (failOnAppErrorOption ?? DeclaredTarget.FailOnAppError);
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
         // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
-        var hookApp = handle is null
-            ? null
-            : TargetApps.EngineAppInfoOf(
-                TargetApps.ResolveTargetApp(
-                    TargetName,
-                    new AppConfig
-                    {
-                        Url = baseUrl,
-                        BundleId = declaredApp.BundleId,
-                        AppPath = declaredApp.AppPath,
-                        LinkBase = declaredApp.LinkBase,
-                        LaunchArguments = declaredApp.LaunchArguments,
-                        LaunchArgumentValues = declaredApp.LaunchArgumentValues,
-                        Permissions = Permissions,
-                        AllPermissions = AllPermissions && Permissions is null,
-                        Identity = declaredApp.Identity,
-                        Environment = declaredApp.Environment,
-                    },
-                    ProjectRoot
-                )
-            );
+        var hookApp =
+            handle is null && definition is null
+                ? null
+                : TargetApps.EngineAppInfoOf(
+                    TargetApps.ResolveTargetApp(
+                        TargetName,
+                        new AppConfig
+                        {
+                            Url = baseUrl,
+                            BundleId = declaredApp.BundleId,
+                            AppPath = declaredApp.AppPath,
+                            LinkBase = declaredApp.LinkBase,
+                            LaunchArguments = declaredApp.LaunchArguments,
+                            LaunchArgumentValues = declaredApp.LaunchArgumentValues,
+                            Permissions = Permissions,
+                            AllPermissions = AllPermissions && Permissions is null,
+                            Identity = declaredApp.Identity,
+                            Environment = declaredApp.Environment,
+                        },
+                        ProjectRoot
+                    )
+                );
         var prepareScope = new PrepareScope
         {
             RunId = AttemptReport.RunId,
             ProjectRoot = ProjectRoot,
             Env = RunEnvironment,
             Notice = PrepareNotice,
+            ReserveHost = Reservations.Reserve,
         };
-        var prepared = handle is not null
-            ? await Prepared
-                .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
-                .ConfigureAwait(false)
-            : await Prepared
-                .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
-                .ConfigureAwait(false);
-        var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared.Env);
-        EngineSessions? workerSessions = null;
-        if (handle is not null)
+        try
         {
-            await Prepared
-                .InitEngineOnceAsync(
-                    handle,
-                    TargetName,
-                    prepareScope,
-                    workerEnv ?? RunEnvironment,
-                    hookApp,
-                    LaunchTimeout,
-                    CleanupTimeout,
-                    cancellationToken
+            var prepared =
+                definition is not null
+                    ? await Prepared
+                        .PrepareAsync(definition, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
+                        .ConfigureAwait(false)
+                : handle is not null
+                    ? await Prepared
+                        .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
+                        .ConfigureAwait(false)
+                : await Prepared
+                    .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
+                    .ConfigureAwait(false);
+            var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
+            EngineSessions? workerSessions = null;
+            if (definition is not null)
+            {
+                await Prepared
+                    .StartWorkerOnceAsync(
+                        definition,
+                        TargetName,
+                        prepareScope,
+                        workerEnv ?? RunEnvironment,
+                        hookApp,
+                        prepared?.Workers?[0],
+                        LaunchTimeout,
+                        CleanupTimeout,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                workerSessions = Prepared.Worker(definition);
+            }
+            else if (handle is not null)
+            {
+                await Prepared
+                    .StartWorkerOnceAsync(
+                        handle,
+                        TargetName,
+                        prepareScope,
+                        workerEnv ?? RunEnvironment,
+                        hookApp,
+                        LaunchTimeout,
+                        CleanupTimeout,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                workerSessions = Prepared.Worker(handle);
+            }
+
+            // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
+            // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
+            if (engine is WebEngine perTest)
+            {
+                perTest.DisposeOwned = false;
+            }
+
+            _session = await E2ESession
+                .LaunchAsync(
+                    new E2ESessionOptions
+                    {
+                        Engine = engine,
+                        EngineHandle = handle,
+                        Definition = definition,
+                        WorkerData = prepared?.Workers?[0],
+                        HookApp = hookApp,
+                        Services = services,
+                        OffersGuests = true,
+                        FailOnAppError = failOnAppError,
+                        FailOnAppErrorFromTest = failOnAppErrorOption == true,
+                        Registry = Config.Secrets,
+                        Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
+                        AppIdentity = identity,
+                        ReplayAppIdentity = replayIdentity,
+                        Sessions = sessions,
+                        ResolveTarget = ResolveSessionTarget,
+                        ReserveHost = Reservations.Reserve,
+                        RunEnvironment = RunEnvironment,
+                        TargetScopedResults = TargetScopedResults,
+                        Model = defaultModel,
+                        Judge = defaultJudge,
+                        AgentExecutor = AgentExecutor,
+                        ArtifactStore = ArtifactStore,
+                        AgentSystem = AgentSystem,
+                        AgentTools = agentTools,
+                        AgentToolFactories = agentToolFactories,
+                        AgentContext = AgentContext,
+                        JudgmentTimeout = JudgmentTimeout,
+                        MaxObservationBytes = MaxObservationBytes,
+                        MaxInputTokens = MaxInputTokens,
+                        MaxContextBytes = MaxContextBytes,
+                        ProviderOptions = ProviderOptions,
+                        Agents = agents,
+                        Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,
+                        TestAgentContext = TestAgentOptions.AgentContext(GetType(), testMethod),
+                        BaseUrl = baseUrl,
+                        Permissions = Permissions,
+                        // A fixture that overrides Permissions with a map replaces the target's 'all', as upstream's one value does.
+                        AllPermissions = AllPermissions && Permissions is null,
+                        BasicAuth = DeclaredTarget.App.BasicAuth,
+                        BundleId = DeclaredTarget.App.BundleId,
+                        AppPath = DeclaredTarget.App.AppPath,
+                        LaunchArguments = DeclaredTarget.App.LaunchArguments,
+                        LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(
+                            DeclaredTarget.App.LaunchArgumentValues
+                        ),
+                        ProjectRoot = ProjectRoot,
+                        TargetName = TargetName,
+                        UpdateSnapshots = UpdateSnapshots,
+                        Ci = Ci,
+                        SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
+                        IgnoreSnapshots = IgnoreSnapshots,
+                        ResultsDirectory = ResultsDirectory,
+                        RerunDir = HostRun.RerunDir,
+                        Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),
+                        CacheEnabled = cacheMode != CacheMode.Off,
+                        CacheMode = cacheMode,
+                        CacheStrict = CacheStrict,
+                        CacheStrictSource = HostedConfig.Cache.StrictSource,
+                        TestTitle = title,
+                        TestFile = TestFile,
+                        SerialGroup = InSerialGroup,
+                        LaunchesSerialGroup = LaunchesSerialGroup,
+                        TestMethod = testMethod?.Name,
+                        Debug = Debug,
+                        AiTrace = AiTrace,
+                        Trace = Trace,
+                        Video = Video,
+                        VideoRecording = GivenVideo,
+                        Shared = Shared,
+                        MemberId = SerialMemberId,
+                        ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
+                        TestTimeout = TestTimeout,
+                        LaunchTimeout = LaunchTimeout,
+                        CleanupTimeout = CleanupTimeout,
+                        ActionTimeout = ActionTimeout,
+                        AssertionTimeout = AssertionTimeout,
+                        StepTimeout = StepTimeout,
+                        ReplayTimeout = ReplayTimeout,
+                        MaxModelCalls = MaxModelCalls,
+                        MaxSteps = MaxSteps,
+                        Attempt = attempt,
+                        OnSoftFailure = onSoftFailure,
+                        Models = Prepared.Models,
+                        TestFailed = testFailed,
+                    },
+                    workerEnv,
+                    cancellationToken,
+                    null,
+                    workerSessions
                 )
                 .ConfigureAwait(false);
-            workerSessions = Prepared.Worker(handle);
+            _session.IsRuntimeSkip = IsRuntimeSkip;
         }
-
-        // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
-        // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
-        if (engine is WebEngine perTest)
+        catch
         {
-            perTest.DisposeOwned = false;
-        }
+            // An engine built for this attempt whose prepare leased a per-attempt resource gives it back once the attempt cannot start.
+            if (engine is IUnstartedAttemptRelease release)
+            {
+                await release.ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
+            }
 
-        _session = await E2ESession
-            .LaunchAsync(
-                new E2ESessionOptions
-                {
-                    Engine = engine,
-                    EngineHandle = handle,
-                    HookApp = hookApp,
-                    Services = services,
-                    OffersGuests = true,
-                    Registry = Config.Secrets,
-                    Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
-                    AppIdentity = identity,
-                    Sessions = sessions,
-                    Model = defaultModel,
-                    Judge = defaultJudge,
-                    AgentExecutor = AgentExecutor,
-                    ArtifactStore = ArtifactStore,
-                    AgentSystem = AgentSystem,
-                    AgentTools = agentTools,
-                    AgentToolFactories = agentToolFactories,
-                    AgentContext = AgentContext,
-                    JudgmentTimeout = JudgmentTimeout,
-                    MaxObservationBytes = MaxObservationBytes,
-                    MaxInputTokens = MaxInputTokens,
-                    MaxContextBytes = MaxContextBytes,
-                    ProviderOptions = ProviderOptions,
-                    Agents = agents,
-                    Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,
-                    TestAgentContext = TestAgentOptions.AgentContext(GetType(), testMethod),
-                    BaseUrl = baseUrl,
-                    Permissions = Permissions,
-                    // A fixture that overrides Permissions with a map replaces the target's 'all', as upstream's one value does.
-                    AllPermissions = AllPermissions && Permissions is null,
-                    BasicAuth = DeclaredTarget.App.BasicAuth,
-                    BundleId = DeclaredTarget.App.BundleId,
-                    AppPath = DeclaredTarget.App.AppPath,
-                    LaunchArguments = DeclaredTarget.App.LaunchArguments,
-                    LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(DeclaredTarget.App.LaunchArgumentValues),
-                    ProjectRoot = ProjectRoot,
-                    TargetName = TargetName,
-                    UpdateSnapshots = UpdateSnapshots,
-                    Ci = Ci,
-                    SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
-                    IgnoreSnapshots = IgnoreSnapshots,
-                    ResultsDirectory = ResultsDirectory,
-                    RerunDir = HostRun.RerunDir,
-                    Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),
-                    CacheEnabled = cacheMode != CacheMode.Off,
-                    CacheMode = cacheMode,
-                    CacheStrict = CacheStrict,
-                    CacheStrictSource = HostedConfig.Cache.StrictSource,
-                    TestTitle = title,
-                    TestFile = TestFile,
-                    SerialGroup = InSerialGroup,
-                    LaunchesSerialGroup = LaunchesSerialGroup,
-                    TestMethod = testMethod?.Name,
-                    Debug = Debug,
-                    AiTrace = AiTrace,
-                    Trace = Trace,
-                    Video = Video,
-                    VideoRecording = GivenVideo,
-                    Shared = Shared,
-                    ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
-                    TestTimeout = TestTimeout,
-                    LaunchTimeout = LaunchTimeout,
-                    CleanupTimeout = CleanupTimeout,
-                    ActionTimeout = ActionTimeout,
-                    AssertionTimeout = AssertionTimeout,
-                    StepTimeout = StepTimeout,
-                    ReplayTimeout = ReplayTimeout,
-                    MaxModelCalls = MaxModelCalls,
-                    MaxSteps = MaxSteps,
-                    Attempt = attempt,
-                    OnSoftFailure = onSoftFailure,
-                    TestFailed = testFailed,
-                },
-                workerEnv,
-                cancellationToken,
-                null,
-                workerSessions
-            )
-            .ConfigureAwait(false);
-        _session.IsRuntimeSkip = IsRuntimeSkip;
+            throw;
+        }
     }
 
     private void PrepareNotice(string targetName, string line) =>
@@ -639,6 +892,7 @@ public abstract class E2EFixture
         await fixture
             .StartSessionAsync(title, 1, failure => soft ??= failure, () => failed, cancellationToken, method)
             .ConfigureAwait(false);
+        await fixture.RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         var session = fixture._session!;
         Exception? error = null;
         try
@@ -670,6 +924,17 @@ public abstract class E2EFixture
             if (soft is not null)
             {
                 throw soft;
+            }
+
+            // Only a setup that asked for it fails on what the app threw: an opted-out setup still publishes its sessions.
+            if (fixture.FailsOnAppError(method))
+            {
+                await session.CloseGuestsAsync().ConfigureAwait(false);
+                if (session.UncaughtAppErrorFailure() is { } appErrors)
+                {
+                    session.FailurePhase = "body";
+                    throw appErrors;
+                }
             }
 
             await session.FinishSetupAsync(true, cancellationToken).ConfigureAwait(false);
@@ -756,6 +1021,9 @@ public abstract class E2EFixture
     /// runs on the host's engine, so a fixture there hands over no engine.
     /// </summary>
     internal EngineHandle? EngineHandleInUse => _engineHandle;
+
+    /// <summary>The v2 engine of the running session when the target declares one (see <see cref="EngineHandleInUse"/>).</summary>
+    internal Engine<object>? EngineDefinitionInUse => _engineDefinition;
 
     /// <summary>Hands the running session to the adapter to complete and dispose, or null when setup never started one.</summary>
     protected E2ESession? TakeSession()

@@ -25,8 +25,6 @@ engine at config load, synchronously and loudly, and computes its capability set
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
-
 ## Methods
 
 <a id="E2E_Engine_EngineManifest_DefineEngine_"></a>
@@ -51,27 +49,6 @@ contract does not allow, naming the engine.
 
 **Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
-<a id="E2E_Engine_EngineManifest_IsEngineHandle_"></a>
-<a id="E2E_Engine_EngineManifest_IsEngineHandle_System_Object_"></a>
-
-### IsEngineHandle(object?)
-
-
-```csharp
-public static bool IsEngineHandle(object? value)
-```
-
-
-True when `value` is an engine handle built by [DefineEngine(EngineSpec)](#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `value` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
-
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineManifest_StartAsync_"></a>
 <a id="E2E_Engine_EngineManifest_StartAsync__1_E2E_Engine_Engine___0__E2E_Engine_EngineStartOptions___0__"></a>
 
@@ -95,8 +72,8 @@ Starts one worker of `engine`: its `Start`, or the empty worker when it declares
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `engine` | `Engine&lt;TWorkerData&gt;` |  |
-| `options` | `EngineStartOptions&lt;TWorkerData&gt;` |  |
+| `engine` | `Engine<TWorkerData>` |  |
+| `options` | `EngineStartOptions<TWorkerData>` |  |
 
 **Returns:** [Task&lt;EngineWorker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 

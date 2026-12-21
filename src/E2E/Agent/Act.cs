@@ -344,7 +344,7 @@ public sealed partial class Agent
         try
         {
             // An act is cacheable unless its executor opted out. An assert must not change the app, so its recording would be empty.
-            var actCache = _binding is null ? _scope.ActCache() : _binding.Cache;
+            var actCache = _scope.ActCache();
             if (spec.Kind == ExecutorStepKind.Act && executor.Cache != ExecutorCache.Off && actCache is { } cache)
             {
                 var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
@@ -371,7 +371,7 @@ public sealed partial class Agent
                                 _scope.Actor
                             )
                         ),
-                        StepIndex = _scope.Steps.CurrentStepIndex,
+                        Step = _scope.Steps.TrackCompletion(),
                         Instruction = instruction,
                         Params = spec.Params,
                         Recorder = budget.Recorder,
@@ -380,13 +380,16 @@ public sealed partial class Agent
                 );
                 budget.TraceRecording = cache.Mode == CacheMode.ReadWrite;
                 budget.ToolCalled = session.NoteToolCall;
-                _scope.Acts.Add(session.Pending);
                 if (cache.Staged is { } staged)
                 {
                     lock (staged)
                     {
                         staged.Add(session.Pending);
                     }
+                }
+                else
+                {
+                    _scope.Acts.Add(session.Pending);
                 }
             }
 
@@ -427,6 +430,8 @@ public sealed partial class Agent
                     Actions = budget.Used,
                 };
             }
+
+            RequireLiveModel(agent, api);
 
             var start = session?.Start;
             if (start is null && !custom)

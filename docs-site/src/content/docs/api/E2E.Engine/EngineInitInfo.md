@@ -15,7 +15,7 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record EngineInitInfo : IEngineHostIdentity, IEquatable<EngineInitInfo>
+public sealed record EngineInitInfo : IEquatable<EngineInitInfo>
 ```
 
 
@@ -23,7 +23,7 @@ What a worker's init is given, once per worker, before its first attempt. Upstre
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEngineHostIdentity](/api/E2E.Engine/IEngineHostIdentity/), [IEquatable&lt;EngineInitInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;EngineInitInfo&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
@@ -59,6 +59,22 @@ The run's environment with what prepare left in it.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EngineInitInfo_GetReservedResources_"></a>
+<a id="E2E_Engine_EngineInitInfo_GetReservedResources"></a>
+
+### GetReservedResources
+
+
+```csharp
+public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+```
+
+
+Returns the ids currently reserved for this engine across the run and its live hosts. Call it with the start's signal each time an extra
+resource, such as a device, is needed. Upstream's `getReservedResources` of `EngineStartOptions`.
+
+**Value:** [Func&lt;CancellationToken, Task&lt;IReadOnlyList&lt;string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineInitInfo_Headed_"></a>
 <a id="E2E_Engine_EngineInitInfo_Headed"></a>
 
@@ -85,28 +101,9 @@ public string? HostId { get; init; }
 ```
 
 
-Set when a `launch()` host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-what it holds after the target (a device session) adds this to keep hosts apart. Upstream's `hostId`.
+Set when a `launch()` host holds the target: a token no other host has. Upstream's `hostId`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Engine_EngineInitInfo_LiveSession_"></a>
-<a id="E2E_Engine_EngineInitInfo_LiveSession"></a>
-
-### LiveSession
-
-
-```csharp
-public bool LiveSession { get; init; }
-```
-
-
-True when the worker serves a live session that a coding agent drives (`e2e mcp`), and never for a test run (`e2e run`,
-`OpenHost`, a `launch()` host, or an `e2e mcp` session that runs a test first, `open_session {test}`). An engine can offer a
-session what a test must not do, such as driving an app the user already has open. False from a harness older than this field: treat
-false as a test run. Upstream's `liveSession`.
-
-**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineInitInfo_Log_"></a>
 <a id="E2E_Engine_EngineInitInfo_Log"></a>

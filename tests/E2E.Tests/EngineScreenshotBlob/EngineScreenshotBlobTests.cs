@@ -28,15 +28,17 @@ public sealed class EngineScreenshotBlobTests : IDisposable
                 TargetName = "toy",
                 ArtifactsDir = _dir,
                 Redact = text => text.Replace("hunter2hunter2", "<secret:pw>", StringComparison.Ordinal),
-                Engine = EngineManifest.DefineEngine(
-                    new EngineSpec
-                    {
-                        Name = "toy",
-                        Version = "1",
-                        Platform = "toy",
-                        Observe = (_, _) => Task.FromResult(Snapshot.Of([Snapshot.Node("n1", "Save")])),
-                        Artifacts = new EngineArtifactsSpec { Screenshot = (_, _) => screenshot() },
-                    }
+                Engine = EngineHandleBridge.ToSessionHandle(
+                    EngineManifest.DefineEngine(
+                        new EngineSpec
+                        {
+                            Name = "toy",
+                            Version = "1",
+                            Platform = "toy",
+                            Observe = (_, _) => Task.FromResult(Snapshot.Of([Snapshot.Node("n1", "Save")])),
+                            Artifacts = new EngineArtifactsSpec { Screenshot = (_, _) => screenshot() },
+                        }
+                    )
                 ),
             }
         );

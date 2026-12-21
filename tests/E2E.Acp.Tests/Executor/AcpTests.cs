@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
@@ -10,7 +12,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Executor;
 
 /// <summary>
-/// Ports <c>describe('acp')</c> of tester-army/e2e <c>packages/acp/tests/executor.test.ts</c> (0410fc9c). The scripted agent is the C# program
+/// Ports <c>describe('acp')</c> of e2e-inc/e2e <c>packages/acp/tests/executor.test.ts</c> (0410fc9c). The scripted agent is the C# program
 /// <c>E2E.Acp.Tests.Agent</c>, and the steps run through a real session over the in-memory document engine (the web engine where a test needs pixels), since the grammar tools drive the
 /// context of a step the runtime opened. The port's verdict tool is <c>done</c> (upstream's <c>complete_step</c>) and takes <c>errorCode</c>.
 /// </summary>
@@ -49,7 +51,7 @@ public sealed class AcpTests : IDisposable
         var agent = Scripted(
             _directory,
             Turns([Fill("Title", "Buy milk"), Tap("Add"), Pass]),
-            new AcpOptions { Model = "slow" }
+            new AcpOptions { Model = "slow", Effort = "high" }
         );
         await using var session = await StartAsync(agent.Executor, page.World());
 
@@ -63,6 +65,7 @@ public sealed class AcpTests : IDisposable
         Assert.Equal("slow", step.Model?.Model);
         var entries = agent.Log();
         Assert.Contains(entries, entry => entry["config"]?["model"]?.GetValue<string>() == "slow");
+        Assert.Contains(entries, entry => entry["config"]?["reasoning_effort"]?.GetValue<string>() == "high");
         var offered = Assert.Single(agent.Sessions())["session"]!;
         Assert.Matches("^e2e[0-9a-f]{16}$", offered["server"]!.GetValue<string>());
         // The built-in agent's tools for the target's verbs, plus complete_step.
@@ -504,6 +507,31 @@ public sealed class AcpTests : IDisposable
         Assert.Equal(2, agent.Sessions().Count);
     }
 
+    [FactSkipOnWindows]
+    public async Task Starts_a_fresh_agent_when_the_session_closes_during_the_opening_screen_read()
+    {
+        var agent = Scripted(_directory, Turns([new { ranOnSignal = "Bash: background task" }, Pass], [Pass]));
+        var world = new TodoPage().World();
+        var engine = new HookedEngine(new DocumentEngineAdapter(world));
+        await using var session = await StartAsync(agent.Executor, world, engine: engine);
+        await session.Agent.ActAsync("add a todo");
+        var pid = Assert.Single(agent.Pids());
+        // The first turn's background task reports while the next step reads its screen, and the report stops that agent.
+        engine.OnObserve = async () =>
+        {
+            // SIGTERM instead of upstream's SIGUSR2: .NET's PosixSignal does not offer SIGUSR2, and the executor kills with SIGKILL.
+            Signal(pid, "TERM");
+            await EventuallyAsync(() => Assert.False(IsRunning(pid)));
+        };
+
+        var result = await session.Agent.ActAsync("add another");
+
+        Assert.Equal("added", result.Summary);
+        Assert.Equal(2, agent.Sessions().Count);
+        // The fresh agent gets the rules with its first message.
+        Assert.Contains("You are an e2e test agent", agent.Prompts()[^1], StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Fails_a_step_whose_own_tool_ran_without_asking_even_when_the_tool_failed()
     {
@@ -602,7 +630,11 @@ public sealed class AcpTests : IDisposable
         var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
         // The first look of the step is the one that ends it.
-        engine.OnObserve = () => abort.Cancel();
+        engine.OnObserve = () =>
+        {
+            abort.Cancel();
+            return Task.CompletedTask;
+        };
 
         await Assert.ThrowsAnyAsync<Exception>(() => session.Agent.ActAsync("add a todo", null, abort.Token));
 
@@ -689,7 +721,8 @@ public sealed class AcpTests : IDisposable
         var world = new TodoPage().World();
         var engine = new HookedEngine(new DocumentEngineAdapter(world));
         await using var session = await StartAsync(agent.Executor, world, engine: engine);
-        var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(1) });
+        // .NET-only figure: the step's timeout also covers the agent process starting, which a busy machine can take over a second to do.
+        var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(10) });
         await EventuallyAsync(() => Assert.Single(agent.Prompts()));
         var firstError = await Assert.ThrowsAsync<AgentException>(() => run);
         Assert.Equal("STEP_TIMEOUT", firstError.Code);
@@ -1129,6 +1162,36 @@ public sealed class AcpTests : IDisposable
         var result = agent.TextOf("seed")!;
         Assert.Contains("seed failed: fetch ?token=<secret:", result, StringComparison.Ordinal);
         Assert.DoesNotContain(key, result, StringComparison.Ordinal);
+    }
+
+    // .NET-only (FromPlainFailure): a project tool that throws an explicit agent error keeps its code and message, though it has a plain cause.
+    [Fact]
+    public async Task Keeps_the_code_and_message_of_an_agent_error_an_extension_tool_throws_over_a_plain_cause()
+    {
+        var failing = new AgentTool(
+            "Fails",
+            new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() },
+            mutates: false,
+            (_, _) =>
+                Task.FromException<string>(
+                    new AgentException(
+                        "ACTION_FAILED",
+                        "outer explanation",
+                        new InvalidOperationException("inner explanation")
+                    )
+                )
+        );
+        var agent = Scripted(_directory, Turns([Call("seed"), Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["seed"] = failing } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+
+        var result = agent.TextOf("seed")!;
+        Assert.Contains("outer explanation", result, StringComparison.Ordinal);
+        Assert.DoesNotContain("inner explanation", result, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1806,6 +1869,14 @@ public sealed class AcpTests : IDisposable
     /// <summary>One list of moves per prompt turn.</summary>
     private static object[] Turns(params object[][] turns) => turns;
 
+    private static void Signal(int pid, string signal)
+    {
+        using var kill = Process.Start(
+            new ProcessStartInfo("kill") { ArgumentList = { "-" + signal, pid.ToString(CultureInfo.InvariantCulture) } }
+        )!;
+        kill.WaitForExit();
+    }
+
     /// <summary>What the executor attached under debug, once the session settled.</summary>
     private static string Transcripts(string root, E2ESession session)
     {
@@ -1852,12 +1923,6 @@ public sealed class AcpTests : IDisposable
             ExecutorObserveOptions? options = null,
             CancellationToken cancellationToken = default
         ) => _inner.ObserveAsync(options, cancellationToken);
-
-        public override Task<ExecutorReadResult> ReadAsync(
-            ExecutorTarget target,
-            ExecutorReadOptions options,
-            CancellationToken cancellationToken = default
-        ) => _inner.ReadAsync(target, options, cancellationToken);
 
         public override void AttachTranscript(string text) => _inner.AttachTranscript(text);
 

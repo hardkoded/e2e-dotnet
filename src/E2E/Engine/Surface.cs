@@ -26,24 +26,20 @@ public interface ITargetSession
     /// <summary>Whether the engine declared tap modifiers, so the tap actions may carry modifier keys.</summary>
     bool TapModifiers { get; }
 
+    /// <summary>Whether the handle declared <c>Logs</c>, so <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/> read what it reports. Upstream's <c>reportsLogs</c>.</summary>
+    bool ReportsLogs { get; }
+
+    /// <summary>Whether the handle declared <c>Errors</c>, so <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/> read what it reports. Upstream's <c>reportsErrors</c>.</summary>
+    bool ReportsErrors { get; }
+
     /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
     bool MeasuresViewport { get; }
 
     /// <summary>Captures one atomic agent observation; the harness redacts it downstream.</summary>
     Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null);
 
-    /// <summary>Resolves a query immediately; the runner owns query polling and strictness.</summary>
-    Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation);
-
-    /// <summary>Reads one node from the resolution that minted its ref.</summary>
-    Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation);
-
-    /// <summary>Reads the requested, allow-listed rendered properties of a node without changing app state (upstream's <c>readStyle</c>); <c>UNSUPPORTED_CAPABILITY</c> without the computed-style capability.</summary>
-    Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef reference,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    );
+    /// <summary>Resolves a query immediately, returning each match with a fresh ref and its own fields (only observations include children); the runner owns query polling and strictness. Upstream's <c>locateNodes</c>.</summary>
+    Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation);
 
     /// <summary>Measures how much of a located node is inside the viewport, checked against the contract's shape (upstream's <c>viewportIntersection</c>).</summary>
     Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation);
@@ -51,8 +47,11 @@ public interface ITargetSession
     /// <summary>Performs exactly one action on a located or observed node.</summary>
     Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation);
 
-    /// <summary>Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet.</summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation);
+    /// <summary>
+    /// Performs a viewport swipe: <c>perform(root, swipe)</c>, observing first when no observation has named the root yet. Upstream's
+    /// <c>swipe(action: SwipeAction, operation)</c>.
+    /// </summary>
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation);
 
     /// <summary>
     /// The observation root's ref, which a screen-wide action such as <see cref="LocatorAction.ScrollTo"/> is performed on; observes first when no
@@ -90,8 +89,23 @@ public interface ITargetSession
     /// <summary>Replaces current app state with a captured state; null without the state capability.</summary>
     Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
 
-    /// <summary>Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.</summary>
+    /// <summary>
+    /// Waits for the engine's background handlers (<see cref="EngineSessionHandle.Flush"/>), unless a reported failure is already pending (the flush is
+    /// skipped, so a hung handler cannot delay it), then rethrows the first failure the engine reported as an <c>error</c> event that no step or settle threw yet. Upstream's <c>settle</c>.
+    /// </summary>
     Task SettleAsync(OperationContext operation);
+
+    /// <summary>
+    /// Throws the first failure the engine reported as an <c>error</c> event that no step threw yet, as a step does before it starts:
+    /// <c>screen.StopRecording()</c> does once its recording is saved. Upstream's <c>throwPending</c>.
+    /// </summary>
+    void ThrowPending();
+
+    /// <summary>
+    /// What the engine adds over this session (<see cref="EngineSessionHandle.Extend"/>), held to its shape (<see cref="EngineResults.CheckExtension"/>);
+    /// null when the engine declares none. Upstream's <c>extend</c>. A default member: the session fakes of the tests declare none.
+    /// </summary>
+    EngineExtension? Extend(EngineStepFactory step, Screen screen) => null;
 
     /// <summary>Ends the attempt's isolation within the operation's budget. Idempotent.</summary>
     Task CloseAsync(OperationContext operation);
@@ -110,14 +124,20 @@ public interface ISessionKeyboard
 /// <summary>Upstream's <c>SessionApp</c>: the app's session hooks, each failing with <c>UNSUPPORTED_CAPABILITY</c> when the engine lacks it.</summary>
 public interface ISessionApp
 {
-    /// <summary>Opens the app at one resolved URL.</summary>
-    Task OpenAsync(string url, OperationContext operation);
+    /// <summary>Whether the handle can launch or foreground an app through <see cref="OpenAppAsync"/> (upstream's <c>session.app.hasOpen</c>).</summary>
+    bool HasOpen => false;
+
+    /// <summary>Launches or foregrounds the app for <c>App.OpenAsync(options)</c>: <paramref name="options"/> is the test's options object, or null.</summary>
+    Task OpenAppAsync(OperationContext operation, object? options = null);
+
+    /// <summary>Opens the app at one resolved URL. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
+    Task OpenAsync(string url, OperationContext operation, object? options = null);
 
     /// <summary>Navigates back once.</summary>
     Task BackAsync(OperationContext operation);
 
-    /// <summary>Opens one checked link in the app under test.</summary>
-    Task OpenLinkAsync(string url, OperationContext operation);
+    /// <summary>Opens one checked link in the app under test. <paramref name="options"/> are the engine-specific options of <c>Screen.NavigateAsync(url, options)</c>.</summary>
+    Task OpenLinkAsync(string url, OperationContext operation, object? options = null);
 
     /// <summary>Sets the viewport size in CSS pixels.</summary>
     Task ResizeAsync(ViewportSize size, OperationContext operation);
@@ -130,6 +150,9 @@ public interface ISessionApp
 
     /// <summary>Recreates the app context without clearing persisted state; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task RestartAsync(OperationContext operation);
+
+    /// <summary>Closes every tab and keeps the context and its storage; shows nothing until <see cref="OpenAsync"/>. Upstream's <c>app.close</c>.</summary>
+    Task CloseAppAsync(OperationContext operation);
 
     /// <summary>Clears persisted client state and recreates the context; shows nothing until <see cref="OpenAsync"/>.</summary>
     Task ResetAsync(OperationContext operation);
@@ -213,101 +236,64 @@ public sealed record AppLogEvent(AppLogEntry Entry) : AppEvent;
 public sealed record AppNavigationEvent(string Line) : AppEvent;
 
 /// <summary>
-/// Upstream's <c>AppLogRoute</c> (<c>engine/session.ts</c>): where the engine's app log goes. The engine reports from <c>startAttempt</c> on,
-/// before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own quota so chatter never
-/// crowds out an error.
+/// Upstream's <c>AppLogRoute</c> (<c>engine/session-routes.ts</c>): the route <see cref="ITargetSession.AppLog"/> exposes to engine authors. The engine reports
+/// from <c>startAttempt</c> on, before any step records; what arrives before a sink is set waits, up to a bound per kind, and each kind has its own buffer so
+/// chatter never crowds out an error. The single implementation is the session's <c>E2E.AppLogRoute</c>, which this class delegates to, so the public route
+/// and the one a session routes through hold the same entries (upstream's <c>WAITING_LIMITS</c> of 500 per kind and 50 navigations, and <c>traceOnly</c>).
 /// </summary>
 public sealed class AppLogRoute
 {
-    /// <summary>Errors and warnings held while no sink is set.</summary>
-    public const int MaxErrorsAndWarnings = 200;
+    /// <summary>Errors and warnings held while no sink is set, one buffer per kind (upstream's <c>WAITING_LIMITS</c>).</summary>
+    public const int MaxErrorsAndWarnings = 500;
 
-    /// <summary>Info entries held while no sink is set.</summary>
-    public const int MaxInfo = 100;
+    /// <summary>Info entries held while no sink is set, apart from other kinds, so chatter never crowds out an error.</summary>
+    public const int MaxInfo = 500;
 
-    /// <summary>Navigations held while no sink is set.</summary>
+    /// <summary>Navigations held while no sink is set, apart from the log lines so neither crowds out the other.</summary>
     public const int MaxNavigations = 50;
 
-    private readonly List<(AppEvent Event, DateTimeOffset At)> _waiting = [];
-    private readonly Dictionary<string, int> _held = new(StringComparer.Ordinal)
-    {
-        ["errorsAndWarnings"] = 0,
-        ["info"] = 0,
-        ["navigation"] = 0,
-    };
-    private Action<AppEvent, DateTimeOffset>? _sink;
-    private readonly TimeProvider _clock;
+    private readonly global::E2E.AppLogRoute _route;
 
     internal AppLogRoute(TimeProvider clock)
     {
-        _clock = clock;
+        _route = new global::E2E.AppLogRoute(clock);
     }
 
     /// <summary>Takes one entry from the engine, checked: a malformed one is dropped.</summary>
     public void Push(AppLogEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (string.IsNullOrWhiteSpace(entry.Text))
-        {
-            return;
-        }
-
-        Pass(new AppLogEvent(entry));
+        _route.Push(entry);
     }
 
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
     public void Navigated(string line)
     {
         ArgumentNullException.ThrowIfNull(line);
-        if (line.Trim().Length == 0)
-        {
-            return;
-        }
-
-        Pass(new AppNavigationEvent(line));
+        _route.Navigated(line);
     }
 
-    /// <summary>Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again.</summary>
-    public void Route(Action<AppEvent, DateTimeOffset>? sink)
+    /// <summary>
+    /// Sends everything from now on, and everything still waiting, to <paramref name="sink"/>; null holds it again. With <paramref name="traceOnly"/>,
+    /// each log entry held from now on is the trace's alone, as what a serial group's session logs between members is.
+    /// </summary>
+    public void Route(Action<AppEvent, DateTimeOffset>? sink, bool traceOnly = false)
     {
-        _sink = sink;
-        if (sink is null)
-        {
-            return;
-        }
-
-        foreach (var (appEvent, at) in _waiting)
-        {
-            sink(appEvent, at);
-        }
-
-        _waiting.Clear();
-        _held["errorsAndWarnings"] = 0;
-        _held["info"] = 0;
-        _held["navigation"] = 0;
-    }
-
-    private void Pass(AppEvent appEvent)
-    {
-        if (_sink is not null)
-        {
-            _sink(appEvent, _clock.GetUtcNow());
-            return;
-        }
-
-        var (kind, limit) = appEvent switch
-        {
-            AppNavigationEvent => ("navigation", MaxNavigations),
-            AppLogEvent { Entry.Level: AppLogLevel.Info } => ("info", MaxInfo),
-            _ => ("errorsAndWarnings", MaxErrorsAndWarnings),
-        };
-        if (_held[kind] >= limit)
-        {
-            return;
-        }
-
-        _held[kind]++;
-        _waiting.Add((appEvent, _clock.GetUtcNow()));
+        _route.Route(
+            sink is null
+                ? null
+                : (appEvent, at) =>
+                    sink(
+                        appEvent switch
+                        {
+                            global::E2E.AppEvent.Log log => new AppLogEvent(log.Entry),
+                            global::E2E.AppEvent.Navigation navigation => new AppNavigationEvent(navigation.Line),
+                            _ => throw new InvalidOperationException("unexpected app event"),
+                        },
+                        at
+                    ),
+            traceOnly
+        );
     }
 }
 

@@ -19,7 +19,7 @@ public abstract record RecordedVideo : IEquatable<RecordedVideo>
 ```
 
 
-One video [StopRecordingAsync(CancellationToken)](/api/E2E/App/#E2E_App_StopRecordingAsync_System_Threading_CancellationToken_) returns: a file, or a link to a recording a hosted service keeps (upstream's `RecordedVideo`).
+One video [StopRecordingAsync(CancellationToken)](/api/E2E/Screen/#E2E_Screen_StopRecordingAsync_System_Threading_CancellationToken_) returns: a file, or a link to a recording a hosted service keeps (upstream's `RecordedVideo`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 
 namespace E2E.Electron;
@@ -29,7 +30,7 @@ public static class ElectronEngine
 
     /// <summary>
     /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its attempt's own;
-    /// <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data, and every test ends with the app quit.
+    /// <c>app.restart()</c> relaunches it on the same data, <c>context.storage.clear()</c> quits it and empties the data, leaving it closed until the next <c>app.open()</c>, and every test ends with the app quit.
     /// Its windows are the tabs the agent and a window's <c>activate()</c> switch between, and the screens of a test's <c>context</c>: <c>screen</c> stays
     /// on the first, whichever one is active. Upstream's <c>electron()</c>.
     /// </summary>
@@ -53,7 +54,6 @@ public static class ElectronEngine
                 Dispose = surface.DisposeAsync,
                 Observe = surface.ObserveAsync,
                 Locate = surface.LocateAsync,
-                ReadStyle = surface.ReadStyleAsync,
                 ViewportIntersection = surface.ViewportIntersectionAsync,
                 Perform = surface.PerformAsync,
                 Actions = [.. EngineActionKinds.Locator, "blur", "multiTap", "setInputFilePayloads"],
@@ -61,18 +61,24 @@ public static class ElectronEngine
                 // Chromium paints the whole page past the viewport, and the masks with it.
                 PerformAt = surface.PerformAtAsync,
                 PointerActions = EngineActionKinds.Pointer,
+                // Each window's console calls and uncaught errors, and the main process's console.
+                Logs = true,
+                Errors = true,
                 Keyboard = new EngineKeyboardSpec
                 {
                     Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),
                     Press = (key, operation) => surface.PressKeyAsync(key, operation),
                 },
                 Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
+                ReplayProfile = _ => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
                 // No `Open`: an Electron app loads its own pages, so the runner serves `app.open()` with `Restart`, a fresh launch.
                 Session = new EngineSessionSpec
                 {
                     Back = surface.BackAsync,
+                    OpenApp = (options, operation) => surface.OpenAppAsync(options, operation),
                     Restart = surface.RestartAsync,
                     Reset = surface.ResetAsync,
+                    Close = surface.CloseAppAsync,
                     SwitchTab = surface.SwitchTabAsync,
                     CloseTab = surface.CloseTabAsync,
                 },
@@ -88,7 +94,8 @@ public static class ElectronEngine
                 {
                     List = surface.ScreensAsync,
                     Activate = (id, operation) => surface.ActivateWindowAsync(surface.ScreenWindow(id), operation),
-                    Close = (id, operation) => surface.CloseWindowAsync(surface.ScreenWindow(id), operation),
+                    Close = (id, operation) =>
+                        surface.CloseWindowAsync(surface.ScreenWindow(id, allowFailedTouch: true), operation),
                 },
                 Members = new EngineMembersSpec
                 {
@@ -176,13 +183,7 @@ public static class ElectronEngine
             );
         }
 
-        var owned = app
-            .LaunchArguments?.Select(argument => ElectronOptionsResolver.OwnedArgument(argument))
-            .FirstOrDefault(reason => reason is not null);
-        if (owned is not null)
-        {
-            throw new ConfigurationException("INVALID_CONFIG", $"app.launchArguments {owned}");
-        }
+        ElectronOptionsResolver.CheckLaunchArguments(app.LaunchArguments);
 
         if (app.AppPath is null && executablePath is null)
         {

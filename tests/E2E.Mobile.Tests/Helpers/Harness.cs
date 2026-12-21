@@ -21,20 +21,24 @@ internal sealed class Harness
         MobileEngineAdapter engine,
         FakeDeviceClient fake,
         List<string> sessions,
+        List<string> clientSessions,
         List<DeviceConnection?> connections,
         List<TimeSpan> delays,
-        MobileApp app,
+        MobileAppDeclaration app,
         FakeClock clock,
         DelayHook hook,
-        string root
+        string root,
+        Dictionary<string, string?> environment
     )
     {
+        Environment = environment;
         Root = root;
         Clock = clock;
         Waits = hook;
         Engine = engine;
         Fake = fake;
         Sessions = sessions;
+        ClientSessions = clientSessions;
         Connections = connections;
         Delays = delays;
         App = app;
@@ -44,6 +48,13 @@ internal sealed class Harness
     public static string SessionFor(string target, int slot, string runId = "run-1", string prefix = "e2e") =>
         $"{prefix}-{SessionNames.Owner}{SessionNames.OwnedTail(runId, slot, target)}";
 
+    /// <summary>
+    /// The environment variables the engine reads (<c>AGENT_DEVICE_SESSION</c>, <c>E2E_DEVICE</c>, the daemon's own), scripted per harness: upstream's
+    /// <c>vi.stubEnv</c> changes the process, which test classes running in parallel here must not share. Each harness gets a state directory of
+    /// its own, so the claims on attached sessions of two harnesses never meet.
+    /// </summary>
+    public Dictionary<string, string?> Environment { get; }
+
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
@@ -52,6 +63,9 @@ internal sealed class Harness
     public FakeDeviceClient Fake { get; }
 
     public List<string> Sessions { get; }
+
+    /// <summary>The session of every client the engine made, the inventory's <c>e2e-inventory</c> included, which <see cref="Sessions"/> leaves out. Upstream's <c>h.sessions</c>.</summary>
+    public List<string> ClientSessions { get; }
 
     /// <summary>The connection each client was minted with. Null is the local daemon with defaults.</summary>
     public List<DeviceConnection?> Connections { get; }
@@ -66,14 +80,15 @@ internal sealed class Harness
     public FakeClock Clock { get; }
 
     /// <summary>The target's app, as the runner hands it to prepare.</summary>
-    public MobileApp App { get; }
+    public MobileAppDeclaration App { get; }
 
     /// <summary>An engine over the scripted client. Unpinned leaves the target's bundle id out.</summary>
     public static Harness Create(
         Func<MobileOptions, MobileOptions>? configure = null,
         bool pinned = true,
-        Func<MobileApp, MobileApp>? app = null,
-        string? projectRoot = null
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
+        string? projectRoot = null,
+        Func<string, FakeDeviceClient?>? clientFor = null
     )
     {
         var fake = new FakeDeviceClient();
@@ -92,11 +107,12 @@ internal sealed class Harness
             ["logicalHeight"] = 844,
         });
         var sessions = new List<string>();
+        var clientSessions = new List<string>();
         var connections = new List<DeviceConnection?>();
         var delays = new List<TimeSpan>();
         var clock = new FakeClock();
         var hook = new DelayHook();
-        var appInfo = (app ?? (current => current))(new MobileApp { BundleId = pinned ? "Settings" : null });
+        var appInfo = (app ?? (current => current))(new MobileAppDeclaration { BundleId = pinned ? "Settings" : null });
         var options = new MobileOptions
         {
             Platform = MobilePlatform.Ios,
@@ -106,13 +122,16 @@ internal sealed class Harness
         options = configure?.Invoke(options) ?? options;
         var engine = new MobileEngineAdapter(options, (session, connection) =>
         {
+            clientSessions.Add(session);
             if (session != "e2e-inventory")
             {
                 sessions.Add(session);
             }
 
             connections.Add(connection);
-            return fake;
+
+            // A session a test scripts apart from the rest, as agent-device gives each session its own client.
+            return clientFor?.Invoke(session) ?? fake;
         })
         {
             Delay = (span, token) =>
@@ -128,16 +147,23 @@ internal sealed class Harness
             },
             Clock = clock,
         };
+        var environment = new Dictionary<string, string?>
+        {
+            ["AGENT_DEVICE_STATE_DIR"] = Path.Combine(Path.GetTempPath(), $"e2e-state-{Guid.NewGuid():n}"),
+        };
+        engine.Runtime.ReadEnvironment = name => environment.GetValueOrDefault(name);
         return new Harness(
             engine,
             fake,
             sessions,
+            clientSessions,
             connections,
             delays,
             options.App,
             clock,
             hook,
-            projectRoot ?? ProjectRoot
+            projectRoot ?? ProjectRoot,
+            environment
         );
     }
 
@@ -151,7 +177,8 @@ internal sealed class Harness
         CancellationToken cancellationToken = default,
         string? attemptId = null,
         string? hostId = null,
-        Action<string, double>? onTiming = null
+        Action<string, double>? onTiming = null,
+        object? overrides = null
     ) =>
         Engine.StartAsync(
             new MobileStartInfo
@@ -164,8 +191,9 @@ internal sealed class Harness
                 ProjectRoot = Root,
                 Env = env ?? new Dictionary<string, string?>(),
                 ArtifactsDir = artifactsDir,
-                ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,
                 OnTiming = onTiming,
+                Overrides = overrides,
+                ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,
             },
             cancellationToken
         );
@@ -176,7 +204,9 @@ internal sealed class Harness
         string targetName = "ios",
         Action<string>? log = null,
         IReadOnlyDictionary<string, string?>? env = null,
-        string? hostId = null
+        string? hostId = null,
+        IEnumerable<string>? reservedResources = null,
+        object? overrides = null
     ) =>
         new()
         {
@@ -185,9 +215,11 @@ internal sealed class Harness
             HostId = hostId,
             ProjectRoot = Root,
             Slots = slots,
+            ReservedDevices = reservedResources is null ? null : Engine.Pool.Reservations(reservedResources),
             Env = env ?? new Dictionary<string, string?>(),
             App = App,
             Log = log ?? (_ => { }),
+            Overrides = overrides,
         };
 
     public static MobileFinishInfo FinishInfo(

@@ -34,6 +34,15 @@ internal static class ReadNode
 }
 
 /// <summary>
+/// Optional candidate filter for an <c>all</c> read: restricts <c>describe</c> and wire output to elements that could match a locator
+/// query, skipping style and layout reads on non-candidates. Upstream's <c>AllCandidateFilter</c>. <c>role</c> carries <see cref="Role"/>;
+/// the other kinds are <c>label</c>, <c>testId</c>, <c>placeholder</c> and <c>keep</c>.
+/// </summary>
+/// <param name="Kind"><c>role</c>, <c>label</c>, <c>testId</c>, <c>placeholder</c> or <c>keep</c>.</param>
+/// <param name="Role">The role a <c>role</c> filter admits.</param>
+internal sealed record AllCandidateFilter(string Kind, string? Role = null);
+
+/// <summary>
 /// One observed node as the shared reader (<see cref="ReadSemantics.Function"/>) answers it: what one element reports on its own
 /// (upstream's <c>RawNodeData</c>, flattened as the port's reader reports it: states as fields, not a nested record), plus its
 /// position in the flat list. <see cref="ProjectTree.AssembleTree"/> builds the contract tree from a list of these.
@@ -70,6 +79,7 @@ internal sealed class RawObservedNode
 
     public bool CheckedReported { get; set; }
 
+    /// <summary>Its <c>checked</c> or <c>pressed</c> state is mixed (an indeterminate checkbox or radio under a checked role, or <c>aria-checked</c> or <c>aria-pressed</c> of <c>mixed</c>), which a role query reads as neither true nor false.</summary>
     public bool Mixed { get; set; }
 
     /// <summary>Whether the element holds nothing; null in a tree read, which has no empty state.</summary>
@@ -109,6 +119,12 @@ internal sealed class RawObservedNode
     /// <summary>Under <c>aria-hidden</c>, so out of the accessibility tree though it may paint; set only in an <c>all</c> read.</summary>
     public bool AriaHidden { get; set; }
 
+    /// <summary>
+    /// What a role query reads of this node when it differs from the listed role, name, and level: an editing host's tag role, or a name read
+    /// by the strict role-query rules (<c>nameAs</c> with <c>accnameOnly</c>); set only in an <c>all</c> read. Upstream's <c>ariaRead</c>.
+    /// </summary>
+    public RawAriaRead? AriaRead { get; set; }
+
     /// <summary>Unique CSS selector of this iframe element; set only for iframes.</summary>
     public string? FrameSelector { get; set; }
 
@@ -144,4 +160,17 @@ internal sealed class RawPoint
 
     /// <summary>The point as the contract carries it.</summary>
     public Point Point => new(X, Y);
+}
+
+/// <summary>The role, name, and level a role query reads a node by when they differ from the observation's. Upstream's <c>AriaRead</c> (<c>ariaRead</c> of <c>read-semantics.ts</c>).</summary>
+internal sealed class RawAriaRead
+{
+    /// <summary>The ARIA role, or null when the element has none.</summary>
+    public string? Role { get; set; }
+
+    /// <summary>The strict accessible name, or null when none.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>The level the role reads with, or null.</summary>
+    public int? Level { get; set; }
 }

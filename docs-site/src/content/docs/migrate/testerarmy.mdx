@@ -3,7 +3,7 @@ title: From TesterArmy
 description: "Migrate TesterArmy saved tests to e2e tests that run in your repository and CI, as agent steps with cached replays."
 ---
 
-This guide ports upstream's `docs/migrate/testerarmy.mdx` (tester-army/e2e at `7b1b8b27`, tester-army/e2e#1411 and tester-army/e2e#1468). TesterArmy is the hosted product behind upstream, so this guide fits the port without a runner change: the target is a C# test.
+This guide ports upstream's `docs/migrate/testerarmy.mdx` (e2e-inc/e2e at `7b1b8b27`, e2e-inc/e2e#1411 and e2e-inc/e2e#1468). TesterArmy is the hosted product behind upstream, so this guide fits the port without a runner change: the target is a C# test.
 
 A TesterArmy saved test is a list of plain-language steps that a QA agent runs in TesterArmy's cloud. In e2e, each step becomes a line in a C# test that runs on your machine or in your CI: an `Agent.ActAsync` or `Agent.AssertAsync` call, or a locator call when the step needs no judgment. A coding agent reads your projects and tests through the TesterArmy MCP server and writes the e2e tests.
 
@@ -85,7 +85,7 @@ public sealed class ProjectTests : E2ETest
     public async Task Log_in_as_the_admin()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Agent.ActAsync("log in", new ActOptions
         {
             Params = new Dictionary<string, object?> { ["username"] = admin.Username, ["password"] = admin.Password },
@@ -99,7 +99,7 @@ public sealed class ProjectTests : E2ETest
     [Category("RealModel")]
     public async Task Creates_a_project()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Agent.ActAsync("open Projects from the sidebar and click New Project");
         await Agent.ActAsync("name the project {name} and save", new ActOptions
         {
@@ -121,7 +121,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `assert` step | `Agent.AssertAsync("...")`, then a locator assertion when a label or test id names the end state |
 | `login` step | an `[E2ESetup]` test that signs in and calls `SaveSessionAsync()`, and `[E2ESession]` on each test, see [Authentication](/features/signing-in/) |
 | `files` step, `@receipt.jpg` in a step, on web | the file's repository path in the goal: `Agent.ActAsync("attach tests/fixtures/receipt.jpg")`, or `locator.SetInputFilesAsync()` |
-| `screenshot` step | `App.ScreenshotAsync("label")` |
+| `screenshot` step | `Screen.ScreenshotAsync("label")` |
 | `javascript` step | `WebContext.EvaluateAsync<T>()`. It fails only when the code throws, so check a `{ success: false }` return with an assertion |
 | step with `disabled: true` | leave it out |
 | disabled test | `[Ignore]` (NUnit) or `[Fact(Skip = "...")]` (xUnit) |

@@ -25,7 +25,7 @@ case-insensitive substrings, which is how `exact: false` behaves upstream.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Internal/TextRules.cs)
 
 ## Methods
 
@@ -231,6 +231,32 @@ public static string Normalize(string text)
 | Name | Type | Description |
 | --- | --- | --- |
 | `text` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Internal_TextRules_RecordedText_"></a>
+<a id="E2E_Internal_TextRules_RecordedText_System_String_System_Func_System_String_System_String__System_Nullable_System_Int32__"></a>
+
+### `RecordedText(string, Func<string, string>, int?)`
+
+
+```csharp
+public static string RecordedText(string text, Func<string, string> redact, int? maxBytes = null)
+```
+
+
+Upstream's `recordedText` (`internal/errors.ts`): text the run records, in the one order that keeps a value out of it. Redact,
+strip terminal controls, redact again, then bound. Stripping can join the halves of a value an escape split, so the second redaction
+catches it; the first still catches a value the strip itself would mangle. A caller that records raw text goes through here rather than
+spelling the order itself.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `text` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `redact` | [Func&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `maxBytes` | [int?](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

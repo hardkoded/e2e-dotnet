@@ -27,6 +27,7 @@ Not ported: the project's own tools. `e2e init --yes` registers the server in
 ## Contents
 
 - Setup
+- Driving from the shell: `e2e session`
 - Tools
 - The catalog
 - Workflow
@@ -96,6 +97,25 @@ Flags: `--config <path>`, `--target <name>`, `--headed`, `--max-sessions <n>`
 
 Full reference: docs/coding-agents.mdx.
 
+## Driving from the shell: `e2e session`
+
+When the client has no MCP server, `e2e session` drives the same live session from a shell over a detached background daemon. The first `open` starts the daemon for the project config (or the current directory when there is no config); later commands talk to it over a user-private Unix socket or Windows named pipe with a bearer token. It exits once no sessions, calls, or connections remain.
+
+```bash
+e2e session open [--target <name>] [--headed] [--config <path>]
+e2e session open --engine @e2e-dev/web --url http://localhost:3000
+e2e session list [--all] [--json]
+e2e session tools [tool] [--session <id>] [--json]
+e2e session call <tool> [args-json] [--session <id>] [--file <field=path>] [--out <path>] [--json]
+e2e session close [--session <id>] [--all]
+```
+
+- `open` accepts `--config`, `--target`, `--headed`, `--path`, `--test` (one test to run first, matching `open_session {test}`), `--engine` with `--url` or `--app <json>`, and `--json`. In the port, `--engine` package names are built-in platforms.
+- `tools` lists the catalog or one tool's contract; `call` validates arguments, runs the tool, and prints its redacted result. Pass arguments as JSON or `-` for stdin, or `--file <field=path>` (use `field=-` for stdin). Inline images save at mode `0600` to `--out <path>` or the session artifact directory.
+- `close` ends one session, or every session with `--all` (which stops the daemon). With `--json`, every command prints one object: `{ "ok": true, ... }`, or `{ "ok": false, "code", "category", "message" }`; a failed `call` also carries `sessionId` and `content`.
+- The daemon keeps the environment of the `open` that started it. Set `E2E_SESSION_DIR` to move its sockets, metadata, and redacted crash logs; on POSIX the directory must be owned by you with mode `0700`. A `SIGINT` during a call cancels that call and exits `130`, leaving the session open.
+- The port has no `run_code`, held-test `--attach`, or JS project tool factories in `e2e session`; use the catalog tools the session lists.
+
 ## Tools
 
 Four tools on the server registered as `e2e` (`mcp__e2e__open_session` in
@@ -108,7 +128,7 @@ session does is a catalog tool run through
 - `open_session`: `target` when the config has several; `path`
   (`"/settings/members"`) opens that page instead of the root, so pass it
   whenever you know the page (`test_lines` then starts with
-  `await App.OpenAsync("/settings/members");`; refused with `test`, with no
+  `await Screen.NavigateAsync("/settings/members");`; refused with `test`, with no
   `app.url`, or with no `navigate`); `headed: true` when the user wants to
   watch; `test` runs one NUnit test first (Fixing a failing test). The config
   reads the MCP server's environment, not your shell's. A device target needs
@@ -162,7 +182,10 @@ session has. Gotchas:
   only when the config declares `credentials` or `secrets`.
 - `navigate` opens a path or an http or https URL; any other scheme is
   `POLICY_DENIED`. `screenshot {path?}` masks secure fields; `path` must be a
-  `.png` inside the project, not hidden.
+  `.png` inside the project, not hidden. It is checked as the filesystem spells
+  it and saved to that spelling, whose absolute path comes back; one the
+  filesystem cannot resolve (a symlink loop, an unreadable directory) is
+  `INVALID_ARGUMENT`.
 - `resize_viewport` (200 to 4096 per side), `switch_tab {tab}` and `close_tab`
   (numbered from 1; the last tab stays), and `dismiss_keyboard` print no test
   line: set the size in a test with `WebContext.SetViewportAsync`, switch with
@@ -197,13 +220,22 @@ recording into tests, one behavior each with its checks at the end (topic
   the node alone wins. Twins are narrowed to the visible ones
   (`new RoleOptions { Visible = true }`), then under a container
   (`GetByRole("listitem").Filter("Offer B").GetByRole("button", "Reserve")`),
-  then by position (`.Nth(1)`, with a comment).
+  then by position (`.Nth(1)`, with a comment). `locate` searches the main
+  document; a line searches the document of the node it came from.
+- For a control inside an observed web iframe, the line starts with
+  `((WindowScreen)Screen).Members<WebScreenMembers>().FrameLocator(...)`, once per frame.
+  The test file needs `using E2E.Engine;` for `WebScreenMembers`. A comment flags a frame selected by position. If a selector is
+  redacted, an iframe sits in a shadow root, or the engine can't verify the path, the action
+  still runs. MCP reports `No test line` and leaves a comment in the draft.
+- Inside a frame, `type_secret`, `upload`, and typing a configured username with `type` or
+  `type_at` leave only a comment in the draft. The action still runs. On replay, the same
+  frame selector could send credentials, secrets, or files to a different site.
 - When nothing reaches the node alone, the result says `No test line:` and why,
   and the draft shows a `//` comment. A line that would fail is never printed;
   a failed action prints none.
 - A fill names `Credentials.User(name).Username`, `.Password`, or
   `Secrets.Get(name)`, never a value. A `navigate` on the app's origin is
-  `App.OpenAsync("/settings")`; `back` is `App.BackAsync()`.
+  `Screen.NavigateAsync("/settings")`; `back` is `Screen.BackAsync()` when the engine takes the `back` verb, and has no line when it does not.
 - A point tool prints the line of the listed control under its point:
   `tap_at` and `hover_at` as `TapAsync()` and `HoverAsync()` and `drag_at`
   as `DragToAsync(...)` where the engine cannot take the bare point, and
@@ -237,10 +269,10 @@ The loop is:
    screen directly; otherwise they are its first steps. Node ids are valid
    only for the newest observation, so `observe` again before using new ids.
    By target: web, an `E2ETest` class that opens the screen with
-   `App.OpenAsync("/settings/members")` (then `navigate` to that path in the
+   `Screen.NavigateAsync("/settings/members")` (then `navigate` to that path in the
    session); iOS or Android, a `MobileAppTest` class (topic `mobile`) that opens
-   it with `MobileContext.OpenLinkAsync` or starts on the launch screen, where the
-   DevFlow preview's `OpenLinkAsync` fails with `UNSUPPORTED_CAPABILITY`, so the
+   it with `Screen.NavigateAsync` or starts on the launch screen, where the
+   DevFlow preview's `Screen.NavigateAsync` for a deep link fails with `UNSUPPORTED_CAPABILITY`, so the
    actions from the launch screen are the test's first steps; Windows, a
    `WinAppTest` class (topic `windows`), where `App.OpenAsync()` relaunches the
    app (a target with only `app.bundleId` attaches to the running app, so the
@@ -282,13 +314,13 @@ The loop is:
    new session). One walk, in order:
 
    ```text
-   write   MembersTests.cs: usings, the test method Invites_a_member_as_an_editor, App.OpenAsync("/settings/members")
+   write   MembersTests.cs: usings, the test method Invites_a_member_as_an_editor, Screen.NavigateAsync("/settings/members")
    call    open_session, then navigate {url: "/settings/members"}   its line is the App.OpenAsync already written
    edit    + await Agent.ActAsync("invite {email} as an editor", new ActOptions { Params = new Dictionary<string, object?> { ["email"] = "ada@example.test" } });
    call    tap, type, select, tap                   the goal's path; its test lines stay out
    call    locate {role: "status"}                  1 node matches, text "Invite sent"
    edit    + await Expect.That(Screen.GetByRole("status")).ToContainTextAsync("Invite sent");   in the assert block
-   write   + the test method Clears_the_filter_with_Escape, App.OpenAsync("/settings/members")
+   write   + the test method Clears_the_filter_with_Escape, Screen.NavigateAsync("/settings/members")
    call    navigate {url: "/settings/members"}      the new test's fresh start
    call    type {target: "n40", text: "grace"}      the filter is filled first; prints Test line: ...FillAsync("grace");
    call    press {target: "n40", key: "Escape"}     the key under test, on the same field; prints Test line: ...PressAsync("Escape");

@@ -155,8 +155,11 @@ public sealed class ExplicitFixtureOperationsTests
                 CacheEnabled = false,
             }
         );
-        var timeout = await Assert.ThrowsAsync<TestException>(() => session.App.OpenAsync("/orders"));
-        Assert.Equal(("ACTION_FAILED", "operation timed out in app.open /orders"), (timeout.Code, timeout.Message));
+        var timeout = await Assert.ThrowsAsync<TestException>(() => session.Screen.NavigateAsync("/orders"));
+        Assert.Equal(
+            ("ACTION_FAILED", "operation timed out in screen.navigate /orders"),
+            (timeout.Code, timeout.Message)
+        );
 
         engine.OpenFailure = new EngineException("INVALID_STATE", "no open app");
         var closed = await Assert.ThrowsAsync<TestException>(() => session.App.OpenAsync());

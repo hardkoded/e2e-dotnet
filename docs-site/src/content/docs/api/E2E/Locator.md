@@ -70,6 +70,12 @@ Fails with `POLICY_DENIED` when any match is a secure field.
 
 **Returns:** [Task&lt;IReadOnlyList&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+Scope the read to the list or table you are checking: a single read covers the whole list only if all rows are present at once.
+Wait for the page to confirm that loading finished, such as `Screen.GetByText("Items loaded").WaitForAsync()`: this method does
+not wait, and a single read can miss rows in a paginated or virtualized list. Use list-form `ToHaveTextAsync([...])` when order
+matters; for a complete list of exact, normalized strings in any order, compare sorted copies with `ToEqual`,
+so every occurrence counts.
+
 <a id="E2E_Locator_BlurAsync_"></a>
 <a id="E2E_Locator_BlurAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
@@ -125,6 +131,13 @@ public Task CheckAsync(ActionOptions? options = null, CancellationToken cancella
 ```
 
 
+Checks a checkbox, switch, or `role="radio"` with one click. On a device, give a toggle whose label or bounds change with its state
+a unique test id so its new state can be confirmed, and `TapAsync()` a toggle that asks for confirmation before it changes. It fails
+with `ACTION_FAILED` when the control's checked state did not change after the click or tap before the timeout. A device control that
+stood among lookalikes, or that the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which
+includes a lookalike or a control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails
+with `UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
+
 **Parameters**
 
 | Name | Type | Description |
@@ -144,6 +157,8 @@ public Task CheckAsync(ActionOptions? options = null, CancellationToken cancella
 public Task ClearAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
+
+Empties a text field. On the web, calling it on a checkbox fails with `ACTION_FAILED`.
 
 **Parameters**
 
@@ -165,7 +180,8 @@ public Task ClickAsync(ActionOptions? options = null, CancellationToken cancella
 ```
 
 
-Alias of `TapAsync`.
+Alias of `TapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse click for it. Upstream's `click()`.
 
 **Parameters**
 
@@ -186,7 +202,8 @@ public Task ClickAsync(ClickOptions? options, CancellationToken cancellationToke
 ```
 
 
-Alias of `TapAsync`.
+Alias of `TapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse click for it.
 
 **Parameters**
 
@@ -250,7 +267,8 @@ public Task DblClickAsync(ActionOptions? options = null, CancellationToken cance
 ```
 
 
-Alias of `DoubleTapAsync`.
+Alias of `DoubleTapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse double-click for it. Upstream's `dblclick()`.
 
 **Parameters**
 
@@ -271,7 +289,8 @@ public Task DblClickAsync(ClickOptions? options, CancellationToken cancellationT
 ```
 
 
-Alias of `DoubleTapAsync`.
+Alias of `DoubleTapAsync`, marked with [Mouse](/api/E2E.Engine/TapPointer/#E2E_Engine_TapPointer_Mouse) so an engine that
+emulates a touchscreen sends a mouse double-click for it.
 
 **Parameters**
 
@@ -389,6 +408,9 @@ six code points fails the step with `AUTH_CREDENTIAL_UNAVAILABLE` (a password) o
 public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
+
+Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
+`ACTION_FAILED`.
 
 **Parameters**
 
@@ -518,7 +540,7 @@ public Task<string?> GetAttributeAsync(string name, CancellationToken cancellati
 ```
 
 
-Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. Fails with `POLICY_DENIED` on a secure field.
+Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: `GetAttributeAsync("tabIndex")` reads `tabindex`. A name the document keeps in mixed case, such as an SVG `viewBox`, has to be written that way. Fails with `POLICY_DENIED` on a secure field.
 
 **Parameters**
 
@@ -1360,7 +1382,7 @@ On the web it also takes a button that opens a file chooser. An empty list of pa
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without `multiple`. |
 | [ArgumentException](https://learn.microsoft.com/dotnet/api/system.argumentexception) | `paths` has a blank entry (upstream's `INVALID_ARGUMENT`). |
 
 An empty collection expression binds here, not to the payload overload.
@@ -1392,7 +1414,7 @@ On the web it also takes a button that opens a file chooser. An empty list of pa
 
 | Type | Condition |
 | --- | --- |
-| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked. |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT` on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without `multiple`. |
 
 <a id="E2E_Locator_SwipeAsync_"></a>
 <a id="E2E_Locator_SwipeAsync_E2E_SwipeOptions_System_Threading_CancellationToken_"></a>
@@ -1405,8 +1427,8 @@ public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken
 ```
 
 
-Scrolls the node about three quarters of its extent along [Direction](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Direction), further or less far with
-[Momentum](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Momentum). The viewport swipe is the screen's.
+Scrolls the node [Distance](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Distance) of its extent along [Direction](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Direction), over
+[Duration](/api/E2E/SwipeOptions/#E2E_SwipeOptions_Duration) on a touch device. The viewport swipe is the screen's.
 
 **Parameters**
 
@@ -1517,7 +1539,12 @@ public Task UncheckAsync(ActionOptions? options = null, CancellationToken cancel
 ```
 
 
-Unchecks a checkbox, switch, or `role="radio"` with one click. A checked native radio button fails with `ACTION_FAILED`: only another radio in its group clears it.
+Unchecks a checkbox, switch, or `role="radio"` with one click. A checked radio button (on the web, a native one; on a device, any
+radio) fails with `ACTION_FAILED`: only another radio in its group clears it. It also fails with `ACTION_FAILED` when the
+control's checked state did not change after the click or tap before the timeout. A device control that stood among lookalikes, or that
+the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which includes a lookalike or a
+control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails with
+`UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
 
 **Parameters**
 

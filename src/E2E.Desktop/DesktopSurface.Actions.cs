@@ -11,15 +11,6 @@ namespace E2E.Desktop;
 
 internal sealed partial class DesktopSurface
 {
-    /// <summary>How far a swipe scrolls, in screens of the scrolled area, by its momentum: the web engine's strides, so a momentum means the same on every engine.</summary>
-    private static double SwipePages(Momentum? momentum) =>
-        momentum switch
-        {
-            Momentum.Fast => 1.5,
-            Momentum.Slow => 0.75,
-            _ => 0.5,
-        };
-
     /// <summary>The names the driver gives a scroll's direction.</summary>
     private static string DirectionName(ScrollDirection direction) =>
         direction switch
@@ -92,8 +83,7 @@ internal sealed partial class DesktopSurface
                 throw NotActionable($"the window has nothing that scrolls {(horizontal ? "sideways" : "up and down")}");
             }
 
-            await ScrollAsync(Binding(target, where), rootSwipe.Direction, rootSwipe.Momentum, operation)
-                .ConfigureAwait(false);
+            await ScrollAsync(Binding(target, where), rootSwipe, operation).ConfigureAwait(false);
             await SettleAsync(operation).ConfigureAwait(false);
             return;
         }
@@ -236,14 +226,7 @@ internal sealed partial class DesktopSurface
                         );
                     }
 
-                    // Focusing can hand focus on (a dialog it opens): the key goes only when the control still holds it.
-                    if (!await HoldsFocusAsync(binding, window, operation).ConfigureAwait(false))
-                    {
-                        throw NotActionable(
-                            $"node {binding.Id} did not keep keyboard focus, so the key would land on another control"
-                        );
-                    }
-
+                    // Focusing can hand focus on (a dialog it opens): the driver sends the key only while the control's own element still holds it.
                     await SendKeyAsync(combo, window, $"press {press.Key}", operation, owner, binding.Ref)
                         .ConfigureAwait(false);
                 }
@@ -265,7 +248,7 @@ internal sealed partial class DesktopSurface
                 await SelectAsync(binding, OptionLabel(select), operation).ConfigureAwait(false);
                 break;
             case LocatorAction.Swipe swipe:
-                await ScrollAsync(binding, swipe.Direction, swipe.Momentum, operation).ConfigureAwait(false);
+                await ScrollAsync(binding, swipe, operation).ConfigureAwait(false);
                 break;
             default:
                 // Not declared in `actions` (engine.ts), so the harness never sends them; kept exhaustive.
@@ -380,33 +363,6 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>
-    /// Whether the control a binding names holds keyboard focus in a fresh read of its window. A control with an identity keeps its id; a look-alike
-    /// has a new id in every read, so it is found by role, name, developer id, and place, with as many twins around it as before: a twin that went
-    /// could have let another take its place.
-    /// </summary>
-    private async Task<bool> HoldsFocusAsync(NodeBinding binding, string window, DesktopOperation operation)
-    {
-        // Read as the binding was: a locator's binding comes from a whole read, an observation's from an interactive one.
-        var now = await CaptureAsync(
-                operation,
-                window,
-                forMask: false,
-                whole: !binding.Interactive,
-                offscreenItems: binding.OffscreenItems
-            )
-            .ConfigureAwait(false);
-        // A read that ran out of time gives every control a fresh id, so it cannot tell which one holds focus: that is no lost focus.
-        if (now?.CutShort == true)
-        {
-            throw PartialRead("which control holds focus");
-        }
-
-        return (now?.Bindings.Values ?? Enumerable.Empty<NodeBinding>()).Any(candidate =>
-            candidate.States.Focused && SameNode(candidate, binding)
-        );
-    }
-
-    /// <summary>
     /// Chooses an option of a list or dropdown, never by setting the value, which would put a missing option in an editable combo box as free text:
     /// one is refused. For a pop-up button the driver opens its menu, chooses the item, checks the button shows it, and closes the menu again when
     /// the option is missing. A stale ref is <c>NODE_STALE</c>, so the harness locates the list again. A failure after the menu opened stays one
@@ -463,17 +419,13 @@ internal sealed partial class DesktopSurface
             ?? throw Unsupported("a desktop list selects an option by its label; select by { index } is not supported");
     }
 
-    private Task ScrollAsync(
-        NodeBinding binding,
-        ScrollDirection direction,
-        Momentum? momentum,
-        DesktopOperation operation
-    ) =>
+    /// <summary>Scrolls by <paramref name="action"/>'s distance of the target area, matching the web engine. Ignores the duration because desktop scrolls have no drag.</summary>
+    private Task ScrollAsync(NodeBinding binding, LocatorAction.Swipe action, DesktopOperation operation) =>
         RefCommandAsync(
             "scroll",
             binding,
             operation,
-            new ActExtras { Direction = DirectionName(direction), Pages = SwipePages(momentum) }
+            new ActExtras { Direction = DirectionName(action.Direction), Pages = action.Distance }
         );
 
     /// <summary>
@@ -756,30 +708,13 @@ internal sealed partial class DesktopSurface
             // an accessibility write is cleared too.
             var window = focused.WindowId;
             await SelectAllAsync(focused, window, operation, owner).ConfigureAwait(false);
-            // The app may move focus on select all: the delete goes only to the field that still holds it.
-            await AfterChangeAsync("delete the selection", async () =>
-                {
-                    if (!await HoldsFocusAsync(focused, window, operation).ConfigureAwait(false))
-                    {
-                        throw NotActionable("the field lost keyboard focus after select all, so no delete was sent");
-                    }
-
-                    await SendKeyAsync("backspace", window, "delete the selection", operation, owner, focused.Ref)
-                        .ConfigureAwait(false);
-                })
+            // The app may move focus on select all, and the delete's handler on from an emptied field: the driver sends the
+            // delete, and then types, only while the field's own element still holds the app's focus, and never focuses it back.
+            await AfterChangeAsync("delete the selection", () =>
+                    SendKeyAsync("backspace", window, "delete the selection", operation, owner, focused.Ref)
+                )
                 .ConfigureAwait(false);
-            // The delete's handler may move focus on (an emptied field that advances): the driver would focus the field back to type, taking focus
-            // from the app, so the field must still hold it.
-            await AfterChangeAsync("type", async () =>
-                {
-                    if (!await HoldsFocusAsync(focused, window, operation).ConfigureAwait(false))
-                    {
-                        throw NotActionable("the field lost keyboard focus after the delete, so nothing was typed");
-                    }
-
-                    await Type().ConfigureAwait(false);
-                })
-                .ConfigureAwait(false);
+            await AfterChangeAsync("type", Type).ConfigureAwait(false);
         }
         else
         {
@@ -1208,7 +1143,7 @@ internal sealed partial class DesktopSurface
             }
 
             var scale = shot.ScaleFactor is > 0 ? shot.ScaleFactor.Value : 1;
-            var raw = await File.ReadAllBytesAsync(file, operation.Signal).ConfigureAwait(false);
+            var raw = await File.ReadAllBytesAsync(file, CancellationToken.None).ConfigureAwait(false);
             var expectedWidth = (int)Math.Round(screen.ViewportWidth * scale, MidpointRounding.AwayFromZero);
             var expectedHeight = (int)Math.Round(screen.ViewportHeight * scale, MidpointRounding.AwayFromZero);
             var rects = secure
@@ -1236,6 +1171,12 @@ internal sealed partial class DesktopSurface
                     "INVALID_ARGUMENT",
                     $"the clip ({clip!.Width}x{clip.Height} at {clip.X}, {clip.Y}) is outside the {screen.ViewportWidth}x{screen.ViewportHeight} window"
                 );
+            }
+
+            // Masking runs off the event loop; a capture cancelled meanwhile is not returned.
+            if (operation.Signal.IsCancellationRequested)
+            {
+                throw new EngineException("CANCELLED", "screenshot was cancelled", retryable: false);
             }
 
             return (new EngineScreenshot(data!, scale, rects.Count), rects.Count);
@@ -1308,9 +1249,11 @@ internal sealed partial class DesktopSurface
         }
         catch (Exception cause) when (cause is not OperationCanceledException)
         {
+            // Only the driver's own failure is unnamed: an engine error already says which command it is.
+            var message = cause is DriverFailure ? $"{label}: {cause.Message}" : cause.Message;
             throw new EngineException(
                 "ACTION_MAY_HAVE_COMMITTED",
-                $"{label}: {cause.Message} (an earlier command of this step changed the app)",
+                $"{message} (an earlier command of this step changed the app)",
                 retryable: false,
                 cause
             );

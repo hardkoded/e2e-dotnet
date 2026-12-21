@@ -53,6 +53,70 @@ public sealed class ContextDeviceMembersViewportTests
         Assert.Equal(screenshotsBeforeRotation, h.Fake.Methods().Count(m => m == DeviceMethods.CaptureScreenshot));
     }
 
+    [Fact]
+    public async Task Returns_a_fractional_iOS_viewport_in_points_as_the_device_reports_it_unrounded()
+    {
+        var h = Harness.Create();
+        // An iPad app window resized in Stage Manager can measure a fraction of a point.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => SettingsWithViewport(507.5, 694.5));
+        var session = await OpenAttempt(h);
+
+        Assert.Equal(new ViewportSize(507.5, 694.5), await session.Device.ViewportAsync());
+    }
+
+    private static JsonObject AndroidWindow(double width, double height) =>
+        new()
+        {
+            ["nodes"] = new JsonArray
+            {
+                new JsonObject
+                {
+                    ["ref"] = "e1",
+                    ["index"] = 0,
+                    ["depth"] = 0,
+                    ["type"] = "android.widget.FrameLayout",
+                    ["rect"] = new JsonObject
+                    {
+                        ["x"] = 0,
+                        ["y"] = 0,
+                        ["width"] = width,
+                        ["height"] = height,
+                    },
+                },
+            },
+            ["viewport"] = new JsonObject { ["width"] = width, ["height"] = height },
+            ["coordinates"] = new JsonObject { ["unit"] = "dp", ["pixelDensity"] = 2.625 },
+        };
+
+    [Fact]
+    public async Task Returns_the_Android_viewport_in_whole_dp()
+    {
+        var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => AndroidWindow(1080 / 2.625, 2400 / 2.625));
+        var session = await OpenAttempt(h);
+
+        Assert.Equal(new ViewportSize(411, 914), await session.Device.ViewportAsync());
+    }
+
+    [Fact]
+    public async Task Adopts_a_rotated_Android_window_that_leaves_out_a_system_bar_which_the_whole_display_screenshot_does_not_match()
+    {
+        var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => AndroidWindow(411, 890));
+        // Under dp the screenshot reports the whole display, the navigation bar included.
+        h.Fake.Respond(DeviceMethods.CaptureScreenshot, _ => new JsonObject
+        {
+            ["logicalWidth"] = 411,
+            ["logicalHeight"] = 914,
+        });
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        Assert.Equal(new ViewportSize(411, 890), await device.ViewportAsync());
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => AndroidWindow(914, 387));
+
+        Assert.Equal(new ViewportSize(914, 387), await device.ViewportAsync());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -140,7 +204,7 @@ public sealed class ContextDeviceMembersViewportTests
             (await Assert.ThrowsAsync<TestException>(() => first)).InnerException
         );
         Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
-        Assert.Contains("context.viewport", timedOut.Message);
+        Assert.Contains("screen.viewport", timedOut.Message);
         h.Clock.Spend(TimeSpan.FromMilliseconds(20));
 
         timeout = TimeSpan.FromMilliseconds(200);

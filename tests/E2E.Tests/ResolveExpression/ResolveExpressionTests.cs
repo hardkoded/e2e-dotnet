@@ -473,7 +473,40 @@ public sealed class ResolveExpressionTests
         Assert.Empty(ResolveLabel(new LocatorExpression { Kind = "label", Value = "Email" }));
     }
 
-    // Upstream's ResolveExpressionOptions.offTree (tester-army/e2e#2719): a role query leaves out a node out of the
+    [Fact]
+    public void Keeps_matching_parents_before_their_children_across_roots_and_respects_the_accessibility_tree()
+    {
+        SemanticNode[] nodes =
+        [
+            new SemanticNode(
+                new NodeRef("outer", ""),
+                Role: "group",
+                Children: [new SemanticNode(new NodeRef("inner", ""), Role: "group")]
+            ),
+            new SemanticNode(
+                new NodeRef("excluded", ""),
+                Role: "group",
+                Children: [new SemanticNode(new NodeRef("last", ""), Role: "group")]
+            ),
+        ];
+        var groups = new LocatorExpression { Kind = "role", Role = "group" };
+        var options = new ResolveExpressionOptions { OffTree = item => item.Ref.Id == "excluded" };
+        var matches = ExpressionResolution.ResolveExpression(groups, nodes, options);
+        Assert.Equal(["outer", "inner", "last"], matches.Select(match => match.Ref.Id));
+        var last = ExpressionResolution.ResolveExpression(
+            new LocatorExpression
+            {
+                Kind = "index",
+                Source = groups,
+                Index = LocatorExpression.LastIndex,
+            },
+            nodes,
+            options
+        );
+        Assert.Equal(matches.TakeLast(1), last);
+    }
+
+    // Upstream's ResolveExpressionOptions.offTree (e2e-inc/e2e#2719): a role query leaves out a node out of the
     // accessibility tree though it renders; other kinds and a visible query keep it.
     [Fact]
     public void Leaves_out_an_off_tree_node_for_a_role_query_only()
@@ -724,6 +757,108 @@ public sealed class ResolveExpressionTests
         Assert.Equal(
             "UNSUPPORTED_CAPABILITY",
             Assert.Throws<EngineException>(() => ExpressionResolution.ResolveExpression(Scoped(malformed), lists)).Code
+        );
+    }
+
+    [Fact]
+    public void Lets_the_hook_of_a_scoped_custom_node_resolve_its_source_inside_the_scope_only_in_document_order()
+    {
+        IReadOnlyList<SemanticNode> ViaSource(
+            LocatorExpression expression,
+            IReadOnlyList<SemanticNode> _,
+            Func<LocatorExpression, IReadOnlyList<SemanticNode>> resolve
+        ) => expression.Source is null ? [] : resolve(expression.Source);
+
+        static SemanticNode Node(string id, string? role = null, SemanticNode[]? children = null) =>
+            new(new NodeRef(id, ""), Role: role, Children: children);
+
+        SemanticNode[] page =
+        [
+            Node("outside-before", "button"),
+            Node("form-1", "form", [Node("a", "button"), Node("b", "button")]),
+            Node("outside-between", "button"),
+            Node("form-2", "form", [Node("c", "button")]),
+            Node("outside-after", "button"),
+        ];
+        static LocatorExpression Framed(LocatorExpression scope, LocatorExpression source) =>
+            new()
+            {
+                Kind = "custom",
+                Type = "frame",
+                CustomValue = "iframe",
+                Source = source,
+                Parent = scope,
+            };
+        static LocatorExpression Role(string role) => new() { Kind = "role", Role = role };
+        var options = new ResolveExpressionOptions { Custom = ViaSource };
+
+        Assert.Equal(
+            ["a", "b", "c"],
+            ExpressionResolution
+                .ResolveExpression(Framed(Role("form"), Role("button")), page, options)
+                .Select(match => match.Ref.Id)
+        );
+        // An index the source carries picks within each scope match on its own, including nested scopes.
+        var first = new LocatorExpression
+        {
+            Kind = "index",
+            Source = Role("button"),
+            Index = 0,
+        };
+        Assert.Equal(
+            ["a", "c"],
+            ExpressionResolution
+                .ResolveExpression(Framed(Role("form"), first), page, options)
+                .Select(match => match.Ref.Id)
+        );
+        SemanticNode[] nested =
+        [
+            Node(
+                "outer",
+                "form",
+                [Node("a", "button"), Node("inner", "form", [Node("b", "button"), Node("c", "button")])]
+            ),
+        ];
+        Assert.Equal(
+            ["a", "b"],
+            ExpressionResolution
+                .ResolveExpression(Framed(Role("form"), first), nested, options)
+                .Select(match => match.Ref.Id)
+        );
+        Assert.Empty(ExpressionResolution.ResolveExpression(Framed(Role("table"), Role("button")), page, options));
+
+        // An unsupported nested selector still fails even when the scope matches nothing or only leaves.
+        var unsupportedNested = new LocatorExpression
+        {
+            Kind = "custom",
+            Type = "unknown",
+            CustomValue = "x",
+        };
+        IReadOnlyList<SemanticNode> OnlyFrame(
+            LocatorExpression expression,
+            IReadOnlyList<SemanticNode> _,
+            Func<LocatorExpression, IReadOnlyList<SemanticNode>> resolve
+        ) =>
+            expression.Type != "frame" ? throw new InvalidOperationException("UNSUPPORTED")
+            : expression.Source is null ? []
+            : resolve(expression.Source);
+        var onlyFrame = new ResolveExpressionOptions { Custom = OnlyFrame };
+        Assert.Equal(
+            "UNSUPPORTED",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    ExpressionResolution.ResolveExpression(Framed(Role("table"), unsupportedNested), page, onlyFrame)
+                )
+                .Message
+        );
+        SemanticNode[] leafOnly = [Node("empty-form", "form")];
+        Assert.Equal(
+            "UNSUPPORTED",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    ExpressionResolution.ResolveExpression(Framed(Role("form"), unsupportedNested), leafOnly, onlyFrame)
+                )
+                .Message
         );
     }
 

@@ -43,7 +43,7 @@ public sealed class RoleMappingTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(
                 ["Save", "Submit", "Continue"],
                 await session.Screen.GetByRole("button").AllTextContentsAsync()
@@ -86,7 +86,7 @@ public sealed class RoleMappingTests
             var session = await WebSemanticsTests.StartSessionAsync(site.Url);
             await WebSemanticsTests.RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 Assert.Equal(["page-header"], await TestIdsAsync(session.Screen.GetByRole("banner")));
                 Assert.Equal(["page-footer"], await TestIdsAsync(session.Screen.GetByRole("contentinfo")));
             });
@@ -156,7 +156,7 @@ public sealed class RoleMappingTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(
                 ["row", "last-row", "scoped-row", "child-data"],
                 await TestIdsAsync(session.Screen.GetByRole("rowheader"))
@@ -187,13 +187,15 @@ public sealed class RoleMappingTests
         Assert.Equal(("image", "Close"), (nodes["titled"].Role, nodes["titled"].Name));
         Assert.Equal(("image", "Labelled"), (nodes["labelled"].Role, nodes["labelled"].Name));
         Assert.False(nodes.ContainsKey("decorative"));
-        Assert.Equal(("link", "Home"), (nodes["home"].Role, nodes["home"].Name));
+        // A presentational svg's title names nothing, not even the link around it.
+        Assert.Equal("link", nodes["home"].Role);
+        Assert.Null(nodes["home"].Name);
         Assert.DoesNotContain(tree, node => node.Role is "presentation" or "none");
 
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(["bare", "titled", "labelled"], await TestIdsAsync(session.Screen.GetByRole("img")));
             Assert.Equal(
                 "titled",
@@ -247,7 +249,7 @@ public sealed class RoleMappingTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(["nbsp", "negative"], await TestIdsAsync(session.Screen.GetByRole("heading")));
             Assert.Equal(["focusable", "aria", "titled"], await TestIdsAsync(session.Screen.GetByRole("img")));
             Assert.Equal(["button"], await TestIdsAsync(session.Screen.GetByRole("button")));
@@ -315,7 +317,7 @@ public sealed class RoleMappingTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal([null, null, null], await TestIdsAsync(session.Screen.GetByRole("rowgroup")));
             Assert.Equal(
                 ["explicit-row", "conflict-row", "focusable-row", "labelled-row"],
@@ -355,7 +357,7 @@ public sealed class RoleMappingTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal(0, await session.Screen.GetByRole("heading").CountAsync());
         });
     }

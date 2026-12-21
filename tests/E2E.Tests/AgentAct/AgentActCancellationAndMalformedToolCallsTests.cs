@@ -19,7 +19,7 @@ public sealed class AgentActCancellationAndMalformedToolCallsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("do something eventually", cancellationToken: cancel.Token);
             },
             CounterPage.World(),
@@ -40,7 +40,7 @@ public sealed class AgentActCancellationAndMalformedToolCallsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("click once");
             },
             CounterPage.World(),
@@ -76,7 +76,7 @@ public sealed class AgentActCancellationAndMalformedToolCallsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("go somewhere");
             },
             CounterPage.World(),
@@ -139,7 +139,7 @@ public sealed class AgentActCancellationAndMalformedToolCallsTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ExtractAsync<Reading>("read the count");
             },
             CounterPage.World(),

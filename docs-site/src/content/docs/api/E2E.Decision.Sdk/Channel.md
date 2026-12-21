@@ -70,7 +70,7 @@ public void BindStore<T>(AsyncLocal<T?> store, Func<object, T?> transform)
 ```
 
 
-`channel.bindStore`: while `RunStores&lt;T&gt;` runs, `store` holds what `transform` returns
+`channel.bindStore`: while `RunStores<T>` runs, `store` holds what `transform` returns
 for the message.
 
 **Type parameters**

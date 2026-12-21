@@ -27,7 +27,8 @@ public sealed class AppPermissionsTests
                 Assert.Equal("first", await CopyAsync(session, "first"));
                 await session.App.RestartAsync();
                 Assert.Equal("second", await CopyAsync(session, "second"));
-                await session.App.ClearStateAsync();
+                await session.Context.Storage.ClearAsync();
+                await session.App.OpenAsync();
                 Assert.Equal("third", await CopyAsync(session, "third"));
             }
         );
@@ -113,7 +114,7 @@ public sealed class AppPermissionsTests
     /// <summary>Opens the app and copies <paramref name="text"/> through the async clipboard, reading it back: the text, or the error the page got.</summary>
     private static async Task<string> CopyAsync(E2ESession session, string text)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         return (
             await session
                 .Web()

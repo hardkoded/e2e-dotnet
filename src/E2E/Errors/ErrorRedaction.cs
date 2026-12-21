@@ -78,7 +78,9 @@ internal static class ErrorRedaction
             return null;
         }
 
-        var inner = Cause(cause.InnerException, redact);
+        // The caller's own reason is kept as it is and stays private when the outer error is rebuilt.
+        var hidden = ErrorSerializer.HasCallerCause(cause);
+        var inner = hidden ? cause.InnerException : Cause(cause.InnerException, redact);
         var message = redact(cause.Message);
         // A value in the details alone is a secret that stays: the cause is rebuilt for it too.
         var redactedDetails = cause is E2EException e2eCause ? Detail(e2eCause, redact) : null;
@@ -91,7 +93,7 @@ internal static class ErrorRedaction
             return cause;
         }
 
-        return cause switch
+        Exception rebuilt = cause switch
         {
             EngineException engine => new EngineException(engine.Code, message, engine.Retryable, inner)
             {
@@ -101,12 +103,16 @@ internal static class ErrorRedaction
             {
                 Screenshot = agent.Screenshot,
                 FromActionHook = agent.FromActionHook,
+                Translated = agent.Translated,
+                FromPlainFailure = agent.FromPlainFailure,
                 Details = redactedDetails,
             },
             AgentException agent => new AgentException(agent.Code, message, agent.Blocked, inner)
             {
                 Screenshot = agent.Screenshot,
                 FromActionHook = agent.FromActionHook,
+                Translated = agent.Translated,
+                FromPlainFailure = agent.FromPlainFailure,
                 Details = redactedDetails,
             },
             ConfigurationException config when inner is null => new ConfigurationException(config.Code, message)
@@ -117,11 +123,17 @@ internal static class ErrorRedaction
             {
                 Details = redactedDetails,
             },
+            APIRequestError request when inner is null => new APIRequestError(request.Kind, message)
+            {
+                Details = redactedDetails,
+            },
+            APIRequestError request => new APIRequestError(request.Kind, message, inner) { Details = redactedDetails },
             E2EException e2e when inner is null => new TestException(e2e.Code, message) { Details = redactedDetails },
             E2EException e2e => new TestException(e2e.Code, message, inner) { Details = redactedDetails },
             _ when inner is null => new TestException("ERROR", message),
             _ => new TestException("ERROR", message, inner),
         };
+        return hidden && inner is not null ? ErrorSerializer.WithCallerCause(rebuilt, inner) : rebuilt;
     }
 
     private static ErrorDetails? Detail(E2EException error, Func<string, string> redact) =>

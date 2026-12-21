@@ -30,8 +30,8 @@ public static class MobileEngine
 
     /// <summary>
     /// Creates one agent-device engine: one device session per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
-    /// <c>mobile(options)</c>. The handle declares the device's <c>selectsDevice</c>, <c>grantsAllPermissions</c>, and
-    /// <c>launchArgumentValues</c>, serves one worker per device the options name, and keeps its worker fixtures across attempts
+    /// <c>mobile(options)</c>. The handle declares the device's <c>selectsDevice</c> and <c>grantsAllPermissions</c>,
+    /// serves one worker per device the options name, and keeps its worker fixtures across attempts
     /// (<see cref="EngineIsolation.Worker"/>): a device keeps permissions, keychain, and installed apps from one attempt to the next.
     /// </summary>
     /// <param name="options">The engine's options. Needs a platform.</param>
@@ -60,14 +60,16 @@ public static class MobileEngine
                 SelectsDevice = runtime.Pool.SelectsDevice ? true : null,
                 // The device engine grants `app.permissions: 'all'` as one agent-device `all` grant.
                 GrantsAllPermissions = true,
-                // The device engine reads the object form of `app.launchArguments`, spelling it for the platform.
-                LaunchArgumentValues = true,
                 // A device keeps permissions, keychain, and installed apps from one attempt to the next, so `device`, `app`, and `screen`
                 // are worker fixtures: `beforeAll` and `afterAll` can drive them.
                 Isolation = EngineIsolation.Worker,
                 // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
                 Sibling = () => BuildEngine(runtime, scope),
-                Validate = (app, info) => MobileEngineAdapter.Validate(app, info, runtime.Options.Platform),
+                Validate = (app, info) =>
+                {
+                    runtime.Pool.LaunchDevice(info.Overrides);
+                    return MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
+                },
                 Prepare = async info =>
                     (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),
                 Finish = info => runtime.FinishEngineAsync(info, info.Signal),
@@ -113,10 +115,21 @@ public static class MobileEngine
                 // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
                 Session = new EngineSessionSpec
                 {
+                    OpenApp = (options, operation) =>
+                        Surface().OpenRequestedAppAsync(options, operation, operation.Signal),
                     OpenLink = (url, operation) => Surface().OpenLinkAsync(url, operation, operation.Signal),
+                    Navigate = (navigate, operation) =>
+                        Surface()
+                            .NavigateAsync(
+                                navigate.Url,
+                                MobileLaunchOptionChecks.NavigateOptions(navigate.Options),
+                                operation,
+                                operation.Signal
+                            ),
                     Back = operation => Surface().BackAsync(operation, operation.Signal),
-                    Restart = operation => Surface().RestartAsync(operation.Signal),
+                    Restart = operation => Surface().RestartAsync(operation, operation.Signal),
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
+                    Close = operation => Surface().CloseAppAsync(operation.Signal),
                 },
                 Artifacts = new EngineArtifactsSpec
                 {
@@ -137,6 +150,12 @@ public static class MobileEngine
                 {
                     Context = new Func<EngineFixtureContext, Device>(DeviceOf),
                     ContextFactory = MobileContext.Create,
+                },
+                // The app's builds, the screen's viewport and selector, and the keyboard's isShown, as upstream's handle extend adds them.
+                Extend = (step, screen) =>
+                {
+                    var surface = Surface();
+                    return MobileExtension.Create(step, screen, surface, surface.Held);
                 },
                 Fixtures = new Dictionary<string, Delegate>
                 {
@@ -167,12 +186,7 @@ public static class MobileEngine
             return action switch
             {
                 LocatorAction.ScrollTo scrollTo => surface.ScrollToAsync(scrollTo.Edge, operation, operation.Signal),
-                LocatorAction.Swipe swipe => surface.SwipeAsync(
-                    swipe.Direction,
-                    swipe.Momentum,
-                    operation,
-                    operation.Signal
-                ),
+                LocatorAction.Swipe swipe => surface.SwipeAsync(swipe, operation, operation.Signal),
                 _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
             };
         }

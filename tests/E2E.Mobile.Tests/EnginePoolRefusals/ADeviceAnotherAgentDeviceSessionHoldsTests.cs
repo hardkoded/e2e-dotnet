@@ -20,6 +20,10 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     private const string NoneFree =
         "no other ios device in the pool is free for worker slot 0: boot another one, or name a free device";
 
+    /// <summary>The same, for a device a session the user opened holds, which a run can attach to.</summary>
+    private const string NoneFreeAttach =
+        "no other ios device in the pool is free for worker slot 0: boot another one, name a free device, or run inside a holding session with `AGENT_DEVICE_SESSION=<name>`";
+
     private static readonly JsonArray Free = [Device("A"), Device("B"), Device("C")];
 
     private static JsonObject Device(string id, bool booted = true, string? claimedBy = null)
@@ -144,7 +148,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     {
         private readonly List<(string Session, FakeDeviceClient Fake)> _clients = [];
         private readonly MobileEngineAdapter _engine;
-        private readonly MobileApp _app = new() { BundleId = "Settings" };
+        private readonly MobileAppDeclaration _app = new() { BundleId = "Settings" };
 
         public Pool(Action<FakeDeviceClient, string> script, Func<MobileOptions, MobileOptions>? configure = null)
         {
@@ -306,6 +310,22 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         }
 
+        public async Task<string> PrepareReservedAsync(int maxWorkers, IEnumerable<string> reservedResources)
+        {
+            var result = await _engine.PrepareAsync(
+                Info(maxWorkers) with
+                {
+                    ReservedDevices = DevicePool.Reservations(reservedResources),
+                },
+                CancellationToken.None
+            );
+            _env = result.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value);
+            var bound = DeviceBindings.Decode(result.Env.GetValueOrDefault(DeviceBindings.Variable("ios")));
+            Bound.Clear();
+            Bound.AddRange((bound ?? []).Select(binding => binding.DeviceId ?? binding.Device ?? ""));
+            return Ids([.. Bound]);
+        }
+
         private MobilePrepareInfo Info(int maxWorkers, IReadOnlyDictionary<string, string?>? env = null) =>
             new()
             {
@@ -317,6 +337,30 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 App = _app,
                 Log = Lines.Add,
             };
+    }
+
+    [Fact]
+    public async Task Names_a_session_the_rollback_could_not_close_once_beside_the_boot_refusal_with_the_recovery()
+    {
+        var pool = new Pool(
+            (fake, _) =>
+            {
+                fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Device("A")));
+                fake.Respond(DeviceMethods.DevicesBoot, Refuse(id => Claimed(id), ["A"]));
+                fake.Respond(DeviceMethods.SessionsClose, _ =>
+                    throw new AgentDeviceError("COMMAND_FAILED", "close refused")
+                );
+            }
+        );
+        var session = Harness.SessionFor("ios", 0);
+        var text = await pool.PrepareAsync();
+        Assert.Matches("^rejected: boot failed: ios device A is owned by session", text);
+        Assert.Contains(
+            $"\nagent-device could not close session \"{session}\" (close refused). Release each held device with `npx agent-device close --session <name>`",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(2, text.Split(session).Length);
     }
 
     [Fact]
@@ -431,6 +475,18 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 Assert.True(boot?["udid"]?.GetValue<string>() == pool.Bound[0], label);
             }
         }
+
+        // A short-lived refusal skips a free device reserved by another target and keeps the slot's own device.
+        var reserved = new Pool(
+            (fake, _) =>
+            {
+                fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Device("A"), Device("B")));
+                fake.Respond(DeviceMethods.CommandPrepare, Refuse(Transient, ["A"]));
+            }
+        );
+        Assert.Equal(Ids("A"), await reserved.PrepareReservedAsync(1, ["B"]));
+        var kept = await reserved.StartWorkerAsync();
+        Assert.Equal("A", kept?["udid"]?.GetValue<string>());
     }
 
     [Fact]
@@ -520,7 +576,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             }
         );
         Assert.Equal(
-            $"rejected: prepare ios-runner failed: Device is already in use by session \"e2e-other\"; {NoneFree}",
+            $"rejected: prepare ios-runner failed: Device is already in use by session \"e2e-other\"; {NoneFreeAttach}",
             await pinned.PrepareAsync(env: new Dictionary<string, string?> { ["E2E_DEVICE"] = "A" })
         );
 
@@ -536,7 +592,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             );
             Assert.Equal(EngineErrorCodes.EngineFailure, error.Code);
             Assert.Equal(
-                $"boot failed: ios device {last} is owned by session \"e2e-other\" in workspace \"/w\"; {NoneFree}",
+                $"boot failed: ios device {last} is owned by session \"e2e-other\" in workspace \"/w\"; {NoneFreeAttach}",
                 error.Message
             );
             Assert.StartsWith($"boot failed: ios device {last} is owned by", error.InnerException?.Message);

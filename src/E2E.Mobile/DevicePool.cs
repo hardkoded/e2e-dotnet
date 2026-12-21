@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile;
 
@@ -18,7 +17,7 @@ public sealed record MobilePrepareInfo
 
     public required string TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host preparing the target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host preparing the target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public required string ProjectRoot { get; init; }
@@ -28,9 +27,27 @@ public sealed record MobilePrepareInfo
 
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
 
-    public required MobileApp App { get; init; }
+    public required MobileAppDeclaration App { get; init; }
 
     public required Action<string> Log { get; init; }
+
+    /// <summary>
+    /// Local device ids reserved for other workers across all targets, as <see cref="DevicePool.Reservations"/> normalizes them.
+    /// Upstream's <c>PoolPrepareInfo.reservedDevices</c>.
+    /// </summary>
+    public IReadOnlySet<string>? ReservedDevices { get; init; }
+
+    /// <summary>
+    /// Engine-specific settings of the launch this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// <see cref="MobileLaunchOptions.Device"/> names the one local device to bind.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
+    /// The local device <see cref="Overrides"/> names, resolved by <see cref="DevicePool.LaunchDevice"/>. Null when none is named.
+    /// Upstream's <c>PoolPrepareInfo.device</c>.
+    /// </summary>
+    public string? Device { get; init; }
 }
 
 /// <summary>What prepare reports back: the workers the target can use, and the environment its workers read.</summary>
@@ -40,6 +57,12 @@ public sealed record MobilePrepareResult
     public int? Workers { get; init; }
 
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>The ids of the local devices this prepare bound, normalized as <see cref="DevicePool.Reservations"/> does. Upstream's <c>reservedResources</c> of <c>prepareLocal</c>.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>The most runtimes the target runs at once; one for an attached agent-device session. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.</summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
@@ -49,7 +72,7 @@ public sealed record MobileFinishInfo
 
     public required string TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host finishing the target; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host finishing the target; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
@@ -60,14 +83,11 @@ public sealed record MobileFinishInfo
     public TimeSpan CleanupTimeout { get; init; } = E2EDefaults.CleanupTimeout;
 }
 
-/// <summary>A session warm opened, under the name finish reports it by. Upstream's <c>WarmedSession</c> (<c>pool.ts</c>).</summary>
-internal sealed record WarmedSession(string Session, IDeviceClient Client);
-
 /// <summary>
-/// Where a pool's devices come from. <see cref="BindAsync"/> runs once per run and target in prepare;
-/// <see cref="FinishAsync"/> releases what bind acquired, when anything was.
+/// Where a local pool's devices come from, and every device it may drive, for a moved slot. <see cref="BindAsync"/> runs once per run and
+/// target in prepare. Upstream's <c>LocalSource</c> (<c>pool.ts</c>).
 /// </summary>
-internal interface IDeviceSource
+internal interface ILocalSource
 {
     /// <summary>Workers served per target, one per device, when known before prepare.</summary>
     int? Size { get; }
@@ -78,12 +98,6 @@ internal interface IDeviceSource
     /// <summary>One binding per worker slot the run will use, at most <see cref="MobilePrepareInfo.Slots"/> and never none.</summary>
     Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken);
 
-    Task FinishAsync(MobileFinishInfo info, CancellationToken cancellationToken) => Task.CompletedTask;
-}
-
-/// <summary>A local source that can list every device it may drive, for a moved slot. Upstream's <c>LocalSource</c> (<c>pool.ts</c>).</summary>
-internal interface ILocalSource : IDeviceSource
-{
     /// <summary>Every device the source may drive, in preference order, but those <paramref name="taken"/> names.</summary>
     Task<IReadOnlyList<SlotBinding>> CandidatesAsync(
         SessionOwner owner,
@@ -97,8 +111,13 @@ internal interface ILocalSource : IDeviceSource
 /// <c>launch()</c>'s, or a sibling handle's. <c>prepare</c> moves that slot to the next free device, or drops it when none is free
 /// and other slots remain. Upstream's <c>TakenDevice</c> (<c>pool.ts</c>).
 /// </summary>
-internal sealed class TakenDevice(string deviceId, string holder, Exception refusal, bool passing)
-    : Exception($"device {deviceId} is held by {holder}", refusal)
+internal sealed class TakenDevice(
+    string deviceId,
+    string holder,
+    Exception refusal,
+    bool passing,
+    string? holderSession = null
+) : Exception($"device {deviceId} is held by {holder}", refusal)
 {
     public string DeviceId { get; } = deviceId;
 
@@ -109,14 +128,20 @@ internal sealed class TakenDevice(string deviceId, string holder, Exception refu
     /// <summary>Refused at the runner start or the open by a short-lived command: the slot may keep its device when none is free.</summary>
     public bool Passing { get; } = passing;
 
+    /// <summary>The agent-device session that holds the device, when another session does.</summary>
+    public string? HolderSession { get; } = holderSession;
+
     /// <summary>Set when a slot that keeps its device when none other is free (<see cref="Passing"/>) holds its warmed session meanwhile.</summary>
     public bool Kept { get; set; }
 }
 
-/// <summary>How <see cref="DevicePool.AcquireAsync"/> picks: for the worker's own device (<see cref="Primary"/>), and through <see cref="Reserve"/> beside other acquires. Upstream's <c>AcquireOptions</c>.</summary>
+/// <summary>How <see cref="DevicePool.AcquireAsync"/> picks: for the worker's own device (<see cref="Primary"/>), the local device a launch names (<see cref="Device"/>), and through <see cref="Reserve"/> beside other acquires. Upstream's <c>AcquireOptions</c>.</summary>
 internal sealed record AcquireOptions
 {
     public bool Primary { get; init; }
+
+    /// <summary>The local device this acquisition must drive, by name, UDID, or serial. Null lets the source pick.</summary>
+    public string? Device { get; init; }
 
     public Func<string, bool>? Reserve { get; init; }
 }
@@ -153,7 +178,12 @@ public sealed record DeviceSelection(
 public sealed partial class DevicePool
 {
     private readonly MobileOptions _options;
-    private readonly IDeviceSource _source;
+
+    /// <summary>The leases of a pool whose devices a provider leases; null for a local pool.</summary>
+    private readonly DeviceLeases? _leases;
+
+    /// <summary>Where a local pool's devices come from; null for a leased pool.</summary>
+    private readonly ILocalSource? _local;
     private readonly DeviceInventory _inventory;
 
     /// <summary>What this process's prepare bound, per target and host: a pool may serve several targets, runs, and hosts sharing one engine. Upstream keeps it on each prepare's result (<c>PreparedRun</c>).</summary>
@@ -162,10 +192,13 @@ public sealed partial class DevicePool
     /// <summary>How many finishes ran per target, so a prepare that a finish overtook does not bind devices that were already given back.</summary>
     private readonly Dictionary<(string Target, string? Host), int> _finishes = [];
 
-    /// <summary>The clients warm opened sessions with, per target, held for finish to close whatever warm got to.</summary>
-    private readonly Dictionary<(string Target, string? Host), List<WarmedSession>> _warmed = [];
+    /// <summary>The sessions warm opened, per target, held for finish to close whatever warm got to, and the closes of the sessions a slot gave up.</summary>
+    private readonly Dictionary<(string Target, string? Host), WarmedSessions> _sessions = [];
 
     private readonly DeviceClientFactory _createClient;
+
+    /// <summary>The closes a failed prepare still has running past its rollback budget, so the caller keeps a coordinated device claim until they settle.</summary>
+    private Task? _pendingWarmCleanup;
 
     /// <summary>The run id of a worker started without prepare: its own, so its sessions never read as another run's.</summary>
     private readonly string _unpreparedRunId = Guid.NewGuid().ToString();
@@ -180,7 +213,8 @@ public sealed partial class DevicePool
             options.Session ?? "e2e-inventory",
             ReclaimDeadSessionsAsync
         );
-        _source = SourceFor(options, _inventory);
+        _leases = options.Provider is { } provider ? new DeviceLeases(provider, options.Platform) : null;
+        _local = LocalSourceFor(options, _inventory, Session);
     }
 
     /// <summary>The environment variable <c>e2e run --device</c> sets: the one local device a run drives. Upstream's <c>DEVICE_VARIABLE</c>.</summary>
@@ -190,16 +224,25 @@ public sealed partial class DevicePool
     /// Workers the engine serves per target, one per device: known up front for a configured pool, and null for a
     /// discovered or leased one until prepare reports it.
     /// </summary>
-    public int? Size => _source.Size;
+    public int? Size => _local?.Size;
 
     /// <summary>
     /// Whether <c>e2e run --device</c> can name the device: a local pool can bind any device by name or id, and a provider's leases have none
     /// to name. Upstream's <c>selectsDevice</c>.
     /// </summary>
-    public bool SelectsDevice => _source is not LeasedDevices;
+    public bool SelectsDevice => _leases is null;
+
+    /// <summary>Whether the target's devices are on this machine's own daemon, as opposed to a provider's leases. Upstream's <c>drivesLocalDevices</c>.</summary>
+    public bool DrivesLocalDevices => _leases is null;
 
     /// <summary>The provider that leased the target's devices, whose service may record them. Null for a device the pool did not lease.</summary>
-    internal IDeviceProvider? Recorder => _source is LeasedDevices leased ? leased.Recorder : null;
+    internal IDeviceProvider? Recorder => _leases?.Recorder;
+
+    /// <summary>
+    /// The device provider when its service supports persisted storage read, replace, and cleanup on its leased devices. Null for a local
+    /// pool, or a provider without <see cref="IDeviceProvider.Storage"/>. Upstream's <c>storageProvider</c>.
+    /// </summary>
+    internal IDeviceProvider? StorageProvider => _leases?.StorageProvider;
 
     /// <summary>
     /// The agent-device session worker slot <paramref name="slot"/> of run <paramref name="runId"/> drives on target
@@ -221,16 +264,20 @@ public sealed partial class DevicePool
     /// <summary>
     /// The session a context opened beside worker session <paramref name="session"/> drives: the worker's name with a <c>-ctx-&lt;id&gt;</c>
     /// suffix, owned by this process, so a worker that dies while the run's process lives (<c>--watch</c>, <c>e2e mcp</c>) leaves a session
-    /// the next run reclaims. Upstream's <c>contextSessionFor</c>.
+    /// the next run reclaims. Beside a session e2e did not name (an attached one), it is <c>&lt;prefix&gt;-h&lt;host&gt;-p&lt;pid&gt;-ctx-&lt;id&gt;</c>: still
+    /// this process's, never the user's. Upstream's <c>contextSessionFor</c>.
     /// </summary>
     internal string ContextSessionFor(string session)
     {
         var owned = SessionNames.OwnedSession(session, Prefix);
         var context = $"-ctx-{Guid.NewGuid().ToString("N")[..8]}";
-        return owned is null ? $"{session}{context}" : $"{Prefix}-{SessionNames.Owner}{owned.Tail}{context}";
+        return $"{Prefix}-{SessionNames.Owner}{owned?.Tail ?? ""}{context}";
     }
 
-    private string Prefix => _options.Session ?? "e2e";
+    /// <summary>How the held-device errors point at attaching, for a device a session the user opened holds. Upstream's <c>ATTACH_HINT</c>.</summary>
+    internal const string AttachHint = "run inside a holding session with `AGENT_DEVICE_SESSION=<name>`";
+
+    private string Prefix => string.IsNullOrWhiteSpace(_options.Session) ? "e2e" : _options.Session.Trim();
 
     /// <summary>
     /// What a worker slot drives, for a worker's start: what this process's prepare bound for the target, else what
@@ -257,25 +304,49 @@ public sealed partial class DevicePool
         return bindings[slot];
     }
 
+    /// <summary>Local device ids reserved across all targets, even while workers restart. Upstream's <c>reservations</c>.</summary>
+    internal IReadOnlySet<string> Reservations(IEnumerable<string>? ids = null) =>
+        (ids ?? []).Select(id => DeviceBindings.ReservationId(_options.Platform, id)).ToHashSet(StringComparer.Ordinal);
+
     /// <summary>
-    /// The local device ids bound to this run's slots, so a context opened beside a worker's never takes a recycling slot's device.
-    /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
-    /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
+    /// The local device a launch's <paramref name="overrides"/> names, or null when it names none: <see cref="MobileLaunchOptions.Device"/>
+    /// must be a non-empty string, and a leased target cannot select a local device. Upstream's <c>DevicePool.launchDevice</c>.
     /// </summary>
-    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: not a mobile launch options object, or no non-empty device.</exception>
+    /// <exception cref="ConfigurationException"><c>UNSUPPORTED_CAPABILITY</c>: the target's devices are leased.</exception>
+    internal string? LaunchDevice(object? overrides)
     {
-        // Only what a prepare bound: a worker started without one reserves nothing, and the source's fallback is no reservation.
-        IReadOnlyList<SlotBinding>? bindings;
-        lock (_bound)
+        if (overrides is null)
         {
-            bindings = _bound.GetValueOrDefault((owner.TargetName, owner.HostId));
+            return null;
         }
 
-        bindings ??= DeviceBindings.Decode(
-            env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId))
-        );
-        return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
+        if (overrides is not MobileLaunchOptions launch)
+        {
+            Options.RejectUnknownOptions("mobile launch", overrides, typeof(MobileLaunchOptions));
+            throw new TestException("INVALID_ARGUMENT", "mobile launch needs a non-empty device name or id");
+        }
+
+        Options.RejectUnknownOptions("mobile launch", launch, typeof(MobileLaunchOptions));
+        if (string.IsNullOrWhiteSpace(launch.Device))
+        {
+            throw new TestException("INVALID_ARGUMENT", "mobile launch needs a non-empty device name or id");
+        }
+
+        if (!DrivesLocalDevices)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "cannot select a local device on a leased target"
+            );
+        }
+
+        return launch.Device;
     }
+
+    private bool IsReserved(SlotBinding binding, MobilePrepareInfo info) =>
+        DeviceBindings.DeviceKey(binding) is { Length: > 0 } key
+        && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true;
 
     /// <summary>Whether a <c>prepare</c> bound this target's devices, in this process or another. A worker without one is upstream's worker without <c>worker</c> data.</summary>
     internal bool IsPrepared(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
@@ -304,7 +375,7 @@ public sealed partial class DevicePool
 
         return bindings
             ?? DeviceBindings.Decode(env.GetValueOrDefault(DeviceBindings.Variable(targetName, hostId)))
-            ?? RunSource(env).Fallback;
+            ?? RunSource(env)?.Fallback;
     }
 
     /// <summary>
@@ -326,8 +397,16 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        var source = options?.Primary == true ? RunSource(env) : _source;
-        if (source is not ILocalSource local)
+        if (
+            options?.Device is { } requested
+            && skip.Contains(DeviceBindings.ReservationId(_options.Platform, requested))
+        )
+        {
+            return null;
+        }
+
+        var local = options?.Primary == true || options?.Device is not null ? RunSource(env, options?.Device) : _local;
+        if (local is null)
         {
             return null;
         }
@@ -358,7 +437,11 @@ public sealed partial class DevicePool
 
             // A name resolves to its id only here, and may be a device the worker drives already or another session holds.
             var id = DeviceBindings.DeviceKey(binding);
-            if (skip.Contains(id ?? "") || IsHeld(binding, held))
+            if (
+                (id is not null && skip.Contains(id))
+                || (id is not null && skip.Contains(DeviceBindings.ReservationId(_options.Platform, id)))
+                || IsHeld(binding, held)
+            )
             {
                 continue;
             }
@@ -380,45 +463,99 @@ public sealed partial class DevicePool
     /// and left in the environment for the workers. A target nothing runs on binds nothing: a hosted session is
     /// billed from the moment it starts.
     /// </summary>
-    public async Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
+    public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
+        PrepareCoreAsync(info, null, cancellationToken);
+
+    /// <summary>
+    /// .NET-only: prepares one worker slot of a configured pool for an engine that leases one pool entry through
+    /// <paramref name="coordinator"/>. The leased device is the slot's first binding, and a device another agent-device session
+    /// holds moves the slot to the next free pool entry, moving the lease with it. A parallel fixture takes one device per
+    /// attempt, so the pool is the configured list rather than the leased device alone. Upstream's <c>placeAll</c> over a configured source.
+    /// </summary>
+    internal Task<MobilePrepareResult> PrepareCoordinatedAsync(
+        MobilePrepareInfo info,
+        MobileDevicePoolCoordinator coordinator,
+        MobileDevicePoolCoordinator.Lease lease,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(coordinator);
+        ArgumentNullException.ThrowIfNull(lease);
+        return PrepareCoreAsync(info, (coordinator, lease), cancellationToken);
+    }
+
+    private async Task<MobilePrepareResult> PrepareCoreAsync(
+        MobilePrepareInfo info,
+        (MobileDevicePoolCoordinator Coordinator, MobileDevicePoolCoordinator.Lease Lease)? coordinated,
+        CancellationToken cancellationToken
+    )
     {
         if (info.Slots == 0)
         {
             return new MobilePrepareResult();
         }
 
+        var key = (info.TargetName, info.HostId);
         int finishes;
         lock (_bound)
         {
-            finishes = _finishes.GetValueOrDefault((info.TargetName, info.HostId));
+            finishes = _finishes.GetValueOrDefault(key);
         }
+
+        // Closes an earlier run of this target left unreported belong to that run.
+        var sessions = SessionsOf(key);
+        sessions.Forget();
 
         IReadOnlyList<SlotBinding> bindings;
         try
         {
-            bindings = await PlaceAllAsync(RunSource(info.Env), info, cancellationToken).ConfigureAwait(false);
+            var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
+            bindings =
+                _leases is { } leases
+                    ? await leases
+                        .PrepareLeasedAsync(
+                            info,
+                            sessions,
+                            slot => Session(owner, slot),
+                            _createClient,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false)
+                : coordinated is { } c
+                    ? await PrepareCoordinatedLocalAsync(c.Coordinator, c.Lease, info, sessions, cancellationToken)
+                        .ConfigureAwait(false)
+                : await PlaceAllAsync(RunSource(info.Env, info.Device)!, info, sessions, cancellationToken)
+                    .ConfigureAwait(false);
         }
-        catch when (Overtaken((info.TargetName, info.HostId), finishes))
+        catch when (Overtaken(key, finishes))
         {
             // A finish ran while this prepare was still binding or warming: what warm opened after it is closed here, and the failure stays the one reported.
-            await CloseWarmedAsync((info.TargetName, info.HostId)).ConfigureAwait(false);
+            await CloseWarmedAsync(key, sessions).ConfigureAwait(false);
+            RecordPendingWarmCleanup(sessions);
             throw;
+        }
+        catch (Exception cause)
+        {
+            // What was bound and warmed goes back before the failure surfaces, within 30 seconds: no finish follows to give it a budget.
+            var failure = await RollbackAsync(cause, info, sessions).ConfigureAwait(false);
+            RecordPendingWarmCleanup(sessions);
+            throw failure;
         }
 
         bool overtaken;
         lock (_bound)
         {
-            overtaken = _finishes.GetValueOrDefault((info.TargetName, info.HostId)) != finishes;
+            overtaken = _finishes.GetValueOrDefault(key) != finishes;
             if (!overtaken)
             {
-                _bound[(info.TargetName, info.HostId)] = bindings;
+                _bound[key] = bindings;
             }
         }
 
         if (overtaken)
         {
             // The finish gave the devices back, so none are bound.
-            await CloseWarmedAsync((info.TargetName, info.HostId)).ConfigureAwait(false);
+            await CloseWarmedAsync(key, sessions).ConfigureAwait(false);
             throw new OperationCanceledException("the run ended before its devices were bound");
         }
 
@@ -429,76 +566,125 @@ public sealed partial class DevicePool
             {
                 [DeviceBindings.Variable(info.TargetName, info.HostId)] = DeviceBindings.Encode(bindings),
             },
+            ReservedResources = _leases is null
+                ? [.. Reservations([.. bindings.Select(DeviceBindings.DeviceKey).OfType<string>()])]
+                : null,
         };
     }
 
     /// <summary>
-    /// Closes every session warm opened for the target and releases what the source acquired. A worker closes its
+    /// Closes every session warm opened for the target and releases what the leases acquired. A worker closes its
     /// own session when it ends, but a run that failed in prepare never had one, and an agent-device session outlives
     /// the process: left open, the next run resumes it by name with the runner state that failed this one. The closes
     /// are best-effort under the hook's budget and run beside the release, so a close that hangs or fails never keeps
-    /// a leased device billed.
+    /// a leased device billed. Upstream's <c>dispose</c> of <c>prepareLeased</c> and <c>prepareLocal</c>.
     /// </summary>
     public async Task FinishAsync(MobileFinishInfo info, CancellationToken cancellationToken)
     {
-        lock (_bound)
-        {
-            _finishes[(info.TargetName, info.HostId)] = _finishes.GetValueOrDefault((info.TargetName, info.HostId)) + 1;
-            _bound.Remove((info.TargetName, info.HostId));
-        }
-
-        List<WarmedSession> sessions;
-        lock (_warmed)
-        {
-            _warmed.Remove((info.TargetName, info.HostId), out var held);
-            sessions = held ?? [];
-        }
-
-        // A session whose close does not finish in time stays on the list, with that as its reason.
-        var open = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
-        foreach (var warmed in sessions)
-        {
-            open[warmed.Session] = "the close did not finish in time";
-        }
-
-        var closing = CleanupBudget.WithinAsync(
-            token => Task.WhenAll(sessions.Select(warmed => CloseTrackedAsync(warmed, open, token))),
-            info.CleanupTimeout,
-            cancellationToken
-        );
-        await Task.WhenAll(closing, _source.FinishAsync(info, cancellationToken)).ConfigureAwait(false);
+        var (unclosed, failure) = await ReleaseRunAsync(info, cancellationToken).ConfigureAwait(false);
 
         // A close that failed is logged, as upstream's `closeWarmed` does: every run names its sessions after its own run id, so none is
         // left for a later run to resume.
-        foreach (var (_, reason) in open.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        foreach (var close in unclosed)
         {
-            info.Log($"a warmed session did not close: {reason}");
+            info.Log($"a warmed session did not close: {close.Reason ?? WarmedSessions.PendingClose}");
+        }
+
+        if (failure is not null)
+        {
+            // A refused close is expected once the provider released its daemon, so only a failed release fails the finish, and it names what did not close.
+            throw unclosed.Count == 0
+                ? failure
+                : WarmedSessions.WithDetail(failure, WarmedSessions.UnclosedSessions(unclosed)!);
         }
     }
 
-    private static async Task CloseTrackedAsync(
-        WarmedSession warmed,
-        ConcurrentDictionary<string, string> open,
+    /// <summary>The clock the rollback deadline and the close reserve read; tests replace it where upstream uses fake timers.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Closes every session warm opened for the target and releases what the leases acquired, at once, so a close that hangs never delays a
+    /// release. Returns the sessions that did not close, in name order, and the release failure, if any.
+    /// </summary>
+    private async Task<(IReadOnlyList<SessionClose> Unclosed, Exception? Failure)> ReleaseRunAsync(
+        MobileFinishInfo info,
         CancellationToken cancellationToken
     )
     {
-        try
+        var key = (info.TargetName, info.HostId);
+        lock (_bound)
         {
-            await warmed.Client.CallAsync(DeviceMethods.SessionsClose, null, cancellationToken).ConfigureAwait(false);
-            open.TryRemove(warmed.Session, out _);
+            _finishes[key] = _finishes.GetValueOrDefault(key) + 1;
+            _bound.Remove(key);
         }
-        catch (Exception cause)
-            when (cause is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+
+        WarmedSessions? sessions;
+        lock (_sessions)
         {
-            // A session that is gone was closed by its worker first.
-            if (DeviceErrors.IsNoSession(cause))
+            _sessions.Remove(key, out sessions);
+        }
+
+        sessions ??= new WarmedSessions();
+        if (_leases is { } leases)
+        {
+            return await leases.CloseAndReleaseAsync(info, sessions, Clock, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (await sessions.CloseAsync(info.CleanupTimeout, cancellationToken, Clock).ConfigureAwait(false), null);
+    }
+
+    /// <summary>
+    /// Undoes what a prepare that failed part-way did, within 30 seconds, and returns the error to throw: <paramref name="cause"/> itself when
+    /// everything went back, else a new error of its kind naming what did not. A refused close is named only when the release failed too
+    /// (leased devices: the provider's daemon is gone by then), or when the sessions hold their devices from the next run (a local pool);
+    /// a close still running at the deadline always is. Upstream's <c>rollback</c> (<c>warm.ts</c>) with the <c>undo</c> of <c>leased.ts</c> and
+    /// <c>closeWarmed</c> of <c>pool.ts</c>.
+    /// </summary>
+    private Task<Exception> RollbackAsync(Exception cause, MobilePrepareInfo info, WarmedSessions sessions) =>
+        WarmedSessions.RollbackAsync(cause, token => UndoAsync(info, token), info.Log, Clock);
+
+    private async Task UndoAsync(MobilePrepareInfo info, CancellationToken token)
+    {
+        var (unclosed, failure) = await ReleaseRunAsync(
+                new MobileFinishInfo
+                {
+                    RunId = info.RunId,
+                    TargetName = info.TargetName,
+                    HostId = info.HostId,
+                    Env = info.Env,
+                    Log = info.Log,
+                    CleanupTimeout = WarmedSessions.RollbackTimeout,
+                },
+                token
+            )
+            .ConfigureAwait(false);
+        List<string> problems = [];
+        if (_leases is not null)
+        {
+            var reported = failure is null ? unclosed.Where(close => close.Reason is null).ToList() : [.. unclosed];
+            if (WarmedSessions.UnclosedSessions(reported) is { } text)
             {
-                open.TryRemove(warmed.Session, out _);
+                problems.Add(text);
             }
-            else
+
+            if (failure is not null)
             {
-                open[warmed.Session] = DeviceErrors.Message(cause);
+                problems.Add(DeviceErrors.Message(failure));
             }
+        }
+        else if (WarmedSessions.UnclosedSessions(unclosed) is { } text)
+        {
+            // Under the default prefix a session left open holds its device from the next run, so the recovery is named.
+            problems.Add(
+                _options.Session is null
+                    ? $"{text}. Release each held device with `npx agent-device close --session <name>`"
+                    : text
+            );
+        }
+
+        if (problems.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join('\n', problems));
         }
     }
 
@@ -510,43 +696,60 @@ public sealed partial class DevicePool
         }
     }
 
+    private void RecordPendingWarmCleanup(WarmedSessions sessions)
+    {
+        var pending = sessions.PendingCloses();
+        if (!pending.IsCompleted)
+        {
+            Interlocked.Exchange(ref _pendingWarmCleanup, pending);
+        }
+    }
+
+    /// <summary>The close a failed prepare left running past its rollback budget, once and only while it is still pending.</summary>
+    internal Task? TakePendingWarmCleanup()
+    {
+        var pending = Interlocked.Exchange(ref _pendingWarmCleanup, null);
+        return pending is { IsCompleted: false } ? pending : null;
+    }
+
+    /// <summary>The sessions warm opened for the target, held for finish to close whatever warm got to.</summary>
+    private WarmedSessions SessionsOf((string Target, string? Host) key)
+    {
+        lock (_sessions)
+        {
+            if (!_sessions.TryGetValue(key, out var sessions))
+            {
+                _sessions[key] = sessions = new WarmedSessions();
+            }
+
+            return sessions;
+        }
+    }
+
     /// <summary>Closes the sessions warm opened for the target, within the cleanup budget; a close that fails leaves nothing more to do.</summary>
-    private async Task CloseWarmedAsync((string Target, string? Host) key)
+    private async Task CloseWarmedAsync((string Target, string? Host) key, WarmedSessions sessions)
     {
-        List<WarmedSession> sessions;
-        lock (_warmed)
+        lock (_sessions)
         {
-            _warmed.Remove(key, out var held);
-            sessions = held ?? [];
+            if (_sessions.TryGetValue(key, out var current) && current == sessions)
+            {
+                _sessions.Remove(key);
+            }
         }
 
-        await CleanupBudget
-            .WithinAsync(
-                token => Task.WhenAll(sessions.Select(warmed => CloseQuietlyAsync(warmed.Client, token))),
-                E2EDefaults.CleanupTimeout,
-                CancellationToken.None
-            )
-            .ConfigureAwait(false);
+        await sessions.CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None, Clock).ConfigureAwait(false);
     }
 
-    private static async Task CloseQuietlyAsync(IDeviceClient client, CancellationToken cancellationToken)
+    /// <summary>The local source the device option names: a configured pool or the booted devices. Null when a provider leases the devices.</summary>
+    private static ILocalSource? LocalSourceFor(
+        MobileOptions options,
+        DeviceInventory inventory,
+        Func<SessionOwner, int, string> session
+    )
     {
-        try
+        if (options.Provider is not null)
         {
-            await client.CallAsync(DeviceMethods.SessionsClose, null, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Best effort: a close that fails leaves nothing more to do.
-        }
-    }
-
-    /// <summary>The source the device option names: a configured pool, the booted devices, or a provider's leases.</summary>
-    private IDeviceSource SourceFor(MobileOptions options, DeviceInventory inventory)
-    {
-        if (options.Provider is { } provider)
-        {
-            return new LeasedDevices(provider, options.Platform);
+            return null;
         }
 
         if (options.Devices is { } devices)
@@ -561,19 +764,19 @@ public sealed partial class DevicePool
 
         return options.Device is { } device
             ? new ConfiguredDevices([NamedDevice(device)], options.Platform, inventory)
-            : new BootedDevices(options.Platform, inventory, Session);
+            : new BootedDevices(options.Platform, inventory, session);
     }
 
     /// <summary>
-    /// The source this run binds from: the one device <c>E2E_DEVICE</c> names when it is set in the run's environment and the pool is local (a
-    /// provider's leases have no device to name), else the configured one. Upstream's <c>runSource</c>; read from the run's environment, which
-    /// a host may hand in instead of the process's.
+    /// The source this run binds from: the device a launch names when it names one, else the one device <c>E2E_DEVICE</c> names when it is
+    /// set in the run's environment and the pool is local (a provider's leases have no device to name), else the configured one. Null for a
+    /// leased pool. Upstream's <c>runSource</c>; read from the run's environment, which a host may hand in instead of the process's.
     /// </summary>
-    private IDeviceSource RunSource(IReadOnlyDictionary<string, string?> env)
+    private ILocalSource? RunSource(IReadOnlyDictionary<string, string?> env, string? device = null)
     {
-        var named = env.GetValueOrDefault(DeviceVariable);
-        return string.IsNullOrWhiteSpace(named) || _source is LeasedDevices
-            ? _source
+        var named = device ?? env.GetValueOrDefault(DeviceVariable);
+        return string.IsNullOrWhiteSpace(named) || _local is null
+            ? _local
             : new ConfiguredDevices([named], _options.Platform, _inventory);
     }
 
@@ -586,17 +789,51 @@ public sealed partial class DevicePool
             )
             : device;
 
-    /// <summary>Places and warms every slot in order, moving a slot whose device another session holds. Upstream's <c>placeAll</c>.</summary>
-    private async Task<IReadOnlyList<SlotBinding>> PlaceAllAsync(
-        IDeviceSource source,
+    /// <summary>
+    /// Places and warms the slot of a coordinated pool, whose lease starts on one configured entry and moves with a slot that swaps to the
+    /// next free one. The other leases of the coordinator are reserved, so two engines of the process never choose the same entry.
+    /// </summary>
+    private async Task<IReadOnlyList<SlotBinding>> PrepareCoordinatedLocalAsync(
+        MobileDevicePoolCoordinator coordinator,
+        MobileDevicePoolCoordinator.Lease lease,
         MobilePrepareInfo info,
+        WarmedSessions sessions,
         CancellationToken cancellationToken
     )
     {
-        var bindings = new List<SlotBinding>(await source.BindAsync(info, cancellationToken).ConfigureAwait(false));
+        if (_options.Devices is not { Count: > 0 } configured)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: a coordinated pool needs `device` entries to lease from, one simulator or emulator at least"
+            );
+        }
 
-        // Only a local pool has another device to move to; a provider's lease is the provider's to place.
-        var local = source as ILocalSource;
+        var reserved = new HashSet<string>(info.ReservedDevices ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        reserved.UnionWith(Reservations(coordinator.LeasedByOthers(lease)));
+        info = info with { ReservedDevices = reserved };
+        var source = new CoordinatedDevices(
+            [.. configured.Select(NamedDevice)],
+            lease.Device,
+            _options.Platform,
+            _inventory
+        );
+        return await PlaceAllAsync(source, info, sessions, cancellationToken, device =>
+                coordinator.TryReplace(lease, device)
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Places and warms every slot in order, moving a slot whose device another session holds. Upstream's <c>placeAll</c>.</summary>
+    private async Task<IReadOnlyList<SlotBinding>> PlaceAllAsync(
+        ILocalSource local,
+        MobilePrepareInfo info,
+        WarmedSessions sessions,
+        CancellationToken cancellationToken,
+        Func<string, bool>? claim = null
+    )
+    {
+        var bindings = new List<SlotBinding>(await local.BindAsync(info, cancellationToken).ConfigureAwait(false));
         var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
         var own = Enumerable
             .Range(0, info.Slots)
@@ -612,11 +849,17 @@ public sealed partial class DevicePool
             var configured = DeviceBindings.DeviceKey(bindings[slot]);
             try
             {
-                await PlaceAsync(slot, bindings, info, local is not null, cancellationToken).ConfigureAwait(false);
+                await PlaceAsync(slot, bindings, info, sessions, cancellationToken).ConfigureAwait(false);
                 slot++;
             }
-            catch (TakenDevice cause) when (local is not null)
+            catch (TakenDevice cause)
             {
+                // A launch that named its device never swaps it: the refusal is the answer.
+                if (info.Device is not null)
+                {
+                    throw new ConfigurationException("UNSUPPORTED_CAPABILITY", cause.Refusal.Message, cause.Refusal);
+                }
+
                 taken.Add(cause.DeviceId);
                 if (configured is not null)
                 {
@@ -632,15 +875,19 @@ public sealed partial class DevicePool
                 var next = (
                     await local.CandidatesAsync(owner, taken, cancellationToken).ConfigureAwait(false)
                 ).FirstOrDefault(binding =>
-                    !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "") && !IsHeld(binding, held)
-                );
+                {
+                    var key = DeviceBindings.DeviceKey(binding) ?? "";
+                    return !driven.Contains(key)
+                        && !IsHeld(binding, held)
+                        && !IsReserved(binding, info)
+                        && (claim is null || claim(key));
+                });
                 if (next is not null)
                 {
                     // A short-lived refusal kept the slot's session in case the slot stayed; it moves, so that session goes.
                     if (cause.Kept)
                     {
-                        await AbandonAsync((info.TargetName, info.HostId), Session(owner, slot), cancellationToken)
-                            .ConfigureAwait(false);
+                        await sessions.AbandonAsync(Session(owner, slot), cancellationToken).ConfigureAwait(false);
                     }
 
                     info.Log($"slot {slot} drives {DeviceBindings.DeviceLabel(next)} instead");
@@ -662,9 +909,13 @@ public sealed partial class DevicePool
                 }
                 else
                 {
+                    var ways =
+                        cause.HolderSession is { } holderSession && SessionNames.IsUserSession(holderSession)
+                            ? $"boot another one, name a free device, or {AttachHint}"
+                            : "boot another one, or name a free device";
                     throw new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        $"{cause.Refusal.Message.TrimEnd('.')}; no other {_options.Platform.WireName()} device in the pool is free for worker slot {slot}: boot another one, or name a free device",
+                        $"{cause.Refusal.Message.TrimEnd('.')}; no other {_options.Platform.WireName()} device in the pool is free for worker slot {slot}: {ways}",
                         retryable: false,
                         cause.Refusal
                     );
@@ -683,26 +934,44 @@ public sealed partial class DevicePool
         int slot,
         List<SlotBinding> bindings,
         MobilePrepareInfo info,
-        bool local,
+        WarmedSessions sessions,
         CancellationToken cancellationToken
     )
     {
         var binding = bindings[slot];
-        if (local && IsLocal(binding) && binding.DeviceId is null)
+        if (IsLocal(binding) && binding.DeviceId is null)
         {
             bindings[slot] = await IdentifyAsync(
                     binding,
                     new SessionOwner(info.TargetName, info.HostId, info.RunId),
                     info.Log,
-                    cancellationToken
+                    cancellationToken,
+                    sessions
                 )
                 .ConfigureAwait(false);
+        }
+
+        if (
+            DeviceBindings.DeviceKey(bindings[slot]) is { } key
+            && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true
+        )
+        {
+            var refusal = new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"device {key} is reserved for a worker in this run"
+            );
+            throw new TakenDevice(key, "a worker in this run", refusal, false);
+        }
+
+        if (info.Device is { } named)
+        {
+            bindings[slot] = bindings[slot] with { Device = named };
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot);
         try
         {
-            await WarmAsync(slot, bindings.Count, bindings[slot], session, info, local, cancellationToken)
+            await WarmAsync(slot, bindings.Count, bindings[slot], session, info, sessions, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (TakenDevice cause) when (cause.Passing)
@@ -713,7 +982,7 @@ public sealed partial class DevicePool
         catch (TakenDevice)
         {
             // Any other failure ends the run, and finish closes the session with the rest.
-            await AbandonAsync((info.TargetName, info.HostId), session, cancellationToken).ConfigureAwait(false);
+            await sessions.AbandonAsync(session, cancellationToken).ConfigureAwait(false);
             throw;
         }
     }
@@ -726,13 +995,15 @@ public sealed partial class DevicePool
     /// The device a local binding without an id drives, by id: the one booted device of that name when the inventory lists
     /// exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by name, or the newest
     /// when nothing is named) under a session of its own, closed right after, so the device's own session can be named after
-    /// it. Upstream's <c>identify</c>.
+    /// it. A boot cancelled before it landed is closed once it does, and with <paramref name="sessions"/> that close is one
+    /// <c>provision</c> waits for and reports. Upstream's <c>identify</c>.
     /// </summary>
     private async Task<SlotBinding> IdentifyAsync(
         SlotBinding binding,
         SessionOwner owner,
         Action<string> log,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        WarmedSessions? sessions = null
     )
     {
         if (binding.Device is { } named)
@@ -765,7 +1036,7 @@ public sealed partial class DevicePool
                     token =>
                         boot = client.CallAsync(
                             DeviceMethods.DevicesBoot,
-                            BootRequest(DeviceSelectionFor(_options.Platform, binding)),
+                            WarmedSessions.BootRequest(DeviceSelectionFor(_options.Platform, binding)),
                             token
                         ),
                     cancellationToken
@@ -782,12 +1053,23 @@ public sealed partial class DevicePool
         }
         finally
         {
-            await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
-
             // A boot cancelled before it landed opens its session when it does; that session is closed then.
-            if (cancellationToken.IsCancellationRequested && boot is not null)
+            if (cancellationToken.IsCancellationRequested && boot is not null && sessions is not null)
             {
-                _ = boot.ContinueWith(_ => CloseQuietlyAsync(client, CancellationToken.None), TaskScheduler.Default);
+                _ = sessions.AbandonBoot(boot, client, session);
+            }
+            else
+            {
+                await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
+
+                // A boot cancelled before it landed opens its session when it does; that session is closed then.
+                if (cancellationToken.IsCancellationRequested && boot is not null)
+                {
+                    _ = boot.ContinueWith(
+                        _ => CloseQuietlyAsync(client, CancellationToken.None),
+                        TaskScheduler.Default
+                    );
+                }
             }
         }
     }
@@ -810,36 +1092,13 @@ public sealed partial class DevicePool
             .Select(device => device.Id)
             .ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Gives up a slot's device: closes the session warm opened on it, so its device is free for another session. Upstream's <c>PreparedRun.abandon</c>.</summary>
-    private async Task AbandonAsync(
-        (string Target, string? Host) key,
-        string session,
-        CancellationToken cancellationToken
-    )
-    {
-        List<WarmedSession> gone;
-        lock (_warmed)
-        {
-            gone = _warmed.TryGetValue(key, out var held) ? [.. held.Where(warmed => warmed.Session == session)] : [];
-            held?.RemoveAll(warmed => warmed.Session == session);
-        }
-
-        // As upstream's `untilAborted(closing, signal)`: wait for the closes, or for the caller to cancel.
-        await Task.WhenAll(gone.Select(warmed => CloseQuietlyAsync(warmed.Client, cancellationToken)))
-            .WaitAsync(cancellationToken)
-            .ConfigureAwait(false);
-    }
-
     /// <summary>
-    /// Boots one slot's device and starts the iOS automation runner on it. The app is left to the first test's
-    /// <c>app.open()</c>, which launches it with the target's launch arguments and permissions: an open here would only
-    /// be relaunched by it. One slot after another, on purpose: workers booting at once contend for the host and the
-    /// daemon, and one cold boot pushes the others past the launch timeout. A device that cannot boot ends the run here,
+    /// Warms one local slot (<see cref="WarmedSessions.WarmSessionAsync"/>), one slot after another, on purpose: workers booting at once contend for the host
+    /// and the daemon, and one cold boot pushes the others past the launch timeout. A device that cannot boot ends the run here,
     /// unless another session refused a local device, which prepare then swaps for the next free one. With none free, it
     /// keeps the device when the refusal was a short-lived command's, else drops the slot while other slots remain. An
     /// automation runner that is busy or wedged ends the run here too: the first attempt could only meet the same runner
-    /// and fail its first observation with the app blamed. Each slot logs one line of how long its boot and runner start
-    /// took, a failed step included.
+    /// and fail its first observation with the app blamed.
     /// </summary>
     private async Task WarmAsync(
         int slot,
@@ -847,153 +1106,27 @@ public sealed partial class DevicePool
         SlotBinding binding,
         string session,
         MobilePrepareInfo info,
-        bool local,
+        WarmedSessions sessions,
         CancellationToken cancellationToken
-    )
-    {
-        // A refusal moves only a local device known by its id; any other is left to the first attempt.
-        var movable = local && binding.DeviceId is not null;
-        var label = DeviceBindings.DeviceLabel(binding) ?? $"a booted {_options.Platform.WireName()} device";
-        var where = DeviceSelectionFor(_options.Platform, binding);
-        var at = $"session {session} on {label}";
-        var client = _createClient(session, binding);
-        Retain((info.TargetName, info.HostId), new WarmedSession(session, client));
-        info.Log($"booting {label} ({slot + 1} of {slots})");
-        var took = new List<string>();
-        var booted = false;
-        try
-        {
-            await TimedAsync(took, "boot", () =>
-                    DeviceErrors.RunCommandAsync(
-                        "boot",
-                        token => client.CallAsync(DeviceMethods.DevicesBoot, BootRequest(where), token),
-                        cancellationToken,
-                        at
-                    )
-                )
-                .ConfigureAwait(false);
-            booted = true;
-            if (_options.Platform == MobilePlatform.Ios)
-            {
-                await TimedAsync(took, "iOS runner", () =>
-                        PrepareRunnerAsync(client, where, info, at, movable, cancellationToken)
-                    )
-                    .ConfigureAwait(false);
-            }
-        }
-        catch (Exception cause)
-            when (movable && binding.DeviceId is { } deviceId && DeviceErrors.DeviceHolder(cause) is { } holder)
-        {
-            // A short-lived command's claim after the boot ends with that command, so the worker's start may try the device again.
-            throw new TakenDevice(
-                deviceId,
-                $"agent-device session \"{holder}\"",
-                cause,
-                booted && DeviceErrors.IsShortLivedClaim(cause)
-            );
-        }
-        finally
-        {
-            info.Log($"{label}: {string.Join(", ", took)}");
-        }
-    }
-
-    /// <summary>A <see cref="TimedAsync{T}"/> for a step with no result.</summary>
-    private static async Task TimedAsync(List<string> took, string name, Func<Task> step)
-    {
-        await TimedAsync(took, name, async () =>
-            {
-                await step().ConfigureAwait(false);
-                return true;
-            })
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Runs one warm-up step and appends <c>&lt;name&gt; &lt;seconds&gt;s</c> to <paramref name="took"/>, also when the
-    /// step throws, so the line warm logs for the slot says where a slow or failed prepare spent its time.
-    /// </summary>
-    private static async Task<T> TimedAsync<T>(List<string> took, string name, Func<Task<T>> step)
-    {
-        var start = Stopwatch.GetTimestamp();
-        try
-        {
-            return await step().ConfigureAwait(false);
-        }
-        finally
-        {
-            took.Add(
-                $"{name} {Stopwatch.GetElapsedTime(start).TotalSeconds.ToString("F1", CultureInfo.InvariantCulture)}s"
-            );
-        }
-    }
-
-    /// <summary>
-    /// Starts the slot's iOS automation runner under <c>prepare ios-runner</c>, whose startup budget covers a cold
-    /// simulator. Left to the first open, the start runs inside that request's 90 s envelope, which a cold runner on a
-    /// loaded CI Mac outlasts. A runner that is busy or wedged ends the run
-    /// here. Any other failure is logged and left to the first attempt.
-    /// </summary>
-    private static async Task PrepareRunnerAsync(
-        IDeviceClient client,
-        DeviceSelection where,
-        MobilePrepareInfo info,
-        string at,
-        bool movable,
-        CancellationToken cancellationToken
-    )
-    {
-        try
-        {
-            await DeviceErrors
-                .RunCommandAsync(
-                    "prepare ios-runner",
-                    token =>
-                        client.CallAsync(
-                            DeviceMethods.CommandPrepare,
-                            where.ToArgs(("action", JsonValue.Create("ios-runner"))),
-                            token
-                        ),
-                    cancellationToken,
-                    at
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause)
-            when (!cancellationToken.IsCancellationRequested
-                && !DeviceErrors.IsRunnerFailure(cause)
-                && !(movable && DeviceErrors.DeviceHolder(cause) is not null)
+    ) =>
+        await WarmedSessions
+            .WarmSessionAsync(
+                sessions,
+                _createClient(session, binding),
+                new WarmSlot
+                {
+                    Platform = _options.Platform,
+                    Binding = binding,
+                    Session = session,
+                    Slot = slot,
+                    Slots = slots,
+                    // A refusal moves only a local device known by its id; any other is left to the first attempt.
+                    Movable = binding.DeviceId is not null,
+                },
+                info,
+                cancellationToken
             )
-        {
-            info.Log(
-                $"{at}: automation runner not prepared ({DeviceErrors.Message(cause)}); the first attempt starts it"
-            );
-        }
-    }
-
-    /// <summary>Holds a warm-up client for finish, before its first command: a boot that fails still opened the session.</summary>
-    private void Retain((string Target, string? Host) key, WarmedSession warmed)
-    {
-        lock (_warmed)
-        {
-            if (!_warmed.TryGetValue(key, out var clients))
-            {
-                _warmed[key] = clients = [];
-            }
-
-            clients.Add(warmed);
-        }
-    }
-
-    /// <summary>
-    /// The request <c>boot</c> takes for a selection. One that names no device asks agent-device to pick among several
-    /// shut-down matches (on iOS an iPhone over an iPad over an Apple TV, on Android a phone or tablet over a TV, then the newest OS, then name order) instead of failing with <c>AMBIGUOUS_MATCH</c>;
-    /// several booted matches still fail.
-    /// </summary>
-    public static JsonObject BootRequest(DeviceSelection selection) =>
-        (selection.Device ?? selection.Udid ?? selection.Serial) is null
-            ? selection.ToArgs(("pick", JsonValue.Create("newest")))
-            : selection.ToArgs();
+            .ConfigureAwait(false);
 
     /// <summary>
     /// The selection agent-device commands take for a binding: an id the pool discovered goes under the platform's
@@ -1036,6 +1169,18 @@ public sealed partial class DevicePool
                 )
                 .ConfigureAwait(false);
 
+    private static async Task CloseQuietlyAsync(IDeviceClient client, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await client.CallAsync(DeviceMethods.SessionsClose, null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Best effort: a close that fails leaves nothing more to do.
+        }
+    }
+
     /// <summary>
     /// Closes orphaned sessions <see cref="SessionFor"/> named for a process of this machine that is gone, so their devices return to the
     /// pool. Only on the daemon of this machine, and only a session this machine's host tag names: a runner elsewhere that shares this
@@ -1046,7 +1191,7 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        if (_source is not ILocalSource || !SessionNames.AmbientDaemonIsLocal())
+        if (_local is null || !SessionNames.AmbientDaemonIsLocal())
         {
             return devices;
         }
@@ -1249,6 +1394,54 @@ internal sealed class ConfiguredDevices : ILocalSource
 }
 
 /// <summary>
+/// One worker slot of a configured pool leased through the process's coordinator: its first binding is the leased entry, and a taken
+/// device may move to any other entry of the configured pool. Upstream's configured <c>LocalSource</c> for a slot whose binding the
+/// .NET parallel-fixture coordinator chose.
+/// </summary>
+internal sealed class CoordinatedDevices : ILocalSource
+{
+    private readonly IReadOnlyList<string> _devices;
+    private readonly string _leased;
+    private readonly MobilePlatform _platform;
+    private readonly DeviceInventory _inventory;
+
+    public CoordinatedDevices(
+        IReadOnlyList<string> devices,
+        string leased,
+        MobilePlatform platform,
+        DeviceInventory inventory
+    )
+    {
+        _devices = devices;
+        _leased = leased;
+        _platform = platform;
+        _inventory = inventory;
+    }
+
+    public int? Size => _devices.Count;
+
+    public IReadOnlyList<SlotBinding>? Fallback => null;
+
+    public Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
+        DevicePool.BindConfiguredDevicesAsync([_leased], _platform, () =>
+            _inventory(new SessionOwner(info.TargetName, info.HostId, info.RunId), cancellationToken)
+        );
+
+    public async Task<IReadOnlyList<SlotBinding>> CandidatesAsync(
+        SessionOwner owner,
+        IReadOnlySet<string> taken,
+        CancellationToken cancellationToken
+    ) =>
+        [
+            .. (
+                await DevicePool
+                    .BindConfiguredDevicesAsync(_devices, _platform, () => _inventory(owner, cancellationToken))
+                    .ConfigureAwait(false)
+            ).Where(binding => !taken.Contains(DeviceBindings.DeviceKey(binding) ?? "")),
+        ];
+}
+
+/// <summary>
 /// Every booted device of the platform no other agent-device session holds, as many as the run has slots. With none
 /// booted, one slot that boots a shut-down simulator or emulator agent-device picks. A device held by one of this target's own slot sessions stays in the pool.
 /// </summary>
@@ -1271,18 +1464,32 @@ internal sealed class BootedDevices(
             .Select(slot => session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot))
             .ToHashSet();
         var held = booted.Where(device => device.ClaimedBy is not null && !own.Contains(device.ClaimedBy)).ToList();
-        var chosen = booted.Where(device => !held.Contains(device)).Take(info.Slots).ToList();
-        var heldBy = string.Join(", ", held.Select(device => $"{device.Name} by session \"{device.ClaimedBy}\""));
-        if (chosen.Count == 0 && held.Count > 0)
+        var free = booted.Where(device => !held.Contains(device)).ToList();
+        var heldBy = string.Join(
+            ", ",
+            held.Select(device => $"{DeviceBindings.FormatListedDevice(device)} by session \"{device.ClaimedBy}\"")
+        );
+        if (free.Count == 0 && held.Count > 0)
         {
+            var ways = new List<string>
+            {
+                "boot another one",
+                "close a holding session",
+                "name the device in the target's `device` option",
+            };
+            if (held.Any(device => SessionNames.IsUserSession(device.ClaimedBy!)))
+            {
+                ways.Add(DevicePool.AttachHint);
+            }
+
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
-                $"every booted {platform.WireName()} device is held by another agent-device session ({heldBy}); boot another one, close a holding session, or name the device in the target's `device` option",
+                $"every booted {platform.WireName()} device is held by another agent-device session ({heldBy}); {string.Join(", ", ways.Take(ways.Count - 1))}, or {ways[^1]}",
                 retryable: false
             );
         }
 
-        if (chosen.Count == 0)
+        if (free.Count == 0)
         {
             info.Log(
                 $"no booted {platform.WireName()} device; agent-device boots a shut-down one (iPhone over iPad over Apple TV on iOS, phone or tablet over TV on Android, then newest OS, then name)"
@@ -1290,9 +1497,34 @@ internal sealed class BootedDevices(
             return [new SlotBinding()];
         }
 
+        var eligible = free.Where(device =>
+                info.ReservedDevices?.Contains(DeviceBindings.ReservationId(platform, device.Id)) != true
+            )
+            .ToList();
+        if (E2EConfig.IsCi(name => info.Env.GetValueOrDefault(name)) && eligible.Count > info.Slots)
+        {
+            var devices = string.Join(", ", eligible.Select(DeviceBindings.FormatListedDevice));
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{eligible.Count} free booted {platform.WireName()} device(s) match, but this run only needs {info.Slots} worker slot(s) ({devices}); in CI, set `device` on the target or pass `--device` (`E2E_DEVICE`) to choose one (fewer runnable work units reduce slots below `workers`)"
+            );
+        }
+
+        // Keep `free` when every free booted device is reserved so `place` refuses rather than cold-booting another device.
+        if (eligible.Count == 0)
+        {
+            return [.. free.Take(info.Slots).Select(device => new SlotBinding { DeviceId = device.Id })];
+        }
+
+        var chosen = eligible.Take(info.Slots).ToList();
         var skipped = held.Count == 0 ? "" : $", skipping {held.Count} held by another agent-device session ({heldBy})";
+        var others = eligible.Skip(chosen.Count).ToList();
+        var extra =
+            others.Count == 0
+                ? ""
+                : $" (other free booted device(s): {string.Join(", ", others.Select(DeviceBindings.FormatListedDevice))}; set `device` or pass `--device` to choose one)";
         info.Log(
-            $"{booted.Count} booted {platform.WireName()} device(s){skipped}; driving {chosen.Count}: {string.Join(", ", chosen.Select(device => device.Name))}"
+            $"{booted.Count} booted {platform.WireName()} device(s){skipped}; driving {chosen.Count}: {string.Join(", ", chosen.Select(DeviceBindings.FormatListedDevice))}{extra}"
         );
         return [.. chosen.Select(device => new SlotBinding { DeviceId = device.Id })];
     }

@@ -13,10 +13,12 @@ namespace E2E;
 /// built-in ones, which a test's own <c>App</c>, <c>Screen</c>, and <c>Agent</c> are too. Upstream's <c>Context</c> (<c>types.ts</c>), the <c>context</c> fixture
 /// (<c>run/context.ts</c>).
 /// </summary>
-public class Context
+public class Context : IAsyncDisposable
 {
     private readonly Func<Agent> _agent;
     private readonly EngineMembers? _members;
+    private ContextStorage? _storage;
+    private Secrets? _secrets;
 
     /// <summary>
     /// Makes the context an engine's <see cref="EngineMembersSpec.ContextFactory"/> builds, over what the harness made for the attempt. .NET-only:
@@ -71,7 +73,10 @@ public class Context
     /// Facts about what the context runs on, none of them the platform: a <see cref="WebMetadata"/> on the web. <see langword="null"/> where the
     /// context's type declares none. Upstream's <c>context.metadata</c>.
     /// </summary>
-    public virtual object? Metadata => null;
+    public virtual object? Metadata => ExtensionMetadata?.Invoke();
+
+    /// <summary>What the engine's <see cref="EngineExtension.Metadata"/> reads, on each access: where the context's type declares no metadata of its own, <see cref="Metadata"/> is it.</summary>
+    internal Func<object?>? ExtensionMetadata { get; set; }
 
     /// <summary>App lifecycle of this context.</summary>
     public App App { get; }
@@ -83,12 +88,54 @@ public class Context
     public Screen Screen { get; }
 
     /// <summary>
+    /// The context's persisted storage: cookies and local storage on a browser, app data on a device. <see cref="ContextStorage.SetAsync"/> and
+    /// <see cref="ContextStorage.ClearAsync"/> close the app and leave it closed: open it again with <c>App.OpenAsync()</c>. Upstream's
+    /// <c>context.storage</c> (<c>types/context.ts</c>), which a test's own context carries as well as a launched one.
+    /// </summary>
+    public ContextStorage Storage =>
+        _storage
+        ?? throw new ConfigurationException(
+            "UNSUPPORTED_CAPABILITY",
+            "context.storage is not available on this context"
+        );
+
+    /// <summary>
+    /// The secrets <see cref="LaunchOptions.Secrets"/> and <see cref="LaunchOptions.SecretProviders"/> gave <c>launch()</c>, by name, for
+    /// <c>Locator.FillAsync</c> and the agent. A name <c>launch()</c> lacks fails with
+    /// <c>SECRET_UNAVAILABLE</c>, naming <c>launch({ secrets })</c>. Upstream's global <c>secrets.get</c>, which finds the launch's secrets
+    /// itself. .NET-only: tests run side by side in one process, so a launched context holds its own. Only a context <c>launch()</c> opened has
+    /// them; a test's own context reads <see cref="E2E.Secrets.Current"/>.
+    /// </summary>
+    public Secrets Secrets =>
+        _secrets
+        ?? throw new ConfigurationException(
+            "UNSUPPORTED_CAPABILITY",
+            "context.Secrets exists only on a context launch() opened: a test reads Secrets.Current"
+        );
+
+    /// <summary>Sets the secrets of a context <c>launch()</c> opened.</summary>
+    internal void SetSecrets(IReadOnlyDictionary<string, Secret> values) =>
+        _secrets = new Secrets(values, new Dictionary<string, ResolvedCredential>(StringComparer.Ordinal));
+
+    /// <summary>Sets the storage of the context, which the harness builds over its session when it opens.</summary>
+    internal void SetStorage(ContextStorage storage) => _storage = storage;
+
+    /// <summary>
+    /// The fixtures a typed <c>launch&lt;TFixtures&gt;</c> built for this context, read by <see cref="Members{T}"/> ahead of the engine's
+    /// declared members. .NET-only: upstream types the launched context by its engine (<c>Context&lt;Engine&gt;</c>), which C# cannot spell.
+    /// </summary>
+    internal object? FixturesSlot { get; set; }
+
+    /// <summary>
     /// What the engine adds to the <c>context</c> (<see cref="EngineMembersSpec.Context"/>), as <typeparamref name="T"/>, the type it declares: the web
     /// engine's <c>goto</c> and <c>url</c> of the tab shown, an app's own <c>newPage</c>. Built on first read and kept. Throws <c>UNSUPPORTED_CAPABILITY</c>
     /// when the engine adds none. Upstream's <c>addMembers</c> copies them onto the context; a C# object takes no members at run time.
     /// </summary>
     public T Members<T>()
-        where T : class => (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
+        where T : class =>
+        FixturesSlot is T fixtures
+            ? fixtures
+            : (_members ?? EngineMembers.None("the context")).Get<T>("context.Members");
 
     /// <summary>The name of a test's own context, which no context <c>context.create()</c> makes may take. Upstream's <c>DEFAULT_CONTEXT</c>.</summary>
     internal const string DefaultName = "default";
@@ -116,8 +163,9 @@ public class Context
             );
 
     /// <summary>
-    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. The test's own context closes with the test,
-    /// and throws here. Upstream's <c>context.close()</c>.
+    /// Closes a context <see cref="CreateAsync"/> made, and cancels the calls still running on it. Idempotent. On a context
+    /// <c>launch()</c> opened it closes only that context; the worker ends with the last one open. The test's own context closes
+    /// with the test, and throws here. Upstream's <c>context.close()</c>.
     /// </summary>
     public Task CloseAsync() =>
         Owner?.Close is { } close
@@ -128,17 +176,32 @@ public class Context
                     "context.close() closes a context that context.create() made: the test's own context closes with the test"
                 )
             );
+
+    /// <summary>Closes the context, as <see cref="CloseAsync"/> does; on a test's own context it does nothing, as it closes with the test. Upstream's <c>[Symbol.asyncDispose]</c>.</summary>
+    public virtual async ValueTask DisposeAsync()
+    {
+        if (Owner?.Close is { } close)
+        {
+            await close().ConfigureAwait(false);
+        }
+    }
 }
 
 /// <summary>What <see cref="Context.CreateAsync"/> takes. Upstream's <c>ContextOptions</c> (<c>types.ts</c>).</summary>
 public sealed record ContextOptions
 {
     /// <summary>
-    /// The context's name, 1 through 64 ASCII letters, numbers, <c>_</c>, <c>-</c>, or <c>.</c>: its steps are told under it in the report, and its video,
-    /// screenshots, and recordings are named after it. Case does not tell two names apart. <c>default</c>, <c>video</c>, and <c>launch-&lt;n&gt;</c> are the
-    /// test's own.
+    /// What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
+    /// <c>_</c>, <c>-</c>, or <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. On a <c>launch()</c> context, left out, the context shares
+    /// the first context's recordings. In a test, left out, the context is called <c>context-1</c>, <c>context-2</c>, and so on, skipping names the test already used;
+    /// a name is unique among the test's open contexts by more than case.
     /// </summary>
     public string? Name { get; init; }
+
+    /// <summary>
+    /// The configured target the context opens on (upstream's <c>launch()</c> <c>target</c> option): left out, the test's own target.
+    /// </summary>
+    public string? Target { get; init; }
 
     /// <summary>The name of a saved session the context starts from: one a setup test saves, and the test lists in its sessions.</summary>
     public string? Session { get; init; }
@@ -152,6 +215,12 @@ public sealed record ContextOptions
 
     /// <summary>Cancels opening the context and every operation on it. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
     public CancellationToken? Signal { get; init; }
+
+    /// <summary>
+    /// Engine-specific settings for this client alone, as upstream's <c>overrides</c>: on a device target,
+    /// <c>MobileLaunchOptions.Device</c> selects one local device for it. Null uses the engine defaults.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>What owns the <see cref="Context"/> of an attempt: the contexts <see cref="Context.CreateAsync"/> makes beside it, and for a made context its end. Upstream's <c>ContextOwner</c> (<c>run/fixtures.ts</c>).</summary>
@@ -160,8 +229,8 @@ internal sealed class ContextOwner
     /// <summary>The test's own context: <paramref name="contexts"/> makes its siblings, and it closes with the test.</summary>
     public ContextOwner(IContextMaker contexts) => Contexts = contexts;
 
-    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it.</summary>
-    public ContextOwner(IContextMaker contexts, string name, string key, Func<Task> close)
+    /// <summary>A context <see cref="Context.CreateAsync"/> made, with the name and the key its files are named after, and what closes it. A <c>launch()</c> context passes neither name nor a made key, only what closes it.</summary>
+    public ContextOwner(IContextMaker contexts, string? name, string? key, Func<Task> close)
         : this(contexts)
     {
         Name = name;
@@ -169,7 +238,24 @@ internal sealed class ContextOwner
         Close = close;
     }
 
+    /// <summary>
+    /// A context <c>Launch.LaunchAsync</c> returned or one its <see cref="Context.CreateAsync"/> made: <paramref name="close"/> closes it (the last
+    /// open context's close also ends the engine). Upstream's <c>{ kind: 'launched' }</c> owner (<c>run/fixtures.ts</c>).
+    /// </summary>
+    public ContextOwner(IContextMaker contexts, Func<Task> close, bool launched)
+        : this(contexts)
+    {
+        Close = close;
+        Launched = launched;
+    }
+
     public IContextMaker Contexts { get; }
+
+    /// <summary>Whether the context is a launched one. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>) reads it.</summary>
+    public bool Launched { get; init; }
+
+    /// <summary>Whether <paramref name="context"/> is the <c>context</c> of an attempt a launched owner holds. Upstream's <c>isLaunchedContext</c> (<c>run/context.ts</c>).</summary>
+    public static bool IsLaunchedContext(Context? context) => context?.Owner is { Launched: true };
 
     /// <summary>The made context's name; null for the test's own.</summary>
     public string? Name { get; }
@@ -201,7 +287,7 @@ public sealed class ContextInit
         Func<Agent> agent,
         EngineMembers? members,
         LocatorEngine? engine = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<Screen, EngineScreen, EngineMembers?>? screenMembers = null
     )
     {
         Engine = engine;
@@ -233,7 +319,7 @@ public sealed class ContextInit
     /// <summary>The engine of a context with screens, for a <see cref="WindowContext"/>; null for a context with one screen.</summary>
     internal LocatorEngine? Engine { get; }
 
-    internal Func<WindowScreen, string, EngineMembers?>? ScreenMembers { get; }
+    internal Func<Screen, EngineScreen, EngineMembers?>? ScreenMembers { get; }
 }
 
 /// <summary>Picks screens by what a user sees of them. Upstream's <c>ScreenMatcher</c>.</summary>
@@ -294,7 +380,7 @@ public class WindowContext : Context
     };
 
     private readonly LocatorEngine _engine;
-    private readonly Func<WindowScreen, string, EngineMembers?>? _screenMembers;
+    private readonly Func<WindowScreen, EngineScreen, EngineMembers?>? _screenMembers;
     private readonly WindowScreen _first;
     private readonly Dictionary<string, WindowScreen> _held = new(StringComparer.Ordinal);
 
@@ -322,7 +408,7 @@ public class WindowContext : Context
         LocatorEngine engine,
         Func<Agent> agent,
         EngineMembers? members = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<Screen, EngineScreen, EngineMembers?>? screenMembers = null
     )
         : base(name, target, app, screen, agent, members)
     {
@@ -349,7 +435,7 @@ public class WindowContext : Context
             if (!_held.TryGetValue(listed.Id, out var screen))
             {
                 screen = new WindowScreen(_first, _engine.OnScreen(listed.Id), listed.Id);
-                screen.EngineMembers = _screenMembers?.Invoke(screen, listed.Id);
+                screen.EngineMembers = _screenMembers?.Invoke(screen, listed);
                 _held[listed.Id] = screen;
             }
 
@@ -364,9 +450,17 @@ public class WindowContext : Context
     /// The open screens: <see cref="Screen"/> first while it is open, then the others in the order they opened; with <paramref name="match"/>, only the
     /// ones it picks.
     /// </summary>
-    public async Task<IReadOnlyList<WindowScreen>> ScreensAsync(
+    public Task<IReadOnlyList<WindowScreen>> ScreensAsync(
         ScreenMatcher? match = null,
         CancellationToken cancellationToken = default
+    ) =>
+        _engine.Steps is { } steps
+            ? steps.UnrecordedAsync(() => ReadScreensAsync(match, cancellationToken))
+            : ReadScreensAsync(match, cancellationToken);
+
+    private async Task<IReadOnlyList<WindowScreen>> ReadScreensAsync(
+        ScreenMatcher? match,
+        CancellationToken cancellationToken
     )
     {
         var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
@@ -415,10 +509,11 @@ public class WindowContext : Context
     }
 
     /// <summary>
-    /// Opens a blank screen, which becomes neither the active one nor the first. Throws <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
-    /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen</c> exists only where the engine opens screens; C# has no optional member.
+    /// Opens a screen, blank or at <paramref name="url"/> (as <c>screen.navigate</c> resolves it), which becomes neither the active one nor the first. A screen
+    /// that fails to open at <paramref name="url"/> is closed before the error is thrown. Throws <c>APP_NOT_OPEN</c> before <c>App.OpenAsync</c> and after the app closed, and <c>UNSUPPORTED_CAPABILITY</c> where only the app opens screens
+    /// (<see cref="CanOpenScreens"/> says where that is). Upstream's <c>newScreen(url?)</c> exists only where the engine opens screens; C# has no optional member.
     /// </summary>
-    public Task<WindowScreen> NewScreenAsync(CancellationToken cancellationToken = default)
+    public async Task<WindowScreen> NewScreenAsync(string? url = null, CancellationToken cancellationToken = default)
     {
         if (!Windows.Opens)
         {
@@ -428,9 +523,41 @@ public class WindowContext : Context
             );
         }
 
-        return _first.RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
-            ScreenOf(await Windows.OpenAsync(Operation(cancellationToken)).ConfigureAwait(false))
-        );
+        var opened = await _first
+            .RunStepAsync(StepKind.Screen, "context.newScreen", "", async () =>
+                ScreenOf(
+                    await AppNotOpen
+                        .GuardAsync(() => Windows.OpenAsync(Operation(cancellationToken)))
+                        .ConfigureAwait(false)
+                )
+            )
+            .ConfigureAwait(false);
+        if (url is null)
+        {
+            return opened;
+        }
+
+        try
+        {
+            await App.NavigateAsync(opened.Id, url, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception navigation)
+        {
+            // A screen the caller never got back is closed here, or it stays open with nothing to close it.
+            try
+            {
+                await opened.CloseAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception closing)
+            {
+                // The navigation's own failure is the one to report; the close failure rides along on it.
+                navigation.Data["context.newScreen.closeFailure"] = closing.Message;
+            }
+
+            throw;
+        }
+
+        return opened;
     }
 
     /// <summary>Whether the engine opens a blank screen on request, which <see cref="NewScreenAsync"/> needs. .NET-only: see <see cref="NewScreenAsync"/>.</summary>

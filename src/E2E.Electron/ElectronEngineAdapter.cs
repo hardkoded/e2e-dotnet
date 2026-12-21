@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
 
 namespace E2E.Electron;
@@ -11,7 +12,7 @@ namespace E2E.Electron;
 /// base classes (<c>ElectronTest</c>) run, over the same <see cref="ElectronSurface"/> that <see cref="ElectronEngine.Create"/> hands to the
 /// handle. Upstream has the handle only: its harness calls the surface's methods and the <c>electron</c> fixture factory itself. It contributes
 /// the <see cref="Electron"/> fixture the way the web engine contributes <c>Browser</c>. A test launches the app with <c>app.open()</c>, on an
-/// empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data,
+/// empty user-data directory of its attempt's own; <c>app.restart()</c> relaunches it on the same data, <c>context.storage.clear()</c> quits it and empties the data, leaving it closed until the next <c>app.open()</c>,
 /// and every test ends with the app quit. Its windows are the tabs the agent and a window's <see cref="ElectronWindow.ActivateAsync"/> switch
 /// between. The session each attempt gets is <see cref="ElectronSession"/>.
 /// </summary>
@@ -54,6 +55,11 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         }
     }
 
+    /// <summary>Upstream's <c>openApp</c> of the surface: launches the app, or keeps the one that runs once a quit it started has ended or been cancelled; with <c>restart</c> it launches it again.</summary>
+    Func<IEngineSession, object?, OperationContext, Task>? IEngine.OpenApp =>
+        (session, options, operation) =>
+            ((ElectronSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
+
     /// <inheritdoc />
     public string Name => ElectronEngine.Name;
 
@@ -68,8 +74,8 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
 
     /// <summary>
     /// The capabilities of a Chromium window driven over the DevTools protocol: observation, actions, location, a keyboard, the window swipe,
-    /// history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, computed styles, viewport intersection, and windows
-    /// as tabs.
+    /// history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, windows
+    /// as tabs, and the logs and errors of the windows and the main process.
     /// </summary>
     public EngineCapabilities Capabilities =>
         EngineCapabilities.Observation
@@ -84,10 +90,12 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         // No `open`: an Electron app loads its own pages, so the runner serves `app.open()` with `restart`, a fresh launch.
         | EngineCapabilities.PinnedApp
         | EngineCapabilities.Upload
-        | EngineCapabilities.ComputedStyle
         | EngineCapabilities.ViewportIntersection
         | EngineCapabilities.SwitchTab
-        | EngineCapabilities.CloseTab;
+        | EngineCapabilities.CloseTab
+        // Each window's console calls and uncaught errors, and the main process's console.
+        | EngineCapabilities.Logs
+        | EngineCapabilities.Errors;
 
     /// <summary>Each window is a screen: <c>screens.list</c>, <c>activate</c>, and <c>close</c> (no <c>open</c>: only the app opens a window). Upstream's <c>screens</c>.</summary>
     bool IEngine.AddressesScreens => true;
@@ -135,6 +143,10 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// </summary>
     EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         ElectronEngine.Validate(app, options, Options.ExecutablePath);
+
+    /// <summary>Only a touchscreen changes what the agent sees, so only it joins the profile. Upstream's <c>replayProfile</c>.</summary>
+    JsonObject? IEngine.ReplayProfile(object? overrides) =>
+        Options.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null;
 
     /// <summary>Downloads the project's Electron binary once in the runner, so a missing one fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
@@ -223,12 +235,13 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
             Navigation = options.Navigation ?? (_ => { }),
             Environment = options.Environment ?? (_ => { }),
             Download = options.Download,
+            Overrides = options.Overrides,
             Screen = options.Screen is { } sink ? snapshot => sink(ElectronSession.ToObservation(snapshot)) : null,
         };
     }
 
     /// <summary>The fixtures of a session on this engine: nothing of its own. A session no Electron engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public ElectronFixtures CreateFixtures(IEngineSession session, Session controls) =>
+    public ElectronFixtures CreateFixtures(IEngineSession session, Context context) =>
         session is ElectronSession
             ? new ElectronFixtures()
             : throw new EngineException(

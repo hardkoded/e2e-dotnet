@@ -23,11 +23,14 @@ public static partial class Filter
     /// <summary>The relevance of a test, or of the setup it uses, that the model did not judge: neither likely nor unlikely.</summary>
     private const double UnjudgedRelevance = 0.5;
 
-    /// <summary>Most UTF-8 bytes of state, the diff and the files, one call sends.</summary>
-    private const int MaxStateBytes = 80_000;
+    /// <summary>Jev's default 32k-token window. Reserve a quarter of the state bytes for files.</summary>
+    private static readonly (int State, int Diff) Limits = (80_000, 60_000);
 
-    /// <summary>A longer diff is not sent, and the filter leaves nothing out: each call keeps room for the files.</summary>
-    private const int MaxDiffBytes = 60_000;
+    /// <summary>
+    /// Budget 200k of Jev's 262k tokens at 3 UTF-8 bytes per token, leaving 62k
+    /// for questions, JSON overhead and denser text. Keep the same 3:1 split.
+    /// </summary>
+    private static readonly (int State, int Diff) LongContextLimits = (600_000, 450_000);
 
     /// <summary>Most questions one call asks.</summary>
     private const int MaxQuestions = 200;
@@ -38,7 +41,7 @@ public static partial class Filter
     /// <summary>Failed calls after which no more are made: the model or its key is likely down.</summary>
     private const int MaxFailures = 3;
 
-    /// <summary>What <c>git diff</c> may print, far past <see cref="MaxDiffBytes"/> so a long diff is measured rather than lost.</summary>
+    /// <summary>What <c>git diff</c> may print, far past any diff limit so a long diff is measured rather than lost.</summary>
     private const int MaxDiffBuffer = 64 * 1024 * 1024;
 
     /// <summary>Most characters of paths one <c>git diff</c> names, well within the 32,767 of a Windows command line.</summary>
@@ -166,7 +169,15 @@ public static partial class Filter
 
         var modelId = options.Model!.ModelId;
         log("asking " + modelId + " about " + TestsIn(tests));
-        var raw = await ChangeDiff(changes, signal).ConfigureAwait(false);
+        var limits =
+            options.ProviderOptions is { } providerOptions
+            && providerOptions.TryGetValue("typesafe", out var typesafe)
+            && typesafe.ValueKind == JsonValueKind.Object
+            && typesafe.TryGetProperty("longContext", out var longContext)
+            && longContext.ValueKind == JsonValueKind.True
+                ? LongContextLimits
+                : Limits;
+        var raw = await ChangeDiff(changes, limits.Diff, signal).ConfigureAwait(false);
         if (raw.Length == 0)
         {
             return Result(
@@ -176,13 +187,13 @@ public static partial class Filter
             );
         }
 
-        if (Encoding.UTF8.GetByteCount(raw) > MaxDiffBytes)
+        if (Encoding.UTF8.GetByteCount(raw) > limits.Diff)
         {
             return Result(
                 new Dictionary<string, string>(),
                 relevance,
                 "the diff is over "
-                    + (MaxDiffBytes / 1000).ToString(CultureInfo.InvariantCulture)
+                    + (limits.Diff / 1000).ToString(CultureInfo.InvariantCulture)
                     + " kB, so the decision filter left nothing out"
             );
         }
@@ -190,7 +201,8 @@ public static partial class Filter
         var diff = redact(raw);
         var (batches, tooLarge) = Pack(
             await Subjects(tests, context).ConfigureAwait(false),
-            Encoding.UTF8.GetByteCount(diff)
+            Encoding.UTF8.GetByteCount(diff),
+            limits.State
         );
         var (answers, spend, failures) = await AskAll(batches, diff, options, signal).ConfigureAwait(false);
         if (spend.Calls == 0 && failures.Count > 0)
@@ -442,19 +454,25 @@ public static partial class Filter
     }
 
     /// <summary>
-    /// Packs the subjects into calls that each stay within <see cref="MaxStateBytes"/> with the diff and ask at most
-    /// <see cref="MaxQuestions"/>, splitting a subject's questions across calls where they are more. Two subjects whose keys are the same,
-    /// as two paths that redact alike, go to separate calls, so neither replaces the other. A subject too large to send with the diff is
+    /// Packs the subjects into calls that each stay within <paramref name="maxState"/>
+    /// bytes with the diff and ask at most <see cref="MaxQuestions"/>, splitting a subject's
+    /// questions across calls where they are more. Two subjects whose keys are
+    /// the same, as two paths that redact alike, go to separate calls, so
+    /// neither replaces the other. A subject too large to send with the diff is
     /// set apart.
     /// </summary>
-    private static (List<Batch> Batches, List<Subject> TooLarge) Pack(IReadOnlyList<Subject> found, int diffBytes)
+    private static (List<Batch> Batches, List<Subject> TooLarge) Pack(
+        IReadOnlyList<Subject> found,
+        int diffBytes,
+        int maxState
+    )
     {
         var batches = new List<Batch>();
         var tooLarge = new List<Subject>();
         var room = 0;
         foreach (var subject in found)
         {
-            if (diffBytes + subject.Bytes > MaxStateBytes)
+            if (diffBytes + subject.Bytes > maxState)
             {
                 tooLarge.Add(subject);
                 continue;
@@ -472,7 +490,7 @@ public static partial class Filter
                 )
                 {
                     batches.Add(new Batch(new Dictionary<string, string> { [subject.Key] = subject.Text }, chunk));
-                    room = MaxStateBytes - diffBytes - subject.Bytes;
+                    room = maxState - diffBytes - subject.Bytes;
                 }
                 else
                 {
@@ -688,9 +706,9 @@ public static partial class Filter
     /// <summary>
     /// The change as one unified diff of <c>changes.Files</c>, with renames found and a deleted file's lines left out: what the commits
     /// since <c>changes.Base</c> change, never the working tree, then each file no commit changes by name alone, since CI may have
-    /// written it. Stops adding files once the diff is past <see cref="MaxDiffBytes"/>.
+    /// written it. Stops adding files once the diff is past <paramref name="maxBytes"/>.
     /// </summary>
-    private static async Task<string> ChangeDiff(TestFilterChanges changes, CancellationToken signal)
+    private static async Task<string> ChangeDiff(TestFilterChanges changes, int maxBytes, CancellationToken signal)
     {
         var (@base, root, files) = (changes.Base, changes.Root, changes.Files);
         var committed = new HashSet<string>(
@@ -720,7 +738,7 @@ public static partial class Filter
                 .. paths,
             ];
             diff.Append(await Git(root, args, signal).ConfigureAwait(false));
-            if (Encoding.UTF8.GetByteCount(diff.ToString()) > MaxDiffBytes)
+            if (Encoding.UTF8.GetByteCount(diff.ToString()) > maxBytes)
             {
                 return diff.ToString();
             }
@@ -738,7 +756,7 @@ public static partial class Filter
                 .Append(' ')
                 .Append(DiffPath("b/" + file))
                 .Append("\nnot committed, contents not read\n");
-            if (Encoding.UTF8.GetByteCount(diff.ToString()) > MaxDiffBytes)
+            if (Encoding.UTF8.GetByteCount(diff.ToString()) > maxBytes)
             {
                 break;
             }

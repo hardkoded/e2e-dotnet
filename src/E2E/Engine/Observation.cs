@@ -41,7 +41,7 @@ public sealed class NodeStates
     /// <summary>The node has no <c>aria-expanded</c> of true or false. A role query for <c>Expanded = false</c> skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
     public bool ExpandedAbsent { get; init; }
 
-    /// <summary>The node is a checkbox or a button in the mixed state. A role query for <c>Checked</c> or <c>Pressed</c> of either value skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
+    /// <summary>The node's <c>checked</c> or <c>pressed</c> state is mixed: an indeterminate checkbox or radio under a checked role, or <c>aria-checked</c> or <c>aria-pressed</c> of <c>mixed</c>. A role query for <c>Checked</c> or <c>Pressed</c> of either value skips it. Web only (.NET-only; upstream reads the state as nullable).</summary>
     public bool Mixed { get; init; }
 
     /// <summary>The node renders a box with no width or no height. It is not visible, though role queries and the agent still read it (.NET-only; upstream puts this in its <c>hidden</c> state). Web only.</summary>
@@ -222,4 +222,11 @@ public sealed record ObserveOptions
     /// viewport proves nothing below it. An engine that cannot capture beyond the viewport throws <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public bool FullPage { get; init; }
+
+    /// <summary>
+    /// With <see cref="Pixels"/>, the preferred pixel density to capture at: <see cref="ScreenshotScale.Css"/> (default) for one image pixel
+    /// per logical pixel, or <see cref="ScreenshotScale.Device"/> for native device pixels. Engines that always capture at native density
+    /// (such as mobile or desktop) may ignore this preference and report the actual ratio via <see cref="EngineScreenshot.Scale"/>.
+    /// </summary>
+    public ScreenshotScale? Scale { get; init; }
 }

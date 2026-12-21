@@ -6,7 +6,7 @@ using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.ContextFixture;
 
-/// <summary>Upstream's <c>describe('context.newScreen')</c> of <c>context-fixture.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('context.newScreen')</c> of <c>context-fixture.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class ContextNewScreenTests
 {
     // Partial: upstream's `newScreen` is there only when the engine opens screens; C# has no optional member, so `CanOpenScreens` says where it is, and a

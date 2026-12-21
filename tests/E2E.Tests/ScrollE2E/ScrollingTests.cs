@@ -23,7 +23,7 @@ public sealed class ScrollingTests
           <div role="status" aria-label="Pane position" id="panepos">0</div>
           <div role="status" aria-label="Picked row" id="picked"></div>
         </div>
-        <ul role="list" aria-label="Pane" id="pane" style="margin:100px 0 0 400px;padding:0;list-style:none;width:300px;height:200px;overflow:auto"></ul>
+        <ul role="list" aria-label="Pane" id="pane" style="position:absolute;top:260px;left:400px;margin:0;padding:0;list-style:none;width:300px;height:200px;overflow:auto"></ul>
         <div id="rows"></div>
         <script>
           const pick = (label) => () => { document.getElementById("picked").textContent = "picked " + label; };
@@ -41,7 +41,7 @@ public sealed class ScrollingTests
               button.onclick = pick("Row " + rowCount);
               rows.appendChild(button);
             }
-            while (itemCount < 60 && pane.scrollHeight < pane.scrollTop + pane.clientHeight + 400) {
+            while (itemCount < 60 && pane.scrollHeight < pane.scrollTop + pane.clientHeight + 700) {
               itemCount += 1;
               const item = document.createElement("li");
               const button = document.createElement("button");
@@ -71,7 +71,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var row = screen.GetByRole("button", "Row 100");
             await Expect.That(row).ToHaveCountAsync(0);
@@ -94,7 +94,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var pane = screen.GetByRole("list", "Pane");
             var item = screen.GetByRole("button", "Item 40");
@@ -120,7 +120,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             var position = screen.GetByRole("status", "Scroll position");
             await screen.ScrollToAsync(ScrollEdge.Bottom);
@@ -135,6 +135,28 @@ public sealed class ScrollingTests
     }
 
     [Fact]
+    public async Task ScrollTo_scrolls_a_page_opened_after_an_earlier_scrollTo()
+    {
+        using var site = await TinySite.StartAsync(ScrollPage);
+        var session = await WebEngineTests.StartAsync(
+            site,
+            new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
+            cache: null
+        );
+        await WebEngineTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var screen = session.Screen;
+            var position = screen.GetByRole("status", "Scroll position");
+            await screen.ScrollToAsync(ScrollEdge.Bottom);
+            // No read in between: a read of the new page would name its root before the scroll does. A new URL, so the browser restores no scroll position.
+            await screen.NavigateAsync("/scroll?again");
+            await screen.ScrollToAsync(ScrollEdge.Bottom);
+            await Expect.That(position).Not.ToHaveTextAsync("0");
+        });
+    }
+
+    [Fact]
     public async Task ScrollTo_on_a_node_scrolls_that_node_to_its_end_and_leaves_the_page_where_it_was()
     {
         using var site = await TinySite.StartAsync(ScrollPage);
@@ -145,7 +167,7 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             await screen.GetByRole("list", "Pane").ScrollToAsync(ScrollEdge.Bottom);
             await Expect.That(screen.GetByRole("status", "Pane position")).Not.ToHaveTextAsync("0");
@@ -155,9 +177,38 @@ public sealed class ScrollingTests
         });
     }
 
-    /// <summary>Partial: the port has no <c>screen.swipe</c> (COMPATIBILITY.md), so the viewport swipe is the engine's <c>SwipeAsync</c> and the wheel is Playwright's mouse wheel, and the position is read from the page.</summary>
     [Fact]
-    public async Task Partial_A_viewport_swipe_and_a_wheel_gesture_both_move_the_page()
+    public async Task ScrollUntilVisible_reaches_every_row_of_a_long_list_in_turn()
+    {
+        using var site = await TinySite.StartAsync(ScrollPage);
+        var session = await WebEngineTests.StartAsync(
+            site,
+            new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
+            cache: null
+        );
+        await WebEngineTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var screen = session.Screen;
+            var pane = screen.GetByRole("list", "Pane");
+            for (var index = 1; index <= 40; index++)
+            {
+                var item = screen.GetByRole("button", $"Item {index}", new RoleOptions { Exact = true });
+                await pane.ScrollUntilVisibleAsync(item);
+                await Expect.That(item).ToBeInViewportAsync();
+            }
+
+            for (var index = 1; index <= 120; index++)
+            {
+                var row = screen.GetByRole("button", $"Row {index}", new RoleOptions { Exact = true });
+                await screen.ScrollUntilVisibleAsync(row);
+                await Expect.That(row).ToBeInViewportAsync();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task A_screen_swipe_scrolls_the_container_under_the_screen_centre_like_a_mouse_wheel()
     {
         using var site = await TinySite.StartAsync(ScrollPage);
         await using var session = await new WebEngine(headless: true).StartAsync(
@@ -166,34 +217,38 @@ public sealed class ScrollingTests
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
         var page = WebEngine.SurfaceOf(session)!.Page();
-        async Task<int> PositionAsync() =>
-            int.Parse(
-                await page.Locator("#pos").TextContentAsync() ?? "-1",
-                System.Globalization.CultureInfo.InvariantCulture
-            );
-        async Task SettleAsync(Func<int, bool> reached)
-        {
-            for (var attempt = 0; attempt < 100 && !reached(await PositionAsync()); attempt++)
-            {
-                await Task.Delay(50);
-            }
-        }
-
-        Assert.Equal(0, await PositionAsync());
-
         await session.ObserveAsync(CancellationToken.None);
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
-        await SettleAsync(position => position > 0);
-        var afterSwipe = await PositionAsync();
-        Assert.True(afterSwipe > 0);
+        // The pane is under the screen's centre, so it scrolls half of its 200 px. The page doesn't scroll.
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await Expect
+            .Poll(
+                async () => await page.Locator("#panepos").TextContentAsync() == "100",
+                new PollOptions { Timeout = TimeSpan.FromSeconds(5) }
+            )
+            .ToBeAsync(true);
+        Expect.That(await page.Locator("#pos").TextContentAsync()).ToBe("0");
 
         await page.Mouse.WheelAsync(0, 600);
-        await SettleAsync(position => position == afterSwipe + 600);
-        Assert.Equal(afterSwipe + 600, await PositionAsync());
+        await Expect
+            .Poll(
+                async () => await page.Locator("#panepos").TextContentAsync() == "700",
+                new PollOptions { Timeout = TimeSpan.FromSeconds(5) }
+            )
+            .ToBeAsync(true);
 
-        await session.SwipeAsync(ScrollDirection.Up, CancellationToken.None);
-        await SettleAsync(position => position < afterSwipe + 600);
-        Assert.True(await PositionAsync() < afterSwipe + 600);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await Expect
+            .Poll(
+                async () => await page.Locator("#panepos").TextContentAsync() == "600",
+                new PollOptions { Timeout = TimeSpan.FromSeconds(5) }
+            )
+            .ToBeAsync(true);
     }
 
     [Fact]
@@ -207,11 +262,11 @@ public sealed class ScrollingTests
         );
         await WebEngineTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             await screen
                 .GetByRole("list", "Pane")
-                .SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down, Momentum = Momentum.Slow });
+                .SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down, Distance = 0.25 });
             await Expect.That(screen.GetByRole("status", "Pane position")).Not.ToHaveTextAsync("0");
             await Expect.That(screen.GetByRole("status", "Scroll position")).ToHaveTextAsync("0");
         });

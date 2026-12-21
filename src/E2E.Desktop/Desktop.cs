@@ -104,6 +104,12 @@ public sealed class DesktopKeyboard
         });
     }
 
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's refusal of <c>keyboard.press</c> in <c>core/internal/keys.ts</c>.</summary>
+    public Task PressAsync(Secret key, CancellationToken cancellationToken = default) => throw SecretRefused("press");
+
+    /// <summary>Refused: a secret never reaches the keyboard. Upstream's refusal of <c>keyboard.type</c> in <c>core/internal/keys.ts</c>.</summary>
+    public Task TypeAsync(Secret text, CancellationToken cancellationToken = default) => throw SecretRefused("type");
+
     /// <summary>Types text into the focused field, key by key. Upstream's <c>keyboard.type</c>.</summary>
     public Task TypeAsync(string text, CancellationToken cancellationToken = default)
     {
@@ -124,6 +130,9 @@ public sealed class DesktopKeyboard
             }
         );
     }
+
+    private static ConfigurationException SecretRefused(string method) =>
+        new("POLICY_DENIED", $"context.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
 }
 
 /// <summary>
@@ -337,8 +346,8 @@ internal sealed class Desktop
 }
 
 /// <summary>
-/// What a session on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
-/// <see cref="Session{TFixtures}.Fixtures"/> on a host launched through <see cref="Launch.LaunchAsync{TFixtures}"/>. Upstream's
+/// What a context on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
+/// <c>context.Members&lt;DesktopFixtures&gt;()</c> after a typed <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/>. Upstream's
 /// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
 /// </summary>
 public sealed class DesktopFixtures

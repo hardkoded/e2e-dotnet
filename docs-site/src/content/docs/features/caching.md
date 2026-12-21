@@ -13,7 +13,9 @@ A step that changes nothing on screen or in the route records nothing (`no-chang
 
 A cache entry belongs to one test, instruction, set of params, and agent. Each of these changes causes a miss: renaming the test or its class, changing the instruction or an ordinary param, running with another configured agent, changing the agent's `context` or a test's `[AgentContext]` (a secret in it enters the key as its name only), or switching to another engine. Changing the model doesn't cause a miss.
 
-A recording follows the app to another port or host that shares its `app.identity`. An agent `navigate` to a full URL on the app is recorded without the origin, as its path, query, and fragment, so the step replays on the origin the app runs on then. Re-record older entries to pick this up.
+A recording follows the app to another port or host that shares its `app.identity` and `app.environment`. An agent `navigate` to a full URL on the app is recorded without the origin, as its path, query, and fragment, so the step replays on the origin the app runs on then. Re-record older entries to pick this up.
+
+To replay a local recording on a preview host, give a host launched with `Launch.LaunchAsync` the same `LaunchApp.Identity` as the local one, and set `LaunchApp.Environment` to `"test"` on the preview. If both runs share a cache, use `CacheMode.ReadOnly` on the preview so it can't overwrite or delete local recordings. `Environment` is `test`, `staging`, or `production`: any other value is `INVALID_CONFIG`.
 
 ## Inspect and clear the cache
 
@@ -56,7 +58,7 @@ Take a step recorded with two actions, and a button that was renamed since:
 [Test]
 public async Task Applies_a_discount_code()
 {
-    await App.OpenAsync("/checkout");
+    await Screen.NavigateAsync("/checkout");
     await Agent.ActAsync("apply the discount code SUMMER");
     await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("10% off");
 }
@@ -92,6 +94,8 @@ The agent heals toward the goal in the instruction, not toward the recorded clic
 
 In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit `.e2e/cache/`. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE`, and a step with no recording fails with `REPLAY_MISSING`; neither makes a model call. The message ends with how to re-record it (`REPLAY_MISSING` says to record it, and to commit the new entry): a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. An entry keeps the test id, target name, and agent name cut to 300 characters, and when one of them is longer it also stores `IdentityDigest`, the SHA-256 of the whole redacted names, which the strict check compares, so two steps whose names agree in their first 299 characters stay apart. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters reads as missing (`REPLAY_MISSING`) under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run of this version replays it and writes the digest in.
 
+You can omit the model key in CI if every `ActAsync` replays from the committed cache and all checks use locators. A missing or stale recording that falls back to live execution, `AssertAsync`, and `WaitForAsync` need an explicit model. Without one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`), the built-in agent checks for a model before the first step.
+
 A step recorded by an earlier release also fails under `cache.strict` with `REPLAY_MISSING` and the reason `no-entry` when the path to one of its `Values.Unique(...)` values contains `|` or `}}`, or ends in `}`: strict mode can't tell that its cache key changed. In a placeholder, `|` is spelled `~2` and a `}` that could begin the closing `}}` is spelled `~3`, so such paths round-trip and a replay fills the current value. Refresh the recording with a `read-write` run with `cache.strict` set to false, then commit the changed entry.
 
 ## Rerun a test while you fix it
@@ -103,7 +107,7 @@ While you fix a failing test, run only that test (`dotnet test --filter "FullyQu
 3. Take NUnit `[Retry]` off the test (xUnit v3 has none). Only the first attempt replays outside `cache.strict`, so a retry runs every goal live.
 4. When the test passes, run it one time with `"cache": { "mode": "off" }`. Every goal runs live, which shows the agent still reaches it without a recording.
 
-Each secret reads `E2E_SECRET_<NAME>` first, then the config value. `null` means the variable is required. A test gets one with `Secrets.Get("stripe-key")`. A `credentials` entry (`{ "admin": { "username": "...", "password": "..." } }`) is an account whose password is the secret `admin.password`. `E2E_USER_ADMIN_USERNAME` and `E2E_USER_ADMIN_PASSWORD` win over the config, and a `secrets` entry cannot take the name `admin.password`. A provider, set in code with `E2EConfig.WithSecretProvider` or `WithCredential`, takes the place of a value and is asked on every fill. `Secrets.Get` reads `secrets` entries only; a name it does not know fails with `secret "name" is not configured; add it to config.secrets or set E2E_SECRET_NAME`, and for a credential or its `<name>.password` it adds `; credential "admin"'s password is credentials.user("admin").password`. The account is `Credentials.User("admin")`, and its `Password` is redacted like any secret. Secret values passed to an act never enter cache entries: a name or test id that shows one is stored as `<secret:name>`.
+Each secret reads `E2E_SECRET_<NAME>` first, then the config value. `null` means the variable is required. A test gets one with `Secrets.Get("stripe-key")`. A `credentials` entry (`{ "admin": { "username": "...", "password": "..." } }`) is an account whose password is the secret `admin.password`. `E2E_USER_ADMIN_USERNAME` and `E2E_USER_ADMIN_PASSWORD` win over the config, and a `secrets` entry cannot take the name `admin.password`. A provider, set in code with `E2EConfig.WithSecretProvider` or `WithCredential`, takes the place of a value and is asked on every fill. `Secrets.Get` reads `secrets` entries only; a name it does not know fails with `secret "name" is not configured; add it to config.secrets (launch({ secrets }) in a program) or set E2E_SECRET_NAME`, and for a credential or its `<name>.password` it adds `; credential "admin"'s password is credentials.user("admin").password`. The account is `Credentials.User("admin")`, and its `Password` is redacted like any secret. Secret values passed to an act never enter cache entries: a name or test id that shows one is stored as `<secret:name>`.
 
 A fixture overrides any value with the matching property, such as `BaseUrl`, `CacheMode`, or `ActionTimeout`, or replaces the whole config by overriding `Config`.
 

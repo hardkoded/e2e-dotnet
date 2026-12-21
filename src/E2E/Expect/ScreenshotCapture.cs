@@ -96,6 +96,8 @@ internal static partial class ScreenshotAssertion
                             Pixels = true,
                             Comparable = true,
                             FullPage = cut.FullPage,
+                            // Upstream: `...(request.scale === 'device' ? { scale: 'device' } : {})`.
+                            Scale = call.Scale == ScreenshotScale.Device ? ScreenshotScale.Device : null,
                         };
                         return screen.Engine.Screen is { } named && store.ObserveScreen is { } observeScreen
                             ? observeScreen(named, options, budget, token)
@@ -121,12 +123,23 @@ internal static partial class ScreenshotAssertion
             }
 
             var raw = ImageOps.DecodePng(shot.Png);
-            var scale = shot.Scale > 0 ? shot.Scale : 1;
-            var image = ImageOps.ResampleImage(
-                raw,
-                Math.Max(1, (int)Math.Round(raw.Width / scale)),
-                Math.Max(1, (int)Math.Round(raw.Height / scale))
-            );
+            var pixelScale = shot.Scale > 0 ? shot.Scale : 1;
+            // scale 'device' keeps the engine's native pixels; 'css' (the default) captures one image pixel per CSS pixel.
+            var native = call.Scale == ScreenshotScale.Device || pixelScale == 1;
+            var boxScale = call.Scale == ScreenshotScale.Device ? pixelScale : 1;
+            RgbaImage image;
+            if (native)
+            {
+                image = raw;
+            }
+            else
+            {
+                image = ImageOps.ResampleImage(
+                    raw,
+                    Math.Max(1, (int)Math.Round(raw.Width / pixelScale)),
+                    Math.Max(1, (int)Math.Round(raw.Height / pixelScale))
+                );
+            }
 
             // How far the page is scrolled on a full page: where the viewport, and every node rect, sits in the image.
             var scroll = shot.Scroll ?? new Point(0, 0);
@@ -135,7 +148,7 @@ internal static partial class ScreenshotAssertion
             var secure = LocatorResolver
                 .Walk(observation.Roots)
                 .Where(node => node.States?.Secure == true && node.States?.Hidden != true && node.Rect is not null)
-                .Select(node => Shift(node.Rect!, scroll));
+                .Select(node => ScaleBox(Shift(node.Rect!, scroll), boxScale));
             image = ImageOps.FillBoxes(image, secure, (0, 0, 0));
             if (call.Masks.Count > 0)
             {
@@ -149,7 +162,7 @@ internal static partial class ScreenshotAssertion
                                 .ConfigureAwait(false)
                         )
                             .Where(node => node.States?.Hidden is not true && node.Rect is not null)
-                            .Select(node => Shift(node.Rect!, scroll))
+                            .Select(node => ScaleBox(Shift(node.Rect!, scroll), boxScale))
                     );
                 }
 
@@ -161,7 +174,7 @@ internal static partial class ScreenshotAssertion
                 return new Capture(image, null);
             }
 
-            return ImageOps.ClipBox(image.Width, image.Height, keep.Box) is { } clipped
+            return ImageOps.ClipBox(image.Width, image.Height, ScaleBox(keep.Box, boxScale)) is { } clipped
                 ? new Capture(ImageOps.CropImage(image, clipped), null)
                 : keep.Outside(image);
         }
@@ -172,6 +185,12 @@ internal static partial class ScreenshotAssertion
                 X = rect.X + scroll.X,
                 Y = rect.Y + scroll.Y,
             };
+
+        /// <summary>A box already in image pixels, scaled from logical coordinate units by <paramref name="factor"/> image pixels per logical unit.</summary>
+        private static BoundingBox ScaleBox(BoundingBox rect, double factor) =>
+            factor == 1
+                ? rect
+                : new BoundingBox(rect.X * factor, rect.Y * factor, rect.Width * factor, rect.Height * factor);
 
         /// <summary>
         /// The cut of a region of the screen. A clip with nothing of the viewport inside it fails at once, since the viewport does not grow while
@@ -203,7 +222,7 @@ internal static partial class ScreenshotAssertion
         private async Task<Cut> MatchCutAsync(Locator match, CancellationToken cancellationToken)
         {
             var shown = Subject(match);
-            var (node, _, _) = await screen
+            var (node, _) = await screen
                 .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                 .ConfigureAwait(false);
             if (node is not null && !_scrolled)
@@ -226,7 +245,7 @@ internal static partial class ScreenshotAssertion
                 }
 
                 _scrolled = true;
-                (node, _, _) = await screen
+                (node, _) = await screen
                     .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                     .ConfigureAwait(false);
             }

@@ -30,6 +30,8 @@
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
     <!-- The Apple Pay scenarios need the in-app-payments entitlement. -->
     <CodesignEntitlements>Platforms/iOS/Entitlements.plist</CodesignEntitlements>
+    <!-- Entitlements make the build look for a signing certificate. A simulator takes an ad-hoc signature. -->
+    <CodesignKey Condition="$(RuntimeIdentifier.StartsWith('iossimulator'))">-</CodesignKey>
   </PropertyGroup>
 
   <ItemGroup>

@@ -9,7 +9,7 @@ using E2E.Tests.AgentActPixelTools;
 namespace E2E.Tests.AgentObservation;
 
 /// <summary>
-/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-observation.test.ts</c>; tester-army/e2e#1568 added the first, #1997 the second. The port's feed
+/// The <c>it</c>s outside any <c>describe</c> of upstream's <c>agent-observation.test.ts</c>; e2e-inc/e2e#1568 added the first, #1997 the second. The port's feed
 /// takes pixels with a screenshot of its own after the look, where upstream's engine answers a look with them, so "the capture asks for no
 /// pixels" reads as the screenshot never taken. Not ported: the projection of a raw observation that carries pixels the step did not ask for.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class AgentObservationTests
             }
         );
         var target = EngineSessionFactory.CreateEngineSession(
-            new EngineSessionOptions { Engine = engine.Handle, TargetName = "feed" }
+            new EngineSessionOptions { Engine = EngineHandleBridge.ToSessionHandle(engine.Handle), TargetName = "feed" }
         );
         await target.App.OpenAsync("https://billing.test/", OperationContext.Test);
         var scope = new AttemptScope
@@ -44,7 +44,7 @@ public sealed class AgentObservationTests
             CacheEnabled = false,
             TestTitle = "feed",
             EnginePlatform = engine.Handle.Platform,
-            EngineCapabilities = EngineHandleCapabilities.Of(engine.Handle),
+            EngineCapabilities = engine.Handle.CapabilitiesOfMembers(),
         };
         var feed = new ObservationFeed(target, TimeProvider.System)
         {
@@ -65,9 +65,17 @@ public sealed class AgentObservationTests
         Assert.Equal(0, engine.Shots);
         Assert.Null(view.Pixels);
         Assert.Null(view.PixelsWithheld);
+        var rootId = feed.Latest!.Nodes.Keys.First();
+        var viewport = feed.Latest.Viewport;
+        await feed.ObserveAsync(SettleMode.Raw, CancellationToken.None);
+        var previous = feed.LastSeen(rootId);
+        Assert.Equal(rootId, previous?.Node.Ref.Id);
+        Assert.Equal(viewport, previous?.Observation.Viewport);
+        Assert.Null(previous?.Observation.Pixels);
+        Assert.Empty(previous!.Observation.Text);
 
         (engine.TreeUnavailable, engine.IgnoresPixelFallback) = (true, true);
-        var denied = await Assert.ThrowsAsync<TestException>(() => feed.ObserveAsync(null, CancellationToken.None));
+        var denied = await Assert.ThrowsAsync<AgentException>(() => feed.ObserveAsync(null, CancellationToken.None));
         Assert.Equal("POLICY_DENIED", denied.Code);
     }
 

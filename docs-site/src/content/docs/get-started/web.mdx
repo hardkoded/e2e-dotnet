@@ -57,7 +57,7 @@ Copy the file to the output folder:
 </ItemGroup>
 ```
 
-For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run, or let e2e start it (below). `App.OpenAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
+For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that address before the run, or let e2e start it (below). `Screen.NavigateAsync("/path")` opens a path on `app.url`. `App.BaseUrl` is that URL with the run's port and no trailing slash, so `$"{App.BaseUrl}/api/users"` joins with one slash.
 
 ### Let the runner start it
 
@@ -124,7 +124,7 @@ public sealed class SignupTests : E2ETest
     [Test]
     public async Task The_home_page_opens()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Expect.That(Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync();
     }
@@ -133,7 +133,7 @@ public sealed class SignupTests : E2ETest
     [Category("RealModel")]
     public async Task A_visitor_signs_up_for_a_trial()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Agent.ActAsync("sign up for a free trial as {name} with email {email}", new ActOptions
         {
@@ -172,6 +172,23 @@ A recording follows the app to another port or host that shares its `app.identit
 
 A run summary counts the cache by step: replayed when the cache finished the step with no model call, handed off when the agent took over after a replay, missed when the step ran live from the start. It prints the counts under the `AI` row, as `Cache  4 replayed · 1 handed off · 1 missed · 1 not saved`, and leaves a zero count out. Not saved counts the steps of passing and flaky tests whose recording was not written: the step's cache write is `Unconfirmed`, `NoChange`, or `NotWritten` in the attempt that passed. The port's `ListReporter` (internal, in `E2E.Cli`) renders that row from run events. Only `e2e explore` feeds it a run (an exploration runs with its cache off, so its summary has no `Cache` row), so a test run does not print it. For a failed test, the same reporter quotes the app's first 3 errors (console errors, uncaught exceptions, failed requests, 5xx responses) under its `app N errors logged` row, oldest first, then counts the rest; that is not printed for a test run today either. Once a test run feeds it setup events (nothing does today), the same reporter prints a line for each app command once it is ready, with the URL it answers on (a free port filled in, no userinfo or query) and its wait, as `target "web" command at http://localhost:3000/ ready 1.20s`, and splits the waits of those commands out of `Duration` as `(startup 1.20s)`.
 
+## Viewports and touch
+
+`WebEngineOptions.Viewport` sets the initial size of each attempt (1280 by 720 by default), and `WebContext.SetViewportAsync(width, height)` resizes the page for the rest of the attempt. A narrow viewport tests responsive layout only. The browser is still a desktop browser: scale factor 1, desktop pointer, and its usual user agent. Use `WebEngineOptions.Touchscreen = true` on Chromium to emulate a touchscreen (`navigator.maxTouchPoints > 0`, `'ontouchstart' in window`, and media queries matching `(pointer: coarse)` and `(hover: none)`), or the [mobile engine](/get-started/mobile/) to test on a simulator or emulator. See [`Touchscreen`](/reference/web#touchscreen) for the touch actions.
+
+## Go offline
+
+`WebContext.SetNetworkAsync(WebNetworkState.Offline)` cuts the network for every tab and service worker, until the test ends or goes back online:
+
+```csharp
+await App.OpenAsync();
+await WebContext.SetNetworkAsync(WebNetworkState.Offline);
+await Screen.GetByRole("button", "Refresh").TapAsync();
+await Expect.That(Screen.GetByText("You are offline")).ToBeVisibleAsync();
+```
+
+`WebContext.ReloadAsync()` loads a page its service worker cached. A navigation to a page no cache holds fails with `ACTION_FAILED`. See [`SetNetworkAsync`](/reference/web/#setnetworkasync).
+
 ## Granting browser permissions
 
 Headless Chromium refuses a permission the target doesn't grant, so `navigator.clipboard.writeText` fails even after a click. To let the app use the clipboard, grant it on the target:
@@ -207,7 +224,7 @@ A browser provider or `Connect` takes the `chromium` names; the engine drives `C
 - `bundleId`, `appPath`, and `launchArguments` describe an installed device app and are refused.
 - `app.permissions` must name permissions the engine's browser grants, and only grants.
 - A `file:` `app.url` (one file on this machine, opened from disk) needs a browser the engine launches itself: a browser provider, `Connect`, `Headers`, and `BasicAuth` are refused, since the browser may run elsewhere and a file has no origin to send credentials to.
-- Navigation takes a `file:` URL only for a file in the app file's directory or below it: `App.OpenAsync("pages/about.html")`. A file outside it and any directory are `POLICY_DENIED`, with symbolic links resolved. The agent works from the tree alone: it is sent no screenshot, `VisionMode.Only` is `POLICY_DENIED`, and neither `Agent.AssertAsync` nor a failure keeps one. See [Navigation](/reference/security/#navigation).
+- Navigation takes a `file:` URL only for a file in the app file's directory or below it: `Screen.NavigateAsync("pages/about.html")`. A file outside it and any directory are `POLICY_DENIED`, with symbolic links resolved. The agent works from the tree alone: it is sent no screenshot, `VisionMode.Only` is `POLICY_DENIED`, and neither `Agent.AssertAsync` nor a failure keeps one. See [Navigation](/reference/security/#navigation).
 
 Each failure is `INVALID_CONFIG`. Config loading does not run `Validate`: a web target without `app.url` still loads. Attempt start validates `app.permissions` separately, through `WebPermissions.ValidatePermissions`.
 
@@ -225,9 +242,9 @@ if (code is null) throw new InvalidOperationException("Verification code not fou
 await Screen.GetByRole("textbox", "Verification code").FillAsync(code);
 ```
 
-`Context.ScreensAsync` lists the open tabs, the first one first, and `Context.NewScreenAsync` opens a blank one in the background. A tab that closes stays closed: a call that names it fails with `ACTION_FAILED` (`the screen has closed; context.screens() lists the open ones`) and never reads another tab. Once the first tab closes, `Screen` stays closed until no tab is open and a navigation opens the next one. A tab the app opens never becomes the first.
+`Context.ScreensAsync` lists the open tabs, the first one first, and `Context.NewScreenAsync` opens a blank one in the background, or at a path with `NewScreenAsync("/second")`. A tab that closes stays closed: a call that names it fails with `ACTION_FAILED` (`the screen has closed; context.screens() lists the open ones`) and never reads another tab. Once the first tab closes, `Screen` stays closed until no tab is open and a navigation opens the next one. A tab the app opens never becomes the first.
 
-A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. Its `url`, `goto`, `evaluate`, `locator`, and `frameLocator` are the web engine's typed members, read with `popup.Members<WebScreenMembers>()`: `UrlAsync()`, `GotoAsync(url, options)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector, new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`. They act on the popup's tab whichever tab is active. `context.Members<PageMembers>()` has the first three, on the tab shown.
+A popup's screen has `TitleAsync`, `IsActiveAsync`, `IsClosedAsync`, `ActivateAsync`, `CloseAsync`, and `Keyboard`. On any web screen, `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = TimeSpan.FromMilliseconds(50) })` types a character at a time on the test's budget. Its `url`, `waitForURL`, `goto`, `evaluate`, `locator`, and `frameLocator` are the web engine's typed members, read with `popup.Members<WebScreenMembers>()`: `UrlAsync()`, `WaitForURLAsync(url, timeout)`, `GotoAsync(url, options)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector, new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`. They act on the popup's tab whichever tab is active. `context.Members<PageMembers>()` has `url`, `goto`, and `evaluate` on the tab shown.
 
 The `WebContext` page methods, `Expect.That(WebContext)`, and the agent act on the active tab instead. A tab the app opens stays in the background, and the active tab stays where it was. `WaitForScreenAsync` returns the tab its trigger opens, and `ActivateAsync()` makes it the active one, while `Screen` still reads the first tab. When the active tab closes, the tab that opened it is active again, or the open tab that was active most recently when the opener is gone too. A viewport a test asked for (`WebContext.SetViewportAsync`) reaches a background tab when a call first names it.
 
@@ -255,7 +272,7 @@ The agent sees tabs too. The result of the action that opened a tab says `The ap
 
 ## Downloading files
 
-`WebContext.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, AbsolutePath, SuggestedFilename }`. `Path` is the saved file's absolute path, the same as `AbsolutePath`: the file is yours, with the bytes the app served, and it is deleted when the test's context closes. The report keeps a redacted copy as a `download` artifact of the step, saved as `downloads/NNN.ext`, numbered past the highest already there; only common extensions (`.csv`, `.pdf`, `.json`, and so on) are kept, and any other download is saved with none. Reading the file also works with a hosted browser whose provider serves `Downloads`.
+`WebContext.WaitForDownloadAsync(trigger, timeout?)` runs the trigger and returns the file it starts as `{ Path, SuggestedFilename }`. `Path` is the saved file's absolute path, and there is no `AbsolutePath`: the file is yours, with the bytes the app served, and it is deleted when the test's context closes. The report keeps a redacted copy as a `download` artifact of the step, saved as `downloads/NNN.ext`, numbered past the highest already there; only common extensions (`.csv`, `.pdf`, `.json`, and so on) are kept, and any other download is saved with none. Reading the file also works with a hosted browser whose provider serves `Downloads`.
 
 When one trigger starts several files, `WebContext.WaitForDownloadsAsync(trigger, count, timeout?)` calls the trigger once and returns `count` files in start order, each its own artifact, under the same timeout:
 
@@ -271,7 +288,7 @@ including later fills and ASCII secrets written as JSON Unicode escapes.
 
 ## Screenshots and secrets
 
-A screenshot masks secure fields only, after a secret fill too. This holds for the evidence screenshots (`App.ScreenshotAsync`, assertions, failures) and for the screenshots a model sees (`Vision = VisionMode.On` or `Only`, the agent's own looks, `e2e mcp`, `e2e explore`). A generic `Secret` filled into a plain input, or a value the app shows outside a secure field (a show-password toggle, a toast), is in the image and reaches your model provider, so use test credentials. Secret values are still redacted from all text. An `ActAsync` step can ask for a masked screenshot with its `screenshot` tool. After the first one, every later action of the step answers with a fresh screenshot, and a screen with nothing to tap opens with one. For a target the screen does not list (a canvas, a map), the point tools `tap_at`, `hover_at`, `drag_at`, `type_at`, `press_at`, and `select_at` act at a point of the latest screenshot, in that image's pixels; the model is told to prefer ids. When an action leaves the listing as it was but changes the screenshot (a repaint the tree cannot list), the result says `listed nodes unchanged; the screenshot changed`, and it says the control `had no visible effect` only when the image stood still too. On the web engine, `type_at` and `press_at` on a point on nothing listed tap it to focus it and send the text or key through the keyboard, and `type` with no target types into the focused field. The `e2e mcp` session offers the same point tools after its `screenshot`. The step report records `visionInput` and `pixelBytes`. The `e2e mcp` `screenshot` tool also takes an optional `path`: a `.png` inside the project, relative to its root. It saves the masked full-resolution capture there and returns the absolute path. A path outside the project, a hidden file, or one under a hidden directory (`.git`, `.e2e`) is `POLICY_DENIED`.
+A screenshot masks secure fields only, after a secret fill too. This holds for the evidence screenshots (`Screen.ScreenshotAsync`, assertions, failures) and for the screenshots a model sees (`Vision = VisionMode.On` or `Only`, the agent's own looks, `e2e mcp`, `e2e explore`). A generic `Secret` filled into a plain input, or a value the app shows outside a secure field (a show-password toggle, a toast), is in the image and reaches your model provider, so use test credentials. Secret values are still redacted from all text. An `ActAsync` step can ask for a masked screenshot with its `screenshot` tool. After the first one, every later action of the step answers with a fresh screenshot, and a screen with nothing to tap opens with one. For a target the screen does not list (a canvas, a map), the point tools `tap_at`, `hover_at`, `drag_at`, `type_at`, `press_at`, and `select_at` act at a point of the latest screenshot, in that image's pixels; the model is told to prefer ids. When an action leaves the listing as it was but changes the screenshot (a repaint the tree cannot list), the result says `listed nodes unchanged; the screenshot changed`, and it says the control `had no visible effect` only when the image stood still too. On the web engine, `type_at` and `press_at` on a point on nothing listed tap it to focus it and send the text or key through the keyboard, and `type` with no target types into the focused field. The `e2e mcp` session offers the same point tools after its `screenshot`. The step report records `visionInput` and `pixelBytes`. The `e2e mcp` `screenshot` tool also takes an optional `path`: a `.png` inside the project, relative to its root. It saves the masked full-resolution capture there and returns the absolute path. A path outside the project, a hidden file, or one under a hidden directory (`.git`, `.e2e`) is `POLICY_DENIED`.
 
 ## Checkboxes and radios under their label
 
@@ -295,5 +312,5 @@ await WebContext.RouteAsync("**/api/quote", async route =>
 ## Next
 
 <CardGrid>
-  <LinkCard title="Hosted browsers" href={`${import.meta.env.BASE_URL}guide/#hosted-browsers`} description="CDP recovery, hosted browsers, video, and trace in the guide." />
+  <LinkCard title="Hosted browsers" href={`${import.meta.env.BASE_URL}reference/web/#hosted-browsers`} description="CDP recovery and hosted browser providers for WebEngine." />
 </CardGrid>

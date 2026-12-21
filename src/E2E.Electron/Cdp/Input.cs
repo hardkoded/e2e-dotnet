@@ -41,7 +41,7 @@ public interface IInputTarget
 }
 
 /// <summary>
-/// Trusted input over <c>Input.*</c>: a keyboard and a mouse for one page, sharing what <c>context.keyboard.down</c> and
+/// Trusted input over <c>Input.*</c>: a keyboard, a mouse, and a touchscreen for one page, sharing what <c>context.keyboard.down</c> and
 /// <c>context.mouse.down</c> hold across the app's windows while keeping a gesture's own chords and presses on its page. Port of
 /// upstream's <c>cdp/input.ts</c>; this holder carries its free functions (<c>hasKey</c>).
 /// </summary>
@@ -643,4 +643,47 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
             .ConfigureAwait(false);
 
     private HashSet<MouseButton> HeldButtons() => [.. shared.Buttons.Keys, .. _localButtons];
+}
+
+/// <summary>
+/// The page's touchscreen, one finger, in viewport CSS pixels. Each event carries the modifiers the keyboard holds, as the mouse's do. A
+/// finger that is down is lifted with <see cref="EndAsync"/>, or <see cref="CancelAsync"/> when the gesture fails, so the app never reads
+/// the failed gesture as a tap. Upstream's <c>Touchscreen</c>.
+/// </summary>
+public sealed class Touchscreen(IInputTarget target, Keyboard keyboard)
+{
+    private int _touches;
+
+    /// <summary>How many touches started; the last one owns the finger. Upstream's <c>started</c>.</summary>
+    public int Started => Volatile.Read(ref _touches);
+
+    /// <summary>Puts the finger down at a point, as the next touch. Upstream's <c>start</c>.</summary>
+    public Task StartAsync(double x, double y)
+    {
+        Interlocked.Increment(ref _touches);
+        return SendAsync("touchStart", [new { x, y }]);
+    }
+
+    /// <summary>Moves the finger to a point. Upstream's <c>move</c>.</summary>
+    public async Task MoveAsync(double x, double y) =>
+        await SendAsync("touchMove", [new { x, y }]).ConfigureAwait(false);
+
+    /// <summary>Lifts the finger. Upstream's <c>end</c>.</summary>
+    public async Task EndAsync() => await SendAsync("touchEnd", []).ConfigureAwait(false);
+
+    /// <summary>Cancels the touch, as the system does when it takes a gesture over. Upstream's <c>cancel</c>.</summary>
+    public async Task CancelAsync() => await SendAsync("touchCancel", []).ConfigureAwait(false);
+
+    private async Task SendAsync(string type, object[] touchPoints) =>
+        await target
+            .Session.SendAsync(
+                "Input.dispatchTouchEvent",
+                new
+                {
+                    type,
+                    touchPoints,
+                    modifiers = Input.ModifiersMask(keyboard.Modifiers()),
+                }
+            )
+            .ConfigureAwait(false);
 }

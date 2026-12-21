@@ -16,28 +16,28 @@ Read the one reference that matches the request before doing anything else.
 Each stands on its own; a reference names another topic only for a side
 trip. The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
-`e2e://guide/<topic>`. Differences from the TypeScript
-[tester-army/e2e](https://github.com/tester-army/e2e) are listed in
+`e2e://guide/<topic>`, and `e2e session` drives the same live
+session from a shell without an MCP client. Differences from the TypeScript
+[e2e-inc/e2e](https://github.com/e2e-inc/e2e) are listed in
 `COMPATIBILITY.md` in the e2e-dotnet repo.
 
 | When you are | Topic | Read |
 | --- | --- | --- |
 | Adding e2e, writing `e2e.config.json`, signing in to a model, picking a provider, `e2e init`, `e2e doctor` | `setup` | [references/setup.md](references/setup.md) |
-| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` | `mcp` | [references/mcp.md](references/mcp.md) |
-| Writing or fixing a test (fixture members, locators, actions, matchers, `Browser`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
+| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` or `e2e session` | `mcp` | [references/mcp.md](references/mcp.md) |
+| Writing or fixing a test (fixture members, locators, actions, matchers, `WebContext`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
 | Writing a test with xUnit v3 | `writing-tests-xunit` | [references/writing-tests-xunit.md](references/writing-tests-xunit.md) |
-| Adding `Agent` steps, picking models, budgets, the replay cache, executors, project tools | `agent` | [references/agent.md](references/agent.md) |
+| Adding `Agent` steps, picking models, budgets, the replay cache, executors, project tools, replay after caught failures or provider outages in a standalone `Launch.LaunchAsync` (an engine failure in an agent step is an `AgentException` with the engine error as `InnerException`) | `agent` | [references/agent.md](references/agent.md) |
 | Running tests, `e2e` CLI flags, CI, reporters, `report.json`, exit codes, filters, `--last-failed` | `running` | [references/running.md](references/running.md) |
 | Fixing a failed run: trace page, error codes, a visible browser, replay misses, every model call | `debugging` | [references/debugging.md](references/debugging.md) |
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
 | Driving a browser, device, or Mac app from plain code, or running per-test sessions from your own runner (`E2EHost`) | `host` | [references/host.md](references/host.md) |
-| Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices) | `mobile` | [references/mobile.md](references/mobile.md) |
+| Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices; parallel `MobileAppTest` fixtures on `MobileOptions.Devices` lease one device each and swap a held device for the next free pool entry) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
-| Running browser tests on Chromium or Firefox over WebDriver BiDi, experimental (`BidiEngine`, `BidiTest`, `BidiContext`) | `setup` | [references/setup.md](references/setup.md#bidi-targets) |
 | Asked to bug bash or hunt for bugs | `bug-bash` | [references/bug-bash.md](references/bug-bash.md) |
 
 References keep the rules and point to the docs for full API tables. A
@@ -47,16 +47,54 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-the app command, secrets, reporters, the artifact store), `reference/test-behavior`
+the app command, secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
 `reference/engine`, and `features/caching`.
 
+Writing your own engine (`reference/engine`): a session is built over the
+`EngineSessionHandle` the engine opens, so `EngineSessionOptions.Engine` takes
+that handle (with `EngineName` for messages), not an `EngineHandle`; wrap one
+with `EngineHandleBridge.ToSessionHandle`. `EngineArtifacts.Screenshot` returns
+a `Blob`, not bytes. `switchTab` and `closeTab` come from a handle's `Screens`.
+A handle's `Extend` adds its own members, recorded steps and agent tools: a test
+reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
+`Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
+`screen.Keyboard` from core's: derive from `Keyboard` and override a key.
+On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
+Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
+holds a key until `UpAsync(key)`, `InsertTextAsync(text)` inserts text with an
+`input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
+`TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). On Electron,
+`ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
+delay and runs paced typing on the test's timeout.
+`Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
+secret into a field with `Locator.FillAsync(Secret)`. Every
+step an extension builds fails first with a pending `error` event of the handle.
+A background `error` event can fail a call already in progress; otherwise the
+next call into that context fails before it reaches the engine, and one still
+pending at `CloseAsync()` fails the close.
+
 Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <name>`.
 `create-verification-skill` writes a project-local `verify-<app>` skill.
 `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium,
 Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
+
+An engine's start reads the IDs currently reserved for it with
+`EngineStartOptions<TWorkerData>.GetReservedResources` (or
+`EngineInitInfo.GetReservedResources`), passing the start's signal, each time
+it needs an extra resource; leased devices never query local reservations.
+`EnginePrepareResult.Limit` caps how many runtimes the target runs at once
+(`0` or more); a dedicated context refuses when the limit is full
+(`UNSUPPORTED_CAPABILITY` when scheduled workers hold it, a retryable
+`ENGINE_FAILURE` when another dedicated host does).
+
+A run with several targets prepares the engine of every target a test selects
+before the first target runs, so a guest opened on another target
+(`Context.CreateAsync` with `Target`) sees the ids that target's run-level
+prepare reserved. Two selected targets on one engine object prepare with their
+own target's run.
 
 ## Workflow
 
@@ -79,6 +117,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
    - **Second item shown, never the first:** a test that removes, edits, or
      toggles one list item adds two (`A`, then `B`), acts on the second item
      shown, and checks the first is unchanged.
+   - **List checks:** wait for the list or table to finish loading, then
+     check the rows within it. Check order only when required. For a full
+     list comparison, count how many times each row appears (topic
+     `writing-tests`, Locators, Reads, and Expect).
    - **No mid-test assertions:** every check sits at the end.
    - **Every test runs alone:** it passes by its filter, twice in a row.
 5. Run only the test you edit:
@@ -100,44 +142,73 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
-  On a web page, Electron, or BiDi, `GetByLabel` matches an `aria-label`, an
+  On a web page, or Electron, `GetByLabel` matches an `aria-label`, an
   `aria-labelledby` target, or a `<label>`, not a button's own text.
-- **Popups and windows:** `Screen` and `App` stay on the first tab or window.
+- **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
   own node references, and a call on a popup runs in the background. The
   agent, `WebContext`, and `Expect.That(WebContext)` act on the active tab, and
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
-  windows").
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })`
+  windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
+- **WebMCP:** to list or call the tools a page registers through WebMCP, set
+  `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
+  (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
+- **Waiting for a URL:** `screen.Members<WebScreenMembers>().WaitForURLAsync(url, timeout)`
+  waits for that screen's tab URL, in the background, as upstream's `screen.waitForURL`;
+  `WebContext.WaitForURLAsync` waits on the active tab. A string is a URL glob (a
+  URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
+  default timeout is the test timeout.
+- **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own.
+- **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
+  Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
+  engine and the temp artifacts end with the last context to close.
+- **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
+  local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
+  `App.OpenAsync()` applies the configured permissions again.
+- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`.
+- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Name` is 1 to
+  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
+  it on another configured target (its engine, app, and permissions; that
+  target may not declare `app.command`, and `Session` cannot be restored
+  there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
-  `default`, `video`, or `launch-<n>`. It closes with the test, or with
+  `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody
-  awaited it (topic `writing-tests`).
-  Its steps, `App.StartRecordingAsync` recordings (and hosted links), and
+  awaited it (topic `writing-tests`). A task the body starts and never
+  awaits fails the test with its own error when the exception was thrown in
+  the test's own code (a task made with `Task.FromException` has no origin and
+  does not); it is reported when the garbage collector collects the task, so a
+  task kept alive past the test may report later, as a run error
+  `UNHANDLED_REJECTION` between tests.
+  Its steps, `Screen.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
   says. A name made again after its context closed is keyed `<name>~2`, and an
   unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
-  what the browser does flat on it (`GotoAsync`, `CookiesAsync`,
-  `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
+  what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash, as Playwright 1.66 sets it —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
   `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,
   `Electron` or `Desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
-  `context.cookies`, and so on.
+  `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
+  takes every tab and service worker offline, and `WebNetworkState.Online`
+  restores them; every attempt starts online. `Screen.NavigateAsync()` and the
+  first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
+  so a stalled image does not hold them; `Screen.BackAsync()`,
+  `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
-  return the saved file itself: `Path` is its absolute path (the same as
+  return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
   test's context closes. The report keeps a redacted copy as a `download`
   artifact, saved as `downloads/NNN.ext` with only common extensions kept.
@@ -156,12 +227,14 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
   in `Params`, `Values.Unique(...)` for run-unique values) and end every test
   that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
-  one confirms the acts before it for the replay cache (reads, `Expect.Poll`,
+  one confirms the acts that finished before it started, across all clients,
+  for the replay cache (await concurrent `ActAsync` calls before the final
+  check; reads, `Expect.Poll`,
   and plain-value checks confirm nothing). Split `ActAsync` only for a needed
   screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
   (topic `agent`).
 - **Secrets:** never in test code. Declare them under `secrets` or
-  `credentials` and hand `Secrets.Get(name)` or `Credentials.User(name)` only
+  `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.
   The agent reads `<secret:name>` for a value in a tool's description and its schema's `description`, `title` and `$comment`; keep secrets out of the rest of a tool definition.
 - **Reuse existing code:** extend the existing tests, helpers, and page
@@ -174,9 +247,51 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   app: {url}}` still works (topic `mcp`).
 - **Output:** `.e2e/` is generated (`report.json`, `results/`, `cache/`): read
   it, never edit it. Commit `.e2e/cache/` to share replays.
+- **Service options:** a service can be created with `autoStart: false`
+  (`Define.DefineService(Start, null, null, false)`); it starts only for the
+  targets that list its name in their `needs` (an object of service names in
+  the config file), and only those targets see its value. A run starts only
+  the services its targets with tests to run see or need; an `e2e mcp` session
+  shares each service it needs with the other sessions and lists only the
+  services it sees in its opening text.
+- **Services that need services:** pass `needs` (a dictionary of the services,
+  keyed by their config names, each the same object the config has) to
+  `Define.DefineService`. They start first, even with `autoStart: false`, and
+  stop after the service; its `start` reads their values with
+  `context.Services.Get<T>(name)`. A service with `autoStart: false` also
+  starts when a service that starts needs it. A key that is not the service's
+  name, a value that is not the config's object, and a cycle are
+  `INVALID_CONFIG` before any service starts.
+- **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
   A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits
   `AttemptStartedEvent` and `AttemptFinishedEvent`. An `IArtifactStore` reads
   `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
   (topic `running`).
+
+## Choose test cases
+
+Before writing tests, list the cases each requirement needs. Give each behavior
+its own test and setup (topic `writing-tests`, "Cases").
+
+- **Inputs:** try each allowed limit and the first value outside it. Where
+  relevant, try empty, whitespace-only, zero, negative and fractional values.
+- **Uniqueness:** try a duplicate of a record the test just created, even if
+  the app also has seeded records.
+- **Row actions:** repeat each action with each filter, search or sort active.
+  Hide or move an earlier row, act on the second visible row and check which
+  records changed. For filters, also cover groups where all, some or no rows
+  match.
+- **Totals:** use at least three counted items with different values and one
+  excluded item. Check the exact result.
+- **Rejections:** check the error and that the protected state stayed
+  unchanged. In a separate test, retry with valid input immediately after
+  rejection and verify success.
+- **State changes:** test the reverse action from its own starting state.
+  Reload to check persistence. After sign-out, revisit a protected page.
+- **Fixed sets:** check the full set and exercise each member that has its own
+  behavior.
+
+Before finishing, match each planned case to an assertion that would fail if
+the app broke that behavior.

@@ -12,7 +12,7 @@ namespace WebBenchmark.E2ETests.NativeDialogs;
 public sealed class NativeDialogsTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheDialogs() => await App.OpenAsync("/e/native-dialogs");
+    public async Task OpenTheDialogs() => await Screen.NavigateAsync("/e/native-dialogs");
 
     [Test]
     public async Task Answers_the_confirm_prompt_and_alert_chain()

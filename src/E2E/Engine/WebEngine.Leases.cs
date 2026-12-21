@@ -27,6 +27,15 @@ public sealed partial class WebEngine : IAsyncDisposable, IDisposableEngine
     public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
+        try
+        {
+            ContextSettings(_options, info.Overrides);
+        }
+        catch (TestException refused)
+        {
+            return Task.FromException<EnginePrepareResult>(refused);
+        }
+
         return _leases is null
             ? Task.FromResult(new EnginePrepareResult())
             : _leases.PrepareAsync(info, cancellationToken);

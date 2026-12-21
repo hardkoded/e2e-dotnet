@@ -61,7 +61,7 @@ public sealed class CapturedDeviceSnapshotsTests
         ["product-catalog"] = "Product Catalog",
         ["sequential-onboarding"] = "Sequential Onboarding",
         ["sticky-chrome-target"] = "Sticky Chrome Target",
-        ["stripe-paymentsheet"] = null,
+        ["stripe-paymentsheet"] = "Stripe PaymentSheet",
         ["swiftui-compose"] = "Compose",
         ["swiftui-inbox"] = "Inbox",
         ["swiftui-message"] = "Message",
@@ -128,7 +128,7 @@ public sealed class CapturedDeviceSnapshotsTests
         Assert.True(IosTitles.ContainsKey(scenario), $"add {scenario} to IosTitles");
         Assert.Equal(
             IosTitles[scenario],
-            SnapshotProjection.ScreenTitle(Project(Path.Combine(Root, "ios", capture)).Projected)
+            SnapshotProjection.ScreenTitle(Project(Path.Combine(Root, "ios", capture)).Projected, MobilePlatform.Ios)
         );
     }
 

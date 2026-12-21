@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Cache;
 using E2E.Engine;
 using E2E.Internal;
@@ -34,7 +35,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     private const int MaxRecentObservations = 8;
 
     // Upstream's `recent`: the step's newest prepared observations, oldest first; what an id the newest screen no longer carries is looked up in.
-    private readonly List<PreparedObservation> _recent = [];
+    private readonly List<PastScreen> _recent = [];
 
     // What the engine's look the feed read was prepared as (upstream keeps each capture prepared; the port's engine hands back the raw look, so the feed pairs them).
     private readonly ConditionalWeakTable<SessionObservation, Prepared> _preparedByLook = new();
@@ -68,6 +69,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     // Strings the screens of a step showed, kept for telling a typed value read off the screen from one the model composed
     // (Derived): one per node, the oldest dropped first past this many (upstream's MAX_SHOWN_TEXTS).
     private const int MaxShownTexts = 4_096;
+
+    // A container label that encodes list position ("1", "#2", "1st", "Rank 2", "Row 1") rather than record identity (upstream's POSITIONAL_CONTAINER_KEY).
+    private static readonly Regex PositionalContainerKey = new(
+        @"\A(?:(?:rank|row|line|pos(?:ition)?|no\.?)\s+)?#?[0-9]+(?:st|nd|rd|th)?[.)]?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(2)
+    );
 
     // Whether any screen in this step listed a field marked as taking a one-time code (upstream's `oneTimeCodeSeen`).
     private bool _oneTimeCodeSeen;
@@ -203,7 +211,8 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// </summary>
     public async Task<SessionObservation> ProbeAsync(SettleMode mode, CancellationToken token)
     {
-        var observation = await ObserveAsync(mode, token).ConfigureAwait(false);
+        // Cache probes swallow non-hard-stop errors as cache misses, so a pending session error is kept for the step itself (diagnostic).
+        var observation = await ObserveAsync(mode, null, false, null, token, diagnostic: true).ConfigureAwait(false);
         if (Accounting?.ActionsUsed() is null or 0)
         {
             _opening = observation;
@@ -239,12 +248,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         string? name,
         bool pixels,
         Func<SessionObservation, bool>? settledWhen,
-        CancellationToken token
+        CancellationToken token,
+        bool diagnostic = false
     ) =>
         Phases.InstrumentPhaseAsync(
             new PhaseHost(Scope?.Steps, Scope?.Debug ?? DebugTrace.Off, Scope is null ? null : Scope.Redactor.Redact),
             new PhaseSpec(StepEventKind.Observation, Phases.Observe, name),
-            () => LookAsync(mode, pixels, settledWhen, token),
+            () => LookAsync(mode, pixels, settledWhen, token, diagnostic),
             observation => Book(observation, pixels)
         );
 
@@ -269,7 +279,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
     // The engine's look, shown to the attempt's trace when the feed belongs to an attempt.
     // A settled look takes several; a truncated one among them marks the step even when the last one is whole.
-    private async Task<SessionObservation> SeeAsync(bool pixels, CancellationToken token)
+    private async Task<SessionObservation> SeeAsync(bool pixels, CancellationToken token, bool diagnostic = false)
     {
         // Retried at the engine while it reports a race, the step's clock checked each time it fails (upstream's retryingObserve).
         SessionObservation observation;
@@ -283,9 +293,16 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                                 pixels ? new ObserveOptions { PixelFallback = PixelsAllowed, Pixels = true }
                                     : PixelsAllowed ? PixelFallbackLook
                                     : SemanticOnlyLook,
-                                token
+                                token,
+                                diagnostic
                             )
-                            : target.ObserveAsync(OperationContext.Agent with { Signal = token }),
+                            : target.ObserveAsync(
+                                OperationContext.Agent with
+                                {
+                                    Signal = token,
+                                    Diagnostic = diagnostic,
+                                }
+                            ),
                     cause => Accounting?.Checkpoint(cause),
                     token
                 )
@@ -350,22 +367,24 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         SettleMode mode,
         bool pixels,
         Func<SessionObservation, bool>? settledWhen,
-        CancellationToken token
+        CancellationToken token,
+        bool diagnostic = false
     )
     {
         Looks.Add(mode);
         SessionObservation observation;
         if (mode == SettleMode.Raw)
         {
-            observation = await SeeAsync(pixels, token).ConfigureAwait(false);
+            observation = await SeeAsync(pixels, token, diagnostic).ConfigureAwait(false);
         }
         else
         {
             var changedFrom = _pending;
             _pending = null;
+            var targetTab = changedFrom?.TargetTab;
             observation = await AgentObservation
                 .SettleAsync(
-                    capture => SeeAsync(pixels, capture),
+                    capture => SeeAsync(pixels, capture, diagnostic),
                     AgentObservation.SettleShape,
                     new SettleOptions<SessionObservation>
                     {
@@ -373,6 +392,15 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                         Transitional = AgentObservation.IsTransitional,
                         StableWait = mode == SettleMode.HeldStill ? SettlePolicy.HeldStill : TimeSpan.Zero,
                         SettledWhen = mode == SettleMode.HeldStill ? settledWhen : null,
+                        ConfirmsChange = targetTab is { } expectedTab
+                            ? (previous, current) =>
+                                AgentObservation.TabsOf(previous) is { } previousTabs
+                                && AgentObservation.TabsOf(current) is { } currentTabs
+                                && previousTabs.Active == expectedTab.Active
+                                && previousTabs.Count == expectedTab.Count
+                                && currentTabs.Active == expectedTab.Active
+                                && currentTabs.Count == expectedTab.Count
+                            : null,
                     },
                     time,
                     token
@@ -398,7 +426,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
         var prepared = Prepare(observation, pixels);
         _preparedByLook.AddOrUpdate(observation, _prepared!);
-        _recent.Add(prepared);
+        _recent.Add(new PastScreen(prepared));
         if (_recent.Count > MaxRecentObservations)
         {
             _recent.RemoveAt(0);
@@ -477,6 +505,11 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             && ReferenceEquals(opening, _latestLook)
             && Accounting?.ActionsUsed() is null or 0
             && (!wantsPixels || opening.Pixels is not null);
+        if (reusable)
+        {
+            scope.Target.ThrowPending();
+        }
+
         var observation = reusable
             ? opening!
             : await ObserveAsync(SettleMode.HeldStill, null, wantsPixels, null, token).ConfigureAwait(false);
@@ -520,106 +553,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                 pixels.MaskedRegionCount ?? 0
             ),
         };
-    }
-
-    /// <summary>
-    /// Upstream's <c>read</c>: reads a currently listed node, under the step deadline and secret redactor. The id is never relocated: a
-    /// read measures the element the newest observation listed, or fails. The caller runs it in the step's queue order.
-    /// </summary>
-    public async Task<ExecutorReadResult> ReadAsync(
-        ExecutorTarget target,
-        ExecutorReadOptions options,
-        CancellationToken token
-    )
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(options);
-        var scope = Scope ?? throw new InvalidOperationException("This feed serves no executor.");
-        var accounting = Accounting ?? throw new InvalidOperationException("This feed serves no step.");
-        var properties = ComputedStyles.ValidateComputedStyleProperties(options.Style);
-        accounting.Checkpoint();
-        return await ReadPhaseAsync(
-            async () =>
-            {
-                var (id, observation) = CurrentTarget(target);
-                var node = observation.Nodes.GetValueOrDefault(id) ?? throw NodeGone(id);
-                IReadOnlyDictionary<string, string> result;
-                try
-                {
-                    result = await scope
-                        .Target.ReadStyleAsync(
-                            node.Ref,
-                            properties,
-                            accounting.Operation(OperationContext.Agent, scope.ActionTimeout) with
-                            {
-                                Signal = token,
-                            }
-                        )
-                        .ConfigureAwait(false);
-                }
-                catch (Exception cause) when (cause is not OperationCanceledException)
-                {
-                    accounting.Checkpoint(cause);
-                    if (cause is EngineException { Code: EngineErrorCodes.NodeStale })
-                    {
-                        throw new TestException(
-                            "LOCATOR_NOT_FOUND",
-                            "node #" + id + " left the screen before it was read; observe again",
-                            cause
-                        );
-                    }
-
-                    throw;
-                }
-
-                accounting.Checkpoint();
-                var style = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var property in properties)
-                {
-                    if (result is null || !result.TryGetValue(property, out var value) || value is null)
-                    {
-                        throw new EngineException(
-                            EngineErrorCodes.EngineFailure,
-                            "engine readStyle returned no string for \"" + property + "\"",
-                            retryable: false
-                        );
-                    }
-
-                    style[property] = scope.Redactor.Redact(value);
-                }
-
-                return new ExecutorReadResult(style);
-            },
-            properties
-        );
-    }
-
-    // The read as one recorded observation event, as an instrumented phase translates it onto the closed agent error set (upstream's
-    // instrumentPhase ends with toAgentError, which the port's phase does not: the observe phase's callers map their own failures).
-    private async Task<ExecutorReadResult> ReadPhaseAsync(
-        Func<Task<ExecutorReadResult>> body,
-        IReadOnlyList<string> properties
-    )
-    {
-        try
-        {
-            return await Phases
-                .InstrumentPhaseAsync(
-                    new PhaseHost(
-                        Scope?.Steps,
-                        Scope?.Debug ?? DebugTrace.Off,
-                        Scope is null ? null : Scope.Redactor.Redact
-                    ),
-                    new PhaseSpec(StepEventKind.Observation, Phases.Observe, "readStyle"),
-                    body,
-                    _ => new PhaseDetail(Detail: "style: " + string.Join(", ", properties))
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception cause) when (cause is not (OperationCanceledException or AgentException))
-        {
-            throw AgentError.ToAgentError(cause);
-        }
     }
 
     /// <summary>
@@ -713,14 +646,22 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                 )
             );
 
-    /// <summary>What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's <c>lastSeen</c>).</summary>
+    /// <summary>Whether <paramref name="seen"/>, an observation <see cref="LastSeen"/> returned, was published as <paramref name="whole"/> (the observation an action ran from).</summary>
+    public bool IsLook(PreparedObservation seen, PreparedObservation? whole) =>
+        _recent.Any(past => ReferenceEquals(past.Screen, seen) && past.IsOriginOf(whole));
+
+    /// <summary>
+    /// What <paramref name="reference"/> named in the newest observation of the step that carried it, with that observation (upstream's
+    /// <c>lastSeen</c>). Refinding an old id needs the nodes and viewport, never the screenshot or formatted listing, so an observation that is
+    /// no longer the newest comes back without them (<see cref="PastScreen"/>).
+    /// </summary>
     public Resolved? LastSeen(string reference)
     {
         for (var index = _recent.Count - 1; index >= 0; index--)
         {
-            if (_recent[index].Nodes.TryGetValue(reference, out var node))
+            if (_recent[index].Screen.Nodes.TryGetValue(reference, out var node))
             {
-                return new Resolved(node, _recent[index]);
+                return new Resolved(node, _recent[index].Screen);
             }
         }
 
@@ -734,14 +675,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// </summary>
     public Lookup Lookup(ExecutorTarget target)
     {
-        var (id, latest) = CurrentTarget(target);
-        var node = latest.Nodes.GetValueOrDefault(id) ?? Refound(id, latest);
-        return new Lookup(id, node, latest);
-    }
-
-    // Upstream's currentTarget: normalizes a target against the current semantic screen, without relocating its id.
-    private (string Id, PreparedObservation Observation) CurrentTarget(ExecutorTarget target)
-    {
         ArgumentNullException.ThrowIfNull(target);
         var id = target.Id.TrimStart('#');
         var latest = Latest ?? throw NodeGone(id);
@@ -753,7 +686,8 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             );
         }
 
-        return (id, latest);
+        var node = latest.Nodes.GetValueOrDefault(id) ?? Refound(id, latest);
+        return new Lookup(id, node, latest);
     }
 
     /// <summary>What a screen with no semantic tree lists in place of one (upstream's <c>UNAVAILABLE_TREE_MARKER</c>).</summary>
@@ -787,14 +721,24 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// <summary>
     /// Arms the change wait the committed action's settle policy asks for, against the newest observation's shape, so
     /// the next settled look reads the screen after the effect rather than before. An action whose effect the tree
-    /// cannot show arms nothing. The newest observation is the one the action was resolved against.
+    /// cannot show, or shows at once (<c>ChangeWaitAfter</c>), arms nothing. The newest observation is the one the action was resolved against.
+    /// Only an isolated replayed switch between known tabs can be confirmed by tab metadata alone: a prior action such as a tap
+    /// that opened a popup may still be updating the page we return to.
     /// </summary>
-    public void ArmAfter(RecordedAction action)
+    public void ArmAfter(RecordedAction action, SemanticNode? node = null, bool replaying = false)
     {
         MarkActing();
-        if (_latestLook is not null && SettlePolicy.For(action).ChangeWait is { } wait)
+        if (_latestLook is not null && SettlePolicy.ChangeWaitAfter(action, node, replaying) is { } wait)
         {
-            _pending = new PendingChange(AgentObservation.Shape(_latestLook), time.GetUtcNow() + wait);
+            var targetTab = replaying && action.Kind == "switchTab" ? action.Tab + 1 : null;
+            var tabs = AgentObservation.TabsOf(_latestLook);
+            _pending = new PendingChange(
+                AgentObservation.Shape(_latestLook),
+                time.GetUtcNow() + wait,
+                _pending is null && tabs is not null && targetTab is { } target && target != tabs.Active
+                    ? new ExecutorTabs(tabs.Count, target)
+                    : null
+            );
         }
     }
 
@@ -802,17 +746,117 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// Upstream's <c>relocate</c>: finds a node that went stale in one fresh look, exactly one match or null. The look is
     /// taken directly, as upstream's is, because this runs inside an action. The stale node is matched with the trace recorder's
     /// own descriptor rules (<c>cache/relocate.ts</c>): role, name, text, test id, placeholder, and input purpose, with a changed test id
-    /// forgiven when the rest still identifies it. Like upstream's <c>describeTarget</c> it carries no container key and no position.
+    /// forgiven when the rest still identifies it. It only relocates a target that was unique on the previous screen, globally or in its
+    /// container, and keeps twin evidence seen on the previous screen or the fresh one.
     /// </summary>
-    public async Task<SemanticNode?> Relocate(SemanticNode stale, Redactor redactor, CancellationToken token)
+    public async Task<Resolved?> Relocate(
+        SemanticNode stale,
+        PreparedObservation previous,
+        Redactor redactor,
+        CancellationToken token,
+        Placement placement = default,
+        bool allowGlobalStrict = true
+    )
     {
-        if (!RelocateRules.NamesAnything(TraceRecorder.DescribeTarget(stale, redactor)))
+        var baseDescriptor = TraceRecorder.DescribeTarget(stale, redactor);
+        if (!RelocateRules.NamesAnything(baseDescriptor))
+        {
+            return null;
+        }
+
+        var wasUniqueGlobal =
+            RelocateRules.RelocateDescriptor(baseDescriptor, previous, redactor) is RelocationResult.Found
+            && RelocateRules.MatchedTierRank(baseDescriptor, previous, redactor) == 0;
+        var rawWithin = placement.Within is null ? null : AgentActions.WithinKey(placement.Within);
+        // Reject bare positional row labels ("1", "2") as a container discriminator: they stay put when rows reorder.
+        var within = rawWithin is not null && !PositionalContainerKey.IsMatch(rawWithin) ? rawWithin : null;
+        var scopedBase = baseDescriptor;
+        if (within is not null)
+        {
+            scopedBase = baseDescriptor.Copy();
+            scopedBase.Within = within;
+        }
+
+        // Check scoped uniqueness directly on the previous observation rather than via describePosition (which caps at 1,000
+        // twins and counts shape-tier twins even when an exact testId is unique).
+        var wasUniqueScoped =
+            within is not null
+            && RelocateRules.RelocateDescriptor(scopedBase, previous, redactor) is RelocationResult.Found
+            && RelocateRules.MatchedTierRank(scopedBase, previous, redactor) == 0;
+        if (!wasUniqueGlobal && !wasUniqueScoped)
         {
             return null;
         }
 
         var observation = await ObserveAsync(SettleMode.Raw, "relocate", token).ConfigureAwait(false);
-        return observation.IsPixelsOnly() ? null : RefindOne(PreparedOf(observation), stale, redactor);
+        if (observation.IsPixelsOnly())
+        {
+            return null;
+        }
+
+        var fresh = PreparedOf(observation);
+        // A globally unique testId checks strict matches across the screen first: a unique match follows the control across
+        // container labels, and an ambiguous strict match stops instead of falling back to a semantic neighbor in the old container.
+        if (baseDescriptor.TestId is not null && wasUniqueGlobal)
+        {
+            var globalRank = RelocateRules.MatchedTierRank(baseDescriptor, fresh, redactor);
+            if (globalRank == 0)
+            {
+                if (
+                    RelocateRules.RelocateDescriptor(baseDescriptor, fresh, redactor)
+                    is not RelocationResult.Found strictGlobal
+                )
+                {
+                    return null;
+                }
+
+                if (allowGlobalStrict)
+                {
+                    var node = RelocateRules.NodeOf(fresh, strictGlobal.Id);
+                    return node is null ? null : new Resolved(node, fresh);
+                }
+            }
+        }
+
+        var twinsWithoutTestId =
+            placement.TwinsWithoutTestId
+            || RelocateRules.HasTwinsWithoutTestId(stale, null, previous, redactor)
+            || RelocateRules.HasTwinsWithoutTestId(stale, null, fresh, redactor);
+        var descriptor = scopedBase.Copy();
+        if (twinsWithoutTestId)
+        {
+            descriptor.TwinsWithoutTestId = true;
+        }
+
+        var relocated = RelocateRules.RelocateDescriptor(descriptor, fresh, redactor);
+        if (relocated is RelocationResult.Found found)
+        {
+            var node = RelocateRules.NodeOf(fresh, found.Id);
+            return node is null ? null : new Resolved(node, fresh);
+        }
+
+        // A control without a testId that has been globally unique on every look so far keeps relocating
+        // if its container label changes during the same re-render (e.g. "Loading..." -> "Results").
+        if (
+            relocated is RelocationResult.Failed { Failure: RelocationFailure.TargetNotFound }
+            && baseDescriptor.TestId is null
+            && within is not null
+            && wasUniqueGlobal
+            && allowGlobalStrict
+        )
+        {
+            var globalStrict = RelocateRules.RelocateDescriptor(baseDescriptor, fresh, redactor);
+            if (
+                globalStrict is RelocationResult.Found globalFound
+                && RelocateRules.MatchedTierRank(baseDescriptor, fresh, redactor) == 0
+            )
+            {
+                var node = RelocateRules.NodeOf(fresh, globalFound.Id);
+                return node is null ? null : new Resolved(node, fresh);
+            }
+        }
+
+        return null;
     }
 
     // The one node of the observation that reads as the stale node did, by the recorder's descriptor rules, or null (upstream's relocateDescriptor on describeTarget).
@@ -848,6 +892,24 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
             _ => [],
         };
     }
+}
+
+/// <summary>
+/// Upstream's <c>PastScreen</c>: an observation of the step's history. Refinding an old id needs the nodes and viewport, never the screenshot or
+/// formatted listing, so <see cref="Screen"/> keeps the observation without them. The port's placement compares a screen by identity with the one an
+/// action ran from (<see cref="PreparedObservation"/> is a record), so <see cref="IsOriginOf"/> lets a caller still recognize it.
+/// </summary>
+internal sealed class PastScreen(PreparedObservation observation)
+{
+    /// <summary>The observation without its screenshot and formatted listing.</summary>
+    public PreparedObservation Screen { get; } = observation with { Pixels = null, Text = string.Empty, Bytes = 0 };
+
+    /// <summary>The observation as published, held weakly so the screenshot is not kept alive for it.</summary>
+    private readonly WeakReference<PreparedObservation> _origin = new(observation);
+
+    /// <summary>Whether <paramref name="whole"/> is the observation this screen was published from.</summary>
+    public bool IsOriginOf(PreparedObservation? whole) =>
+        whole is not null && _origin.TryGetTarget(out var origin) && ReferenceEquals(origin, whole);
 }
 
 /// <summary>A target resolved to a node of the observation it was found in (upstream's <c>Resolved</c>).</summary>

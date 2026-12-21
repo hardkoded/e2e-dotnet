@@ -209,6 +209,24 @@ The `credentials` entries by name, each with its password as the secret `<name>.
 
 **Value:** [IReadOnlyDictionary&lt;string, ResolvedCredential&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_E2EConfig_FailOnAppError_"></a>
+<a id="E2E_E2EConfig_FailOnAppError"></a>
+
+### FailOnAppError
+
+
+```csharp
+public bool FailOnAppError { get; }
+```
+
+
+Upstream `failOnAppError`: fails a test with `APP_ERROR` when the app threw an error nothing caught during it and the test passed
+otherwise; false by default. A target's `failOnAppError` wins over it, and a test's or a group's own over both. It stays out of
+`ComputeConfigDigest`; the `--since-last-run` record mixes in which targets have it on, so turning it on or
+off runs the tests again.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EConfig_FailOnSkippedFailure_"></a>
 <a id="E2E_E2EConfig_FailOnSkippedFailure"></a>
 
@@ -347,7 +365,7 @@ public IReadOnlyDictionary<string, Service> Services { get; }
 
 
 The services the run starts, in key order (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
-`DefineService&lt;T&gt;`. They start before the app commands and stop in reverse after them, one instance shared by
+`DefineService<T>`. They start before the app commands and stop in reverse after them, one instance shared by
 every test.
 
 **Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
@@ -640,7 +658,8 @@ public E2EConfig WithCommandEnv(string target, CommandEnv env)
 
 A copy of the config whose target `target` starts its app command with the variables `env` returns
 (upstream's `app.command.env` as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-it once, after the services start and before any app command starts (one function given to several targets is called once for all of them), and checks what it returns like an `env` object, with
+it once for each distinct set of services its targets see, after the services start and before any app command starts, and checks what
+it returns like an `env` object, with
 `{port}` expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
 `INVALID_CONFIG` for a target that is not in the config, one with no `app.command`, or one whose command already sets an
 `env` object.
@@ -828,6 +847,35 @@ handle's, which every engine declares.
 | --- | --- | --- |
 | `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `engine` | [EngineHandle](/api/E2E.Engine/EngineHandle/) |  |
+
+**Returns:** [E2EConfig](./)
+
+<a id="E2E_E2EConfig_WithTarget__1_System_String_E2E_Engine_Engine___0__"></a>
+
+### `WithTarget<TWorkerData>(string, Engine<TWorkerData>)`
+
+
+```csharp
+public E2EConfig WithTarget<TWorkerData>(string name, Engine<TWorkerData> engine)
+```
+
+
+A copy of the config whose target `name` runs the v2 engine `engine`, in place of the target of the same
+name (which keeps its app, trace, and video) or after the others when none has it (upstream's `engine` of a target, the
+`defineEngine(...)` result). .NET-only: the config file cannot hold an engine, so code puts one in a target.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `engine` | `Engine<TWorkerData>` |  |
 
 **Returns:** [E2EConfig](./)
 

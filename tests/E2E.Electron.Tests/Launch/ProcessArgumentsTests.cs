@@ -43,6 +43,14 @@ public sealed class ProcessArgumentsTests
     }
 
     [Fact]
+    public void Treats_switches_after_dashdash_as_positional_arguments()
+    {
+        var args = ElectronProcess.ProcessArguments(["/app", "--", "--no-sandbox"], "linux");
+        Assert.Contains("--no-sandbox", args.Take(args.IndexOf("--")));
+        Assert.Equal(["/app", "--", "--no-sandbox"], args.TakeLast(3));
+    }
+
+    [Fact]
     public void Turns_Chromiums_sandbox_off_on_Linux_once()
     {
         Assert.Contains("--no-sandbox", ElectronProcess.ProcessArguments([], "linux"));

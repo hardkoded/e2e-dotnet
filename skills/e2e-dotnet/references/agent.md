@@ -47,6 +47,10 @@ providers and their logins):
   knows; it reaches the judges too, so keep instructions out of it.
 - No model and no replay that finishes the step is `MODEL_UNAVAILABLE`, and so
   is a model GitHub Copilot does not serve to the account, at the first call.
+  The built-in agent can replay recorded `ActAsync` steps without a model: the
+  first call that needs a live model fails with `MODEL_UNAVAILABLE` (exit 2)
+  when none is configured, and the message names the call (`agent.act requires
+  a live model`). With caching off, the check runs when the agent is selected.
   A hosted model whose key variable is unset fails each model call with
   `MODEL_UNAVAILABLE` (the message names the variable, no request is sent, and
   only the steps that call the model fail); a rejected key is
@@ -117,6 +121,8 @@ reads `agent.act failed: <summary>` or `agent.act blocked: <summary>` and whose
 `AUTH_*` / `*_UNAVAILABLE` codes (blocked from outside, `Blocked` is true),
 `STEP_NO_CONCLUSION` (the turns ran out without `complete_step`),
 `MODEL_OUTPUT_INVALID` / `MODEL_REFUSED` (the model).
+
+An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `ExtractAsync` look, or an action) also throws an `AgentException`, with the engine's error as `InnerException`: a stale node is `LOCATOR_NOT_FOUND`, a node that cannot take the action is `ACTION_FAILED`, and an unsupported capability is `POLICY_DENIED`.
 
 `ActOptions`:
 
@@ -216,8 +222,9 @@ Full reference: docs/features/assertions.md.
 - Put test data in `Params` and use placeholders, never pasted values.
 - Leave routine waiting, scrolling, and retries to the runner.
 - End the test with a check of the outcome. A passing locator or engine
-  matcher, `AssertAsync`, or wait confirms every `ActAsync` before it, which
-  lets the cache record them; close an arrange block of `ActAsync` goals
+  matcher, `AssertAsync`, or wait confirms every `ActAsync` that finished
+  before the check started, across all clients in the test, which lets the
+  cache record them (await concurrent actions before the final check); close an arrange block of `ActAsync` goals
   with a wait for its state, so a failure later in the test keeps them
   recorded:
 
@@ -283,9 +290,13 @@ continues from the current screen when the app no longer matches.
 `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run live.
 
 - On by default (`read-write`), `read-only` in CI, off with
-  `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`). Entries live in
+  `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
+  may also be the bare mode string (`"cache": "read-write"`). Entries live in
   `.e2e/cache/`; deleting the directory only slows the next run. A cache of
   your own is an `IStepCache` set with `E2EConfig.WithCacheStore(store)`.
+  `Launch.LaunchAsync` takes the same defaults: the launch `Cache` may be a
+  bare `CacheMode`, and a `CacheConfig` whose `Mode` is unset is read-write,
+  or read-only in CI, while an explicit mode is honored as written.
 - An entry is written only after a later locator expectation or engine
   matcher, `AssertAsync`, `WaitForAsync`, or `locator.WaitForAsync` passes, so
   an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,
@@ -343,7 +354,10 @@ A project tool is a function the model can call during a goal, such as a
 request to your test API. Build an `AgentTool` and return it from the fixture's
 `AgentTools`, keyed by the name the model calls it by. `mutates: true` marks a
 tool that changes state: it takes a slot of the action budget and the replay
-cache cannot replay it. Outside a fixture, `AgentOptions.Tools` and
+cache cannot replay it. A read-only tool (`mutates: false`) can call
+`ObserveAsync(new ExecutorObserveOptions { Tree = true })` for the redacted
+screen. For exact CSS values, use `context.EvaluateAsync<T>(...)` in a web
+test. Outside a fixture, `AgentOptions.Tools` and
 `E2ESession.AgentTools` take the same dictionary. A tool with an
 `AgentToolContext` can keep a screenshot as evidence with
 `AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the
@@ -373,3 +387,10 @@ Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 Run the suite, agent steps included, on every pull request, with the
 provider's API key from the CI secrets. A committed `.e2e/cache/` lets CI
 replay verified acts with no model call (topic `running`).
+
+You can omit the key if every `ActAsync` replays from the committed cache and
+all checks use locators. A missing or stale recording that falls back to live
+execution, `AssertAsync`, and `WaitForAsync` need an explicit `model`. Without
+one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or
+`"cache": { "mode": "off" }`), the built-in agent checks for a model before the
+first step.

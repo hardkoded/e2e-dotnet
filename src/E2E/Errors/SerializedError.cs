@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using E2E.Internal;
 
 namespace E2E;
@@ -34,6 +35,13 @@ internal static class ErrorSerializer
 {
     private const int MaxMessageBytes = 8192;
 
+    /// <summary>
+    /// Maximum retries after the engine reports a node as stale. The first retry covers a re-render between reading and acting, and the second
+    /// covers another render tick right before the retry lands. A node that disappears faster than that is reported as gone. Upstream's
+    /// <c>MAX_STALE_RELOCATIONS</c>.
+    /// </summary>
+    public const int MaxStaleRelocations = 2;
+
     private const int MaxCauseDepth = 3;
 
     /// <summary>Bytes one detail text keeps.</summary>
@@ -41,6 +49,17 @@ internal static class ErrorSerializer
 
     /// <summary>The code a cancelled step carries.</summary>
     public const string Cancelled = "CANCELLED";
+
+    /// <summary>The error of <paramref name="category"/> with <paramref name="code"/> and <paramref name="message"/>, and no cause. Upstream's <c>new E2EError(category, code, message, { retryable })</c>.</summary>
+    public static E2EException Rebuild(string category, string code, string message, bool retryable) =>
+        category switch
+        {
+            "configuration" => new ConfigurationException(code, message),
+            "infrastructure" when retryable => new EngineException(code, message) { Mapped = true, Retryable = true },
+            "infrastructure" => new InfrastructureException(code, message),
+            "test" => new TestException(code, message),
+            _ => new E2EException(code, message),
+        };
 
     /// <summary>The code, category, and message of a thrown value. A value the runner does not know is a test failure with code <c>ERROR</c>.</summary>
     public static (string Category, string Code, string Message, bool Retryable) Classify(Exception cause)
@@ -101,7 +120,7 @@ internal static class ErrorSerializer
     /// cause. A stale node is <c>LOCATOR_NOT_FOUND</c>, a missing frame the same, an ambiguous frame is
     /// <c>LOCATOR_AMBIGUOUS</c>, a node that cannot take the action, an action that may have committed, and an operation
     /// that timed out are <c>ACTION_FAILED</c>, and no open app is <c>APP_NOT_OPEN</c>. <c>CANCELLED</c> is an infrastructure failure,
-    /// <c>UNSUPPORTED_CAPABILITY</c> a configuration failure, and <c>ENGINE_FAILURE</c>, any other engine code, and any error that is no
+    /// <c>UNSUPPORTED_CAPABILITY</c> a configuration failure, <c>APP_UNREACHABLE</c> an infrastructure failure the runner adds its hint to, and <c>ENGINE_FAILURE</c>, any other engine code, and any error that is no
     /// e2e error are an infrastructure <c>ENGINE_FAILURE</c>. An e2e error that is no engine error is returned as it is.
     /// </summary>
     /// <param name="cause">What the engine threw.</param>
@@ -150,6 +169,14 @@ internal static class ErrorSerializer
                 engine
             ),
             EngineErrorCodes.InvalidState => new TestException("APP_NOT_OPEN", engine.Message, engine),
+            EngineErrorCodes.AppUnreachable => new EngineException(
+                EngineErrorCodes.AppUnreachable,
+                engine.Message,
+                engine
+            )
+            {
+                Mapped = true,
+            },
             _ => new EngineException(EngineErrorCodes.EngineFailure, engine.Message, engine),
         };
     }
@@ -189,7 +216,7 @@ internal static class ErrorSerializer
         return new SerializedError(
             category,
             code,
-            TextRules.TruncateUtf8(TextRules.SanitizeRecordedText(redact(message)), MaxMessageBytes),
+            TextRules.RecordedText(message, redact, MaxMessageBytes),
             retryable,
             source ?? LocateIn(cause, projectRoot),
             cause is E2EException { Details: { } details } ? BoundedDetails(details, redact) : null
@@ -232,16 +259,14 @@ internal static class ErrorSerializer
     // Details as the report carries them: text redacted, sanitized, and bounded, empty text dropped, nothing when nothing is left.
     private static ErrorDetails? BoundedDetails(ErrorDetails details, Func<string, string> redact)
     {
-        var bounded = MapDetailText(details, text =>
-            TextRules.TruncateUtf8(TextRules.SanitizeRecordedText(redact(text)), MaxDetailBytes)
-        );
+        var bounded = MapDetailText(details, text => TextRules.RecordedText(text, redact, MaxDetailBytes));
         return bounded == new ErrorDetails() ? null : bounded;
     }
 
     // The failure's own frames first, then those of the causes it wraps, innermost last.
     private static SourceLocation? LocateIn(Exception cause, string? projectRoot)
     {
-        for (var current = cause; current is not null; current = current.InnerException)
+        for (var current = cause; current is not null; current = ReportedCause(current))
         {
             var stack = AbandonedWork.RelocatedStack(current) ?? new StackTrace(current, fNeedFileInfo: true);
             if (Source.Locate(stack, projectRoot) is { } found)
@@ -266,9 +291,17 @@ internal static class ErrorSerializer
         CancellationToken cancellationToken
     )
     {
-        if (cause is EngineException { Mapped: false, Code: EngineErrorCodes.Cancelled })
+        if (cause is EngineException { Mapped: false, Code: EngineErrorCodes.Cancelled } cancelled)
         {
-            return TranslateEngineError(cause);
+            // Its message, not TranslateEngineError's generic one: an interrupted prepare names there the leases its rollback could not release.
+            return new EngineException(
+                EngineErrorCodes.Cancelled,
+                string.IsNullOrEmpty(cancelled.Message) ? "operation cancelled" : cancelled.Message,
+                cancelled
+            )
+            {
+                Mapped = true,
+            };
         }
 
         // An e2e error the harness named keeps its category, even during a caller's cancel, as upstream's isE2EError does.
@@ -300,7 +333,7 @@ internal static class ErrorSerializer
     internal static string MessageWithCauses(Exception error)
     {
         var parts = new List<string> { error.Message };
-        var current = error.InnerException;
+        var current = ReportedCause(error);
         for (var depth = 0; current is not null && depth < MaxCauseDepth; depth++)
         {
             var text = DescribeCause(current);
@@ -311,11 +344,41 @@ internal static class ErrorSerializer
 
             // An AggregateException's InnerException is only its first member, which DescribeCause already listed; an
             // AggregateError upstream has no cause of its own.
-            current = current is AggregateException ? null : current.InnerException;
+            current = current is AggregateException ? null : ReportedCause(current);
         }
 
         return string.Join(": ", parts);
     }
+
+    // Errors whose InnerException is the caller's own reason, kept off reports and assertion text (upstream's e2e.caller-cause symbol).
+    private static readonly ConditionalWeakTable<Exception, object> CallerCauses = new();
+    private static readonly object CallerCauseMark = new();
+
+    /// <summary>
+    /// Records that <paramref name="error"/>'s <see cref="Exception.InnerException"/> belongs to the caller alone: assertion matchers may
+    /// compare it, but reports and failure text leave it out (upstream's <c>withCallerCause</c>, <c>internal/errors.ts</c>). .NET sets the
+    /// inner exception when the error is created, so <paramref name="reason"/> must already be its <see cref="Exception.InnerException"/>.
+    /// </summary>
+    internal static T WithCallerCause<T>(T error, Exception reason)
+        where T : Exception
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        ArgumentNullException.ThrowIfNull(reason);
+        if (!ReferenceEquals(error.InnerException, reason))
+        {
+            throw new InvalidOperationException("The caller cause must be the error's inner exception.");
+        }
+
+        CallerCauses.AddOrUpdate(error, CallerCauseMark);
+        return error;
+    }
+
+    /// <summary>Whether the error's cause belongs to the caller alone, even when a matcher reads through it.</summary>
+    internal static bool HasCallerCause(Exception? error) =>
+        error is not null && CallerCauses.TryGetValue(error, out _);
+
+    /// <summary>The cause to follow for reporting or redaction: null when the error's cause is the caller's alone.</summary>
+    internal static Exception? ReportedCause(Exception error) => HasCallerCause(error) ? null : error.InnerException;
 
     private static string DescribeCause(Exception cause)
     {

@@ -425,7 +425,7 @@ internal static class GesturesSession
         var session = await StartAsync(site, model, new FileStepCache(cacheDirectory), flow.Title);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/gestures");
+            await session.Screen.NavigateAsync("/gestures");
             result = await session.Agent.ActAsync(flow.Instruction);
             await flow.Check(session.Screen);
             steps = session.StepRecords;
@@ -442,7 +442,7 @@ internal static class GesturesSession
     )
     {
         await using var session = await StartAsync(site, model, new FileStepCache(cacheDirectory), flow.Title);
-        await session.App.OpenAsync("/gestures");
+        await session.Screen.NavigateAsync("/gestures");
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync(flow.Instruction));
         session.Complete(error);
         return (error, session.StepRecords);

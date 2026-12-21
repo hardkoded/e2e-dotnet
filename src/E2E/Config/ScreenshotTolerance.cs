@@ -7,16 +7,16 @@ using E2E.Internal;
 
 namespace E2E;
 
-/// <summary>Upstream's <c>config/screenshot-tolerance.ts</c>: the <c>expect.toHaveScreenshot</c> config key, the tolerance every call starts from.</summary>
+/// <summary>Upstream's <c>config/screenshot-tolerance.ts</c>: the <c>expect.toHaveScreenshot</c> config key, the tolerance and scale every call starts from.</summary>
 internal static class ScreenshotTolerance
 {
-    private static readonly string[] Keys = ["threshold", "maxDiffPixels", "maxDiffPixelRatio"];
+    private static readonly string[] Keys = ["threshold", "maxDiffPixels", "maxDiffPixelRatio", "scale"];
 
-    /// <summary>Upstream's <c>DEFAULT_TOLERANCE</c>.</summary>
-    internal static readonly ImageTolerance Default = new(0.2, null, null);
+    /// <summary>Upstream's <c>DEFAULT_TOLERANCE</c>, as the defaults of every call.</summary>
+    internal static readonly ScreenshotDefaults Default = new(new ImageTolerance(0.2, null, null), ScreenshotScale.Css);
 
     /// <summary>Upstream's <c>resolveScreenshotTolerance</c>: validates the <c>expect.toHaveScreenshot</c> config and resolves its defaults before any test runs.</summary>
-    internal static ImageTolerance Resolve(JsonElement? value)
+    internal static ScreenshotDefaults Resolve(JsonElement? value)
     {
         if (value is not { } raw)
         {
@@ -42,6 +42,20 @@ internal static class ScreenshotTolerance
             }
         }
 
+        ScreenshotScale scale = Default.Scale;
+        if (raw.TryGetProperty("scale", out var scaleValue))
+        {
+            if (scaleValue.ValueKind != JsonValueKind.String || (scaleValue.GetString() is not ("css" or "device")))
+            {
+                throw Invalid(
+                    "expect.toHaveScreenshot.scale must be \"css\" or \"device\", got "
+                        + Command.DescribeValue(scaleValue)
+                );
+            }
+
+            scale = scaleValue.GetString() == "device" ? ScreenshotScale.Device : ScreenshotScale.Css;
+        }
+
         int? maxDiffPixels = null;
         if (raw.TryGetProperty("maxDiffPixels", out var pixels))
         {
@@ -56,10 +70,13 @@ internal static class ScreenshotTolerance
             maxDiffPixels = (int)Math.Min(pixels.GetDouble(), int.MaxValue);
         }
 
-        return new ImageTolerance(
-            Fraction("threshold", raw) ?? Default.Threshold,
-            maxDiffPixels,
-            Fraction("maxDiffPixelRatio", raw)
+        return new ScreenshotDefaults(
+            new ImageTolerance(
+                Fraction("threshold", raw) ?? Default.Tolerance.Threshold,
+                maxDiffPixels,
+                Fraction("maxDiffPixelRatio", raw)
+            ),
+            scale
         );
     }
 
@@ -93,3 +110,8 @@ internal static class ScreenshotTolerance
 
     private static ConfigurationException Invalid(string message) => new("INVALID_CONFIG", message);
 }
+
+/// <summary>Upstream's <c>ScreenshotDefaults</c>: the tolerance and the capture scale every <c>toHaveScreenshot</c> call starts from.</summary>
+/// <param name="Tolerance">The tolerance every call starts from.</param>
+/// <param name="Scale">The capture scale every call starts from.</param>
+internal sealed record ScreenshotDefaults(ImageTolerance Tolerance, ScreenshotScale Scale);

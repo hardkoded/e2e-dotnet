@@ -5,19 +5,13 @@
 namespace E2E;
 
 /// <summary>
-/// The running attempt, published for code that has no session to hang off, such as <see cref="Launch"/>. Upstream's <c>PublishedAttempt</c>
+/// The running attempt, published for code that has no session to hang off. Upstream's <c>PublishedAttempt</c>
 /// (<c>expect/attempt.ts</c>); the port keeps the part a host and its sessions read, since it has no soft-failure list to publish. The budget it publishes is the running phase's signal and deadline.
 /// </summary>
 internal sealed record PublishedAttempt
 {
     /// <summary>The attempt's id.</summary>
     public required string AttemptId { get; init; }
-
-    /// <summary>
-    /// Takes in the other sessions the test drives beside its own, the ones a <see cref="Launch"/> host opens: their steps are recorded with the
-    /// attempt's own. A test's attempt offers it; a hosted one (<see cref="E2EHost"/>, <c>e2e mcp</c>) does not yet, so a session used there tells nobody.
-    /// </summary>
-    public IAttemptGuests? Guests { get; init; }
 
     /// <summary>
     /// Moves this attempt's timeout to what the update makes of the one in force (upstream's <c>setTimeout(update)</c>); false once the attempt ended or

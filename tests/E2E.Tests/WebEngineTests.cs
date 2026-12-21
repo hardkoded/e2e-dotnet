@@ -77,7 +77,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, model, cache: null);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("select the row with Shift and Alt held");
             await Expect.That(session.Screen.GetByRole("status")).ToContainTextAsync("Clicked with Shift with Alt");
         });
@@ -101,7 +101,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, model, cache: null);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("delete the Beta project");
             await Expect.That(session.Screen.GetByRole("status")).ToContainTextAsync("Deleted Beta");
             await session.Screen.GetByRole("button", "Delete").First().TapAsync();
@@ -120,7 +120,7 @@ public sealed class WebEngineTests
             var session = await StartAsync(site, UpgradeModel(() => calls++), new FileStepCache(directory));
             await RunAsync(session, async () =>
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
                 await Expect.That(session.Screen.GetByRole("status")).ToContainTextAsync("Pro");
             });
@@ -201,8 +201,8 @@ public sealed class WebEngineTests
         {
             var browser = session.Web();
             Assert.Equal("web", session.Context.Platform);
-            await session.App.OpenAsync("/first");
-            await session.App.OpenAsync("/second");
+            await session.Screen.NavigateAsync("/first");
+            await session.Screen.NavigateAsync("/second");
             Assert.Equal(site.Url + "second", await browser.UrlAsync());
             Assert.Equal("Input page", await browser.TitleAsync());
 
@@ -210,7 +210,7 @@ public sealed class WebEngineTests
             await browser.WaitForURLAsync("/first");
             await browser.ForwardAsync();
             await browser.WaitForURLAsync(new Regex("/second$"));
-            await session.App.BackAsync();
+            await session.Screen.BackAsync();
             await browser.WaitForURLAsync("/first");
             var missed = await Assert.ThrowsAsync<TestException>(() =>
                 browser.WaitForURLAsync("/never", TimeSpan.FromMilliseconds(200))
@@ -239,7 +239,7 @@ public sealed class WebEngineTests
     }
 
     [Fact]
-    public async Task Chromium_restart_keeps_cookies_and_clear_state_drops_them()
+    public async Task Chromium_restart_keeps_cookies_and_storage_clear_drops_them()
     {
         using var site = await TinySite.StartAsync(InputPage);
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
@@ -247,7 +247,7 @@ public sealed class WebEngineTests
         {
             var browser = session.Web();
             Assert.Equal(site.Url.TrimEnd('/'), session.App.BaseUrl);
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await browser.SetCookiesAsync([
                 new BrowserCookie
                 {
@@ -267,7 +267,9 @@ public sealed class WebEngineTests
             Assert.Contains(await browser.CookiesAsync(), cookie => cookie.Name == "plan" && cookie.Value == "pro");
             Assert.Equal(700, await browser.EvaluateAsync<int>("() => window.innerWidth"));
 
-            await session.App.ClearStateAsync();
+            await session.Context.Storage.ClearAsync();
+
+            await session.App.OpenAsync();
             Assert.Equal(site.Url, await browser.UrlAsync());
             Assert.Empty(await browser.CookiesAsync());
             await Expect.That(session.Screen.GetByRole("textbox")).ToBeVisibleAsync();
@@ -306,7 +308,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var screen = session.Screen;
             await screen.GetByRole("button", "Like").ClickAsync();
             await screen.GetByRole("button", "Like").DoubleTapAsync();
@@ -329,7 +331,7 @@ public sealed class WebEngineTests
         var session = await StartAsync(site, UpgradeModel(() => { }), cache: null);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var upgrade = session.Screen.GetByRole("button", "Upgrade to Pro");
             Assert.Equal("button", await upgrade.GetAttributeAsync("type"));
             var box = await upgrade.BoundingBoxAsync();
@@ -367,7 +369,7 @@ public sealed class WebEngineTests
         );
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await Expect
                 .That(session.Screen.GetByRole("tab", new RoleOptions { Selected = true }))
                 .ToHaveTextAsync("One");
@@ -422,7 +424,7 @@ public sealed class WebEngineTests
         );
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await Expect.That(session.Screen.GetByRole("tab", "Overview")).ToBeSelectedAsync();
             await Expect.That(session.Screen.GetByRole("button", "Menu")).ToBeExpandedAsync();
             await Expect.That(session.Screen.GetByLabel("Email")).ToBeFocusedAsync();
@@ -498,7 +500,11 @@ internal sealed class TinySite : IDisposable
         context.Response.Close();
     }
 
-    public static Task<TinySite> StartAsync(Func<HttpListenerContext, Task> handler, string host = "127.0.0.1")
+    public static Task<TinySite> StartAsync(
+        Func<HttpListenerContext, Task> handler,
+        string host = "127.0.0.1",
+        IReadOnlyList<string>? extraHosts = null
+    )
     {
         // .NET-only: HttpListener cannot bind port 0, so take a free port and try again when another test takes it first.
         for (var attempt = 0; ; attempt++)
@@ -510,6 +516,13 @@ internal sealed class TinySite : IDisposable
             var url = "http://" + host + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
             var listener = new HttpListener();
             listener.Prefixes.Add(url);
+            foreach (var extra in extraHosts ?? [])
+            {
+                listener.Prefixes.Add(
+                    "http://" + extra + ":" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/"
+                );
+            }
+
             try
             {
                 listener.Start();

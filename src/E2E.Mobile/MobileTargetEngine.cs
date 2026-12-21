@@ -46,7 +46,7 @@ public static class MobileTargetEngine
                 $"target \"{target.Name}\" has platform {target.Platform}, not a device platform (ios or android)"
             ),
         };
-        var app = new MobileApp
+        var app = new MobileAppDeclaration
         {
             BundleId = target.App.BundleId,
             AppPath = target.App.AppPath,
@@ -55,6 +55,7 @@ public static class MobileTargetEngine
             Permissions = DevicePermissionsOf(target.Name, target.App.Permissions),
             AllPermissions = target.App.AllPermissions,
             LinkBase = target.App.LinkBase,
+            Identity = target.App.Identity,
         };
         try
         {
@@ -98,7 +99,7 @@ public static class MobileTargetEngine
     }
 
     /// <summary>
-    /// The target's <c>app.permissions</c> as the device names them, for <see cref="MobileApp.Permissions"/>. A name agent-device does not know
+    /// The target's <c>app.permissions</c> as the device names them, for <see cref="MobileAppDeclaration.Permissions"/>. A name agent-device does not know
     /// is <c>INVALID_CONFIG</c>, with the nearest one (upstream's <c>assertPermissions</c>, which the mobile engine's <c>validate</c> runs).
     /// </summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: a permission name the device does not know.</exception>

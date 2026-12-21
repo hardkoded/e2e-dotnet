@@ -12,7 +12,7 @@ public sealed class DeferredDialogTests : BenchmarkTest
     [Test]
     public async Task One_submit_opens_one_confirm_even_when_double_clicked()
     {
-        await App.OpenAsync("/e/deferred-dialog");
+        await Screen.NavigateAsync("/e/deferred-dialog");
         var dialogs = 0;
         var dispose = await WebContext.OnDialogAsync(async dialog =>
         {

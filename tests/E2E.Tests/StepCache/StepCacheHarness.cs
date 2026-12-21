@@ -81,7 +81,7 @@ internal static class StepCacheHarness
                 Instruction = "open billing",
                 Params = parameters,
                 Recorder = host.Recorder,
-                StepIndex = stepIndex,
+                Step = stepIndex is { } index ? new TraceStep { Index = index } : null,
                 AppOrigin = appOrigin,
             }
         );

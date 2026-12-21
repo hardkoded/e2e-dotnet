@@ -53,7 +53,7 @@ public sealed class TraceCacheKeyEngineNameTests
             )
         )
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
             await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
             session.Complete();

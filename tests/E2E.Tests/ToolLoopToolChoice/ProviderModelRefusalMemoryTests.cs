@@ -24,7 +24,7 @@ public sealed class ProviderModelRefusalMemoryTests
             var attempt = await RunAsync(
                 async ctx =>
                 {
-                    await ctx.App.OpenAsync("/start");
+                    await ctx.Screen.NavigateAsync("/start");
                     await ctx.Agent.ActAsync("first");
                 },
                 new DocumentWorld().Map("/start", page => page.Button("Peek")),

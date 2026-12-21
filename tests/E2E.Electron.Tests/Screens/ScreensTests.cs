@@ -209,10 +209,6 @@ public sealed class ScreensTests : IAsyncDisposable
             WindowReading.Json<string>(await inFirst.EvaluateAsync("() => document.querySelector('input').value"))
         );
 
-        Assert.Equal(
-            "inline-block",
-            (await app.Surface.ReadStyleAsync(field.Ref, ["display"], Call(second.Id)))["display"]
-        );
         Assert.True((await app.Surface.ViewportIntersectionAsync(field.Ref, Call(second.Id))).Ratio > 0);
         var box = button.Rect!;
         await app.Surface.PerformAtAsync(
@@ -225,7 +221,7 @@ public sealed class ScreensTests : IAsyncDisposable
         // The root is every window's: its swipe scrolls the one the operation names.
         await app.Surface.PerformAsync(
             new NodeRef("window", ""),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             Call(third.Id)
         );
         await WindowReading.PollAsync(
@@ -262,7 +258,7 @@ public sealed class ScreensTests : IAsyncDisposable
             EngineErrorCodes.NodeStale,
             (
                 await Assert.ThrowsAnyAsync<EngineException>(() =>
-                    app.Surface.ReadStyleAsync(button.Ref, ["display"], Call(first.Id))
+                    app.Surface.ViewportIntersectionAsync(button.Ref, Call(first.Id))
                 )
             ).Code
         );
@@ -299,8 +295,13 @@ public sealed class ScreensTests : IAsyncDisposable
         await Fails(() => app.Surface.LocateAsync(Role("heading"), closed), "has closed");
         await Fails(() => app.Surface.ObserveAsync(closed, null));
         await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), closed));
+        await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Press("Enter"), closed));
         await Fails(() =>
-            app.Surface.PerformAsync(new NodeRef("window", ""), new LocatorAction.Swipe(ScrollDirection.Down), closed)
+            app.Surface.PerformAsync(
+                new NodeRef("window", ""),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                closed
+            )
         );
         await Fails(() => app.Surface.PerformAtAsync(new Point(10, 10), new PointerAction.Tap(), closed));
         await Fails(() => app.Surface.PressKeyAsync("a", closed));

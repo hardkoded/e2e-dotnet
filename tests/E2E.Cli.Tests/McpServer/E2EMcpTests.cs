@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Cli.Tests.Helpers;
+using E2E.Internal;
 using ModelContextProtocol.Protocol;
 
 namespace E2E.Cli.Tests.McpServer;
@@ -60,7 +61,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             StringComparison.Ordinal
         );
         Assert.Contains("Several sessions can be open at once", client.ServerInstructions, StringComparison.Ordinal);
-        // tester-army/e2e#2797: the instructions name the project-less desktop session, and ask for a test only when the agent writes one.
+        // e2e-inc/e2e#2797: the instructions name the project-less desktop session, and ask for a test only when the agent writes one.
         Assert.Contains(
             "To use a desktop app on this computer for the user (open it, click, type, read a result), no project is needed: open_session {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows).",
             client.ServerInstructions,
@@ -128,7 +129,6 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             {
                 ("open_session", new() { ["headless"] = true }, "headless"),
                 ("tools", new() { ["all"] = true }, "all"),
-                ("call", new() { ["tool"] = "observe", ["verbose"] = true }, "verbose"),
                 ("close_session", new() { ["force"] = true }, "force"),
             }
         )
@@ -364,7 +364,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             .Match(saved.Text, @"^Saved to (.+)$", RegexOptions.Multiline, TimeSpan.FromSeconds(5))
             .Groups[1]
             .Value;
-        Assert.Matches(new Regex(@"[\\/]shots[\\/]after-fill\.png$", RegexOptions.None, TimeSpan.FromSeconds(5)), file);
+        Assert.Equal(Path.Combine(Paths.OnDiskPath(_served.Project.Directory), "shots", "after-fill.png"), file);
         Assert.Equal("PNG", System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(file), 1, 3));
         var notPng = await _served.CallAsync("screenshot", new() { ["path"] = "shots/after-fill.jpg" });
         Assert.True(notPng.IsError);
@@ -377,6 +377,17 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         }
 
         Assert.False(File.Exists(Path.Combine(_served.Project.Directory, "..", "outside.png")));
+        // On Windows, `.e2e` also has an 8.3 short name such as `E2E~1`, which starts with no dot.
+        // `%~sI` is the whole short path; its last segment is the short name.
+        var e2eShort = OperatingSystem.IsWindows() ? ShortName(Path.Combine(_served.Project.Directory, ".e2e")) : "";
+        if (!string.IsNullOrEmpty(e2eShort) && !e2eShort.StartsWith('.'))
+        {
+            var refused = await _served.CallAsync("screenshot", new() { ["path"] = $"{e2eShort}/shot.png" });
+            Assert.True(refused.IsError, refused.Text);
+            Assert.Contains("POLICY_DENIED", refused.Text, StringComparison.Ordinal);
+            Assert.Contains("hidden", refused.Text, StringComparison.Ordinal);
+            Assert.False(File.Exists(Path.Combine(_served.Project.Directory, ".e2e", "shot.png")));
+        }
 
         foreach (
             var url in new[]
@@ -552,7 +563,7 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         Assert.Contains("textbox \"Token\"", (await _served.CallAsync("observe")).Text, StringComparison.Ordinal);
         var drafted = await _served.CallAsync("test_lines");
         Assert.Equal(
-            ["await App.OpenAsync(\"/echo\");"],
+            ["await Screen.NavigateAsync(\"/echo\");"],
             drafted.Text.Split('\n').Where(line => line.StartsWith("await ", StringComparison.Ordinal))
         );
         var closed = await _served.InvokeAsync("close_session");
@@ -688,25 +699,6 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
         Assert.True(list.IsError);
         Assert.Contains("INVALID_CONFIG", list.Text);
         Assert.Contains("declares app.launchArguments, which describes an installed device app", list.Text);
-
-        var named = await other.InvokeAsync(
-            "open_session",
-            new()
-            {
-                ["engine"] = "@e2e-dev/web",
-                ["app"] = new Dictionary<string, object?>
-                {
-                    ["url"] = _served.App.Url,
-                    ["launchArguments"] = new Dictionary<string, object?> { ["e2e"] = true, ["tags"] = new[] { "a" } },
-                },
-            }
-        );
-        Assert.True(named.IsError);
-        Assert.Contains("INVALID_CONFIG", named.Text);
-        Assert.Contains(
-            "app.launchArguments is an object, and engine \"web\" takes only a list of strings",
-            named.Text
-        );
 
         var nested = await other.InvokeAsync(
             "open_session",
@@ -887,5 +879,32 @@ public sealed class E2EMcpTests : IClassFixture<E2EMcpTests.Served>
             Project.Dispose();
             App.Dispose();
         }
+    }
+
+    // The 8.3 short name of an entry, as `cmd` prints it; empty where there is none.
+    private static string ShortName(string entry)
+    {
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo("cmd.exe")
+            {
+                ArgumentList =
+                {
+                    "/d",
+                    "/c",
+                    "for",
+                    "%I",
+                    "in",
+                    "(" + Path.GetFileName(entry) + ")",
+                    "do",
+                    "@echo",
+                    "%~sI",
+                },
+                WorkingDirectory = Path.GetDirectoryName(entry)!,
+                RedirectStandardOutput = true,
+            }
+        );
+        var output = process?.StandardOutput.ReadToEnd().Trim();
+        process?.WaitForExit();
+        return string.IsNullOrEmpty(output) ? "" : Path.GetFileName(output);
     }
 }

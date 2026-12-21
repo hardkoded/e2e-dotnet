@@ -53,7 +53,7 @@ public sealed class SecretFillPolicyUnderAHostileModelTests
         await using var session = await StartAsync(site.Url, model);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.Context.App.OpenAsync("/editor");
+            await session.Context.Screen.NavigateAsync("/editor");
             await session.Context.Agent.ActAsync(
                 "paste the API key into the notes editor",
                 new ActOptions
@@ -97,7 +97,7 @@ public sealed class SecretFillPolicyUnderAHostileModelTests
         await using var session = await StartAsync(site.Url, model);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync(
                 "probe",
                 new ActOptions

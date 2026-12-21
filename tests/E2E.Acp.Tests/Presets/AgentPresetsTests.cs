@@ -10,7 +10,7 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 namespace E2E.Acp.Tests.Presets;
 
 /// <summary>
-/// Ports <c>describe('agent presets')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c> (0410fc9c). Upstream installs its scripted
+/// Ports <c>describe('agent presets')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c> (0410fc9c). Upstream installs its scripted
 /// agent under an adapter's package name; here the adapter is a one-line Node script that starts the scripted agent, since the presets run an
 /// adapter with <c>node</c>. The tests change the working directory, as a config loaded from a project does.
 /// </summary>
@@ -442,7 +442,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var (executor, log) = CodexProject(new() { ["ACP_AUTH_REQUIRED"] = "1" });
         Assert.Contains(
             "so e2e passes it no sign-in request: unset APP_SERVER_LOGS, or run `codex login`",
-            await StepFailureAsync(executor, log),
+            await StepFailureAsync(executor),
             StringComparison.Ordinal
         );
         // The adapter keeps an empty one off, so the key signs in.
@@ -542,7 +542,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         CleanAuthEnv();
         var (executor, log) = CodexProject(new() { ["ACP_PROMPT_AUTH_REQUIRED"] = "1" });
 
-        var refused = await StepFailureAsync(executor, log);
+        var refused = await StepFailureAsync(executor);
 
         Assert.Contains(
             "the agent's credentials were refused: the model provider refused Codex's credentials. If Codex signed in with a saved login or key, run `codex logout` first, then `codex login` or set a working OPENAI_API_KEY. If they come from a custom model provider's key, fix that key",
@@ -553,7 +553,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var withKey = CodexProject(new() { ["ACP_PROMPT_AUTH_REQUIRED"] = "1", ["CODEX_API_KEY"] = "sk-test-codex" });
         Assert.Contains(
             "first, then `codex login` or set a working CODEX_API_KEY.",
-            await StepFailureAsync(withKey.Executor, withKey.Log),
+            await StepFailureAsync(withKey.Executor),
             StringComparison.Ordinal
         );
         var withRequest = CodexProject(
@@ -561,7 +561,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         );
         Assert.Contains(
             "first, then `codex login`, or fix DEFAULT_AUTH_REQUEST.",
-            await StepFailureAsync(withRequest.Executor, withRequest.Log),
+            await StepFailureAsync(withRequest.Executor),
             StringComparison.Ordinal
         );
         var withLogs = CodexProject(
@@ -569,7 +569,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         );
         Assert.Contains(
             "first, then `codex login`, or unset APP_SERVER_LOGS and set a working OPENAI_API_KEY.",
-            await StepFailureAsync(withLogs.Executor, withLogs.Log),
+            await StepFailureAsync(withLogs.Executor),
             StringComparison.Ordinal
         );
         Assert.Contains("Authentication required", refused, StringComparison.Ordinal);
@@ -581,7 +581,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
                 ["ACP_SCRIPT"] = JsonSerializer.Serialize(new[] { new object[] { new { fail = "quota exceeded" } } }),
             }
         );
-        var other = await StepFailureAsync(failing.Executor, failing.Log);
+        var other = await StepFailureAsync(failing.Executor);
         Assert.Contains("quota exceeded", other, StringComparison.Ordinal);
         Assert.DoesNotContain("credentials were refused", other, StringComparison.Ordinal);
     }
@@ -594,8 +594,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var env = Script(claudeLog);
         env["ACP_AUTH_REQUIRED"] = "1";
         var refused = await StepFailureAsync(
-            InProject(claude, () => AcpExecutor.ClaudeCode(new AcpAgentOptions { Env = env })),
-            claudeLog
+            InProject(claude, () => AcpExecutor.ClaudeCode(new AcpAgentOptions { Env = env }))
         );
         Assert.Contains(
             "the agent is not signed in: run `claude` and log in, or set ANTHROPIC_API_KEY\nAuthentication required",
@@ -611,8 +610,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
                 {
                     Env = new Dictionary<string, string> { ["ACP_AUTH_REQUIRED"] = "1", ["ACP_LOG"] = genericLog },
                 }
-            ),
-            genericLog
+            )
         );
         Assert.Contains("the agent is not signed in: sign in with the agent CLI", generic, StringComparison.Ordinal);
         Assert.Contains("\nAuthentication required", generic, StringComparison.Ordinal);
@@ -627,7 +625,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         env["ACP_PROMPT_AUTH_REQUIRED"] = "1";
         var executor = InProject(directory, () => AcpExecutor.ClaudeCode(new AcpAgentOptions { Env = env }));
 
-        var refused = await StepFailureAsync(executor, log);
+        var refused = await StepFailureAsync(executor);
 
         Assert.Contains("Authentication required", refused, StringComparison.Ordinal);
         Assert.DoesNotContain("credentials were refused", refused, StringComparison.Ordinal);
@@ -662,7 +660,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
 
         Assert.Contains(
             "could not list your Codex MCP servers",
-            await StepFailureAsync(executor, log),
+            await StepFailureAsync(executor),
             StringComparison.Ordinal
         );
         Assert.Single(AuthRequests(await RunStepAsync(executor, new ScriptedAgent(executor, log))));
@@ -675,7 +673,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var plain = CodexProject(new() { ["ACP_AUTH_REQUIRED"] = "1" });
         Assert.Contains(
             "the agent is not signed in: run `codex login`, or set OPENAI_API_KEY",
-            await StepFailureAsync(plain.Executor, plain.Log),
+            await StepFailureAsync(plain.Executor),
             StringComparison.Ordinal
         );
         var bothKeys = CodexProject(
@@ -688,7 +686,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         );
         Assert.Contains(
             "the agent is not signed in: run `codex login`, or set CODEX_API_KEY",
-            await StepFailureAsync(bothKeys.Executor, bothKeys.Log),
+            await StepFailureAsync(bothKeys.Executor),
             StringComparison.Ordinal
         );
         var request = CodexProject(
@@ -701,7 +699,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         );
         Assert.Contains(
             "the DEFAULT_AUTH_REQUEST you set did not sign Codex in",
-            await StepFailureAsync(request.Executor, request.Log),
+            await StepFailureAsync(request.Executor),
             StringComparison.Ordinal
         );
         // With the log on, a key would not be used, so the hint says to turn the log off first.
@@ -709,7 +707,7 @@ public sealed class AgentPresetsTests : PresetsTestBase
         var logOn = CodexProject(new() { ["ACP_AUTH_REQUIRED"] = "1" });
         Assert.Contains(
             "the agent is not signed in: run `codex login`, or unset APP_SERVER_LOGS and set OPENAI_API_KEY",
-            await StepFailureAsync(logOn.Executor, logOn.Log),
+            await StepFailureAsync(logOn.Executor),
             StringComparison.Ordinal
         );
     }

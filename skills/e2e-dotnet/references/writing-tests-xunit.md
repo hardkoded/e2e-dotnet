@@ -3,7 +3,7 @@
 The `E2E.XUnit.V3` package holds `E2E.XUnit.V3.E2ETest`, an xUnit v3 base
 class. xUnit v2 is not supported. Topic `writing-tests` covers what both
 frameworks share: locators, reads, expectations, agent steps, and the
-`Browser` member.
+`WebContext` member.
 
 ## Contents
 
@@ -32,7 +32,7 @@ Put `e2e.config.json` in the project folder. Topic `setup` covers the config
 and the browser install.
 
 The session stops on xUnit's cancellation token, so calls on `App`,
-`Screen`, `Agent`, `Browser`, and `Expect.That` do not need a token; the
+`Screen`, `Agent`, `WebContext`, and `Expect.That` do not need a token; the
 sample turns off the analyzer warning `xUnit1051` that asks for one.
 `Expect.Poll` matchers do not see the session: pass
 `Xunit.TestContext.Current.CancellationToken` to `ToSatisfyAsync` or
@@ -64,7 +64,7 @@ public sealed class BillingTests : E2ETest
   recorded. A constructor runs before the session exists, so do not use
   `App` or `Screen` there.
 - The members are protected properties of the base class: `App`, `Agent`,
-  `Screen`, `Browser`, `Secrets`, and `Context`. `Expect` and `Credentials`
+  `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
 - Settings come from `e2e.config.json`. Override a virtual member to change
   one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`,
@@ -83,6 +83,7 @@ public sealed class BillingTests : E2ETest
   before it is reported.
 - `Fixme(condition, reason)` on `E2ETest` (upstream's `test.fixme(condition, reason)`) skips the running test from its body, ending the method with a dynamic skip like `Assert.Skip`: the report's skip has the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank; a false condition skips nothing; a call from an `[E2ESetup]` test fails the setup test with "Fixme() cannot skip a setup test" (the report code is `TEST_FAILED` here, because the host keeps only the exception message; NUnit reports `INVALID_ARGUMENT`), and one outside a test throws `InvalidOperationException` where upstream collects a `COLLECTION_ERROR`.
 - `[Fixme]` or `[Fixme("reason")]` on a test method registers it fixme (upstream's `test.fixme(title, fn)`). The test is reported skipped with the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank, and its body never runs. It starts no session: the host reports it from collection, skipped and selected with `attempts: []` (a filter that also excludes it reports it unselected, with the cause `filtered`), as upstream's registered test is.
+- `[FailOnAppError]` or `[FailOnAppError(false)]` on a test method or class sets upstream's `failOnAppError` test and describe option. It overrides the target's and the config's `failOnAppError`, the closest attribute wins (method, class, enclosing or base class), and each member of a `[Serial]` class keeps its own. A test that turns it on for a target whose engine reports no errors fails with `UNSUPPORTED_CAPABILITY` as its session opens.
 - `[Serial]` on an xUnit `E2ETest` class makes its `[Fact]` members one serial group (upstream's `test.describe(..., { serial: true })`, .NET-only shape). They share one session, so the page one member left is still there for the next. xUnit builds one class instance for each test, so the session is kept for the class and ends after the last member, which commits the replay cache. Fix the order with a `[TestMethodOrderer]`. After a member fails, the later members are skipped (`serial-predecessor-failed`), and the report holds one serial group with a record for each member. A `[Theory]` or `[Fixme]` member is refused (`COLLECTION_ERROR`).
 - `[Only]` on a test method or a fixture class focuses it (upstream's `test.only` and `describe.only`). When any selected test is focused, the run executes the focused tests, those of a focused fixture and of the fixtures nested in it included, and reports every other test as skipped with the cause `filtered`. A CI run (`CI` set) refuses a focused test with `ONLY_IN_CI`, exit 2. A test that is both `[Fixme]` and `[Only]` stays focused (a skipped test stays focused, as upstream): it reports its skip, and a CI run refuses its `[Only]` too.
 - `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`) changes the running test's timeout from its body or a set-up, counted from the start of the attempt like the configured `timeout`, which it replaces for this attempt; a value shorter than the time already spent times the test out at once. It cuts the calls the test awaits, not a plain `Task.Delay`. A value that is not a positive whole number of milliseconds, or above 2147483647, and code the test left running after it ended fail with `INVALID_ARGUMENT`; a call outside a test throws `InvalidOperationException`. A call from a teardown (after the test method returned) is refused too.
@@ -104,11 +105,11 @@ public sealed class Dashboard : E2ETest
     public async Task Authenticate()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await SaveSessionAsync("admin");
     }
 
@@ -116,7 +117,7 @@ public sealed class Dashboard : E2ETest
     [E2ESession("admin")]
     public async Task Opens_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
     }
 }
 ```
@@ -170,7 +171,7 @@ public sealed class LedgerTests : E2ETest
     [Fact]
     public async Task The_dashboard_links_to_the_transaction_register()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Screen.GetByRole("heading", "Dashboard").WaitForAsync();
 
         await Screen.GetByRole("link", "Transactions").ClickAsync();
@@ -182,7 +183,7 @@ public sealed class LedgerTests : E2ETest
     [Trait("TestCategory", "RealModel")]
     public async Task An_agent_filters_the_register_by_category()
     {
-        await App.OpenAsync("/transactions");
+        await Screen.NavigateAsync("/transactions");
 
         await Agent.ActAsync("filter the register to show only the Groceries category");
 

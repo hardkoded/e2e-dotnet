@@ -1,6 +1,6 @@
 ---
 title: "ScreenScreenshotOptions"
-description: "Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen App.S..."
+description: "Options of Expect.That(screen).ToHaveScreenshotAsync: those of a locator's (ScreenshotOptions, which converts to this type), and the part of the screen Scree..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class ScreenScreenshotOptions
 
 
 Options of `Expect.That(screen).ToHaveScreenshotAsync`: those of a locator's ([ScreenshotOptions](/api/E2E/ScreenshotOptions/), which converts to this
-type), and the part of the screen `App.ScreenshotAsync` takes. Upstream's `ScreenScreenshotOptions`.
+type), and the part of the screen `Screen.ScreenshotAsync` takes. Upstream's `ScreenScreenshotOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -57,8 +57,8 @@ public bool? FullPage { get; init; }
 ```
 
 
-The whole scrollable page rather than the viewport. Needs an engine that declares `FullPageScreenshots`, as the web engine does;
-any other fails with `UNSUPPORTED_CAPABILITY`.
+The whole scrollable page rather than the viewport. An engine that cannot capture beyond the viewport, such as the mobile
+and desktop engines, fails with `UNSUPPORTED_CAPABILITY`.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -121,6 +121,21 @@ public int? MaxDiffPixels { get; init; }
 How many pixels may differ. Default 0, or the config's `expect.toHaveScreenshot.maxDiffPixels` when the call sets no [MaxDiffPixelRatio](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_MaxDiffPixelRatio) either.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_ScreenScreenshotOptions_Scale_"></a>
+<a id="E2E_ScreenScreenshotOptions_Scale"></a>
+
+### Scale
+
+
+```csharp
+public ScreenshotScale? Scale { get; init; }
+```
+
+
+Pixel density of the captured image: [Css](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Css) captures one image pixel per CSS pixel or coordinate unit, [Device](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Device) keeps native device pixels without downscaling. Default [Css](/api/E2E/ScreenshotScale/#E2E_ScreenshotScale_Css).
+
+**Value:** `ScreenshotScale?`
 
 <a id="E2E_ScreenScreenshotOptions_Threshold_"></a>
 <a id="E2E_ScreenScreenshotOptions_Threshold"></a>

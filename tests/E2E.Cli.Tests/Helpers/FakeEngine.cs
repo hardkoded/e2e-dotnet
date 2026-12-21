@@ -51,6 +51,9 @@ internal sealed class FakeEngine
         }
     }
 
+    /// <summary>Declares screens and lists none, as a windowless desktop app does.</summary>
+    public bool Windowless { get; init; }
+
     /// <summary>The locator action kinds the engine declares. Null declares every kind, as an engine that says nothing does.</summary>
     public IReadOnlyCollection<string>? Kinds { get; init; }
 
@@ -80,6 +83,9 @@ internal sealed class FakeEngine
 
     /// <summary>Runs on every look at the screen; a throw fails it.</summary>
     public Action? OnObserve { get; init; }
+
+    /// <summary>Captures a screenshot when the engine declares the screenshot capability; null keeps the unsupported refusal.</summary>
+    public Func<EngineScreenshotOptions?, OperationContext, Task<Blob>>? OnScreenshot { get; init; }
 
     /// <summary>Runs on every navigation; the navigation waits for the task it returns.</summary>
     public Func<Task>? OnNavigate { get; init; }
@@ -142,7 +148,17 @@ internal sealed class FakeEngine
                         }
                     }
 
-                    return Task.FromResult(SnapshotOf(Observed()));
+                    var snapshot = SnapshotOf(Observed());
+                    if (
+                        options?.Pixels == true
+                        && Capabilities.HasFlag(EngineCapabilities.Screenshot)
+                        && OnScreenshot is not null
+                    )
+                    {
+                        snapshot = snapshot with { Pixels = new ObservationPixels(new byte[24], "image/png", 0, 0, 1) };
+                    }
+
+                    return Task.FromResult(snapshot);
                 },
                 Locate = (expression, context) =>
                 {
@@ -190,6 +206,14 @@ internal sealed class FakeEngine
                         ),
                     Press = (key, context) => Task.CompletedTask,
                 },
+                Screens = Windowless
+                    ? new EngineScreensSpec
+                    {
+                        List = context => Task.FromResult<IReadOnlyList<EngineScreen>>([]),
+                        Activate = (id, context) => Task.CompletedTask,
+                        Close = (id, context) => Task.CompletedTask,
+                    }
+                    : null,
                 Session = new EngineSessionSpec
                 {
                     // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
@@ -209,7 +233,7 @@ internal sealed class FakeEngine
                             Task.FromException(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
-                                    "app.back is not supported by this engine."
+                                    "screen.back is not supported by this engine."
                                 )
                             )
                         : null,
@@ -271,13 +295,15 @@ internal sealed class FakeEngine
                 Artifacts = Capabilities.HasFlag(EngineCapabilities.Screenshot)
                     ? new EngineArtifactsSpec
                     {
-                        Screenshot = (_, context) =>
-                            Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "screenshots is not supported by this engine."
-                                )
-                            ),
+                        Screenshot = (options, context) =>
+                            OnScreenshot is { } screenshot
+                                ? screenshot(options, context)
+                                : Task.FromException<Blob>(
+                                    new EngineException(
+                                        "UNSUPPORTED_CAPABILITY",
+                                        "screenshots is not supported by this engine."
+                                    )
+                                ),
                         StartVideo = Capabilities.HasFlag(EngineCapabilities.Video)
                             ? context =>
                             {

@@ -8,14 +8,14 @@ using static E2E.Acp.Tests.Executor.AcpHarness;
 
 namespace E2E.Acp.Tests.Presets;
 
-/// <summary>Ports <c>describe('a key the agent repeats where its text is cut')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
+/// <summary>Ports <c>describe('a key the agent repeats where its text is cut')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
 [Collection(WorkingDirectoryCollection.Name)]
 public sealed class AKeyTheAgentRepeatsWhereItsTextIsCutTests : PresetsTestBase
 {
     private async Task<string> FailureOfAsync(Dictionary<string, string> env)
     {
         var agent = Scripted(Project(), new[] { Pass }, env: env);
-        return await StepFailureAsync(agent.Executor, "agent.jsonl");
+        return await StepFailureAsync(agent.Executor);
     }
 
     private async Task<AgentException> NoVerdictAsync(object turn)

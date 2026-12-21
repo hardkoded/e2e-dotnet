@@ -9,7 +9,7 @@ using ElectronActions = E2E.Electron.Actions;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from <c>describe('held input across windows')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('held input across windows')</c> in upstream's <c>packages/electron/tests/integration/input.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 [Collection("Electron apps")]

@@ -233,7 +233,7 @@ and the failure it saw. Without subagents, verify one area after another.
        {
            var shopper = Credentials.User("bb-cart");
            var dune = Screen.GetByRole("row").Filter(hasText: "Dune");
-           await App.OpenAsync("/");
+           await Screen.NavigateAsync("/");
            await Agent.ActAsync("sign in with the given credentials", new ActOptions
            {
                Params = new Dictionary<string, object?>

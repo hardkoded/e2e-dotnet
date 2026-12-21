@@ -2,11 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using E2E.Tests.ScreenPinning;
 
 namespace E2E.Tests.ContextFixture;
 
-/// <summary>Upstream's <c>describe('the context fixture')</c> of <c>context-fixture.test.ts</c> (tester-army/e2e#2689).</summary>
+/// <summary>Upstream's <c>describe('the context fixture')</c> of <c>context-fixture.test.ts</c> (e2e-inc/e2e#2689).</summary>
 public sealed class TheContextFixtureTests
 {
     [Fact]
@@ -20,6 +21,44 @@ public sealed class TheContextFixtureTests
         Assert.Same(windowed.Session.App, context.App);
         Assert.Same(windowed.Session.Screen, context.Screen);
         Assert.Same(context, windowed.Session.Context.Context);
+    }
+
+    [Fact]
+    public async Task Restores_and_clears_storage_through_the_test_context()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior { Storage = true, Navigation = true }
+        );
+        var context = windowed.Context;
+
+        var saved = await context.Storage.GetAsync();
+        await context.Storage.SetAsync(saved);
+        using var read = new MemoryStream();
+        await using (var stream = saved.OpenRead())
+        {
+            await stream.CopyToAsync(read);
+        }
+
+        Assert.Equal([read.ToArray()], windowed.Fake.RestoredStates.Select(state => state.Data));
+        await context.Storage.ClearAsync();
+
+        Assert.Equal(
+            [OperationContext.FirstScreen],
+            windowed.Fake.OperationsOf("session.reset").Select(operation => operation.Screen)
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_app_open_when_the_engine_cannot_reset_it()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior { Storage = true, CloseApp = true }
+        );
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => windowed.Context.Storage.ClearAsync());
+
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        Assert.Empty(windowed.Fake.OperationsOf("session.close"));
     }
 
     // Partial: the port's agent is built with the attempt, so there is no lazy read to observe; a context with no agent configured is made all the same,

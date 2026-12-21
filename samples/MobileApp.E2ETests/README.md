@@ -12,7 +12,7 @@ All tests are in the `RealModel` and `Device` categories. They need a device, so
 ## Prerequisites
 
 - macOS with Xcode and an iOS simulator runtime, or an Android emulator (set `E2E_MOBILE_PLATFORM=android`).
-- Node 22.12 or newer. `MobileEngine` starts [agent-device](https://github.com/callstack/agent-device) through `npx`, and agent-device drives the device. Check the setup once with `npx --yes agent-device@0.21.36 doctor`.
+- Node 22.12 or newer. `MobileEngine` starts [agent-device](https://github.com/callstack/agent-device) through `npx`, and agent-device drives the device. Check the setup once with `npx --yes agent-device@0.22.6 doctor`.
 - The MAUI workloads: `dotnet workload restore samples/MobileApp/MobileApp.csproj` (or `dotnet workload install maui`).
 - A model login for the agent tests: `dotnet run --project src/E2E.Cli -- login github-copilot`, or an API key in `e2e.config.json`.
 
@@ -64,7 +64,7 @@ To pick a device yourself, set `E2E_MOBILE_DEVICE` to its UDID. List the UDIDs w
 E2E_MOBILE_DEVICE=<UDID> dotnet test samples/MobileApp.E2ETests
 ```
 
-A name such as `"iPhone 17"` works only when exactly one simulator has that name. Many machines have two simulators with the same name, one per runtime. If the variable is unset, no simulator is booted, and several are shut down, agent-device 0.21.35 selects the newest shut-down simulator for the platform. (Not rechecked on 0.21.36.) If the variable names a device that more than one simulator matches, the run fails with `AgentDeviceError` code `AMBIGUOUS_MATCH` and a message like `10 devices match this request equally; select one explicitly.` The details list the devices. Boot one simulator, or set `E2E_MOBILE_DEVICE` to a UDID from the list.
+A name such as `"iPhone 17"` works only when exactly one simulator has that name. Many machines have two simulators with the same name, one per runtime. If the variable is unset, no simulator is booted, and several are shut down, agent-device 0.21.35 selects the newest shut-down simulator for the platform. (Not rechecked on 0.22.6.) If the variable names a device that more than one simulator matches, the run fails with `AgentDeviceError` code `AMBIGUOUS_MATCH` and a message like `10 devices match this request equally; select one explicitly.` The details list the devices. Boot one simulator, or set `E2E_MOBILE_DEVICE` to a UDID from the list.
 
 The first test installs the build, and every test launches the app fresh. When you are done, run `xcrun simctl shutdown all`. The agent-device daemon keeps running after the tests, in `~/.agent-device/e2e-dotnet`. Stop it with its `daemon.json` pid if you want it gone.
 
@@ -123,11 +123,11 @@ Edit the app, wait for `C# and Razor changes applied` (it prints this for a XAML
 
 ## How the fixture works
 
-`e2e.config.json` declares the app in `targets[0]` (platform, bundle id, and build path). The tests derive from `E2E.Mobile.NUnit.MobileAppTest`, which builds a `MobileEngine` from it, installs the build once per run, and launches the app fresh before each test. The settings that are not about the device, such as the agent, the model, and the cache, also come from the config.
+`e2e.config.json` declares the app in `targets[0]` (platform, bundle id, and build path). The tests derive from `E2E.Mobile.NUnit.MobileAppTest`, which builds a `MobileEngine` from it, installs the build once per device, and launches the app fresh before each test. The settings that are not about the device, such as the agent, the model, and the cache, also come from the config.
 
 On a hosted run, every test shares one device, which the run leases once when the first test starts. The local run is unchanged: each test makes its own engine.
 
-A device target has no URL, so a test does not call `App.OpenAsync()`. The base class launches the app with `Device.OpenAppAsync(AppId, new OpenAppOptions { Relaunch = true })`. A test reaches the `Device` fixture through the engine's active session.
+A device target has no URL, so `App.OpenAsync()` launches the pinned app. The base class installs the build with `App.Members<MobileApp>().InstallAsync()` and launches the app with `App.OpenAsync(new AppOpenOptions { Restart = true })`; a test reaches the device fixture through `MobileContext` or `App`.
 
 The agent also gets `open_app`, `swipe`, and `alert` from `MobileTools.Create`, which the base class passes as `AgentTools`. A step that uses one of them is not replayed whole from the cache.
 

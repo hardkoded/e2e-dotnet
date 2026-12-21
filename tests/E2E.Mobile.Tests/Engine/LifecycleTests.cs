@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile.Tests.Engine;
 
@@ -65,7 +66,12 @@ public sealed class LifecycleTests
         return handle;
     }
 
-    private static Task StartAttempt(EngineHandle handle, string id = "a1", CancellationToken signal = default) =>
+    private static Task StartAttempt(
+        EngineHandle handle,
+        string id = "a1",
+        CancellationToken signal = default,
+        object? overrides = null
+    ) =>
         handle.StartAttempt!(
             new EngineAttemptContext
             {
@@ -76,6 +82,7 @@ public sealed class LifecycleTests
                 AppLog = _ => { },
                 Navigation = _ => { },
                 Environment = _ => { },
+                Overrides = overrides,
             }
         );
 
@@ -169,6 +176,34 @@ public sealed class LifecycleTests
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
+
+        // A provider's lease is the only device a worker may drive, and it never queries local reservations.
+        var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
+        var preparedLease = await leased.Engine.PrepareAsync(leased.PrepareInfo(), CancellationToken.None);
+        var leasedWorker = MobileEngine.BuildEngine(leased.Engine.Runtime);
+        EngineInitInfo LeaseInfo() =>
+            new()
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = Harness.WorkerEnv(preparedLease),
+                ProjectRoot = leased.Root,
+                Log = _ => { },
+                GetReservedResources = _ =>
+                    throw new InvalidOperationException("leased devices never query local reservations"),
+            };
+        await leasedWorker.Init!(LeaseInfo());
+        await StartAttempt(leasedWorker);
+        var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
+        {
+            var other = leasedWorker.Sibling!();
+            await other.Init!(LeaseInfo());
+            await StartAttempt(other, "a2");
+        });
+        Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
+        await EndAttempt(leasedWorker);
+        await leased.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         await EndAttempt(root);
     }
 
@@ -220,18 +255,19 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Never_steals_a_device_reserved_for_another_worker_slot_during_context_create()
+    public async Task Keeps_worker_slots_reserved_and_rechecks_dedicated_clients_before_each_device_acquisition()
     {
         var h = Harness.Create(options => options with { Device = null, Devices = null });
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
         var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
         var worker0 = Harness.Create(options => options with { Device = null, Devices = null });
         worker0.Fake.Respond(DeviceMethods.DevicesList, _ =>
-            Inventory(("ios", "A", "A", true), ("ios", "B", "B", true))
+            Inventory(("ios", "A", "A", true), ("ios", "B", "B", true), ("ios", "C", "C", true))
         );
-        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
-        await root.Init!(
-            new EngineInitInfo
+        var held = new List<string>([.. prepared.ReservedResources!, "C"]);
+
+        EngineInitInfo WorkerInfo() =>
+            new()
             {
                 RunId = "run-1",
                 TargetName = "ios",
@@ -239,28 +275,49 @@ public sealed class LifecycleTests
                 Env = Harness.WorkerEnv(prepared),
                 ProjectRoot = worker0.Root,
                 Log = _ => { },
-            }
-        );
+                GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
+            };
+
+        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
+        await root.Init!(WorkerInfo());
         await StartAttempt(root);
 
-        // Even if slot 1's device B appears unclaimed while slot 1 recycles, slot 0's context.create() skips it.
-        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+        async Task<EngineHandle> StartSiblingAsync(string id, object? overrides = null)
         {
-            var second = root.Sibling!();
-            await second.Init!(
-                new EngineInitInfo
-                {
-                    RunId = "run-1",
-                    TargetName = "ios",
-                    WorkerSlot = 0,
-                    Env = Harness.WorkerEnv(prepared),
-                    ProjectRoot = worker0.Root,
-                    Log = _ => { },
-                }
-            );
-            await StartAttempt(second, "a2");
-        });
+            var sibling = root.Sibling!();
+            await sibling.Init!(WorkerInfo());
+            await StartAttempt(sibling, id, overrides: overrides);
+            return sibling;
+        }
+
+        // Even if slot 1's device B appears unclaimed while slot 1 recycles, slot 0's context.create() skips it.
+        var refused = await Assert.ThrowsAsync<EngineException>(() => StartSiblingAsync("a2"));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+
+        // A launch naming a reserved device refuses it.
+        var reserved = await Assert.ThrowsAsync<EngineException>(() =>
+            StartSiblingAsync("a2", new MobileLaunchOptions { Device = "C" })
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", reserved.Code);
+
+        // The reservations change: C is free, D is now held.
+        held.Remove("C");
+        held.Add("D");
+        worker0.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "D", "D", true), ("ios", "E", "E", true), ("ios", "C", "C", true))
+        );
+        var newlyReserved = await Assert.ThrowsAsync<EngineException>(() =>
+            StartSiblingAsync("a2", new MobileLaunchOptions { Device = "D" })
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", newlyReserved.Code);
+
+        // C is free again: the launch naming it takes it.
+        var opened = await StartSiblingAsync("a2", new MobileLaunchOptions { Device = "C" });
+        Assert.Equal(
+            new DeviceSelection(MobilePlatform.Ios, Udid: "C"),
+            Assert.Single(worker0.Engine.ActiveSessions, session => session.Selection.Udid == "C").Selection
+        );
+        await EndAttempt(opened);
         await EndAttempt(root);
     }
 
@@ -271,9 +328,12 @@ public sealed class LifecycleTests
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
         Assert.Equal([Harness.SessionFor("ios-simulator", 0)], h.Sessions);
-        Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
-        JsonAssert.Args("""{"app":"Settings","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
 
         await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal("sessions.close", h.Fake.Methods()[^1]);
@@ -283,6 +343,81 @@ public sealed class LifecycleTests
         // A closed session is gone, and the engine boots another: the engine outlives a worker.
         await h.Boot("second");
         Assert.Equal([Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)], h.Sessions);
+    }
+
+    [Fact]
+    public async Task Leaves_the_app_closed_after_a_storage_clear_so_app_open_launches_it_fresh_again()
+    {
+        var h = Harness.Create();
+        var session = await h.Boot();
+        await session.RestartAsync(CancellationToken.None);
+        await session.ClearStateAsync(CancellationToken.None);
+        JsonAssert.Args(
+            """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"Settings"}""",
+            h.Fake.LastArgs("settings.update")
+        );
+        var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
+        Assert.Equal("INVALID_STATE", closed.Code);
+        // The clear launches nothing: what follows reads a closed app until the test opens it.
+        Assert.Single(Methods(h, "apps.open"));
+        await session.RestartAsync(CancellationToken.None);
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
+    }
+
+    [Fact]
+    public async Task Screen_navigate_starts_the_pinned_app_fresh_before_its_first_link_then_delivers_links_to_it_as_it_runs()
+    {
+        var h = Harness.Create();
+        var handle = await StartedWorker(h);
+        await StartAttempt(handle);
+        Task Navigate(string url, object? options = null) =>
+            handle.Session!.Navigate!(new EngineNavigateOptions(url, options), OperationContext.Test);
+
+        await Navigate("myapp://orders/42");
+        Assert.Equal(2, Methods(h, "apps.open").Count);
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
+            h.Fake.Calls.First(call => call.Method == "apps.open").Args
+        );
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Settings","platform":"ios","url":"myapp://orders/42"}""",
+            h.Fake.LastArgs("apps.open")
+        );
+        await Navigate("https://example.com/verify");
+        Assert.Equal(3, Methods(h, "apps.open").Count);
+        foreach (
+            var refused in new[]
+            {
+                "file:///etc/passwd",
+                "intent://scan#Intent;end",
+                "content://contacts/people/1",
+                "javascript:alert(1)",
+            }
+        )
+        {
+            Assert.Equal(
+                "POLICY_DENIED",
+                (await Assert.ThrowsAsync<ConfigurationException>(() => Navigate(refused))).Code
+            );
+        }
+
+        Assert.Equal(
+            "APP_URL_REQUIRED",
+            (await Assert.ThrowsAsync<ConfigurationException>(() => Navigate("/orders/42"))).Code
+        );
+        Assert.Equal(
+            "INVALID_ARGUMENT",
+            (await Assert.ThrowsAsync<TestException>(() => Navigate("myapp://x", new BogusNavigateOptions()))).Code
+        );
+        await EndAttempt(handle);
+    }
+
+    private sealed class BogusNavigateOptions : ActionOptions
+    {
+        public bool Bogus { get; init; } = true;
     }
 
     [Fact]
@@ -305,7 +440,7 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","device":"iPhone 17"}""", first.Fake.LastArgs("devices.boot"));
         await firstSession.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"app":"Settings","platform":"ios","device":"iPhone 17","relaunch":true}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","device":"iPhone 17","relaunch":true}""",
             first.Fake.LastArgs("apps.open")
         );
 
@@ -380,7 +515,7 @@ public sealed class LifecycleTests
             "devices.boot",
             "command.prepare",
         ];
-        (Func<MobileApp, MobileApp> App, bool Pinned)[] cases =
+        (Func<MobileAppDeclaration, MobileAppDeclaration> App, bool Pinned)[] cases =
         [
             (app => app, true),
             (app => app, false),
@@ -428,13 +563,13 @@ public sealed class LifecycleTests
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         var after = h.Fake.Calls.Skip(before).ToList();
-        Assert.Equal(["settings.update", "apps.open"], after.Select(call => call.Method));
+        Assert.Equal(["settings.update", "apps.open", "capture.snapshot"], after.Select(call => call.Method));
         JsonAssert.Args(
             """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","udid":"U-16E","app":"Settings"}""",
             after[0].Args
         );
         JsonAssert.Args(
-            """{"app":"Settings","platform":"ios","udid":"U-16E","relaunch":true,"launchArgs":["-e2e","YES"]}""",
+            """{"snapshot":false,"app":"Settings","platform":"ios","udid":"U-16E","relaunch":true,"launchArgs":["-e2e","YES"]}""",
             after[1].Args
         );
     }
@@ -472,6 +607,36 @@ public sealed class LifecycleTests
         );
         Assert.Equal(["devices.boot"], android.Fake.Methods());
         Assert.Matches(@"^emulator-5556: boot \d+\.\ds$", androidLines[1]);
+    }
+
+    [Fact]
+    public async Task Fails_an_Android_prepare_on_a_daemon_without_dp_coordinates_as_a_configuration_error_and_sends_no_close_for_the_session_it_never_opened()
+    {
+        var h = Harness.Create(options => options with { Device = "emulator-5556", Platform = MobilePlatform.Android });
+        JsonNode? Refusal() =>
+            throw new AgentDeviceError(
+                "UNSUPPORTED_OPERATION",
+                "the daemon does not support dp coordinates",
+                new Dictionary<string, object?> { ["reason"] = "dp_coordinates_unsupported" }
+            )
+            {
+                Reported = true,
+            };
+        h.Fake.Respond(DeviceMethods.DevicesBoot, _ => Refusal());
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ => Refusal());
+        var lines = new List<string>();
+
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.PrepareAsync(h.PrepareInfo(targetName: "android", log: lines.Add), CancellationToken.None)
+        );
+
+        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+        Assert.Contains(
+            "Upgrade the daemon to agent-device 0.21.47 or newer",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(lines, line => line.Contains("did not close", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -521,7 +686,10 @@ public sealed class LifecycleTests
         JsonAssert.Args("""{"platform":"ios","udid":"2BBF3F07-AF66-4F95-82AB-BF442506FC89"}""", boots[0].Args);
         JsonAssert.Args("""{"platform":"ios","udid":"8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3"}""", boots[1].Args);
         Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
-        Assert.Matches(@"2 booted ios device\(s\); driving 2", lines[0]);
+        Assert.Equal(
+            "2 booted ios device(s); driving 2: iPhone 16e (2BBF3F07-AF66-4F95-82AB-BF442506FC89), iPhone 17 (8A2DC8D6-7B20-44FA-ADBB-47D3EAE6E8F3)",
+            lines[0]
+        );
 
         // The workers read the pool from the environment prepare's result adds, never from a second inventory.
         var variable = Harness.PoolVariableIn(result.Env, "IOS");
@@ -570,6 +738,150 @@ public sealed class LifecycleTests
 
         // One slot bound to no device in particular: agent-device picks.
         Assert.Equal("""[{}]""", coldResult.Env[Harness.PoolVariableIn(coldResult.Env, "IOS")]);
+    }
+
+    private static IReadOnlyDictionary<string, string?> Ci(string value) =>
+        new Dictionary<string, string?> { ["CI"] = value };
+
+    private static List<string?> Driven(MobilePrepareResult result) =>
+        [
+            .. (DeviceBindings.Decode(result.Env[Harness.PoolVariableIn(result.Env, "IOS")]) ?? []).Select(binding =>
+                binding.DeviceId
+            ),
+        ];
+
+    [Fact]
+    public async Task Locally_logs_selected_device_ids_and_lists_other_free_booted_devices_when_more_are_booted_than_slots()
+    {
+        foreach (var ci in new[] { "", "0", "false", "False" })
+        {
+            var h = Harness.Create();
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var lines = new List<string>();
+            var result = await h.Engine.PrepareAsync(
+                h.PrepareInfo(1, log: lines.Add, env: Ci(ci)),
+                CancellationToken.None
+            );
+            Assert.True(Driven(result).SequenceEqual(["U-17E"]), $"CI={ci}");
+            Assert.True(
+                lines[0]
+                    == "2 booted ios device(s); driving 1: iPhone 17e (U-17E) (other free booted device(s): iPhone 17 Pro (U-17P); set `device` or pass `--device` to choose one)",
+                $"CI={ci}"
+            );
+        }
+
+        var both = Harness.Create();
+        both.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-16E", "iPhone 16e", true), ("ios", "U-17", "iPhone 17", true))
+        );
+        var bothLines = new List<string>();
+        var bothResult = await both.Engine.PrepareAsync(
+            both.PrepareInfo(2, log: bothLines.Add),
+            CancellationToken.None
+        );
+        Assert.Equal(["U-16E", "U-17"], Driven(bothResult));
+        Assert.Equal("2 booted ios device(s); driving 2: iPhone 16e (U-16E), iPhone 17 (U-17)", bothLines[0]);
+    }
+
+    [Fact]
+    public async Task In_CI_fails_with_INVALID_CONFIG_when_more_free_booted_devices_match_than_slots_unless_device_or_E2E_DEVICE_chooses_one()
+    {
+        var ambiguous = Harness.Create();
+        ambiguous.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            ambiguous.Engine.PrepareAsync(ambiguous.PrepareInfo(1, env: Ci("true")), CancellationToken.None)
+        );
+        Assert.Equal("INVALID_CONFIG", refused.Code);
+        Assert.Equal(
+            "2 free booted ios device(s) match, but this run only needs 1 worker slot(s) (iPhone 17e (U-17E), iPhone 17 Pro (U-17P)); in CI, set `device` on the target or pass `--device` (`E2E_DEVICE`) to choose one (fewer runnable work units reduce slots below `workers`)",
+            refused.Message
+        );
+        Assert.DoesNotContain("devices.boot", ambiguous.Fake.Methods());
+
+        // Only one free device matches when another session holds the second: no arbitrary choice.
+        var oneFree = Harness.Create();
+        oneFree.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            Claimed("U-17E", "t3-holder", "/elsewhere"),
+            new JsonObject
+            {
+                ["platform"] = "ios",
+                ["id"] = "U-17P",
+                ["name"] = "iPhone 17 Pro",
+                ["booted"] = true,
+            }
+        ));
+        Assert.Equal(
+            ["U-17P"],
+            Driven(await oneFree.Engine.PrepareAsync(oneFree.PrepareInfo(1, env: Ci("true")), CancellationToken.None))
+        );
+
+        // All free devices are used when slots match their count: no arbitrary choice.
+        var allSlots = Harness.Create();
+        allSlots.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        Assert.Equal(
+            ["U-17E", "U-17P"],
+            Driven(await allSlots.Engine.PrepareAsync(allSlots.PrepareInfo(2, env: Ci("true")), CancellationToken.None))
+        );
+
+        // Reserved devices are excluded from the CI ambiguity count and selection notice, so one eligible device still provisions cleanly.
+        var oneReserved = Harness.Create();
+        oneReserved.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var oneReservedLines = new List<string>();
+        Assert.Equal(
+            ["U-17P"],
+            Driven(
+                await oneReserved.Engine.PrepareAsync(
+                    oneReserved.PrepareInfo(
+                        1,
+                        log: oneReservedLines.Add,
+                        env: Ci("true"),
+                        reservedResources: ["U-17E"]
+                    ),
+                    CancellationToken.None
+                )
+            )
+        );
+        Assert.Equal("2 booted ios device(s); driving 1: iPhone 17 Pro (U-17P)", oneReservedLines[0]);
+
+        // If every free booted device is reserved, keep the refusal instead of cold-booting a shut-down device, without logging a misleading "driving" notice.
+        var allReserved = Harness.Create();
+        allReserved.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var allReservedLines = new List<string>();
+        var refusal = await Assert.ThrowsAsync<EngineException>(() =>
+            allReserved.Engine.PrepareAsync(
+                allReserved.PrepareInfo(
+                    1,
+                    log: allReservedLines.Add,
+                    env: Ci("true"),
+                    reservedResources: ["U-17E", "U-17P"]
+                ),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", Assert.IsType<ConfigurationException>(refusal.InnerException).Code);
+        Assert.DoesNotContain(allReservedLines, line => line.Contains("driving"));
+        Assert.DoesNotContain("devices.boot", allReserved.Fake.Methods());
+
+        // E2E_DEVICE (`--device`) pins the target to one device in CI.
+        var pinned = Harness.Create();
+        pinned.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "U-17E", "iPhone 17e", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+        );
+        var pinnedEnv = new Dictionary<string, string?> { ["CI"] = "true", ["E2E_DEVICE"] = "iPhone 17 Pro" };
+        Assert.Equal(
+            ["U-17P"],
+            Driven(await pinned.Engine.PrepareAsync(pinned.PrepareInfo(1, env: pinnedEnv), CancellationToken.None))
+        );
     }
 
     private static JsonObject Claimed(string id, string session, string workspace) =>
@@ -689,7 +1001,7 @@ public sealed class LifecycleTests
         );
 
         // The inventory names the device. The boot selects it by the id agent-device lists it under, an adb serial.
-        Assert.Matches(@"1 booted android device\(s\); driving 1: test", lines[0]);
+        Assert.Equal("1 booted android device(s); driving 1: test (emulator-5554)", lines[0]);
         JsonAssert.Args("""{"platform":"android","serial":"emulator-5554"}""", h.Fake.LastArgs("devices.boot"));
         var variable = Harness.PoolVariableIn(result.Env, "ANDROID");
         Assert.Equal("""[{"deviceId":"emulator-5554"}]""", result.Env[variable]);
@@ -858,11 +1170,15 @@ public sealed class LifecycleTests
     public async Task Carries_the_configured_settle_window_on_back_and_none_when_settle_is_false_and_both_budgets_are_non_negative()
     {
         var slow = Harness.Create(options => options with { SettleMilliseconds = 600 });
-        await (await slow.Boot()).BackAsync(CancellationToken.None);
+        var slowSession = await slow.Boot();
+        await slowSession.RestartAsync(CancellationToken.None);
+        await slowSession.BackAsync(CancellationToken.None);
         JsonAssert.Args("""{"settle":true,"settleQuietMs":600}""", slow.Fake.LastArgs("command.back"));
 
         var none = Harness.Create(options => options with { Settle = false });
-        await (await none.Boot()).BackAsync(CancellationToken.None);
+        var noneSession = await none.Boot();
+        await noneSession.RestartAsync(CancellationToken.None);
+        await noneSession.BackAsync(CancellationToken.None);
         JsonAssert.Args("{}", none.Fake.LastArgs("command.back"));
 
         Assert.Contains(
@@ -918,6 +1234,31 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public void Takes_coordinates_on_Android_only_as_dp_or_px()
+    {
+        foreach (var (coordinates, shown) in new[] { ((MobileCoordinates)7, "7"), ((MobileCoordinates)(-1), "-1") })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Harness.Create(options => options with { Platform = MobilePlatform.Android, Coordinates = coordinates })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Equal($"mobile: `coordinates` must be 'dp' or 'px', got {shown}", error.Message);
+        }
+
+        foreach (var coordinates in new[] { MobileCoordinates.Dp, MobileCoordinates.Px })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                Harness.Create(options => options with { Platform = MobilePlatform.Ios, Coordinates = coordinates })
+            );
+            Assert.Equal("INVALID_CONFIG", error.Code);
+            Assert.Equal(
+                "mobile: `coordinates` is Android only; iOS always uses points, so leave it out",
+                error.Message
+            );
+        }
+    }
+
+    [Fact]
     public void Rejects_a_link_as_the_bundle_id_at_config_time_before_prepare_could_open_it_on_a_device()
     {
         foreach (
@@ -925,22 +1266,32 @@ public sealed class LifecycleTests
         )
         {
             var error = Assert.Throws<ConfigurationException>(() =>
-                MobileEngineAdapter.Validate(new MobileApp { BundleId = link }, null, false, MobilePlatform.Ios)
+                MobileEngineAdapter.Validate(
+                    new MobileAppDeclaration { BundleId = link },
+                    null,
+                    false,
+                    MobilePlatform.Ios
+                )
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
-            Assert.Contains("context.openLink", error.Message, StringComparison.Ordinal);
+            Assert.Contains("screen.navigate", error.Message, StringComparison.Ordinal);
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(
-                new MobileApp { BundleId = "https://example.com/verify?token=s3cret" },
+                new MobileAppDeclaration { BundleId = "https://example.com/verify?token=s3cret" },
                 null,
                 false,
                 MobilePlatform.Ios
             )
         );
         Assert.DoesNotContain("s3cret", secret.Message, StringComparison.Ordinal);
-        MobileEngineAdapter.Validate(new MobileApp { BundleId = "Notes: Pro" }, null, false, MobilePlatform.Ios);
+        MobileEngineAdapter.Validate(
+            new MobileAppDeclaration { BundleId = "Notes: Pro" },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
     }
 
     [Fact]
@@ -974,7 +1325,10 @@ public sealed class LifecycleTests
 
         // From here on the installed bundle is the pinned app: app.open() launches it, reset clears it.
         await session.RestartAsync(CancellationToken.None);
-        JsonAssert.Args("""{"app":"com.example.app","platform":"ios","relaunch":true}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"com.example.app","platform":"ios","relaunch":true}""",
+            h.Fake.LastArgs("apps.open")
+        );
         await session.ClearStateAsync(CancellationToken.None);
         JsonAssert.Args(
             """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}""",
@@ -1021,7 +1375,7 @@ public sealed class LifecycleTests
         Assert.Null(session.PinnedApp);
         var refused = await Assert.ThrowsAsync<EngineException>(() => session.RestartAsync(CancellationToken.None));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("app.install()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", h.Fake.Methods());
     }
 
@@ -1118,7 +1472,7 @@ public sealed class LifecycleTests
         Assert.Equal(new InstalledApp("dev.example.app", "dev.example.app"), await session.Surface.InstallAppAsync());
         await session.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"app":"dev.example.app","platform":"android","relaunch":true}""",
+            """{"snapshot":false,"app":"dev.example.app","platform":"android","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
 
@@ -1143,7 +1497,7 @@ public sealed class LifecycleTests
             unnamedSession.RestartAsync(CancellationToken.None)
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("context.installApp()", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("app.install()", refused.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("apps.open", unnamed.Fake.Methods());
 
         // An `app` passed in is what the build opens by, reported or not.
@@ -1169,14 +1523,14 @@ public sealed class LifecycleTests
         });
         var session = await h.Boot();
         await session.RestartAsync(CancellationToken.None);
-        Assert.Equal(["devices.boot", "apps.open"], h.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
         await session.Surface.InstallAppAsync();
         JsonAssert.Args(
             """{"platform":"android","device":"Pixel 8","app":"com.example.app","appPath":"/builds/app.apk"}""",
             h.Fake.LastArgs("apps.install")
         );
         JsonAssert.Args(
-            """{"app":"com.example.app","platform":"android","device":"Pixel 8","relaunch":true}""",
+            """{"snapshot":false,"app":"com.example.app","platform":"android","device":"Pixel 8","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -1469,5 +1823,360 @@ public sealed class LifecycleTests
         // The live handle's own device still drives it.
         await next.Device.HomeAsync();
         Assert.Equal(homes + 1, h.Fake.Methods().Count(method => method == "command.home"));
+    }
+
+    private static AgentDeviceError NotRunning() =>
+        new(
+            "COMMAND_FAILED",
+            "app 'com.apple.Preferences' is not running",
+            new Dictionary<string, object?> { ["runnerErrorCode"] = "APP_NOT_RUNNING" }
+        );
+
+    private static JsonObject SparseScreen() =>
+        new()
+        {
+            ["nodes"] = new JsonArray(new JsonObject { ["ref"] = "@e1", ["type"] = "application" }),
+            ["snapshotQuality"] = new JsonObject { ["state"] = "sparse" },
+        };
+
+    private static OperationContext OpenWithin(TimeSpan timeout, CancellationToken signal = default) =>
+        new(OperationOrigin.Test) { Timeout = timeout, Signal = signal };
+
+    [Fact]
+    public async Task App_open_fails_at_once_on_a_non_transient_readiness_snapshot_error()
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "runner unresponsive",
+                new Dictionary<string, object?> { ["runnerErrorCode"] = "RUNNER_WEDGED" }
+            )
+        );
+        var session = await h.Boot();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.RestartAsync(OpenWithin(Time.Unbounded), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains("The app is fine", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
+    }
+
+    [Theory]
+    [InlineData(MobilePlatform.Ios, "ios")]
+    [InlineData(MobilePlatform.Android, "android")]
+    [InlineData(MobilePlatform.Ios, "presentation")]
+    public async Task App_open_retries_transient_startup_snapshot_failures_iOS_APP_NOT_RUNNING_Android_unreadable_presentation_and_clears_launching(
+        MobilePlatform platform,
+        string kind
+    )
+    {
+        Func<AgentDeviceError> retry = kind switch
+        {
+            "ios" => NotRunning,
+            "android" => () =>
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "empty helper output",
+                    new Dictionary<string, object?> { ["androidSnapshotHelperFailureReason"] = "empty-helper-output" }
+                ),
+            _ => () =>
+                new AgentDeviceError(
+                    "IOS_SNAPSHOT_ENGINE_FAILED",
+                    "invalid viewport",
+                    new Dictionary<string, object?> { ["reason"] = "invalid-viewport" }
+                ),
+        };
+        var h = Harness.Create(options => options with { Platform = platform });
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            snapshots++;
+            return snapshots <= 2 ? throw retry() : FakeDeviceClient.SettingsSnapshot();
+        });
+        var session = await h.Boot();
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+        Assert.Equal(3, snapshots);
+        JsonAssert.Args("""{"interactiveOnly":true}""", h.Fake.LastArgs(DeviceMethods.CaptureSnapshot));
+
+        // Once app.open() confirmed readability, a later APP_NOT_RUNNING is a real exit, not startup.
+        if (kind == "ios")
+        {
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => throw NotRunning());
+            var about = LocatorExpression.For("text", TextMatch.FromString("About"), new TextMatchOptions(), "value");
+            var exited = await Assert.ThrowsAsync<EngineException>(() =>
+                session.LocateAsync(about, TimeSpan.FromSeconds(5), CancellationToken.None)
+            );
+            Assert.Equal("ENGINE_FAILURE", exited.Code);
+        }
+
+        await session.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Retries_an_incomplete_Android_capture_only_while_opening_without_launching_the_app_twice()
+    {
+        const string errorType =
+            "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
+        // Instrumentation reports the exception directly. The helper session nests it.
+        var shapes = new[]
+        {
+            new Dictionary<string, object?> { ["errorType"] = errorType },
+            new Dictionary<string, object?>
+            {
+                ["helper"] = new Dictionary<string, object?> { ["errorType"] = errorType },
+            },
+        };
+        foreach (var details in shapes)
+        {
+            var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+            var incomplete = new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Android accessibility capture remained incomplete after 500 ms",
+                details
+            );
+            var reads = 0;
+            h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+                ++reads == 2 ? FakeDeviceClient.SettingsSnapshot() : throw incomplete
+            );
+            var session = await h.Boot();
+            await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+            Assert.Single(h.Fake.Methods(), method => method == DeviceMethods.AppsOpen);
+
+            // A failed capture must never count as an empty screen for a negative assertion.
+            var about = LocatorExpression.For("text", TextMatch.FromString("About"), new TextMatchOptions(), "value");
+            var failure = await Assert.ThrowsAsync<EngineException>(() =>
+                session.LocateAsync(about, TimeSpan.FromSeconds(5), CancellationToken.None)
+            );
+            Assert.Equal("ENGINE_FAILURE", failure.Code);
+            await session.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task App_open_retries_a_deferred_sparse_snapshot_on_iOS_and_still_opens_a_permanently_sparse_screen()
+    {
+        var h = Harness.Create();
+        var session = await h.Boot();
+        var calls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++calls == 1 ? SparseScreen() : FakeDeviceClient.SettingsSnapshot()
+        );
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Assert.Equal(2, calls);
+
+        // Permanently sparse screen retries then returns instead of failing app.open().
+        var sparseCalls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            sparseCalls++;
+            return SparseScreen();
+        });
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(10)), CancellationToken.None);
+        Assert.Equal(3, sparseCalls);
+
+        // A transient APP_NOT_RUNNING followed by a sparse capture clears the old error so sparse retry proceeds cleanly.
+        var mixedCalls = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => ++mixedCalls switch
+            {
+                1 => throw NotRunning(),
+                2 => SparseScreen(),
+                _ => FakeDeviceClient.SettingsSnapshot(),
+            });
+        await session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(2)), CancellationToken.None);
+        Assert.Equal(3, mixedCalls);
+    }
+
+    [Fact]
+    public async Task App_open_aborts_the_SDK_request_on_a_stalled_capture_so_the_worker_can_open_a_new_handle_cleanly()
+    {
+        var h = Harness.Create();
+        h.Clock.ManualTimers = true;
+        var aborted = false;
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, token) =>
+        {
+            var stalled = new TaskCompletionSource<JsonNode?>();
+            token.Register(() =>
+            {
+                aborted = true;
+                stalled.TrySetCanceled(token);
+            });
+            return stalled.Task;
+        });
+        var first = await h.Boot();
+        var stalledOpen = first.RestartAsync(OpenWithin(TimeSpan.FromMilliseconds(350)), CancellationToken.None);
+        await h.Clock.SpendUntil(stalledOpen, TimeSpan.FromMilliseconds(20));
+        var failure = await Assert.ThrowsAsync<EngineException>(() => stalledOpen);
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen could not be read before the timeout",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.True(aborted);
+        await first.DisposeAsync();
+
+        // Worker reuse succeeds immediately because the timed-out capture left nothing in flight.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+        var second = await h.Boot();
+        await second.RestartAsync(OperationContext.Test, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task App_open_anchors_the_10_s_APP_NOT_RUNNING_cap_at_the_first_failure_and_lets_slow_Android_launch_screens_use_the_full_timeout()
+    {
+        // A slow 9.8 s first capture ending in APP_NOT_RUNNING still gets retries instead of failing immediately.
+        var ios = Harness.Create();
+        var iosCalls = 0;
+        ios.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            if (++iosCalls == 1)
+            {
+                ios.Clock.Spend(TimeSpan.FromMilliseconds(9_800));
+                throw NotRunning();
+            }
+
+            return FakeDeviceClient.SettingsSnapshot();
+        });
+        var iosSession = await ios.Boot();
+        await iosSession.RestartAsync(OpenWithin(TimeSpan.FromSeconds(25)), CancellationToken.None);
+        Assert.Equal(2, iosCalls);
+        await iosSession.DisposeAsync();
+
+        // An Android app with content-poor-app-window for 12 s succeeds when app.open({ timeout: 20_000 }) allows it.
+        var android = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        var start = android.Clock.GetUtcNow();
+        android.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            android.Clock.GetUtcNow() - start < TimeSpan.FromSeconds(12)
+                ? throw new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "content-poor window",
+                    new Dictionary<string, object?>
+                    {
+                        ["androidSnapshotHelperFailureReason"] = "content-poor-app-window",
+                    }
+                )
+                : FakeDeviceClient.SettingsSnapshot()
+        );
+        var androidSession = await android.Boot();
+        await androidSession.RestartAsync(OpenWithin(TimeSpan.FromSeconds(20)), CancellationToken.None);
+        await androidSession.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task App_open_bounds_a_stalled_first_capture_and_slow_retry_before_a_deadline_bound_signal_aborts()
+    {
+        var h = Harness.Create();
+        h.Clock.ManualTimers = true;
+
+        // Stalled first capture outlasts app.open({ timeout: 350 }).
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var session = await h.Boot();
+        using var firstTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
+        var stalled = session.RestartAsync(
+            new OperationContext(OperationOrigin.Test)
+            {
+                Signal = firstTimeout.Token,
+                TimeoutSignal = firstTimeout.Token,
+                Timeout = TimeSpan.FromMilliseconds(350),
+            },
+            firstTimeout.Token
+        );
+        await h.Clock.SpendUntil(stalled, TimeSpan.FromMilliseconds(20));
+        var first = await Assert.ThrowsAsync<EngineException>(() => stalled);
+        Assert.Equal("ENGINE_FAILURE", first.Code);
+        Assert.Contains(
+            "launched the app, but its screen could not be read before the timeout",
+            first.Message,
+            StringComparison.Ordinal
+        );
+
+        // Transient error followed by a slow retry reports the startup error before the deadline signal aborts.
+        var retryCalls = 0;
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) =>
+            ++retryCalls == 1 ? throw NotRunning() : new TaskCompletionSource<JsonNode?>().Task
+        );
+        using var retryTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
+        var stuck = session.RestartAsync(
+            new OperationContext(OperationOrigin.Test)
+            {
+                Signal = retryTimeout.Token,
+                TimeoutSignal = retryTimeout.Token,
+                Timeout = TimeSpan.FromMilliseconds(350),
+            },
+            retryTimeout.Token
+        );
+        await h.Clock.SpendUntil(stuck, TimeSpan.FromMilliseconds(20));
+        var second = await Assert.ThrowsAsync<EngineException>(() => stuck);
+        Assert.Equal("ENGINE_FAILURE", second.Code);
+        Assert.Contains("launched the app, but its screen stayed unreadable", second.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task App_open_caps_transient_startup_retries_at_10_s_instead_of_burning_a_60_s_test_timeout()
+    {
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => throw NotRunning());
+        var session = await h.Boot();
+        var started = h.Clock.GetUtcNow();
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(60)), CancellationToken.None)
+        );
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen stayed unreadable",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.True(h.Clock.GetUtcNow() - started <= TimeSpan.FromSeconds(11));
+    }
+
+    [Fact]
+    public async Task App_open_does_not_dispatch_a_readiness_snapshot_on_a_new_handle_if_disposed_and_reopened_during_retry_sleep()
+    {
+        var h = Harness.Create();
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++snapshots == 1 ? throw NotRunning() : FakeDeviceClient.SettingsSnapshot()
+        );
+        var sleeping = new TaskCompletionSource();
+        var wake = new TaskCompletionSource();
+        h.Waits.Wait = (_, _) =>
+        {
+            sleeping.TrySetResult();
+            return wake.Task;
+        };
+        var first = await h.Boot();
+        var opening = first.RestartAsync(OpenWithin(TimeSpan.FromSeconds(5)), CancellationToken.None);
+        await sleeping.Task;
+        await first.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await h.Boot();
+        wake.SetResult();
+        var failure = await Assert.ThrowsAsync<EngineException>(() => opening);
+        Assert.Equal("INVALID_STATE", failure.Code);
+        Assert.Equal(1, snapshots);
+    }
+
+    [Fact]
+    public async Task App_open_stops_retrying_and_stops_taking_snapshots_on_caller_cancellation()
+    {
+        var h = Harness.Create();
+        var snapshots = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            ++snapshots == 1 ? throw NotRunning() : FakeDeviceClient.SettingsSnapshot()
+        );
+        var sleeping = new TaskCompletionSource();
+        h.Waits.Wait = async (_, token) =>
+        {
+            sleeping.TrySetResult();
+            await Task.Delay(Timeout.Infinite, token);
+        };
+        var session = await h.Boot();
+        using var controller = new CancellationTokenSource();
+        var opening = session.RestartAsync(OpenWithin(TimeSpan.FromSeconds(5), controller.Token), controller.Token);
+        await sleeping.Task;
+        await controller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+        Assert.Equal(1, snapshots);
     }
 }

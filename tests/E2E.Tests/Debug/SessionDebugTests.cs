@@ -16,7 +16,7 @@ public sealed class SessionDebugTests
         using var output = new StringWriter();
         await using (var session = await StartAsync(debug: true, output))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("increment the counter once");
             session.Complete();
         }
@@ -46,7 +46,7 @@ public sealed class SessionDebugTests
         using var output = new StringWriter();
         await using (var session = await StartAsync(debug: true, output))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("increment the counter once");
             session.Complete();
         }
@@ -68,7 +68,7 @@ public sealed class SessionDebugTests
         using var output = new StringWriter();
         await using (var session = await StartAsync(debug: false, output))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync("increment the counter once");
             session.Complete();
         }

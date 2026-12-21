@@ -25,18 +25,20 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineManifest.DefineEngine(
-                    new EngineSpec
-                    {
-                        Name = "toy",
-                        Version = "1.0.0",
-                        Platform = "toy",
-                        Observe = (_, options) =>
+                Engine = EngineHandleBridge.ToSessionHandle(
+                    EngineManifest.DefineEngine(
+                        new EngineSpec
                         {
-                            received.Add(options);
-                            return Task.FromResult(raw);
-                        },
-                    }
+                            Name = "toy",
+                            Version = "1.0.0",
+                            Platform = "toy",
+                            Observe = (_, options) =>
+                            {
+                                received.Add(options);
+                                return Task.FromResult(raw);
+                            },
+                        }
+                    )
                 ),
                 TargetName = "toy",
             }
@@ -81,14 +83,16 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineManifest.DefineEngine(
-                    new EngineSpec
-                    {
-                        Name = "vision",
-                        Version = "1.0.0",
-                        Platform = "toy",
-                        Observe = (_, _) => Task.FromResult(Snapshot.Of([], pixels: pixels, maskedRegionCount: 0)),
-                    }
+                Engine = EngineHandleBridge.ToSessionHandle(
+                    EngineManifest.DefineEngine(
+                        new EngineSpec
+                        {
+                            Name = "vision",
+                            Version = "1.0.0",
+                            Platform = "toy",
+                            Observe = (_, _) => Task.FromResult(Snapshot.Of([], pixels: pixels, maskedRegionCount: 0)),
+                        }
+                    )
                 ),
                 TargetName = "desktop",
             }
@@ -118,14 +122,16 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineManifest.DefineEngine(
-                    new EngineSpec
-                    {
-                        Name = "toy",
-                        Version = "1.0.0",
-                        Platform = "toy",
-                        Observe = (_, _) => Task.FromResult(raw),
-                    }
+                Engine = EngineHandleBridge.ToSessionHandle(
+                    EngineManifest.DefineEngine(
+                        new EngineSpec
+                        {
+                            Name = "toy",
+                            Version = "1.0.0",
+                            Platform = "toy",
+                            Observe = (_, _) => Task.FromResult(raw),
+                        }
+                    )
                 ),
                 TargetName = "toy",
             }

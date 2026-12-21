@@ -72,7 +72,7 @@ public sealed class ArtifactDirectoriesTests : IDisposable
                 ProjectRoot = _results,
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         session.Complete(new TestException("TEST_FAILED", message));
         await session.DisposeAsync();
         return Assert.Single(session.Report()!.Run.Results);

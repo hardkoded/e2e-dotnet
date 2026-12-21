@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace E2E.Engine;
 
 /// <summary>
-/// How a read's JSON data crosses a JSON protocol (DevTools, WebDriver BiDi). Chromium passes a string answer with any non-ASCII character
+/// How a read's JSON data crosses a JSON protocol (DevTools). Chromium passes a string answer with any non-ASCII character
 /// in it about twice as slow as one in pure ASCII, so the page sends such JSON as base64 of its UTF-8 bytes, which is ASCII, and the engine
 /// decodes them; WebKit gains a little too. Pure-ASCII JSON, which base64 only grows by a third, and every answer on Firefox, where base64 is
 /// slower, stay JSON text. Port of upstream's <c>packages/dom/src/transfer.ts</c>. .NET-only holder name: C# has no free functions.

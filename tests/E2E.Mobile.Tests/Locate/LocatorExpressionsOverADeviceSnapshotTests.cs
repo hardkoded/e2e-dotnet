@@ -203,6 +203,55 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
     }
 
     [Fact]
+    public void Keeps_separate_matching_siblings_and_scopes_a_filter_to_its_own_subtree_even_with_nested_scopes()
+    {
+        var index = Project(
+            N(index: 0, type: "Cell", identifier: "outer", label: "Offer"),
+            N(index: 1, parentIndex: 0, type: "Cell", identifier: "inner", label: "Offer"),
+            N(index: 2, parentIndex: 1, type: "Other"),
+            N(index: 3, parentIndex: 2, type: "StaticText", identifier: "leaf", label: "Offer"),
+            N(index: 4, parentIndex: 0, type: "StaticText", identifier: "price", label: "Free"),
+            N(index: 5, type: "Cell", identifier: "next", label: "Offer")
+        ).Index;
+        var cells = Role("listitem");
+        List<string?> Ids(LocatorExpression expression) =>
+            [
+                .. DeviceLocator
+                    .ResolveExpression(expression, index, MobilePlatform.Ios)
+                    .Select(entry => entry.Node.TestId),
+            ];
+
+        Assert.Equal(["leaf", "next"], Ids(Text("label", "Offer")));
+        Assert.Equal(["leaf", "price"], Ids(Role("text") with { Parent = cells }));
+        Assert.Equal(
+            ["inner", "next"],
+            Ids(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = cells,
+                    HasText = Exact("Offer"),
+                    HasTextExact = true,
+                    HasNot = Text("text", "Free"),
+                }
+            )
+        );
+        Assert.Equal(
+            ["inner"],
+            Ids(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = cells,
+                    Has = Text("text", "Offer"),
+                    HasNotText = Exact("Free"),
+                    HasNotTextExact = true,
+                }
+            )
+        );
+    }
+
+    [Fact]
     public void Answers_text_and_label_queries_with_the_innermost_match_when_an_ancestor_echoes_the_text()
     {
         var index = Project(SettingsNodes).Index;

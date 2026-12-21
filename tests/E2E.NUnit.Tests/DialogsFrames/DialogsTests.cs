@@ -25,7 +25,7 @@ public sealed class DialogsTests : E2ETest
     [Test]
     public async Task Accepting_a_confirm_dialog()
     {
-        await App.OpenAsync("/dialogs");
+        await Screen.NavigateAsync("/dialogs");
         var dispose = await WebContext.OnDialogAsync(DialogHandler.Accept);
         await Screen.GetByRole("button", "Delete everything").TapAsync();
         await Expect.That(Screen.GetByRole("status", "Decision")).ToHaveTextAsync("deleted");
@@ -35,7 +35,7 @@ public sealed class DialogsTests : E2ETest
     [Test]
     public async Task Dismissing_a_confirm_dialog()
     {
-        await App.OpenAsync("/dialogs");
+        await Screen.NavigateAsync("/dialogs");
         var dispose = await WebContext.OnDialogAsync(DialogHandler.Dismiss);
         await Screen.GetByRole("button", "Delete everything").TapAsync();
         await Expect.That(Screen.GetByRole("status", "Decision")).ToHaveTextAsync("kept");
@@ -45,7 +45,7 @@ public sealed class DialogsTests : E2ETest
     [Test]
     public async Task A_throwing_handler_dismisses_its_unanswered_dialog()
     {
-        await App.OpenAsync("/dialogs");
+        await Screen.NavigateAsync("/dialogs");
         await WebContext.OnDialogAsync(_ => throw new InvalidOperationException("handler exploded"));
         Assert.That(await WebContext.EvaluateAsync<bool>("confirm(\"Really delete everything?\")"), Is.False);
         var error = await Assert.ThrowsAsync<EngineException>(() => WebContext.TitleAsync());
@@ -56,7 +56,7 @@ public sealed class DialogsTests : E2ETest
     [Test]
     public async Task Custom_dialog_handlers_read_the_message()
     {
-        await App.OpenAsync("/dialogs");
+        await Screen.NavigateAsync("/dialogs");
         var message = "";
         var type = DialogType.Alert;
         var dispose = await WebContext.OnDialogAsync(async dialog =>

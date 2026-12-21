@@ -27,7 +27,7 @@ public sealed class SoftSuiteFixture : E2ETest
     [SetUp]
     public async Task OpenBrowserPageAsync()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 
     [Test]

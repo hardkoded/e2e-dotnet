@@ -39,7 +39,7 @@ internal static class CheckPage
                 AssertionTimeout = TimeSpan.FromSeconds(5),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await test(session);
         session.Complete(null);
     }

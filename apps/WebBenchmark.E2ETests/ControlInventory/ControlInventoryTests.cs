@@ -13,7 +13,7 @@ namespace WebBenchmark.E2ETests.ControlInventory;
 public sealed class ControlInventoryTests : BenchmarkTest
 {
     [SetUp]
-    public async Task OpenTheControlInventory() => await App.OpenAsync("/e/control-inventory");
+    public async Task OpenTheControlInventory() => await Screen.NavigateAsync("/e/control-inventory");
 
     [Test]
     public async Task Check_sets_the_checkbox_and_the_radio_without_flipping_a_set_one()
@@ -79,7 +79,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Screen.GetByRole("button", "Open details").TapAsync();
         await Expect.That(WebContext).ToHaveURLAsync("/e/control-inventory?view=details");
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("on details");
-        await App.BackAsync();
+        await Screen.BackAsync();
         await Expect.That(WebContext).ToHaveURLAsync("/e/control-inventory");
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("back on the inventory");
     }
@@ -107,7 +107,7 @@ public sealed class ControlInventoryTests : BenchmarkTest
         await Screen.GetByLabel("Attachments").SetInputFilesAsync("Fixtures/attachment.txt");
         await Screen.GetByRole("button", "Open details").TapAsync();
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("on details");
-        await App.BackAsync();
+        await Screen.BackAsync();
         await Expect.That(Screen.GetByLabel("Navigation state")).ToHaveTextAsync("back on the inventory");
         await Screen.GetByText("Footnote").ScrollIntoViewAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("All exercises done");

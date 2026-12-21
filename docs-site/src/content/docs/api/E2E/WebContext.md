@@ -15,34 +15,21 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class WebContext : WindowContext
+public sealed class WebContext : WindowContext, IAsyncDisposable
 ```
 
 
 The context of a web target: one browser context, its tabs as screens, and what the browser does, flat on it: `GotoAsync`,
 [CookiesAsync(CancellationToken)](#E2E_WebContext_CookiesAsync_System_Threading_CancellationToken_), `Expect.That(context).ToHaveURLAsync(...)`. [Metadata](#E2E_WebContext_Metadata) names the browser and its
-version. Upstream's `WebContext` (`web/fixtures.ts`). The deprecated [Browser](#E2E_WebContext_Browser) alias is the same object as the members here.
+version. Upstream's `WebContext` (`web/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
+
+**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/WebContext.cs)
 
 ## Properties
-
-<a id="E2E_WebContext_Browser_"></a>
-<a id="E2E_WebContext_Browser"></a>
-
-### Browser
-
-
-```csharp
-public Browser Browser { get; }
-```
-
-
-The deprecated alias of this context's members: the same calls, kept for tests written before the members moved onto the context.
-
-**Value:** [Browser](/api/E2E/Browser/)
 
 <a id="E2E_WebContext_Clock_"></a>
 <a id="E2E_WebContext_Clock"></a>
@@ -55,7 +42,7 @@ public BrowserClock Clock { get; }
 ```
 
 
-Controls time in the attempt's pages. See [Clock](/api/E2E/Browser/#E2E_Browser_Clock).
+Controls time in the attempt's pages. See `Clock`.
 
 **Value:** [BrowserClock](/api/E2E/BrowserClock/)
 
@@ -299,7 +286,7 @@ public Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToke
 
 
 Emulates CSS media features on every open tab and every tab opened after them, the app's own included,
-for the rest of the attempt, through `App.RestartAsync` and `App.ClearStateAsync`: the page's
+for the rest of the attempt, through `App.RestartAsync` and `Context.Storage.ClearAsync`: the page's
 `@media` rules and `matchMedia` both read them. A feature left out keeps its value. It works
 before the first navigation, so the page loads with them.
 
@@ -660,6 +647,30 @@ is `POLICY_DENIED`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `cookies` | [IReadOnlyList&lt;BrowserCookie&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_WebContext_SetNetworkAsync_"></a>
+<a id="E2E_WebContext_SetNetworkAsync_E2E_Engine_WebNetworkState_System_Threading_CancellationToken_"></a>
+
+### SetNetworkAsync(WebNetworkState, CancellationToken)
+
+
+```csharp
+public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default)
+```
+
+
+Takes the browser offline or back online for the rest of the attempt: every tab, every tab opened after, and the
+page's service workers. Offline, a request that reaches the network fails as it does with no connection, and
+`navigator.onLine` is `false`. A service worker can still answer from its cache. Every attempt starts online.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `state` | [WebNetworkState](/api/E2E.Engine/WebNetworkState/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

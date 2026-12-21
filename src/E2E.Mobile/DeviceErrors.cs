@@ -24,6 +24,7 @@ namespace E2E.Mobile;
 /// <item><term>a covered or keyboard-occluded target, <c>dispatched: no</c></term><description>NOT_ACTIONABLE, with the hint</description></item>
 /// <item><term>a target with no screen origin to aim at, <c>dispatched: no</c></term><description>NOT_ACTIONABLE, with the hint</description></item>
 /// <item><term>the iOS runner busy, wedged, or past its watchdog; a snapshot the runner acquired but could not present</term><description>ENGINE_FAILURE, naming the runner and the recovery</description></item>
+/// <item><term>APP_NOT_INSTALLED on an open, clear-state, or app-targeted permission</term><description>TEST_SETUP_FAILED, naming the app</description></item>
 /// <item><term>anything else, agent-device's own timeouts included</term><description>ENGINE_FAILURE with the text</description></item>
 /// </list>
 /// <c>OPERATION_TIMEOUT</c> is never produced here. In the contract it means the harness budget expired,
@@ -77,6 +78,26 @@ public static partial class DeviceErrors
     /// it checks against: the rect in <c>details.viewport</c>, the refused point in <c>details.sample.point</c>. Upstream's <c>OUT_OF_BOUNDS_REASON</c>.
     /// </summary>
     private const string OutOfBoundsReason = "GESTURE_TRAJECTORY_OUT_OF_BOUNDS";
+
+    /// <summary>
+    /// Why agent-device refused a command in density-independent pixels on Android, before sending any input: the device reported no
+    /// display density to convert with. Its own hint names client settings the engine sets for the user, so the message names the
+    /// <see cref="MobileOptions.Coordinates"/> option instead. Upstream's <c>DENSITY_UNKNOWN_REASON</c>.
+    /// </summary>
+    private const string DensityUnknownReason = "coordinate_unit_density_unknown";
+
+    /// <summary>
+    /// Why the agent-device client refused a command in density-independent pixels without sending it: the daemon is older than 0.21.47
+    /// and does not convert. It refuses every command the same way, a close included, so the daemon never opens a session. Upstream's
+    /// <c>DP_UNSUPPORTED_REASON</c>.
+    /// </summary>
+    public const string DpUnsupportedReason = "dp_coordinates_unsupported";
+
+    /// <summary>The <see cref="Exception.Data"/> key of the refusal <see cref="DensityUnknown"/> builds. .NET-only: <see cref="EngineException"/> is sealed, so upstream's <c>DensityUnknownError</c> subclass is a marker.</summary>
+    private const string DensityUnknownMarker = "e2e.densityUnknown";
+
+    internal const string PixelsOption =
+        "new MobileOptions { Platform = MobilePlatform.Android, Coordinates = MobileCoordinates.Px }";
 
     private static readonly HashSet<string> UnsupportedCodes =
     [
@@ -162,6 +183,10 @@ public static partial class DeviceErrors
         "invalid-quality-payload",
     ];
 
+    /// <summary>The <c>errorType</c> the Android helper reports when it captured no hierarchy at startup.</summary>
+    private const string IncompleteCaptureException =
+        "com.callstack.agentdevice.snapshothelper.AccessibilityCaptureStabilizer$IncompleteCaptureException";
+
     /// <summary>
     /// The <c>details.androidSnapshotHelperFailureReason</c> values agent-device gives up on a capture with when the foreground
     /// holds too little to read: the helper returned nothing, only a system window, or an app window with almost no content. A
@@ -188,6 +213,35 @@ public static partial class DeviceErrors
         AgentDeviceErrors.Normalize(cause).Code == "SESSION_NOT_FOUND"
         || Details(cause).GetValueOrDefault("reason") is NoSessionReason;
 
+    /// <summary>Whether agent-device refused a device-only <c>apps.open</c> because the named session is already active (for example, a concurrent open won the race). Upstream's <c>isSessionAlreadyActive</c>.</summary>
+    public static bool IsSessionAlreadyActive(Exception cause) => SessionAlreadyActive().IsMatch(Message(cause));
+
+    [GeneratedRegex(@"\bsession already active\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex SessionAlreadyActive();
+
+    /// <summary>
+    /// Fails <paramref name="operation"/> on an Android device that reports no display density to convert its coordinates to
+    /// density-independent pixels (dp) with, naming <c>Coordinates = Px</c>. Upstream's <c>densityUnknown</c>.
+    /// </summary>
+    public static EngineException DensityUnknown(string operation, Exception? cause = null)
+    {
+        var error = new EngineException(
+            EngineErrorCodes.UnsupportedCapability,
+            $"{operation} failed: this Android device reports no display density, so its coordinates can't be converted to density-independent pixels (dp). Use physical pixels on it with {PixelsOption}",
+            retryable: false,
+            cause
+        );
+        error.Data[DensityUnknownMarker] = true;
+        return error;
+    }
+
+    /// <summary>Whether <paramref name="error"/> is the refusal <see cref="DensityUnknown"/> builds. Upstream's <c>isDensityUnknown</c>.</summary>
+    public static bool IsDensityUnknown(Exception? error) => error?.Data[DensityUnknownMarker] is true;
+
+    /// <summary>Whether the agent-device client refused a command, unsent, because the daemon does not convert Android coordinates to dp. Upstream's <c>isDpUnsupported</c>.</summary>
+    public static bool IsDpUnsupported(Exception? cause) =>
+        cause is not null && Details(cause).GetValueOrDefault("reason") is DpUnsupportedReason;
+
     /// <summary>
     /// Translates an unexpected agent-device error at the contract boundary. <paramref name="where"/> names
     /// the session and device the command ran under, for the messages whose recovery is per device.
@@ -209,6 +263,20 @@ public static partial class DeviceErrors
         if (IsNoSession(cause))
         {
             return new EngineException(EngineErrorCodes.InvalidState, text, retryable: false, cause);
+        }
+
+        if (Details(cause).GetValueOrDefault("reason") is DensityUnknownReason)
+        {
+            return DensityUnknown(operation, cause);
+        }
+
+        if (IsDpUnsupported(cause))
+        {
+            return new ConfigurationException(
+                EngineErrorCodes.UnsupportedCapability,
+                $"{operation} failed: the agent-device daemon doesn't convert Android coordinates to density-independent pixels (dp). Upgrade the daemon to agent-device 0.21.47 or newer, or use physical pixels with {PixelsOption}",
+                cause
+            );
         }
 
         if (
@@ -268,6 +336,86 @@ public static partial class DeviceErrors
         && UnreadableCaptureReasons.Contains(reason);
 
     /// <summary>
+    /// The <c>details.reason</c> the client's transport fails a request with after sending it, when the daemon's reply could not be
+    /// read or parsed. agent-device 0.22.0 leaves <c>details.daemonRequestSent</c> off both.
+    /// </summary>
+    private static readonly HashSet<string> UnreadReplyReasons =
+    [
+        "daemon_response_read_failure",
+        "daemon_response_invalid",
+    ];
+
+    /// <summary>
+    /// Whether a translated command reached the agent-device daemon, as the client's transport reports it: <c>false</c> when the
+    /// request never left this process, <c>true</c> when it was sent and no usable answer came back, so the command may still take
+    /// effect. Sent is <c>details.daemonRequestSent: true</c>, a reply the transport could not read or parse, or
+    /// <c>details.dispatched: 'unknown'</c>. Null for any other failure, the daemon's own answer included. <c>dispatched: 'no'</c>
+    /// proves nothing here: the client stamps it on a sent <c>record</c>, a command that does not act on the app. Upstream's
+    /// <c>daemonRequestSent</c>.
+    /// </summary>
+    public static bool? DaemonRequestSent(Exception? error)
+    {
+        if (error?.InnerException is not { } cause)
+        {
+            return null;
+        }
+
+        var details = Details(cause);
+        var sent = details.GetValueOrDefault("daemonRequestSent");
+        if (sent is bool flag)
+        {
+            return flag;
+        }
+
+        if (sent is JsonValue json && json.TryGetValue<bool>(out var jsonFlag))
+        {
+            return jsonFlag;
+        }
+
+        return
+            details.GetValueOrDefault("dispatched") is "unknown"
+            || (details.GetValueOrDefault("reason") is string reason && UnreadReplyReasons.Contains(reason))
+            ? true
+            : null;
+    }
+
+    /// <summary>
+    /// True for a translated <c>record</c> stop the agent-device daemon refused because it holds no recording for the session:
+    /// <c>INVALID_ARGS</c> with the message <c>no active recording</c> (0.22.0), which carries no <c>details.reason</c> to read
+    /// instead. Upstream's <c>isNoActiveRecording</c>.
+    /// </summary>
+    public static bool IsNoActiveRecording(Exception? error) =>
+        error?.InnerException is AgentDeviceError cause
+        && AgentDeviceErrors.Normalize(cause) is { Code: "INVALID_ARGS" } normalized
+        && NoActiveRecording().IsMatch(normalized.Message);
+
+    [GeneratedRegex(@"\bno active recording\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex NoActiveRecording();
+
+    /// <summary>
+    /// True for a translated failure of the Android helper before it captured a hierarchy at startup. Only launch readiness may
+    /// retry this: reading it as an empty screen in a locator could let an assertion about a missing element pass. Upstream's
+    /// <c>isIncompleteAndroidCapture</c>.
+    /// </summary>
+    public static bool IsIncompleteAndroidCapture(Exception? error)
+    {
+        if (error?.InnerException is not AgentDeviceError { Code: "COMMAND_FAILED" } cause)
+        {
+            return false;
+        }
+
+        // Instrumentation reports the exception directly. Persistent sessions nest it under helper.
+        var details = Details(cause);
+        var type = details.GetValueOrDefault("errorType")
+            ?? (
+                details.GetValueOrDefault("helper") is IReadOnlyDictionary<string, object?> helper
+                    ? helper.GetValueOrDefault("errorType")
+                    : null
+            );
+        return type is IncompleteCaptureException;
+    }
+
+    /// <summary>
     /// True for a translated read the iOS runner refused because XCTest sees the app as not running. A physical device
     /// answers <c>devicectl</c> launch before that state catches up, so this follows an <c>open</c> or <c>restart</c> for a
     /// moment; any other time the app has exited.
@@ -316,6 +464,14 @@ public static partial class DeviceErrors
             : details.GetValueOrDefault("session") as string;
     }
 
+    /// <summary>Whether agent-device refused a command because no compatible daemon is running to attach to. Upstream's <c>isDaemonUnavailable</c>.</summary>
+    internal static bool IsDaemonUnavailable(Exception? error)
+    {
+        var cause = error?.InnerException is { } inner ? inner : error;
+        return cause is not null
+            && Details(cause).GetValueOrDefault("reason") is "daemon-not-running" or "daemon-incompatible";
+    }
+
     /// <summary>
     /// True when <see cref="DeviceHolder"/> reads a short-lived command's claim: agent-device writes <c>transient:&lt;command&gt;</c>
     /// only as a claim refusal's <c>owner.session</c>, and the claim ends with the command. A session of the same daemon or a
@@ -337,10 +493,54 @@ public static partial class DeviceErrors
             _ => null,
         };
 
-    /// <summary>True for a translated <c>open</c> agent-device refused because no installed app matches the name.</summary>
+    /// <summary>
+    /// True when an iOS simulator refused a privacy change because the runtime does not let <c>simctl privacy</c> set that
+    /// service (notifications, on current runtimes). agent-device 0.22.6 skips such a service while setting every permission
+    /// (<c>all</c>); the pinned 0.21.36 daemon hands <c>all</c> to simctl in one call, which leaves some services unchanged, so the
+    /// port's RPC client sets them one by one and skips the same refusal.
+    /// </summary>
+    internal static bool IsIosSimulatorPrivacyRefusal(Exception? error)
+    {
+        var cause = error as AgentDeviceError ?? error?.InnerException as AgentDeviceError;
+        if (
+            cause is null
+            || cause.Code != "COMMAND_FAILED"
+            || Details(cause).GetValueOrDefault("stderr") is not string stderr
+        )
+        {
+            return false;
+        }
+
+        var text = stderr.ToLowerInvariant();
+        return PrivacyRefusal().IsMatch(text) && text.Contains("operation not permitted", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// True for a translated failure agent-device refused as <c>APP_NOT_INSTALLED</c> (an <c>open</c>, or the <c>settings.update</c> of a
+    /// permission or clear-state wrap), or the <c>TEST_SETUP_FAILED</c> that <see cref="AppNotInstalled"/> builds from one (it keeps that error as its inner exception).
+    /// </summary>
     public static bool IsAppNotInstalled(Exception? error) =>
         error?.InnerException is AgentDeviceError cause
         && AgentDeviceErrors.Normalize(cause).Code == "APP_NOT_INSTALLED";
+
+    /// <summary>
+    /// Reports a missing app as a setup failure with e2e install instructions.
+    /// Keeps the original cause and passes other failures through unchanged.
+    /// </summary>
+    public static Exception AppNotInstalled(Exception error, string app, string? where, string operation = "open")
+    {
+        if (!IsAppNotInstalled(error))
+        {
+            return error;
+        }
+
+        var location = where is null ? "" : $" ({where})";
+        return new ConfigurationException(
+            "TEST_SETUP_FAILED",
+            $"{operation} {app} failed: {app} is not installed on the device{location}. Check the bundle id or package name. Install the build with app.install(path), or set the target's app.appPath and call app.install().",
+            error.InnerException!
+        );
+    }
 
     /// <summary>
     /// Runs one agent-device command under a cancellation token and translates its failure onto the engine
@@ -468,37 +668,53 @@ public static partial class DeviceErrors
             y = NumberIn(point["y"]);
         }
 
-        var belowCut =
-            !timed
-            && checkedRect is { } rect
-            && x is { } px
-            && y is { } py
-            && px >= rect.X + 1
-            && px <= rect.X + rect.Width
-            && py > rect.Y + rect.Height;
-        ViewportSize? size = null;
-        if (belowCut)
+        var inDp =
+            details.GetValueOrDefault("coordinates") is JsonObject coordinates
+            && coordinates["unit"] is JsonValue unit
+            && unit.TryGetValue<string>(out var unitName)
+            && unitName == "dp";
+        var text = WithHint(cause, Message(cause));
+        if (checkedRect is { } rect && x is { } px && y is { } py)
         {
-            try
+            var belowCut = !timed && px >= rect.X + 1 && px <= rect.X + rect.Width && py > rect.Y + rect.Height;
+            ViewportSize? size = null;
+            if (belowCut)
             {
-                size = await screen().ConfigureAwait(false);
+                try
+                {
+                    size = await screen().ConfigureAwait(false);
+                }
+                catch (Exception read) when (read is not OperationCanceledException)
+                {
+                    size = null;
+                }
             }
-            catch (Exception read) when (read is not OperationCanceledException)
+
+            var offset = rect.X == 0 && rect.Y == 0 ? "" : $" at ({Hundredths(rect.X)}, {Hundredths(rect.Y)})";
+            var refused = inDp
+                ? $"Gesture point ({Hundredths(px)}, {Hundredths(py)}) is outside the usable area of the {Hundredths(rect.Width)}x{Hundredths(rect.Height)} dp viewport{offset}."
+                : Message(cause);
+
+            // `screen` reports whole dp, so under dp the widths only have to agree to within one.
+            bool SameWidth(double width) => inDp ? Math.Abs(rect.Width - width) < 1 : rect.Width == width;
+
+            if (
+                size is { } screenSize
+                && SameWidth(screenSize.Width)
+                && rect.Height < screenSize.Height
+                && py <= screenSize.Height - 1
+            )
             {
-                size = null;
+                text =
+                    $"{refused} Hint: Nothing was sent. The open soft keyboard cuts the {Number(screenSize.Height)}-{(inDp ? "dp" : "point")} screen to that viewport for a swipe with no duration; {(origin == OperationOrigin.Agent ? "dismiss the keyboard first, or end the swipe above it" : "pass duration to send the path as given, across the keyboard")}.";
+            }
+            else if (inDp)
+            {
+                text =
+                    $"{refused} Hint: Nothing was sent. {(origin == OperationOrigin.Agent ? "Choose a point farther inside the screenshot, away from its edges." : "Use the density-independent pixels (dp) the screen reports, not screenshot pixels, and move the gesture away from the edge.")}";
             }
         }
 
-        var keyboardCut =
-            size is { } screenSize
-            && checkedRect is { } cut
-            && y is { } cutY
-            && cut.Width == screenSize.Width
-            && cut.Height < screenSize.Height
-            && cutY <= screenSize.Height - 1;
-        var text = keyboardCut
-            ? $"{Message(cause)} Hint: Nothing was sent. The open soft keyboard cuts the {size!.Value.Height}-point screen to that viewport for a swipe with no duration; {(origin == OperationOrigin.Agent ? "dismiss the keyboard first, or end the swipe above it" : "pass duration to send the path as given, across the keyboard")}."
-            : WithHint(cause, Message(cause));
         return new EngineException(
             EngineErrorCodes.NotActionable,
             $"{operation} failed: {text}",
@@ -506,6 +722,11 @@ public static partial class DeviceErrors
             cause
         );
     }
+
+    /// <summary>A number as agent-device writes it in a refusal: to two decimal places. Upstream's <c>hundredths</c>.</summary>
+    private static string Hundredths(double value) => Number(Math.Round(value * 100) / 100);
+
+    private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
     private static (double X, double Y, double Width, double Height)? RectIn(object? value)
     {
@@ -612,6 +833,13 @@ public static partial class DeviceErrors
     /// <summary>agent-device's generic hint (<c>Check command arguments and run --help</c>) is CLI advice.</summary>
     [GeneratedRegex(@"--help|command arguments", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CliAdvice();
+
+    /// <summary>The stderr lines <c>simctl privacy</c> writes when the runtime refuses a service, matching agent-device 0.22's check.</summary>
+    [GeneratedRegex(
+        @"failed to ((set|grant|revoke|reset) access|create tcc authorization record)",
+        RegexOptions.CultureInvariant
+    )]
+    private static partial Regex PrivacyRefusal();
 
     private sealed record RunnerStateText(string Headline, string FirstMove);
 }

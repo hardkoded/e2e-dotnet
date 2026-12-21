@@ -28,13 +28,13 @@ Config file helpers (upstream's `config/define.ts`).
 ## Methods
 
 <a id="E2E_Define_DefineService_"></a>
-<a id="E2E_Define_DefineService__1_System_Func_E2E_ServiceStartContext_System_Collections_Generic_IAsyncEnumerable___0___System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__"></a>
+<a id="E2E_Define_DefineService__1_System_Func_E2E_ServiceStartContext_System_Collections_Generic_IAsyncEnumerable___0___System_Nullable_System_TimeSpan__System_Nullable_System_TimeSpan__System_Nullable_System_Boolean__System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_Service__"></a>
 
-### `DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>>, TimeSpan?, TimeSpan?)`
+### `DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>>, TimeSpan?, TimeSpan?, bool?, IReadOnlyDictionary<string, Service>?)`
 
 
 ```csharp
-public static Service DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>> start, TimeSpan? startupTimeout = null, TimeSpan? shutdownTimeout = null) where TValue : class
+public static Service DefineService<TValue>(Func<ServiceStartContext, IAsyncEnumerable<TValue>> start, TimeSpan? startupTimeout = null, TimeSpan? shutdownTimeout = null, bool? autoStart = null, IReadOnlyDictionary<string, Service>? needs = null) where TValue : class
 ```
 
 
@@ -55,5 +55,7 @@ it (a `finally` block) stops it. Yield exactly once.
 | `start` | [Func&lt;ServiceStartContext, IAsyncEnumerable&lt;TValue&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) | The async iterator. |
 | `startupTimeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) | How long it gets to yield (default 60 seconds). |
 | `shutdownTimeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) | How long the code after the yield gets to finish (default 10 seconds). |
+| `autoStart` | [bool?](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether the service starts on its own (default `true`); `false` means the service starts only for the targets that list its name in `needs`, or when a service that starts needs it. |
+| `needs` | [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) | The services this service uses, keyed by the names they have in the config's `services`; each value must be the same object the config has under that name. They start first and stop last, and `start` receives their values. |
 
 **Returns:** [Service](/api/E2E/Service/)

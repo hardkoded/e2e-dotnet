@@ -26,9 +26,9 @@ same node actions the document engine does. Install browsers once with
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** `IEngine&lt;WebFixtures&gt;`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable), [IDisposableEngine](/api/E2E.Engine/IDisposableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
+**Implements:** `IEngine<WebFixtures>`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable), [IDisposableEngine](/api/E2E.Engine/IDisposableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/obj/Release/net10.0/System.Text.RegularExpressions.Generator/System.Text.RegularExpressions.Generator.RegexGenerator/RegexGenerator.g.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngine.cs)
 
 ## Constructors
 
@@ -202,13 +202,13 @@ public string Version { get; }
 ## Methods
 
 <a id="E2E_Engine_WebEngine_CreateFixtures_"></a>
-<a id="E2E_Engine_WebEngine_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Engine_WebEngine_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-public WebFixtures CreateFixtures(IEngineSession session, Session controls)
+public WebFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
@@ -219,7 +219,7 @@ The fixtures of a session on this engine: its `Browser` and its `App` with the b
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** [WebFixtures](/api/E2E.Engine/WebFixtures/)
 
@@ -330,6 +330,28 @@ nothing to prepare.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;EnginePrepareResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_WebEngine_ReplayProfile_"></a>
+<a id="E2E_Engine_WebEngine_ReplayProfile_System_Object_"></a>
+
+### ReplayProfile(object?)
+
+
+```csharp
+public JsonObject? ReplayProfile(object? overrides = null)
+```
+
+
+The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
+one never serves another. Null for the default settings. Upstream's `replayProfile` of `defineWebEngine`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `overrides` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [JsonObject](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonobject)
 
 <a id="E2E_Engine_WebEngine_StartAsync_"></a>
 <a id="E2E_Engine_WebEngine_StartAsync_E2E_Engine_EngineStartOptions_System_Threading_CancellationToken_"></a>

@@ -82,7 +82,7 @@ public sealed class ThroughAFrameLocatorTests
                 TestTimeout = TimeSpan.FromSeconds(30),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         // A plain query does not enter an iframe, as upstream's: the page is ready when its visible frame has loaded.
         await Expect.That(session.Web().FrameLocator("[name=parent]").GetByRole("button", "Parent")).ToBeVisibleAsync();
         await body(session);

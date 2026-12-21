@@ -318,11 +318,14 @@ internal static partial class FailureText
     /// <summary>What a step that names no line in the project reports as its file (upstream's <c>UNKNOWN_STEP_SOURCE</c>).</summary>
     private const string UnknownSource = "unknown";
 
-    /// <summary>Artifacts of the told attempt by id, the failure's own first, one per kind.</summary>
+    /// <summary>
+    /// Artifacts that belong to the told test, the failure's own first, one per kind; a serial member's never include a sibling's.
+    /// </summary>
     public static IReadOnlyList<ArtifactRecord> EvidenceOf(AttemptView told)
     {
-        var byId = told
-            .Artifacts.GroupBy(artifact => artifact.Id)
+        var owned = told.Owned.Select(item => item.Artifact).ToList();
+        var byId = owned
+            .GroupBy(artifact => artifact.Id)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         List<ArtifactRecord> own = [];
         foreach (var id in new[] { told.Failure?.Screenshot, told.Failure?.Screen })
@@ -336,7 +339,7 @@ internal static partial class FailureText
         HashSet<string> seen = [.. own.Select(artifact => artifact.Id)];
         HashSet<ArtifactKind> kinds = [];
         List<ArtifactRecord> rest = [];
-        foreach (var artifact in told.Artifacts)
+        foreach (var artifact in owned)
         {
             if (seen.Contains(artifact.Id) || kinds.Contains(artifact.Kind) || artifact.Kind == ArtifactKind.Log)
             {
@@ -739,7 +742,7 @@ internal static partial class FailureText
     /// <summary>Drops a loopback origin from the URLs in a line: nobody reading the page can open it, and the path says the rest.</summary>
     private static string ShortenLoopback(string text) => LoopbackOrigin().Replace(text, "");
 
-    /// <summary>A video artifact with the span it covers; a recording a step stopped (<c>app.StopRecordingAsync</c>) ends with that step (upstream's <c>TimedVideo</c>).</summary>
+    /// <summary>A video artifact with the span it covers; a recording a step stopped (<c>Screen.StopRecordingAsync</c>) ends with that step (upstream's <c>TimedVideo</c>).</summary>
     private sealed record TimedVideo(ArtifactRecord Artifact, DateTimeOffset StartsAt, DateTimeOffset? EndsAt);
 
     /// <summary>The attempt's videos in the order they began, each with the span it covers (upstream's <c>timedVideos</c>).</summary>
@@ -1050,10 +1053,29 @@ internal static partial class FailureText
         }
 
         var appLog = AppLogLines(told.Steps, told.AppLog ?? []);
+
+        // `Owned`, so a serial member's page links its own file and not a sibling's.
+        var appLogFiles = told.Owned.Select(owned => owned.Artifact).Where(Outcome.IsAppLogArtifact).ToList();
+        if (appLog.Count > 0 || appLogFiles.Count > 0)
+        {
+            lines.AddRange(["## App log", ""]);
+        }
+
         if (appLog.Count > 0)
         {
-            lines.AddRange(["## App log", "", "What the app logged, oldest first, with the step it happened in.", ""]);
+            lines.AddRange(["What the app logged, oldest first, with the step it happened in.", ""]);
             lines.AddRange(appLog.Select(line => "- " + line));
+            lines.Add("");
+        }
+
+        if (appLogFiles.Count > 0)
+        {
+            lines.AddRange(["Every console entry and uncaught error the attempt kept, one JSON object per line:", ""]);
+            lines.AddRange(
+                appLogFiles.Select(file =>
+                    "- " + ArtifactPath(file, options, file.Actor is null ? "app log" : $"{file.Actor} app log")
+                )
+            );
             lines.Add("");
         }
 

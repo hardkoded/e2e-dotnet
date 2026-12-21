@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile;
@@ -119,6 +121,10 @@ public interface IDeviceProvider
     /// </summary>
     bool AttachesToRunningApp => false;
 
+    /// <summary>
+    /// Leases one device for <paramref name="request"/>. <paramref name="cancellationToken"/> aborts on interrupt, or once another slot's
+    /// <see cref="AcquireAsync"/> failed; acquiring has no budget of its own. Upstream's <c>acquire</c> with its <c>signal</c>.
+    /// </summary>
     Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken);
 
     Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken);
@@ -138,6 +144,70 @@ public interface IDeviceProvider
         ProviderRecordContext context,
         CancellationToken cancellationToken
     ) => Task.FromResult<ProviderRecording?>(null);
+
+    /// <summary>
+    /// Optional storage hooks for leased devices: reads, replaces, and clears persisted app storage in the worker process that drives the
+    /// lease. Upstream's optional <c>storage</c>, which a provider leaves out to declare none; the port's default answers null. A provider
+    /// with storage must revoke the lease's access, then wipe app data before reuse, even if worker cleanup failed or is still in flight
+    /// (upstream's note on <c>release</c>).
+    /// </summary>
+    IDeviceProviderStorage? Storage => null;
+}
+
+/// <summary>Context passed to a device provider's storage hooks in the worker process. Upstream's <c>DeviceStorageContext</c>.</summary>
+public sealed record DeviceStorageContext
+{
+    /// <summary>Platform the leased device runs.</summary>
+    public required MobilePlatform Platform { get; init; }
+
+    /// <summary>Bundle id (iOS) or package name (Android) of the target app.</summary>
+    public required string AppId { get; init; }
+
+    /// <summary>The run id.</summary>
+    public required string RunId { get; init; }
+
+    /// <summary>The target the device serves.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>The run's environment, as the worker received it.</summary>
+    public required IReadOnlyDictionary<string, string?> Env { get; init; }
+
+    /// <summary>Remaining budget for this storage operation (upstream's <c>timeoutMs</c>).</summary>
+    public required TimeSpan Timeout { get; init; }
+
+    /// <summary>Call before changing app storage so the engine invalidates stale screen references immediately (upstream's <c>onMutate</c>).</summary>
+    public Action? OnMutate { get; init; }
+}
+
+/// <summary>
+/// Optional storage hooks on an <see cref="IDeviceProvider"/>: reads, replaces, and clears an app's persisted storage on a leased device, in
+/// the worker process that drives the lease. Mirrors <see cref="EngineStorage"/> (<c>Get</c>, <c>Set</c>) plus <c>Clear</c> for device reuse
+/// across handles. Upstream's <c>DeviceProviderStorage</c>; its context's <c>signal</c> is the <see cref="CancellationToken"/> each call takes.
+/// <list type="bullet">
+/// <item><description><c>SetAsync</c> must replace the app's persisted storage wholesale (never merge).</description></item>
+/// <item><description>Treat <see cref="EngineStorageData"/> as credentials. Never persist, cache, log, or echo storage bytes in error messages or diagnostics.</description></item>
+/// <item><description>Like <c>RecordAsync</c>, these hooks must not rely on in-memory state <c>AcquireAsync</c> kept in the runner process.</description></item>
+/// </list>
+/// </summary>
+public interface IDeviceProviderStorage
+{
+    /// <summary>Reads the app's persisted storage on <paramref name="lease"/>.</summary>
+    Task<EngineStorageData> GetAsync(
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Replaces the app's whole persisted storage on <paramref name="lease"/> with what <c>GetAsync</c> returned and leaves the app closed.</summary>
+    Task SetAsync(
+        DeviceLease lease,
+        EngineStorageData storage,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Clears the app's persisted storage on <paramref name="lease"/> so later handles start clean.</summary>
+    Task ClearAsync(DeviceLease lease, DeviceStorageContext context, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -199,253 +269,164 @@ internal static class DeviceProviders
             );
         }
     }
-}
 
-/// <summary>
-/// Devices a provider leases, one per slot, all at once: hosted sessions start in parallel and are billed from
-/// the moment they do, so nothing waits on a sibling. Every lease granted is held for finish before the outcome is
-/// known, so a slot that fails to lease fails the run and the others are still released.
-/// </summary>
-internal sealed class LeasedDevices(IDeviceProvider provider, MobilePlatform platform) : IDeviceSource
-{
-    private const string RejectedLease =
-        "returned a lease without an id and a daemon baseUrl or JSON client configuration (no `session` or daemon keys)";
-
-    /// <summary>Leases granted so far, per target, host, and slot, filled as each acquire settles. A lease the engine then rejects is among them.</summary>
-    private readonly Dictionary<(string Target, string? Host), Held> _held = [];
-
-    /// <summary>The leases of one bind. Once finish took them, a lease that lands late is released where it lands: nobody would ask for it again.</summary>
-    private sealed class Held(int slots)
+    /// <summary>
+    /// Reads persisted storage from a storage-capable device provider for one leased device. Upstream's <c>getLeaseStorage</c>. Upstream's
+    /// <c>asDeviceProvider</c> refuses a storage missing <c>get</c>, <c>set</c>, or <c>clear</c>; <see cref="IDeviceProviderStorage"/> has all three by type.
+    /// </summary>
+    public static async Task<EngineStorageData> GetLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
     {
-        public DeviceLease?[] Leases { get; } = new DeviceLease?[slots];
-
-        public bool Finished { get; set; }
-    }
-
-    public int? Size => null;
-
-    public IReadOnlyList<SlotBinding>? Fallback => null;
-
-    /// <summary>The provider whose service may record the devices it leases. Upstream's <c>recorder</c>, which is set only when the provider has <c>record</c>.</summary>
-    public IDeviceProvider Recorder => provider;
-
-    public async Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
-    {
-        var app = info.App.BundleId;
-        var appPath = info.App.AppPath is null ? null : Path.GetFullPath(info.App.AppPath, info.ProjectRoot);
-        var state = new Held(info.Slots);
-        var held = state.Leases;
-        lock (_held)
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
         {
-            _held[(info.TargetName, info.HostId)] = state;
+            throw DeviceSupport.Cancelled($"storage read from device provider \"{provider.Name}\" cancelled");
         }
 
-        info.Log($"leasing {info.Slots} {platform.WireName()} device(s) from {provider.Name}");
-        var leases = await AllOrFirstFailureAsync(
-                Enumerable
-                    .Range(0, info.Slots)
-                    .Select<int, Func<Task<DeviceLease>>>(slot =>
-                        async () =>
-                        {
-                            var lease = await provider
-                                .AcquireAsync(
-                                    new DeviceRequest
-                                    {
-                                        Platform = platform,
-                                        RunId = info.RunId,
-                                        TargetName = info.TargetName,
-                                        Slot = slot,
-                                        Slots = info.Slots,
-                                        AgentDeviceVersion = AgentDeviceVersion.Pinned,
-                                        App = app,
-                                        AppPath = appPath,
-                                        ProjectRoot = info.ProjectRoot,
-                                        Env = info.Env,
-                                        Log = line => info.Log($"{provider.Name} ({slot + 1} of {info.Slots}): {line}"),
-                                    },
-                                    cancellationToken
-                                )
-                                .ConfigureAwait(false);
-                            if (lease is null || lease.Id.Length == 0)
-                            {
-                                throw new InvalidOperationException(RejectedLease);
-                            }
-
-                            // Held before it is checked: the provider bills for what it granted, and release is owed this same object however the check goes.
-                            bool abandoned;
-                            lock (_held)
-                            {
-                                abandoned = state.Finished;
-                                if (!abandoned)
-                                {
-                                    held[slot] = lease;
-                                }
-                            }
-
-                            if (abandoned)
-                            {
-                                // Finish ran while the provider was still leasing, as it does for a caller that stopped waiting: no one else will release this one.
-                                try
-                                {
-                                    using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-                                    await provider
-                                        .ReleaseAsync(
-                                            lease,
-                                            ReleaseContext(
-                                                info.RunId,
-                                                info.TargetName,
-                                                info.Env,
-                                                info.Log,
-                                                E2EDefaults.CleanupTimeout
-                                            ),
-                                            budget.Token
-                                        )
-                                        .ConfigureAwait(false);
-                                }
-                                catch (Exception release)
-                                {
-                                    info.Log(
-                                        $"releasing the late lease {slot + 1} of {info.Slots} failed: {release.Message}"
-                                    );
-                                }
-
-                                throw new OperationCanceledException(
-                                    $"the lease {slot + 1} of {info.Slots} landed after the run ended and was released"
-                                );
-                            }
-
-                            if (!IsDeviceLease(lease))
-                            {
-                                throw new InvalidOperationException(RejectedLease);
-                            }
-
-                            if (lease.InstalledApp is not null && appPath is null)
-                            {
-                                throw new InvalidOperationException(
-                                    "reported an installed app for a request without `appPath`"
-                                );
-                            }
-
-                            // app.open() launches this by bundle id or package. agent-device would open a link as a URL.
-                            if (lease.InstalledApp is not null && DeviceLinks.IsLink(lease.InstalledApp))
-                            {
-                                throw new InvalidOperationException(
-                                    "reported an installed app that is a link, not a bundle id or package"
-                                );
-                            }
-
-                            info.Log(
-                                $"{provider.Name}: leased {lease.Id}{(lease.Device is null ? "" : $" ({lease.Device})")}"
-                            );
-                            return lease;
-                        }
-                    ),
-                $"device provider \"{provider.Name}\" could not lease a device"
-            )
-            .ConfigureAwait(false);
-        return
-        [
-            .. leases.Select(lease => new SlotBinding
-            {
-                LeaseId = lease.Id,
-                Device = lease.Device,
-                DeviceId = lease.DeviceId,
-                Daemon = lease.Daemon,
-                Client = lease.Client,
-                InstalledApp = lease.InstalledApp,
-            }),
-        ];
-    }
-
-    public async Task FinishAsync(MobileFinishInfo info, CancellationToken cancellationToken)
-    {
-        List<DeviceLease>? leases;
-        lock (_held)
-        {
-            leases = null;
-            if (_held.Remove((info.TargetName, info.HostId), out var state))
-            {
-                state.Finished = true;
-                leases = [.. state.Leases.OfType<DeviceLease>()];
-            }
-        }
-
-        if (leases is null || leases.Count == 0)
-        {
-            return;
-        }
-
-        var context = ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log, info.CleanupTimeout);
-        await AllOrFirstFailureAsync(
-                leases.Select<DeviceLease, Func<Task<object?>>>(lease =>
-                    async () =>
-                    {
-                        await provider.ReleaseAsync(lease, context, cancellationToken).ConfigureAwait(false);
-                        return null;
-                    }
-                ),
-                $"device provider \"{provider.Name}\" could not release a device"
-            )
-            .ConfigureAwait(false);
-        info.Log($"{provider.Name}: released {leases.Count} device(s)");
-    }
-
-    private DeviceReleaseContext ReleaseContext(
-        string runId,
-        string targetName,
-        IReadOnlyDictionary<string, string?> env,
-        Action<string> log,
-        TimeSpan? timeout = null
-    ) =>
-        new()
-        {
-            RunId = runId,
-            TargetName = targetName,
-            Env = env,
-            Timeout = timeout,
-            Log = line => log($"{provider.Name}: {line}"),
-        };
-
-    /// <summary>A granted lease checked field by field: the engine trusts nothing it did not write.</summary>
-    private static bool IsDeviceLease(DeviceLease lease) =>
-        (lease.Daemon is not null || lease.Client is not null)
-        && (lease.Client is null || DeviceBindings.IsClientConfig(lease.Client));
-
-    /// <summary>Runs every task, then reports the first failure: nothing is skipped because a sibling failed.</summary>
-    private static async Task<List<T>> AllOrFirstFailureAsync<T>(IEnumerable<Func<Task<T>>> tasks, string describe)
-    {
-        // A task that throws before its first await is a failed task like any other, not an escape.
-        var running = tasks.Select(async task => await task().ConfigureAwait(false)).ToList();
+        EngineStorageData? captured;
         try
         {
-            await Task.WhenAll(running).ConfigureAwait(false);
+            captured = await storage.GetAsync(lease, context, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception cause)
         {
-            // Every task has finished; the first failure in order is reported below.
+            throw WrapLeaseStateError(provider, lease, "storage read", cause, cancellationToken);
         }
 
-        if (running.Find(task => task.IsFaulted || task.IsCanceled) is { } failed)
+        return ValidateProviderState(provider, lease, captured);
+    }
+
+    /// <summary>Replaces persisted storage on a leased device through its storage-capable device provider. Upstream's <c>setLeaseStorage</c>.</summary>
+    public static async Task SetLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        EngineStorageData state,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
         {
-            // A provider's configuration error (a missing key, an unknown device) stays one, so the run exits with its code.
-            if (failed.Exception?.InnerExceptions[0] is ConfigurationException configuration)
+            throw DeviceSupport.Cancelled($"storage restore from device provider \"{provider.Name}\" cancelled");
+        }
+
+        try
+        {
+            await storage.SetAsync(lease, state, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw WrapLeaseStateError(provider, lease, "storage restore", cause, cancellationToken);
+        }
+    }
+
+    /// <summary>Clears dirty persisted storage on a leased device through its storage-capable device provider. Upstream's <c>clearLeaseStorage</c>.</summary>
+    public static async Task ClearLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"storage cleanup from device provider \"{provider.Name}\" cancelled");
+        }
+
+        try
+        {
+            await storage.ClearAsync(lease, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw WrapLeaseStateError(provider, lease, "storage cleanup", cause, cancellationToken);
+        }
+    }
+
+    private static IDeviceProviderStorage StorageOf(IDeviceProvider provider) =>
+        provider.Storage
+        ?? throw DeviceSupport.Unsupported($"device provider \"{provider.Name}\" implements no storage");
+
+    /// <summary>Recognizes storage failures that keep their code: upstream's <c>storageErrorCode</c>.</summary>
+    private static string StorageErrorCode(Exception cause) =>
+        cause
+            is EngineException
             {
-                throw new ConfigurationException(
-                    configuration.Code,
-                    $"{describe}: {DeviceErrors.Message(configuration)}",
-                    configuration
-                );
-            }
+                Code: EngineErrorCodes.InvalidState
+                    or EngineErrorCodes.UnsupportedCapability
+                    or EngineErrorCodes.OperationTimeout
+                    or EngineErrorCodes.Cancelled
+            } engine
+            ? engine.Code
+            : EngineErrorCodes.EngineFailure;
 
-            var cause = failed.Exception?.GetBaseException() ?? new OperationCanceledException();
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"{describe}: {DeviceErrors.Message(cause)}",
-                retryable: false,
-                cause
-            );
+    /// <summary>Translates a provider state hook failure while preserving storage error codes and cancellation. Upstream's <c>wrapLeaseStateError</c>.</summary>
+    private static Exception WrapLeaseStateError(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        string action,
+        Exception cause,
+        CancellationToken cancellationToken
+    )
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return DeviceSupport.Cancelled($"{action} from device provider \"{provider.Name}\" cancelled");
         }
 
-        return [.. running.Select(task => task.Result)];
+        var safeMessage = $"device provider \"{provider.Name}\" {action} failed for lease {lease.Id}";
+        return cause is ConfigurationException { Code: "SESSION_INVALID" }
+            ? new ConfigurationException("SESSION_INVALID", safeMessage)
+            : new EngineException(StorageErrorCode(cause), safeMessage, retryable: false, cause);
+    }
+
+    /// <summary>An ISO-8601 date and time with a zone, matching <see cref="EngineStorageData.ExpiresAt"/>.</summary>
+    private static readonly Regex IsoTime = new(
+        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>Validates an <see cref="EngineStorageData"/> returned by a device provider before handing it to the harness. Upstream's <c>validateProviderState</c>.</summary>
+    private static EngineStorageData ValidateProviderState(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        EngineStorageData? value
+    )
+    {
+        EngineException Invalid(string detail) =>
+            new(
+                EngineErrorCodes.EngineFailure,
+                $"device provider \"{provider.Name}\" returned an invalid session state for lease {lease.Id}: {detail}",
+                retryable: false
+            );
+        if (value is null)
+        {
+            throw Invalid("must return { data, expiresAt? }");
+        }
+
+        if (value.Data is null)
+        {
+            throw Invalid("data: expected bytes, received null");
+        }
+
+        if (
+            value.ExpiresAt is { } expiresAt
+            && (
+                !IsoTime.IsMatch(expiresAt)
+                || !DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            )
+        )
+        {
+            throw Invalid("expiresAt must be a valid ISO-8601 timestamp");
+        }
+
+        return value;
     }
 }

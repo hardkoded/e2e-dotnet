@@ -32,7 +32,7 @@ public sealed class WebContext : WindowContext
         Func<Agent> agent,
         Browser browser,
         EngineMembers? members = null,
-        Func<WindowScreen, string, EngineMembers?>? screenMembers = null
+        Func<Screen, EngineScreen, EngineMembers?>? screenMembers = null
     )
         : base(name, target, app, screen, engine, agent, members, screenMembers) => _browser = browser;
 
@@ -244,6 +244,10 @@ public sealed class WebContext : WindowContext
     /// <inheritdoc cref="E2E.Browser.EmulateMediaAsync" />
     public Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken = default) =>
         _browser.EmulateMediaAsync(media, cancellationToken);
+
+    /// <inheritdoc cref="E2E.Browser.SetNetworkAsync" />
+    public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default) =>
+        _browser.SetNetworkAsync(state, cancellationToken);
 
     /// <inheritdoc cref="E2E.Browser.OnDialogAsync(DialogHandler, CancellationToken)" />
     public Task<Func<Task>> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken = default) =>

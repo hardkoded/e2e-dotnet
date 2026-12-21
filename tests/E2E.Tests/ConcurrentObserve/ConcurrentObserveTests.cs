@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.ConcurrentObserve;
 
 /// <summary>
-/// Upstream's <c>packages/web/tests/integration/concurrent-observe.test.ts</c> (tester-army/e2e#1544, <c>8f17ad3</c>), which has one <c>it</c>
+/// Upstream's <c>packages/web/tests/integration/concurrent-observe.test.ts</c> (e2e-inc/e2e#1544, <c>8f17ad3</c>), which has one <c>it</c>
 /// outside any <c>describe</c>: two observations at once take turns, and neither supersedes the other's capture mid-flight.
 /// </summary>
 [Collection(BrowserCollection.Name)]

@@ -93,7 +93,7 @@ public class AgentOptions
     /// Project tools built from the config's services, by name: upstream's <c>({ services }) =&gt; defineTool(...)</c> entries of <c>tools</c>
     /// (<c>AgentToolFactory</c>), kept apart from <see cref="Tools"/> so existing callers keep their types. A factory tool is offered like
     /// any other, and a read-only call of it ends a cached replay as a gap, since it reads data the replay cannot check. A name may not
-    /// be in both <see cref="Tools"/> and here. <see cref="CreateAgentOptions"/> takes none: a program starts no services for a factory to read.
+    /// be in both <see cref="Tools"/> and here. A program's agents take none: <c>launch()</c> starts no services for a factory to read.
     /// </summary>
     public IReadOnlyDictionary<string, AgentToolFactory>? ToolFactories { get; init; }
 }
@@ -121,6 +121,7 @@ internal sealed class ResolvedAgent
 
     public required string Name { get; init; }
 
+    /// <summary>The built-in agent needs an explicit model for live calls.</summary>
     public IAgentModel? Model { get; init; }
 
     public IAgentModel? Judge { get; init; }
@@ -257,6 +258,37 @@ internal sealed class ResolvedAgent
                 "INVALID_CONFIG",
                 key + " was not created with defineTool; undeclared semantics are not trusted"
             );
+    }
+
+    /// <summary>
+    /// This agent's project tools with the engine's (<see cref="E2E.Engine.EngineExtension.AgentTools"/>) beside them, each held to what a project tool is held to.
+    /// A name both hold is <c>INVALID_CONFIG</c>: which of the two the model would call is not the project's to guess. Upstream's <c>withEngineTools</c>
+    /// (<c>run/fixtures.ts</c>).
+    /// </summary>
+    internal ResolvedAgent WithEngineTools(IReadOnlyDictionary<string, AgentTool>? engineTools, string engineName)
+    {
+        if (engineTools is not { Count: > 0 })
+        {
+            return this;
+        }
+
+        CheckTools(engineTools, $"engine {engineName}'s extend().agentTools");
+        var merged = new Dictionary<string, AgentTool>(
+            Tools ?? new Dictionary<string, AgentTool>(),
+            StringComparer.Ordinal
+        );
+        foreach (var (name, tool) in engineTools)
+        {
+            if (!merged.TryAdd(name, tool))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"agents.{Name}.tools.{name}: engine {engineName} offers the agent a tool of that name; rename it"
+                );
+            }
+        }
+
+        return CopyWith(merged, ServiceTools);
     }
 
     private ResolvedAgent CopyWith(IReadOnlyDictionary<string, AgentTool> tools, IReadOnlySet<string> serviceTools) =>

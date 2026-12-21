@@ -10,8 +10,11 @@ namespace E2E.Engine;
 /// <summary>Upstream's <c>createEngineSession</c> options (<c>engine/session.ts</c>).</summary>
 public sealed record EngineSessionOptions
 {
-    /// <summary>The engine handle, or null for a target that declares none.</summary>
-    public EngineHandle? Engine { get; init; }
+    /// <summary>The handle the engine opened, or null for a target that declares none. Upstream's <c>engine</c>.</summary>
+    public EngineSessionHandle? Engine { get; init; }
+
+    /// <summary>The engine's name, for error messages. .NET-only: upstream reads it from the <c>EngineHandle</c> it takes, and the port's handle is the opened one.</summary>
+    public string EngineName { get; init; } = "";
 
     /// <summary>The target's name, for error messages.</summary>
     public required string TargetName { get; init; }
@@ -22,14 +25,15 @@ public sealed record EngineSessionOptions
     /// <summary>Absolute directory of the attempt's artifacts: the videos an engine hands over as data are written under it.</summary>
     public string? ArtifactsDir { get; init; }
 
-    /// <summary>The run the attempt belongs to. With <see cref="AttemptId"/>, it names the attempt in every call a handle several attempts share receives (.NET-only).</summary>
-    public string? RunId { get; init; }
-
-    /// <summary>The attempt the session belongs to; see <see cref="RunId"/>.</summary>
-    public string? AttemptId { get; init; }
-
     /// <summary>Redacts a caller's label before it names a file, so no secret lands in it; the session's ledger exists only once the session does. Upstream's <c>redact</c>.</summary>
     public Func<string, string>? Redact { get; init; }
+
+    /// <summary>
+    /// The failures the engine reported as <c>error</c> events, which the session's steps and settle throw. .NET-only: upstream builds it inside
+    /// <c>createHandleSession</c>, where <c>route</c> reports to it; the port opens the handle before it builds the session, so the route and the
+    /// session share this one.
+    /// </summary>
+    public PendingErrors? Pending { get; init; }
 }
 
 /// <summary>
@@ -90,7 +94,9 @@ public static class EngineSessionFactory
     /// .NET-only: upstream disposes a handle once.
     /// </summary>
     internal static bool ClosingEnds(ITargetSession? session, EngineHandle engine) =>
-        session is EngineSession { Source: { } own } && ReferenceEquals(own, engine);
+        session is EngineSession { Source: { } own }
+        && EngineHandleBridge.SourceOf(own) is { } source
+        && ReferenceEquals(source, engine);
 
     /// <summary>Counts the secure nodes of a tree, as the redaction counts of an observation do.</summary>
     internal static int CountSecure(SemanticNode node)
@@ -112,11 +118,11 @@ public static class EngineSessionFactory
             Children = node.Children?.Select(child => StampRevision(child, revision)).ToArray(),
         };
 
-    /// <summary>The grammar verbs an engine's declared kinds and hooks can honor.</summary>
-    internal static IReadOnlySet<string> DeclaredVerbs(EngineHandle? engine)
+    /// <summary>The grammar verbs a handle can honor. Upstream's <c>declaredVerbs</c>.</summary>
+    internal static IReadOnlySet<string> DeclaredVerbs(EngineSessionHandle? engine)
     {
         var verbs = new HashSet<string>(StringComparer.Ordinal);
-        var kinds = new HashSet<string>(engine?.Actions ?? [], StringComparer.Ordinal);
+        var kinds = new HashSet<string>(engine?.Actions?.Kinds ?? [], StringComparer.Ordinal);
         foreach (var (verb, required) in KindsByVerb)
         {
             if (required.All(kinds.Contains))
@@ -125,7 +131,7 @@ public static class EngineSessionFactory
             }
         }
 
-        var pointer = engine?.PointerActions ?? [];
+        var pointer = engine?.PointerActions?.Kinds ?? [];
         if (pointer.Contains("tap"))
         {
             verbs.Add("tapAt");
@@ -146,23 +152,19 @@ public static class EngineSessionFactory
             verbs.Add("swipeAt");
         }
 
-        if (engine?.Session?.Back is not null)
+        if (engine?.Back is not null)
         {
             verbs.Add("back");
         }
 
-        if (engine?.Session?.Resize is not null)
+        if (engine?.Resize is not null)
         {
             verbs.Add("resize");
         }
 
-        if (engine?.Session?.SwitchTab is not null)
+        if (engine?.Screens is not null)
         {
             verbs.Add("switchTab");
-        }
-
-        if (engine?.Session?.CloseTab is not null)
-        {
             verbs.Add("closeTab");
         }
 
@@ -176,8 +178,7 @@ public static class EngineSessionFactory
             }
         }
 
-        // A device engine has no URL to open: its navigate opens a link (upstream's `navigate`, which the device engine declares).
-        if (engine?.Session?.Open is not null || engine?.Session?.OpenLink is not null)
+        if (engine?.Navigate is not null)
         {
             verbs.Add("navigate");
         }
@@ -210,6 +211,24 @@ public static class EngineSessionFactory
         {
             throw new TestException("INVALID_ARGUMENT", $"key \"{key}\" is outside the key grammar");
         }
+    }
+
+    /// <summary>How long one read of the handle's facts (<c>EngineSessionHandle.Info</c>) may take; the facts are optional, so a slow engine gives none. Upstream's <c>INFO_BUDGET_MS</c>.</summary>
+    internal static readonly TimeSpan InfoBudget = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Opens a session over <paramref name="options"/>' handle and reads the handle's facts into its environment, as upstream's <c>open</c> does
+    /// once the handle is in. .NET-only: the port opens the handle before it builds the session, so the facts read is a step of this helper.
+    /// </summary>
+    internal static async Task<ITargetSession> OpenEngineSessionAsync(
+        EngineSessionOptions options,
+        TimeProvider clock,
+        CancellationToken cancellationToken
+    )
+    {
+        var session = (EngineSession)CreateEngineSession(options, clock);
+        await session.ReadFactsAsync(cancellationToken).ConfigureAwait(false);
+        return session;
     }
 
     /// <summary>How long a handle that opened after its session closed gets to dispose. Upstream's <c>LATE_HANDLE_DISPOSE_MS</c>.</summary>
@@ -294,10 +313,14 @@ public static class EngineSessionFactory
 
     private sealed class EngineSession : ITargetSession
     {
-        private readonly EngineHandle? _engine;
+        private readonly EngineSessionHandle? _engine;
+        private readonly string _engineName;
 
-        // The handle the session was built over, before it was stamped with the attempt.
-        internal EngineHandle? Source { get; }
+        /// <summary>The failures the engine reported as <c>error</c> events that nothing threw yet: a step throws each, and the settle what no step took.</summary>
+        private readonly PendingErrors _pending;
+
+        // The handle the session was built over.
+        internal EngineSessionHandle? Source { get; }
         private readonly string _targetName;
         private readonly string? _artifactsDir;
         private int _videos;
@@ -338,19 +361,18 @@ public static class EngineSessionFactory
 
         internal EngineSession(EngineSessionOptions options, TimeProvider clock)
         {
-            _engine =
-                options.RunId is { Length: > 0 } runId && options.AttemptId is { Length: > 0 } attemptId
-                    ? options.Engine?.Stamped(runId, attemptId)
-                    : options.Engine;
+            _engine = options.Engine;
+            _engineName = options.EngineName;
+            _pending = options.Pending ?? new PendingErrors();
             Source = options.Engine;
             _targetName = options.TargetName;
             _artifactsDir = options.ArtifactsDir;
             _redact = options.Redact;
             _clock = clock;
             Verbs = DeclaredVerbs(_engine);
-            Actions = new HashSet<string>(_engine?.Actions ?? [], StringComparer.Ordinal);
-            PointerActions = new HashSet<string>(_engine?.PointerActions ?? [], StringComparer.Ordinal);
-            TapModifiers = _engine?.TapModifiers == true;
+            Actions = new HashSet<string>(_engine?.Actions?.Kinds ?? [], StringComparer.Ordinal);
+            PointerActions = new HashSet<string>(_engine?.PointerActions?.Kinds ?? [], StringComparer.Ordinal);
+            TapModifiers = _engine?.Actions?.Modifiers == true;
             App = new SessionApp(this);
             Windows = new SessionWindows(this);
             Artifacts = new SessionArtifacts(this);
@@ -358,18 +380,20 @@ public static class EngineSessionFactory
             AppLog = new AppLogRoute(clock);
             Screens = new ScreenRoute(options.Traced, clock);
             Environment = new EnvironmentFacts();
-            CaptureState = _engine?.State is { } state
+            CaptureState = _engine?.Storage is not null
                 ? (operation) =>
                     Call<EngineStorageData>(
+                        operation,
                         "state capture",
-                        state.Capture is null ? null : () => state.Capture(operation)
+                        Live?.Storage?.Get is { } get ? () => get(Of(operation)) : null
                     )
                 : null;
-            RestoreState = _engine?.State is { } restoreState
+            RestoreState = _engine?.Storage is not null
                 ? (captured, operation) =>
                     Call(
+                        operation,
                         "state restore",
-                        restoreState.Restore is null ? null : () => restoreState.Restore(captured, operation)
+                        Live?.Storage?.Set is { } set ? () => set(captured, Of(operation)) : null
                     )
                 : null;
         }
@@ -382,7 +406,25 @@ public static class EngineSessionFactory
 
         public bool TapModifiers { get; }
 
-        public bool MeasuresViewport => _engine?.ViewportIntersection is not null;
+        /// <summary>Whether the handle can launch or foreground an app (upstream's <c>session.app.hasOpen</c>).</summary>
+        internal bool HasOpen => _engine?.OpenApp is not null;
+
+        public bool ReportsLogs => _engine?.Logs == true;
+
+        public bool ReportsErrors => _engine?.Errors == true;
+
+        public bool MeasuresViewport => _engine?.MeasureViewportIntersection is not null;
+
+        /// <summary>
+        /// The call an engine hears for one operation: upstream builds an <c>EngineCall</c> per call (<c>engineCall</c>, <c>engine/timing.ts</c>), with the
+        /// operation's signal, budget, origin, and screen.
+        /// </summary>
+        private static EngineCall Of(OperationContext operation) =>
+            new(operation.Signal, operation.Timeout ?? E2E.Internal.Time.Unbounded, operation.Origin)
+            {
+                ScreenId = operation.Screen,
+                TimeoutSignal = operation.TimeoutSignal,
+            };
 
         public ISessionKeyboard Keyboard { get; }
 
@@ -398,6 +440,19 @@ public static class EngineSessionFactory
 
         public EnvironmentFacts Environment { get; }
 
+        /// <summary>
+        /// The handle an operation may reach. From the first close on nothing new reaches it, even while its dispose is still running. Upstream's
+        /// <c>requireHandle</c>. A session built without an engine has no handle to refuse, and its operations are unsupported instead.
+        /// </summary>
+        private EngineSessionHandle? Live =>
+            _ended
+                ? throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    $"the session on target \"{_targetName}\" has no open handle",
+                    retryable: false
+                )
+                : _engine;
+
         public Func<OperationContext, Task<EngineStorageData>>? CaptureState { get; }
 
         public Func<EngineStorageData, OperationContext, Task>? RestoreState { get; }
@@ -407,45 +462,118 @@ public static class EngineSessionFactory
         {
             var remedy = _engine is null
                 ? "the target declares no engine; add one, such as the web engine or a mobile engine"
-                : $"engine {_engine.Name} does not implement it";
+                : $"the handle engine {_engineName} opened does not implement it";
             return new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
                 $"target \"{_targetName}\" has no engine capability for {what}: {remedy}"
             );
         }
 
-        /// <summary>One declared member as a guarded call: capability-checked at the moment of use, and error-normalized.</summary>
-        internal async Task Call(string what, Func<Task>? invoke)
+        /// <summary>
+        /// One declared member as a guarded call: capability-checked at the moment of use, and error-normalized. A step (every call but a
+        /// <paramref name="steps"/>: false one, or a <see cref="OperationContext.Diagnostic"/> one) throws a pending <c>error</c> event first, and in
+        /// place of its own failure (<see cref="PendingErrors.ThrowOver"/>). Upstream's <c>guard</c> (<c>engine/session.ts</c>).
+        /// </summary>
+        internal async Task Call(
+            OperationContext operation,
+            string what,
+            Func<Task>? invoke,
+            bool steps = true,
+            bool bound = false
+        )
         {
             if (invoke is null)
             {
                 throw Unsupported(what);
+            }
+
+            var step = steps && !operation.Diagnostic;
+            if (step)
+            {
+                _pending.ThrowFirst();
             }
 
             try
             {
-                await invoke().ConfigureAwait(false);
+                await (bound ? BoundedAsync(operation, what, invoke) : invoke()).ConfigureAwait(false);
             }
-            catch (Exception cause) when (cause is not (OperationCanceledException or E2EException))
+            catch (Exception cause)
             {
+                if (step)
+                {
+                    _pending.ThrowOver(cause, operation.Signal);
+                }
+
+                if (cause is OperationCanceledException or E2EException)
+                {
+                    throw;
+                }
+
                 throw Normalize(cause, what);
             }
         }
 
-        /// <summary>The value-returning form of <see cref="Call(string, Func{Task})"/>.</summary>
-        internal async Task<T> Call<T>(string what, Func<Task<T>>? invoke)
+        /// <summary>
+        /// Runs a hook that may ignore its signal, bounded by the operation's timeout, as upstream's bound guard races the hook against its
+        /// call's signal (<c>raceAbort</c> of <c>engine/session.ts</c>). The abandoned hook keeps running and its late failure is absorbed.
+        /// </summary>
+        private static async Task BoundedAsync(OperationContext operation, string what, Func<Task> invoke)
+        {
+            if (operation.Timeout is not { } budget || budget >= E2E.Internal.Time.Unbounded)
+            {
+                await Timing.RaceAbortAsync(invoke, operation.Signal, what).ConfigureAwait(false);
+                return;
+            }
+
+            using var timeout = new CancellationTokenSource();
+            using var signal = CancellationTokenSource.CreateLinkedTokenSource(operation.Signal, timeout.Token);
+            if (budget <= TimeSpan.Zero)
+            {
+                await timeout.CancelAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                timeout.CancelAfter(budget);
+            }
+
+            await Timing.RaceAbortAsync(invoke, signal.Token, what, timeout.Token).ConfigureAwait(false);
+        }
+
+        /// <summary>The value-returning form of <see cref="Call(OperationContext, string, Func{Task}, bool, bool)"/>.</summary>
+        internal async Task<T> Call<T>(
+            OperationContext operation,
+            string what,
+            Func<Task<T>>? invoke,
+            bool steps = true
+        )
         {
             if (invoke is null)
             {
                 throw Unsupported(what);
+            }
+
+            var step = steps && !operation.Diagnostic;
+            if (step)
+            {
+                _pending.ThrowFirst();
             }
 
             try
             {
                 return await invoke().ConfigureAwait(false);
             }
-            catch (Exception cause) when (cause is not (OperationCanceledException or E2EException))
+            catch (Exception cause)
             {
+                if (step)
+                {
+                    _pending.ThrowOver(cause, operation.Signal);
+                }
+
+                if (cause is OperationCanceledException or E2EException)
+                {
+                    throw;
+                }
+
                 throw Normalize(cause, what);
             }
         }
@@ -483,7 +611,7 @@ public static class EngineSessionFactory
                     {
                         throw new EngineException(
                             EngineErrorCodes.EngineFailure,
-                            $"engine {_engine?.Name} answered stopVideo with a segment whose data is not a Blob",
+                            $"engine {_engineName} answered stopVideo with a segment whose data is not a Blob",
                             retryable: false
                         );
                     }
@@ -541,7 +669,7 @@ public static class EngineSessionFactory
             {
                 throw new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"engine {_engine?.Name} answered a screenshot with something other than a non-empty PNG Blob",
+                    $"engine {_engineName} answered a screenshot with something other than a non-empty PNG Blob",
                     retryable: false
                 );
             }
@@ -598,8 +726,9 @@ public static class EngineSessionFactory
         public async Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null)
         {
             var m = Memory(operation);
-            var observe = _engine?.Observe ?? throw Unsupported("observation");
-            var snapshot = await Call("observation", () => observe(operation, options)).ConfigureAwait(false);
+            var observe = Live?.Observe ?? throw Unsupported("observation");
+            var snapshot = await Call(operation, "observation", () => observe(options, Of(operation)))
+                .ConfigureAwait(false);
             var minted = $"b{_revision + 1}";
             var root = new NodeRef(snapshot.Root.Ref.Id, minted);
             var redaction = new ObservationRedaction(CountSecure(snapshot.Root), snapshot.MaskedRegionCount ?? 0);
@@ -679,29 +808,36 @@ public static class EngineSessionFactory
             return observation;
         }
 
-        public async Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation)
+        public async Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(
+            LocatorExpression expression,
+            OperationContext operation
+        )
         {
             var m = Memory(operation);
-            var locate = _engine?.Locate ?? throw Unsupported("locators (screen)");
-            var nodes = (await Call("locators (screen)", () => locate(expression, operation)).ConfigureAwait(false))
+            var locate = Live?.Locate ?? throw Unsupported("locators (screen)");
+            var nodes = (
+                await Call(operation, "locators (screen)", () => locate(expression, Of(operation)))
+                    .ConfigureAwait(false)
+            )
                 .Where(node => !(expression.Visible && node.States?.Hidden == true))
                 .ToList();
-            var refs = new List<NodeRef>(nodes.Count);
+            var stamped = new List<SemanticNode>(nodes.Count);
             lock (_locatedGate)
             {
                 _locateRevision++;
                 var locateRev = $"l{_locateRevision}";
                 foreach (var node in nodes)
                 {
-                    var stamped = StampRevision(node, locateRev);
-                    m.Located[stamped.Ref.Id] = stamped;
-                    m.Sequence[stamped.Ref.Id] = ++m.Counter;
-                    m.Order.Enqueue((stamped.Ref.Id, m.Counter));
-                    refs.Add(stamped.Ref);
+                    // Only observations need a tree. A locator can match a parent and its descendants together.
+                    var match = node with { Ref = node.Ref with { Revision = locateRev }, Children = null };
+                    m.Located[match.Ref.Id] = locateRev;
+                    m.Sequence[match.Ref.Id] = ++m.Counter;
+                    m.Order.Enqueue((match.Ref.Id, m.Counter));
+                    stamped.Add(match);
                 }
 
                 // Pruned oldest-first, but never below what this one resolution returned: a locator matching more than the bound still reads every match.
-                var keep = Math.Max(MaxLocatedRefs, refs.Count);
+                var keep = Math.Max(MaxLocatedRefs, stamped.Count);
                 // Entries of a ref located again behind a live head are dropped once they outnumber the live ones, so the queue stays bounded.
                 if (m.Order.Count > 2 * keep)
                 {
@@ -735,50 +871,17 @@ public static class EngineSessionFactory
                 }
             }
 
-            return refs;
-        }
-
-        public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
-        {
-            if (_engine?.Locate is null)
-            {
-                throw Unsupported("locators (screen)");
-            }
-
-            var m = Memory(operation);
-            SemanticNode? node;
-            lock (_locatedGate)
-            {
-                m.Located.TryGetValue(reference.Id, out node);
-            }
-
-            if (node is null || node.Ref.Revision != reference.Revision)
-            {
-                throw Stale(reference);
-            }
-
-            return Task.FromResult(node);
-        }
-
-        public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
-            OperationContext operation
-        )
-        {
-            var readStyle = _engine?.ReadStyle ?? throw Unsupported("computed styles");
-            return await Call("computed styles", () => readStyle(reference, properties, operation))
-                .ConfigureAwait(false);
+            return stamped;
         }
 
         public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef reference, OperationContext operation)
         {
-            var measure = _engine?.ViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
+            var measure = Live?.MeasureViewportIntersection ?? throw Unsupported("viewport geometry (toBeInViewport)");
             RejectSupersededLocate(reference, operation);
             return CheckIntersection(
-                await Call("viewport geometry (toBeInViewport)", () => measure(reference, operation))
+                await Call(operation, "viewport geometry (toBeInViewport)", () => measure(reference, Of(operation)))
                     .ConfigureAwait(false),
-                _engine.Name
+                _engineName
             );
         }
 
@@ -834,11 +937,11 @@ public static class EngineSessionFactory
                 RejectSupersededLocate(drag.Target, operation);
             }
 
-            var perform = _engine?.Perform ?? throw Unsupported("actions");
-            await Call("actions", () => perform(reference, action, operation)).ConfigureAwait(false);
+            var perform = Live?.Perform ?? throw Unsupported("actions");
+            await Call(operation, "actions", () => perform(reference, action, Of(operation))).ConfigureAwait(false);
         }
 
-        public async Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation)
+        public async Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation)
         {
             if (!Actions.Contains("swipe"))
             {
@@ -846,7 +949,6 @@ public static class EngineSessionFactory
             }
 
             var m = Memory(operation);
-            var swipe = new LocatorAction.Swipe(direction, momentum);
             if (m.Root is { } known)
             {
                 await PerformAsync(known, swipe, operation).ConfigureAwait(false);
@@ -897,36 +999,156 @@ public static class EngineSessionFactory
                 throw Unsupported($"the \"{kind}\" action at a point");
             }
 
-            var performAt = _engine?.PerformAt ?? throw Unsupported("point actions");
-            await Call("point actions", () => performAt(point, action, operation)).ConfigureAwait(false);
+            var performAt = Live?.PerformAt ?? throw Unsupported("point actions");
+            await Call(operation, "point actions", () => performAt(point, action, Of(operation))).ConfigureAwait(false);
         }
 
-        public async Task SettleAsync(OperationContext operation)
+        public EngineExtension? Extend(EngineStepFactory step, Screen screen)
         {
-            if (_engine?.SettleAttempt is { } settle)
+            if (Live?.Extend is not { } extend)
             {
-                await settle(new EngineCleanupContext(operation.Signal, Budget(operation))).ConfigureAwait(false);
+                return null;
             }
+
+            var extension = EngineResults.CheckExtension(extend(PendingFirst(step), screen), _engineName);
+            return EngineResults.WithScreenSteps(extension, PendingFirst);
         }
 
-        public async Task CloseAsync(OperationContext operation)
+        /// <summary>
+        /// Builds steps that throw a pending <c>error</c> event first (<see cref="PendingErrors.StepAsync{TResult}(EngineCall, Func{EngineCall, Task{TResult}}, bool)"/>).
+        /// A step that verifies (an assertion, by default) also fails with one reported while it runs, its wait ended at once. Upstream's
+        /// <c>pendingFirst</c> (<c>engine/session.ts</c>).
+        /// </summary>
+        private EngineStepFactory PendingFirst(EngineStepFactory step) => new PendingFirstFactory(step, _pending);
+
+        private sealed class PendingFirstFactory(EngineStepFactory inner, PendingErrors pending) : EngineStepFactory
         {
-            if (_ended)
+            public override Func<Task<TResult>> Step<TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step(options, call => pending.StepAsync(call, each => run(each), verifies));
+            }
+
+            public override Func<T1, Task<TResult>> Step<T1, TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, T1, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step<T1, TResult>(options, (call, first) =>
+                    pending.StepAsync(call, each => run(each, first), verifies)
+                );
+            }
+
+            public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+                EngineStepOptions options,
+                Func<EngineCall, T1, T2, Task<TResult>> run
+            )
+            {
+                var verifies = Verifies(options);
+                return inner.Step<T1, T2, TResult>(options, (call, first, second) =>
+                    pending.StepAsync(call, each => run(each, first, second), verifies)
+                );
+            }
+
+            private static bool Verifies(EngineStepOptions options) => options.Verifies ?? options.Assertion;
+        }
+
+        /// <summary>
+        /// Merges what the handle's <c>Info</c> reports into <see cref="Environment"/>, best effort. Raced, not trusted to the engine: an
+        /// <c>Info</c> that ignores its budget holds nothing. Upstream's <c>readFacts</c>.
+        /// </summary>
+        internal async Task ReadFactsAsync(CancellationToken cancellationToken)
+        {
+            if (_engine?.Info is not { } info || _ended)
             {
                 return;
             }
 
-            // The engine outlives the attempt; only the per-attempt isolation ends here, exactly once.
-            _ended = true;
-            if (_engine?.EndAttempt is { } end)
+            using var budget = new CancellationTokenSource(InfoBudget, _clock);
+            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+            var operation = new OperationContext(OperationOrigin.Test) { Signal = bounded.Token, Timeout = InfoBudget };
+            try
             {
-                await Call("attempt end", () =>
-                        end(
-                            new EngineCleanupContext(operation.Signal, Budget(operation))
-                            {
-                                AttemptId = operation.AttemptId,
-                            }
-                        )
+                var facts = await Call<IReadOnlyDictionary<string, string>>(
+                        operation,
+                        "handle facts",
+                        () => Timing.RaceAbortAsync(() => info(Of(operation)), bounded.Token, "reading handle facts"),
+                        steps: false
+                    )
+                    .ConfigureAwait(false);
+                Environment.Push(facts);
+            }
+            catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+            {
+                // The facts are optional: an engine that fails or hangs gives none. A caller's cancel is not one of those and surfaces.
+                System.Diagnostics.Debug.WriteLine($"reading handle facts failed: {cause.Message}");
+            }
+        }
+
+        public async Task SettleAsync(OperationContext operation)
+        {
+            // Again here, not only at open: some facts exist once the attempt ran, such as a page's user agent or a launched app's versions.
+            await ReadFactsAsync(operation.Signal).ConfigureAwait(false);
+            Exception? flushed = null;
+            // With a failure already waiting the verdict is that failure, and a handler that hangs would only delay it, so the flush is skipped.
+            if (Live?.Flush is { } flush && !_pending.Waiting)
+            {
+                try
+                {
+                    await Call(operation, "flushing background handlers", () => flush(Of(operation)), steps: false)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cause) when (cause is not OperationCanceledException)
+                {
+                    flushed = cause;
+                }
+            }
+
+            // A failure a handler reported comes first: it is what went wrong, and a flush that failed after it never masks it. The ones after it
+            // are its cascade, dropped so none fails what runs after the settle (an afterEach).
+            if (_pending.Drain() is { } reported)
+            {
+                throw reported;
+            }
+
+            if (flushed is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(flushed).Throw();
+            }
+        }
+
+        public void ThrowPending() => _pending.ThrowFirst();
+
+        /// <summary>The one disposal <see cref="CloseAsync"/> started; every later close shares it. Upstream's <c>closing</c>.</summary>
+        private Task? _closing;
+
+        public Task CloseAsync(OperationContext operation)
+        {
+            // The engine outlives the attempt; only the per-attempt isolation ends here, exactly once. A close during a close waits for the first disposal.
+            lock (_locatedGate)
+            {
+                _ended = true;
+                return _closing ??= DisposeHandleAsync(operation);
+            }
+        }
+
+        /// <summary>Upstream's <c>disposeHandle</c>.</summary>
+        private async Task DisposeHandleAsync(OperationContext operation)
+        {
+            if (_engine?.Dispose is { } dispose)
+            {
+                await Call(
+                        operation,
+                        "attempt end",
+                        () =>
+                            dispose(
+                                new EngineDisposeOptions { Signal = operation.Signal, Timeout = Budget(operation) }
+                            ),
+                        steps: false
                     )
                     .ConfigureAwait(false);
             }
@@ -941,13 +1163,13 @@ public static class EngineSessionFactory
             }
 
             var m = Memory(operation);
-            SemanticNode? known;
+            string? known;
             lock (_locatedGate)
             {
                 m.Located.TryGetValue(reference.Id, out known);
             }
 
-            if (known is not null && known.Ref.Revision != reference.Revision)
+            if (known is not null && known != reference.Revision)
             {
                 throw Stale(reference);
             }
@@ -963,8 +1185,8 @@ public static class EngineSessionFactory
         /// <summary>What a session remembers of one screen.</summary>
         private sealed class ScreenMemory
         {
-            /// <summary>Located nodes, cached by id so <c>read(ref)</c> answers from the resolution that minted the ref. A read against an older resolution is NODE_STALE.</summary>
-            public Dictionary<string, SemanticNode> Located { get; } = new(StringComparer.Ordinal);
+            /// <summary>Only the newest revision per id is needed to reject superseded actions.</summary>
+            public Dictionary<string, string> Located { get; } = new(StringComparer.Ordinal);
 
             // Upstream's `located` is a Map, whose insertion order is the age of an entry and which delete-then-set moves to the end. The port keeps each id's
             // latest sequence number, so an older entry for an id that was located again is skipped when it reaches the head.
@@ -994,7 +1216,7 @@ public static class EngineSessionFactory
             {
                 try
                 {
-                    return await Call("screens", () =>
+                    return await Call(operation, "screens", () =>
                             list(
                                 spent == TimeSpan.Zero
                                     ? operation
@@ -1027,7 +1249,7 @@ public static class EngineSessionFactory
             screen.Id == OperationContext.FirstScreen
                 ? throw new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"engine {_engine?.Name} reported a screen with the id \"{OperationContext.FirstScreen}\", which names the first screen wherever a screen id goes and is never an id; the engine must give the screen another id",
+                    $"engine {_engineName} reported a screen with the id \"{OperationContext.FirstScreen}\", which names the first screen wherever a screen id goes and is never an id; the engine must give the screen another id",
                     retryable: false
                 )
                 : screen;
@@ -1053,33 +1275,85 @@ public static class EngineSessionFactory
             }
         }
 
+        // Closes of screens take turns (upstream's `tabCloses`): an indexed close lists the open screens after the one before it closed its own, so
+        // two closes at once never both see a second tab and leave none open. An explicit screen close takes its turn too, and may close the last screen.
+        private readonly SemaphoreSlim _closes = new(1, 1);
+
+        /// <summary>Waits for the close ahead; a close whose own budget runs out in the queue times out, and one whose signal aborts is cancelled.</summary>
+        private async Task TakeTurnAsync(OperationContext operation)
+        {
+            var wait = operation.Timeout is { } budget
+                ? TimeSpan.FromTicks(Math.Max(0, budget.Ticks))
+                : Timeout.InfiniteTimeSpan;
+            if (!await _closes.WaitAsync(wait, operation.Signal).ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    "closing a tab timed out waiting for the close ahead of it",
+                    retryable: false
+                );
+            }
+        }
+
         private sealed class SessionWindows(EngineSession session) : ISessionWindows
         {
             public bool Addressable => session._engine?.Screens is not null;
 
             public bool Opens => session._engine?.Screens?.Open is not null;
 
-            public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
+            /// <summary>The open screens in the order the engine listed them, which is the order they opened: how the agent counts tabs.</summary>
+            public async Task<IReadOnlyList<EngineScreen>> ListScreensRawAsync(OperationContext operation)
             {
-                var list = session._engine?.Screens?.List ?? throw session.Unsupported("screens");
-                var listed = (await session.RetryListingAsync(list, operation).ConfigureAwait(false))
+                var list = session.Live?.Screens?.List ?? throw session.Unsupported("screens");
+                var listed = (
+                    await session.RetryListingAsync(context => list(Of(context)), operation).ConfigureAwait(false)
+                )
                     .Select(session.CheckScreen)
                     .ToArray();
                 session.ForgetClosedScreens(listed);
+                return listed;
+            }
+
+            public async Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation)
+            {
+                var listed = (await ListScreensRawAsync(operation).ConfigureAwait(false)).ToArray();
                 var first = Array.FindIndex(listed, screen => screen.First);
                 return first <= 0 ? listed : [listed[first], .. listed[..first], .. listed[(first + 1)..]];
             }
 
             public Task ActivateAsync(string id, OperationContext operation) =>
                 session.Call(
+                    operation,
                     "screens",
-                    session._engine?.Screens?.Activate is { } activate ? () => activate(id, operation) : null
+                    session.Live?.Screens?.Focus is { } focus
+                        ? () => focus(new EngineScreenTarget(id), Of(operation))
+                        : null
                 );
 
             public async Task CloseAsync(string id, OperationContext operation)
             {
+                await session.TakeTurnAsync(operation).ConfigureAwait(false);
+                try
+                {
+                    await CloseUnqueuedAsync(id, operation).ConfigureAwait(false);
+                }
+                finally
+                {
+                    session._closes.Release();
+                }
+            }
+
+            /// <summary>Closes a screen with no turn taken: the caller holds <c>_closes</c>.</summary>
+            internal async Task CloseUnqueuedAsync(string id, OperationContext operation)
+            {
                 await session
-                    .Call("screens", session._engine?.Screens?.Close is { } close ? () => close(id, operation) : null)
+                    .Call(
+                        operation,
+                        "screens",
+                        session.Live?.Screens?.Close is { } close
+                            ? () => close(new EngineScreenTarget(id), Of(operation))
+                            : null
+                    )
                     .ConfigureAwait(false);
                 lock (session._locatedGate)
                 {
@@ -1089,9 +1363,9 @@ public static class EngineSessionFactory
 
             public async Task<EngineScreen> OpenAsync(OperationContext operation)
             {
-                var open = session._engine?.Screens?.Open;
+                var open = session.Live?.Screens?.Open;
                 var opened = await session
-                    .Call<EngineScreen>("opening a screen", open is null ? null : () => open(operation))
+                    .Call<EngineScreen>(operation, "opening a screen", open is null ? null : () => open(Of(operation)))
                     .ConfigureAwait(false);
                 return session.CheckScreen(opened);
             }
@@ -1101,74 +1375,155 @@ public static class EngineSessionFactory
         {
             public Task TypeAsync(string text, bool replace, OperationContext operation) =>
                 session.Call(
+                    operation,
                     "keyboard input",
-                    session._engine?.Keyboard?.Type is { } type ? () => type(text, replace, operation) : null
+                    session.Live?.Keyboard?.Type is { } type
+                        ? () => type(new EngineTypeOptions(text) { Replace = replace }, Of(operation))
+                        : null
                 );
 
             public Task PressAsync(string key, OperationContext operation)
             {
                 RequireKey(key);
                 return session.Call(
+                    operation,
                     "keyboard input",
-                    session._engine?.Keyboard?.Press is { } press ? () => press(key, operation) : null
+                    session.Live?.Keyboard?.Press is { } press
+                        ? () => press(new EnginePressOptions(key), Of(operation))
+                        : null
                 );
             }
 
             public Task DismissAsync(OperationContext operation) =>
                 session.Call(
+                    operation,
                     "keyboard dismissal",
-                    session._engine?.Keyboard?.Dismiss is { } dismiss ? () => dismiss(operation) : null
+                    session.Live?.Keyboard?.Dismiss is { } dismiss ? () => dismiss(Of(operation)) : null
                 );
         }
 
         private sealed class SessionApp(EngineSession session) : ISessionApp
         {
-            public Task OpenAsync(string url, OperationContext operation) =>
+            public bool HasOpen => session.HasOpen;
+
+            public Task OpenAppAsync(OperationContext operation, object? options = null) =>
                 session.Call(
-                    "navigation",
-                    session._engine?.Session?.Open is { } open ? () => open(url, operation) : null
+                    operation,
+                    "opening the app",
+                    session.Live?.OpenApp is { } openApp ? () => openApp(options, Of(operation))
+                        : session.Live?.Restart is { } restart ? () => restart(Of(operation))
+                        : null,
+                    bound: true
                 );
 
-            public Task OpenLinkAsync(string url, OperationContext operation) =>
+            public Task OpenAsync(string url, OperationContext operation, object? options = null) =>
                 session.Call(
+                    operation,
+                    "navigation",
+                    session.Live?.Navigate is { } navigate
+                        ? () => navigate(new EngineNavigateOptions(url, options), Of(operation))
+                        : null
+                );
+
+            // A device engine has no URL to open: its navigate opens a link.
+            public Task OpenLinkAsync(string url, OperationContext operation, object? options = null) =>
+                session.Call(
+                    operation,
                     "app links",
-                    session._engine?.Session?.OpenLink is { } openLink ? () => openLink(url, operation) : null
+                    session.Live?.Navigate is { } navigate
+                        ? () => navigate(new EngineNavigateOptions(url, options), Of(operation))
+                        : null
                 );
 
             public Task BackAsync(OperationContext operation) =>
                 session.Call(
+                    operation,
                     "back navigation",
-                    session._engine?.Session?.Back is { } back ? () => back(operation) : null
+                    session.Live?.Back is { } back ? () => back(Of(operation)) : null
                 );
 
             public Task ResizeAsync(ViewportSize size, OperationContext operation) =>
                 session.Call(
+                    operation,
                     "viewport resizing",
-                    session._engine?.Session?.Resize is { } resize ? () => resize(size, operation) : null
+                    session.Live?.Resize is { } resize ? () => resize(size, Of(operation)) : null
                 );
 
-            public Task SwitchTabAsync(int index, OperationContext operation) =>
-                session.Call(
-                    "tab switching",
-                    session._engine?.Session?.SwitchTab is { } switchTab ? () => switchTab(index, operation) : null
-                );
+            /// <summary>The open screen at a zero-based index, in the order the screens opened, as the agent counts tabs. Upstream's <c>screenAt</c>.</summary>
+            private async Task<EngineScreen> ScreenAtAsync(int index, OperationContext operation)
+            {
+                var listed = await ((SessionWindows)session.Windows)
+                    .ListScreensRawAsync(operation)
+                    .ConfigureAwait(false);
+                return index >= 0 && index < listed.Count
+                    ? listed[index]
+                    : throw new TestException(
+                        "ACTION_FAILED",
+                        $"there is no tab {index + 1}: {listed.Count} {(listed.Count == 1 ? "is" : "are")} open"
+                    );
+            }
 
-            public Task CloseTabAsync(int index, OperationContext operation) =>
-                session.Call(
-                    "tab closing",
-                    session._engine?.Session?.CloseTab is { } closeTab ? () => closeTab(index, operation) : null
-                );
+            public async Task SwitchTabAsync(int index, OperationContext operation)
+            {
+                var startedAt = session._clock.GetTimestamp();
+                var screen = await ScreenAtAsync(index, operation).ConfigureAwait(false);
+                await session
+                    .Windows.ActivateAsync(screen.Id, session.LeftSince(operation, startedAt))
+                    .ConfigureAwait(false);
+            }
+
+            public async Task CloseTabAsync(int index, OperationContext operation)
+            {
+                var startedAt = session._clock.GetTimestamp();
+                // Past its budget the queued close times out, as the engine call it never made would have.
+                await session.TakeTurnAsync(operation).ConfigureAwait(false);
+                try
+                {
+                    var listed = await ((SessionWindows)session.Windows)
+                        .ListScreensRawAsync(session.LeftSince(operation, startedAt))
+                        .ConfigureAwait(false);
+                    if (listed.Count <= 1)
+                    {
+                        throw new TestException("ACTION_FAILED", "the last open tab cannot be closed");
+                    }
+
+                    if (index < 0 || index >= listed.Count)
+                    {
+                        throw new TestException(
+                            "ACTION_FAILED",
+                            $"there is no tab {index + 1}: {listed.Count} are open"
+                        );
+                    }
+
+                    await ((SessionWindows)session.Windows)
+                        .CloseUnqueuedAsync(listed[index].Id, session.LeftSince(operation, startedAt))
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    session._closes.Release();
+                }
+            }
 
             public Task RestartAsync(OperationContext operation) =>
                 session.Call(
+                    operation,
                     "app restart",
-                    session._engine?.Session?.Restart is { } restart ? () => restart(operation) : null
+                    session.Live?.Restart is { } restart ? () => restart(Of(operation)) : null
+                );
+
+            public Task CloseAppAsync(OperationContext operation) =>
+                session.Call(
+                    operation,
+                    "closing the app",
+                    session.Live?.CloseApp is { } close ? () => close(Of(operation)) : null
                 );
 
             public Task ResetAsync(OperationContext operation) =>
                 session.Call(
+                    operation,
                     "app state reset",
-                    session._engine?.Session?.Reset is { } reset ? () => reset(operation) : null
+                    session.Live?.Reset is { } reset ? () => reset(Of(operation)) : null
                 );
         }
 
@@ -1181,11 +1536,12 @@ public static class EngineSessionFactory
             )
             {
                 return session.Call<string>(
+                    operation,
                     "screenshots",
-                    session._engine?.Artifacts?.Screenshot is { } screenshot
+                    session.Live?.Artifacts?.Screenshot is { } screenshot
                         ? async () =>
                         {
-                            var png = await screenshot(options, operation).ConfigureAwait(false);
+                            var png = await screenshot(options, Of(operation)).ConfigureAwait(false);
                             return await session.WriteScreenshotAsync(png, label, operation).ConfigureAwait(false);
                         }
                         : null
@@ -1193,31 +1549,39 @@ public static class EngineSessionFactory
             }
 
             public Func<OperationContext, Task>? StartVideo =>
-                session._engine?.Artifacts?.StartVideo is { } start ? operation => session.Call("video recording", () =>
+                session.Live?.Artifacts?.StartVideo is { } start
+                    ? operation => session.Call(operation, "video recording", () =>
                         {
                             // A new recording ends the retry window of the one whose write failed: a later stop belongs to this one.
                             session._unwrittenVideos = null;
-                            return start(operation);
-                        }) : null;
+                            return start(Of(operation));
+                        })
+                    : null;
 
             public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
-                session._engine?.Artifacts?.StopVideo is { } stop
-                    ? operation => session.Call("video recording", async () =>
-                        {
-                            // A retry after a write that failed writes the segments the engine already finalized: its recorder has
-                            // handed them over and holds nothing a second stop could return.
-                            var segments = Interlocked.Exchange(ref session._unwrittenVideos, null)
-                                ?? await stop(operation).ConfigureAwait(false);
-                            try
+                session.Live?.Artifacts?.StopVideo is { } stop
+                    ? operation =>
+                        session.Call(
+                            operation,
+                            "video recording",
+                            async () =>
                             {
-                                return await session.WriteVideosAsync(segments, operation).ConfigureAwait(false);
-                            }
-                            catch
-                            {
-                                session._unwrittenVideos = segments;
-                                throw;
-                            }
-                        })
+                                // A retry after a write that failed writes the segments the engine already finalized: its recorder has
+                                // handed them over and holds nothing a second stop could return.
+                                var segments = Interlocked.Exchange(ref session._unwrittenVideos, null)
+                                    ?? await stop(Of(operation)).ConfigureAwait(false);
+                                try
+                                {
+                                    return await session.WriteVideosAsync(segments, operation).ConfigureAwait(false);
+                                }
+                                catch
+                                {
+                                    session._unwrittenVideos = segments;
+                                    throw;
+                                }
+                            },
+                            steps: false
+                        )
                     : null;
         }
     }

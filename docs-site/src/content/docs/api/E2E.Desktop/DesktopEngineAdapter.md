@@ -26,7 +26,7 @@ Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`); the session 
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** `IEngine&lt;DesktopFixtures&gt;`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
+**Implements:** `IEngine<DesktopFixtures>`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopEngineAdapter.cs)
 
@@ -209,13 +209,13 @@ public string Version { get; }
 ## Methods
 
 <a id="E2E_Desktop_DesktopEngineAdapter_CreateFixtures_"></a>
-<a id="E2E_Desktop_DesktopEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Desktop_DesktopEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-public DesktopFixtures CreateFixtures(IEngineSession session, Session controls)
+public DesktopFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
@@ -226,7 +226,7 @@ The fixtures of a session on this engine: nothing of its own. A session no deskt
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** [DesktopFixtures](/api/E2E.Desktop/DesktopFixtures/)
 

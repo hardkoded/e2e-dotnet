@@ -44,7 +44,7 @@ public sealed class ASecretValuePassedAsAPlainStringToTheBuiltInAgentTests
                 TestFile = "PlainStringSecrets",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Agent.ActAsync(
             "inspect " + Value + " with {note}",
             new ActOptions

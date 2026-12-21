@@ -51,6 +51,7 @@ public static class AcpExecutor
             args ?? [],
             options.Env,
             options.Model,
+            options.Effort,
             options.Mode,
             options.SessionMeta
         );
@@ -209,13 +210,17 @@ public static class AcpExecutor
             );
         }
 
-        public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
+        /// <summary>The attempt's open session and the step's unsent message for it, read from the screen. Upstream's <c>opened</c>.</summary>
+        private async Task<(Held Held, AcpSession Session, ActiveStep Active, string Text)> OpenedAsync(
+            StepExecutorContext context,
+            CancellationToken token
+        )
         {
-            // Before ReadyAsync, which closes a session that does not list the step's tools.
-            CheckStepTools(context);
-            var (held, session) = await ReadyAsync(context, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+            // The login the agent's start wrote is registered by now, before any of the step's text is built.
+            var (held, session) = await ReadyAsync(context, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             var active = new ActiveStep(context, OfferedBy(context, extra));
+            // With the step's own redactor, and only now: `system` is the config's text, which core never saw, and a key the agent's start or its saved login made known may be in step text core built before it knew the key.
             var text = Redact(
                 context,
                 await StepMessageAsync(
@@ -230,14 +235,28 @@ public static class AcpExecutor
                                 options.System,
                                 context.AgentContext,
                             ],
-                        cancellationToken
+                        token
                     )
-                    .WaitAsync(cancellationToken)
+                    .WaitAsync(token)
                     .ConfigureAwait(false)
             );
 
             // A step that ended while its screen was read sends no prompt, which no cancel would reach.
-            cancellationToken.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+            // A tool of the agent's own that the last turn reported late, while the screen was read, closed the session: the message goes to a fresh one.
+            if (held.Agent.Closed)
+            {
+                return await OpenedAsync(context, token).ConfigureAwait(false);
+            }
+
+            return (held, session, active, text);
+        }
+
+        public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken)
+        {
+            // Before ReadyAsync, which closes a session that does not list the step's tools.
+            CheckStepTools(context);
+            var (held, session, active, text) = await OpenedAsync(context, cancellationToken).ConfigureAwait(false);
             held.Agent.Introduced = true;
             held.Slot.Active = active;
             TurnReport report;

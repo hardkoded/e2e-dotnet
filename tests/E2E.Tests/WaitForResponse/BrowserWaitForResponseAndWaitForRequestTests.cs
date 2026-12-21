@@ -49,6 +49,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             var response = await ObserveAsync(session, site, "/api/full");
             Assert.Equal(200, response.Status);
+            Assert.Equal((true, "OK"), (response.Ok, response.StatusText));
             Assert.Equal("{\"ok\":true}", await response.TextAsync());
             Assert.Equal(
                 new Dictionary<string, bool> { ["ok"] = true },
@@ -121,7 +122,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             PageResponse? seen = null;
             var waiting = session
                 .Web()
@@ -154,7 +155,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromMilliseconds(300), async (session, site) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var waiting = session
                 .Web()
                 .WaitForResponseAsync(
@@ -176,7 +177,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var thrown = new InvalidOperationException("not this one");
             var first = session.Web().WaitForResponseAsync(new Func<PageResponse, bool>(_ => throw thrown));
             await FireAsync(session, "await fetch('/api/full');");
@@ -204,7 +205,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             EngineException? passedOver = null;
             var waiting = session
                 .Web()
@@ -242,7 +243,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var seen = new List<PageResponse>();
             var waiting = session
                 .Web()
@@ -274,7 +275,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Task<string>? pending = null;
             var waiting = session
                 .Web()
@@ -300,7 +301,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var waiting = session
                 .Web()
                 .WaitForResponseAsync(
@@ -327,7 +328,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             // The waits listen on the context, for every tab.
             var page = WebEngine.SurfaceOf(session.Engine)!.Context();
             var before = ListenerCount(page);
@@ -379,7 +380,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var waiting = session.Web().WaitForRequestAsync("**/api/held", TimeSpan.FromSeconds(2));
             await FireAsync(session, "void fetch('/api/held');");
             var request = await waiting.WaitAsync(TimeSpan.FromSeconds(3));
@@ -396,7 +397,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var byGlob = session.Web().WaitForRequestAsync("**/api/endless");
             var byMethod = session
                 .Web()
@@ -473,6 +474,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         {
             var response = await ObserveAsync(session, site, "/api/redirect");
             Assert.Equal(302, response.Status);
+            Assert.Equal((false, "Found"), (response.Ok, response.StatusText));
             var error = await Assert.ThrowsAsync<TestException>(() => response.TextAsync());
             Assert.Equal("ACTION_FAILED", error.Code);
             Assert.Contains(
@@ -552,7 +554,7 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         TimeSpan? timeout = null
     )
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         // The step bound upstream's harness applies to every browser call.
         var bound = timeout ?? TimeSpan.FromSeconds(2);

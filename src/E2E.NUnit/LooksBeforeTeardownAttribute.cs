@@ -26,7 +26,14 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
             TestResult result;
             try
             {
-                result = innerCommand.Execute(context);
+                // The body runs in its poll scope, as the in-memory runner runs it (upstream's `runInPollScope(bodyPolls, mainWork)`):
+                // a body a timeout abandons keeps that scope in its flow, so what it does once it resumes reads an ended budget
+                // whichever phase runs then, the teardown's included. Restoring the scope as the method returns keeps this
+                // flow — and the teardown that follows it — out of the body's scope.
+                var polls = (context.TestObject as E2ETest)?.CurrentSession?.BodyPolls;
+                result = polls is null
+                    ? innerCommand.Execute(context)
+                    : PollScopes.RunInPollScope(polls, () => innerCommand.Execute(context));
             }
             catch (Exception ex)
             {
@@ -46,6 +53,12 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                 result.SetResult(ResultState.Failure, late.Message, late.StackTrace);
                 Look(context, late);
                 return result;
+            }
+
+            // The body passed: an uncaught app error it met is noted now, and its screen captured before a derived [TearDown] navigates away.
+            if (late is null && result.ResultState.Status == TestStatus.Passed)
+            {
+                (context.TestObject as E2ETest)?.NoteAppErrorsAfterBody();
             }
 
             Look(context, null);

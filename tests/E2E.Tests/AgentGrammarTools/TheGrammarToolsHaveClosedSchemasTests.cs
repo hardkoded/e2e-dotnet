@@ -286,6 +286,12 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
             SchemaOf(tools.Single(tool => tool.Name == "scroll"))
                 .IsValid(Input("""{ "target": "n1", "direction": "down" }"""))
         );
+        // The JSON Schema a provider receives omits target instead of declaring it undefined.
+        foreach (var name in new[] { "type", "press" })
+        {
+            var properties = tools.Single(tool => tool.Name == name).Parameters.GetProperty("properties");
+            Assert.False(properties.TryGetProperty("target", out _), name + " has no target property");
+        }
     }
 
     [Fact]
@@ -768,7 +774,7 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
                 TestTitle = "verdicts",
             }
         );
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         try
         {
             var result = await session.Agent.ActAsync("upgrade");

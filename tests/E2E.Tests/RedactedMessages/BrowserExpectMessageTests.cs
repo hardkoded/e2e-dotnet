@@ -15,7 +15,7 @@ public sealed class BrowserExpectMessageTests
     {
         using var site = await TinySite.StartAsync(RedactionSite.Page);
         await using var session = await RedactionSite.StartAsync(site, "title message");
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         RedactionSite.Know(session);
 
         var failure = await Assert.ThrowsAsync<TestException>(() =>
@@ -31,7 +31,7 @@ public sealed class BrowserExpectMessageTests
     {
         using var site = await TinySite.StartAsync(RedactionSite.Page);
         await using var session = await RedactionSite.StartAsync(site, "url message");
-        await session.App.OpenAsync("/?token=" + RedactionSite.Token);
+        await session.Screen.NavigateAsync("/?token=" + RedactionSite.Token);
         RedactionSite.Know(session);
 
         var failure = await Assert.ThrowsAsync<TestException>(() =>

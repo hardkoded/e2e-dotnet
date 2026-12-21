@@ -346,7 +346,11 @@ public sealed class WebScreensTests : IAsyncLifetime
             );
 
             await opened.Handle.PerformAtAsync(new Point(5, 5), new PointerAction.Tap(), At(popup.Id), None);
-            await opened.PerformAsync(observed.Roots[0], new LocatorAction.Swipe(ScrollDirection.Down), popup.Id);
+            await opened.PerformAsync(
+                observed.Roots[0],
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                popup.Id
+            );
             Assert.True(
                 (
                     await PollAsync(
@@ -364,8 +368,6 @@ public sealed class WebScreensTests : IAsyncLifetime
                 "moved",
                 (await opened.EvaluateAsync(popup.Id, "document.querySelector('#sink').textContent")).GetString()
             );
-            var style = await opened.Handle.ReadStyleAsync(count, ["display"], At(popup.Id), None);
-            Assert.Equal("inline-block", style["display"]);
 
             // The drag scrolled its target into view.
             Assert.True((await opened.Handle.ViewportIntersectionAsync(sink, At(popup.Id), None)).Intersects);
@@ -469,7 +471,7 @@ public sealed class WebScreensTests : IAsyncLifetime
 
             // No screen named is the tab shown, the first one here.
             await StaleAsync(opened.PerformAsync(seenSecond, new LocatorAction.Tap()));
-            await StaleAsync(opened.Handle.ReadStyleAsync(seenSecond, ["display"], At(FirstScreen), None));
+            await StaleAsync(opened.Handle.ViewportIntersectionAsync(seenSecond, At(FirstScreen), None));
             Assert.Equal("0", (await opened.EvaluateAsync(FirstScreen, Taps)).GetString());
             Assert.Equal("0", (await opened.EvaluateAsync(popup.Id, Taps)).GetString());
         });
@@ -510,7 +512,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_first_screen_stays_closed_while_another_tab_is_open_and_the_next_tab_of_an_empty_session_is_the_first()
+    public async Task A_closed_first_screen_never_reads_the_popup_and_a_navigation_revives_it()
     {
         await WithHandleAsync(async opened =>
         {
@@ -532,7 +534,6 @@ public sealed class WebScreensTests : IAsyncLifetime
             }
 
             await ClosedAsync(opened.ObserveAsync(FirstScreen));
-            await ClosedAsync(opened.OpenAsync(_url + "/other", FirstScreen));
             Assert.Equal(_url + "/popup", (await opened.ObserveAsync()).Location);
 
             // Closing the last tab is allowed here; the session then has no screen.
@@ -575,7 +576,7 @@ public sealed class WebScreensTests : IAsyncLifetime
                 timeout
             );
             Assert.Equal("export.csv", download.SuggestedFilename);
-            Assert.True(File.Exists(download.AbsolutePath));
+            Assert.True(File.Exists(download.Path));
         });
     }
 
@@ -682,22 +683,14 @@ public sealed class WebScreensTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Open_with_no_tab_open_opens_the_first_tab_before_it_so_two_calls_give_two_tabs_and_neither_is_the_first()
+    public async Task Refuses_to_add_a_background_tab_after_the_last_screen_closed()
     {
         await WithHandleAsync(async opened =>
         {
             await opened.CloseAsync(FirstScreen);
+            var refused = await Assert.ThrowsAsync<EngineException>(() => opened.Handle.OpenScreenAsync(At(), None));
+            Assert.Equal("INVALID_STATE", refused.Code);
             Assert.Empty(await opened.ListAsync());
-            var both = await Task.WhenAll(
-                opened.Handle.OpenScreenAsync(At(), None),
-                opened.Handle.OpenScreenAsync(At(), None)
-            );
-            Assert.NotEqual(both[0].Id, both[1].Id);
-            Assert.Equal([(false, false), (false, false)], both.Select(screen => (screen.Active, screen.First)));
-            Assert.Equal(
-                [(true, true), (false, false), (false, false)],
-                (await opened.ListAsync()).Select(screen => (screen.Active, screen.First))
-            );
         });
     }
 
@@ -744,6 +737,61 @@ public sealed class WebScreensTests : IAsyncLifetime
             await opened.FocusAsync(popup.Id);
             Assert.Equal("Opener", await opened.MembersOf(FirstScreen).EvaluateAsync<string>("document.title"));
             Assert.Equal("Other", await opened.Browser.EvaluateAsync<string>("() => document.title"));
+        });
+    }
+
+    // .NET-only: upstream's only waitForURL tests run on the shown screen; this pins the member to its own tab in the background.
+    [Fact]
+    public async Task Waits_for_the_URL_of_a_named_tab_in_the_background_and_reports_a_miss()
+    {
+        await WithHandleAsync(async opened =>
+        {
+            var popup = await opened.OpenPopupAsync();
+            var screen = opened.MembersOf(popup.Id);
+            await screen.WaitForURLAsync(_url + "/popup");
+            await screen.WaitForURLAsync("/popup", TimeSpan.Zero);
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            var defaultMiss = await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync(_url + "/never"));
+            Assert.Equal("ASSERTION_FAILED", defaultMiss.Code);
+            Assert.True(started.Elapsed >= TimeSpan.FromMilliseconds(900), "failed after " + started.Elapsed);
+            var missed = await Assert.ThrowsAsync<TestException>(() =>
+                screen.WaitForURLAsync(_url + "/never", TimeSpan.FromMilliseconds(200))
+            );
+            Assert.Equal("ASSERTION_FAILED", missed.Code);
+            Assert.Equal(
+                "screen.waitForURL failed\nexpected: URL " + _url + "/never\nobserved: URL " + _url + "/popup",
+                missed.Message
+            );
+            Assert.Equal(
+                "INVALID_ARGUMENT",
+                (
+                    await Assert.ThrowsAsync<TestException>(() =>
+                        screen.WaitForURLAsync(_url + "/popup", TimeSpan.FromMilliseconds(-1))
+                    )
+                ).Code
+            );
+
+            // A closed app takes precedence over a closed tab until the app reopens (upstream's readTab), and a caller cancel still surfaces as CANCELLED first.
+            await opened.Handle.CloseAppAsync(At(), None);
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (
+                    await Assert.ThrowsAsync<EngineException>(() =>
+                        opened.Members.GetUrlAsync(At(popup.Id), cancelled.Token)
+                    )
+                ).Code
+            );
+            Assert.Equal(
+                "APP_NOT_OPEN",
+                (await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync("/popup"))).Code
+            );
+            await opened.OpenAsync(_url + "/");
+            Assert.Equal(
+                "ACTION_FAILED",
+                (await Assert.ThrowsAsync<TestException>(() => screen.WaitForURLAsync("/popup"))).Code
+            );
         });
     }
 

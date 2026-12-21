@@ -10,7 +10,7 @@ namespace E2E.Electron;
 /// What this engine adds to each <c>screen</c> of a <c>context</c>: the window's own URL, a CSS locator in it, code run in its page, and its reload.
 /// The harness makes one per screen, over a context whose operations name that window. Upstream's <c>ElectronScreenMembers</c>
 /// (<c>screen-members.ts</c>), whose <c>createScreenMembers</c> is <see cref="Create"/>. Upstream's harness copies these onto the core screen; C#
-/// objects take no members at run time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="WindowScreen.Members{T}"/>).
+/// objects take no members at run time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="Screen.Members{T}"/>).
 /// </summary>
 public sealed class ElectronScreenMembers
 {
@@ -41,12 +41,19 @@ public sealed class ElectronScreenMembers
     /// .NET-only: the members of the screen <paramref name="operation"/> names, with no harness to record their steps and no locators. For a test that drives
     /// the engine's surface the way the harness does.
     /// </summary>
-    internal static ElectronScreenMembers Over(ElectronSurface surface, Func<OperationContext> operation)
+    internal static ElectronScreenMembers Over(
+        ElectronSurface surface,
+        Func<OperationContext> operation,
+        Action<string, EngineStepBudget>? declared = null
+    )
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(operation);
-        return new ElectronScreenMembers(surface, operation, null);
+        return new ElectronScreenMembers(surface, operation, null) { Declared = declared };
     }
+
+    /// <summary>.NET-only: told each step's name and declared budget as it runs, for a test to assert on (upstream's test wraps the step factory).</summary>
+    internal Action<string, EngineStepBudget>? Declared { get; init; }
 
     // Read per call: the first window is another one after a relaunch.
     private AppWindow Window(OperationContext operation) => _surface.ScreenWindow(operation.Screen);
@@ -91,11 +98,16 @@ public sealed class ElectronScreenMembers
 
     /// <summary>Reloads the window's document and resolves once it has loaded again. Rejects with <c>ACTION_FAILED</c> in the states <see cref="UrlAsync"/> does. Upstream's <c>reload()</c>.</summary>
     public Task ReloadAsync(CancellationToken cancellationToken = default) =>
-        RunAsync<object?>("reload", cancellationToken, async operation =>
-        {
-            await _surface.ReloadWindowAsync(Window(operation), operation, "screen.reload").ConfigureAwait(false);
-            return null;
-        });
+        RunAsync<object?>(
+            "reload",
+            cancellationToken,
+            async operation =>
+            {
+                await _surface.ReloadWindowAsync(Window(operation), operation, "screen.reload").ConfigureAwait(false);
+                return null;
+            },
+            EngineStepBudget.Navigation
+        );
 
     /// <summary>
     /// Runs one member as a recorded <c>resource</c> step of the attempt, as upstream's <c>resource</c> operations are, or as it is without a harness.
@@ -104,9 +116,12 @@ public sealed class ElectronScreenMembers
     private async Task<T> RunAsync<T>(
         string member,
         CancellationToken cancellationToken,
-        Func<OperationContext, Task<T>> body
+        Func<OperationContext, Task<T>> body,
+        EngineStepBudget? budget = null
     )
     {
+        // Upstream's `timeout` of the step: `screen.reload` declares `navigation`, the others the action timeout.
+        Declared?.Invoke($"screen.{member}", budget ?? EngineStepBudget.Action);
         async Task<T> Run()
         {
             var inherited = _operation();
@@ -116,7 +131,9 @@ public sealed class ElectronScreenMembers
                     : null;
             var operation = inherited with
             {
-                Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
+                Timeout = budget is EngineStepBudget.HarnessBudget { Name: "navigation" }
+                    ? _context?.Root.Engine.LifecycleTimeout ?? E2EDefaults.TestTimeout
+                    : inherited.Timeout ?? E2EDefaults.ActionTimeout,
                 Signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal),
             };
             return await body(operation).ConfigureAwait(false);
@@ -125,7 +142,14 @@ public sealed class ElectronScreenMembers
         return _context is null
             ? await Run().ConfigureAwait(false)
             : await _context
-                .RunOperationAsync(StepKind.Resource, $"screen.{member}", "", Run, null, EngineStepBudget.None)
+                .RunOperationAsync(
+                    StepKind.Resource,
+                    $"screen.{member}",
+                    "",
+                    Run,
+                    null,
+                    budget ?? EngineStepBudget.None
+                )
                 .ConfigureAwait(false);
     }
 }

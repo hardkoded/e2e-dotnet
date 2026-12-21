@@ -116,27 +116,28 @@ A budget as a message names it, exactly, in the largest unit that divides it: `5
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Internal_Time_CheckStepTimeout_"></a>
-<a id="E2E_Internal_Time_CheckStepTimeout_System_Nullable_System_TimeSpan__System_String_"></a>
+<a id="E2E_Internal_Time_IsInputBudgetTimeout_"></a>
+<a id="E2E_Internal_Time_IsInputBudgetTimeout_System_Exception_"></a>
 
-### CheckStepTimeout(TimeSpan?, string)
+### IsInputBudgetTimeout(Exception)
 
 
 ```csharp
-public static void CheckStepTimeout(TimeSpan? timeout, string api)
+public static bool IsInputBudgetTimeout(Exception cause)
 ```
 
 
-Refuses a per-call step timeout below zero as `INVALID_ARGUMENT` (upstream's `checkStepTimeout`; a [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) is
-always a finite number of milliseconds, so only the sign is left to check). Zero means no step deadline: the step waits until the
-running phase's deadline (the test timeout in the body).
+Reports whether `cause` is a timeout where the engine refused or cut off input for lack of time, such as a device
+swipe's drags. Matches a bare or wrapped `OPERATION_TIMEOUT` or `ACTION_MAY_HAVE_COMMITTED` that has an
+`OPERATION_TIMEOUT` cause. Upstream's `isInputBudgetTimeout`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `timeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `api` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cause` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Internal_Time_IsOperationTimeout_"></a>
 <a id="E2E_Internal_Time_IsOperationTimeout_System_Exception_"></a>
@@ -308,6 +309,29 @@ own, so `phase` alone bounds it; with no phase it is [Never](#E2E_Internal_Time_
 | `clock` | [TimeProvider](https://learn.microsoft.com/dotnet/api/system.timeprovider) |  |
 
 **Returns:** [Deadline](/api/E2E.Internal/Deadline/)
+
+<a id="E2E_Internal_Time_WaitAtMost_"></a>
+<a id="E2E_Internal_Time_WaitAtMost_System_Threading_Tasks_Task_System_TimeSpan_"></a>
+
+### WaitAtMost(Task, TimeSpan)
+
+
+```csharp
+public static Task WaitAtMost(Task work, TimeSpan timeout)
+```
+
+
+Waits for `work` up to `timeout`, then stops waiting. A failure before then is thrown; what the work does
+after is left to it. Upstream's `waitAtMost` (`internal/time.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `work` | [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) |  |
+| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Internal_Time_WithTimeout_"></a>
 <a id="E2E_Internal_Time_WithTimeout__1_System_Threading_Tasks_Task___0__System_TimeSpan_System_Func_System_Exception__"></a>

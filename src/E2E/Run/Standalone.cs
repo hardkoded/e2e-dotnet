@@ -10,11 +10,14 @@ namespace E2E;
 /// <summary>What <see cref="Standalone.OpenWorkerAsync"/> is given. Upstream's <c>StandaloneHostOptions</c> (<c>run/standalone.ts</c>).</summary>
 internal sealed record StandaloneHostOptions
 {
-    /// <summary>The target's engine; set this or <see cref="EngineHandle"/>.</summary>
+    /// <summary>The target's engine; set this, <see cref="EngineHandle"/> or <see cref="Definition"/>.</summary>
     public IEngine? Engine { get; init; }
 
     /// <summary>The target's engine when it is an engine handle (upstream's <c>target.engine</c>).</summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>The target's engine when it is an <see cref="Engine{TWorkerData}"/> (contract v2, <see cref="EngineDefinitions.Of"/>): prepared and started as it is.</summary>
+    public Engine<object>? Definition { get; init; }
 
     /// <summary>
     /// Another host whose engine worker this one opens its handles beside (upstream's <c>WorkerPolicy.borrows</c> of <c>run/standalone.ts</c>, as a context
@@ -28,6 +31,9 @@ internal sealed record StandaloneHostOptions
     /// </summary>
     public EngineSessions? BorrowsWorker { get; init; }
 
+    /// <summary>Whether the host opens attempts beside each other, as a <c>launch()</c> worker does, instead of one at a time. Upstream's <c>hostOn</c> always does.</summary>
+    public bool Concurrent { get; init; }
+
     public required string TargetName { get; init; }
 
     /// <summary>The budget of a handle's worker init. Upstream's <c>config.launchTimeout</c>.</summary>
@@ -38,7 +44,7 @@ internal sealed record StandaloneHostOptions
 
     public required string ProjectRoot { get; init; }
 
-    /// <summary>Set by a <c>launch()</c> host, for its engine; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>Set by a <c>launch()</c> host, for its engine; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run's environment: where an engine's prepare reads a token from, and what the worker reads. Null is the process environment.</summary>
@@ -59,8 +65,16 @@ internal sealed record StandaloneHostOptions
     /// <summary>Whether the engine shows its surface, a browser window; <c>--headed</c>. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
-    /// <summary>Whether the worker serves a live <c>e2e mcp</c> session, which its engine is told; see <see cref="EngineInitInfo.LiveSession"/>. Upstream's <c>WorkerPolicy.liveSession</c>.</summary>
-    public bool LiveSession { get; init; }
+    /// <summary>
+    /// Where the host reserves its place on the target's engine, so a host beside it sees the ids it reserved until it closes. Upstream's
+    /// <c>reserveHost</c>; null uses the process's (<see cref="Standalone.DefaultReservations"/>).
+    /// </summary>
+    public ReserveHost? ReserveHost { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client this host opens, as upstream's <c>StandaloneHostOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
@@ -119,6 +133,12 @@ internal sealed class StandaloneAttempt(E2ESession session, Func<Task<IReadOnlyL
 internal static class Standalone
 {
     /// <summary>
+    /// The process's live hosts, for a host that names no <see cref="StandaloneHostOptions.ReserveHost"/>. Upstream's module-level
+    /// <c>standalone</c> (<c>run/standalone.ts</c>); .NET-only name, as C# has no module const.
+    /// </summary>
+    internal static HostReservations DefaultReservations { get; } = new();
+
+    /// <summary>
     /// One attempt on a worker of its own, closed together. Upstream's <c>openStandaloneAttempt</c>. Disposing the attempt disposes the
     /// session and finishes the engine, so a hosted device the engine leased goes back whichever way the attempt ends.
     /// </summary>
@@ -135,6 +155,7 @@ internal static class Standalone
                 {
                     Engine = options.Engine,
                     EngineHandle = options.EngineHandle,
+                    Definition = options.Definition,
                     TargetName = target,
                     ProjectRoot = Path.GetFullPath(
                         string.IsNullOrEmpty(options.ProjectRoot)
@@ -143,7 +164,7 @@ internal static class Standalone
                     ),
                     CleanupTimeout = options.CleanupTimeout,
                     LaunchTimeout = options.LaunchTimeout,
-                    LiveSession = options.LiveSession,
+                    Overrides = options.Overrides,
                     Notice = options.OnNotice is { } onNotice ? (_, line) => onNotice(line) : null,
                     CancellationToken = cancellationToken,
                 }
@@ -173,9 +194,12 @@ internal static class Standalone
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        if ((options.Engine is null) == (options.EngineHandle is null))
+        if (
+            new object?[] { options.Engine, options.EngineHandle, options.Definition }.Count(set => set is not null)
+            != 1
+        )
         {
-            throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(options));
+            throw new ArgumentException("Set exactly one of Engine, EngineHandle and Definition.", nameof(options));
         }
 
         var host = new StandaloneHost(options, policy);
@@ -220,10 +244,15 @@ internal sealed class StandaloneHost
     private EngineSessions? _workerSessions;
     private bool _joined;
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private Task<StandaloneAttempt>? _opening;
-    private StandaloneAttempt? _live;
+    private readonly HashSet<Task<StandaloneAttempt>> _openings = [];
+    private readonly HashSet<StandaloneAttempt> _lives = [];
+    private readonly HashSet<Task> _pending = [];
+    private HostReservation? _reservation;
+    private HostAllocation? _allocation;
+    private bool _abandoned;
     private bool _closed;
     private bool _unsafeToReuse;
+    private readonly bool _concurrent;
 
     internal StandaloneHost(StandaloneHostOptions options, AttemptPolicy? policy = null)
     {
@@ -232,6 +261,7 @@ internal sealed class StandaloneHost
         _runId = options.RunId ?? Guid.NewGuid().ToString("n");
         _env = options.Env ?? PreparedEngines.ProcessEnvironment();
         _workerEnv = options.Env;
+        _concurrent = options.Concurrent;
         _hostEnd = CancellationTokenSource.CreateLinkedTokenSource(options.CancellationToken);
         _signal = _hostEnd.Token;
         _closing = new Lazy<Task<IReadOnlyList<Exception>>>(CloseOnceAsync);
@@ -243,6 +273,9 @@ internal sealed class StandaloneHost
 
     /// <summary>The engine's worker this host opens its attempts on, for a host that borrows it (<see cref="StandaloneHostOptions.Borrows"/>); null for an engine with no handle.</summary>
     internal EngineSessions? Worker => _workerSessions;
+
+    /// <summary>This host's entry of what its v2 engine's <c>Prepare</c> returned, handed to the sessions it opens (upstream's <c>EngineStartOptions.worker</c>); null when there is none.</summary>
+    internal object? WorkerData { get; private set; }
 
     /// <summary>
     /// Opens the attempt, one at a time. The slot is taken before any engine work runs. A launch that fails has ended what it opened, and the
@@ -276,14 +309,18 @@ internal sealed class StandaloneHost
                 );
             }
 
-            if (_opening is not null || _live is not null)
+            // Upstream's `hostOn` opens attempts beside each other, until one whose cleanup failed retires the worker.
+            if (_openings.Count > 0 || _lives.Count > 0)
             {
-                return Task.FromException<StandaloneAttempt>(
-                    new EngineException("WORKER_PROTOCOL", "the e2e host already has an opening or live session")
-                );
+                if (!_concurrent)
+                {
+                    return Task.FromException<StandaloneAttempt>(
+                        new EngineException("WORKER_PROTOCOL", "the e2e host already has an opening or live session")
+                    );
+                }
             }
 
-            _opening = result.Task;
+            _openings.Add(result.Task);
         }
 
         _ = LaunchAsync(session, cancellationToken, result, hosted);
@@ -329,6 +366,11 @@ internal sealed class StandaloneHost
             return;
         }
 
+        if (_signal.IsCancellationRequested)
+        {
+            throw HostCancelled();
+        }
+
         if (_options.Engine is { } shared)
         {
             await SharedEngines.JoinAsync(shared).ConfigureAwait(false);
@@ -339,11 +381,31 @@ internal sealed class StandaloneHost
         if (
             _options.Engine is IPreparableEngine or IDisposableEngine
             || _options.EngineHandle is { Prepare: not null } or { Finish: not null } or { Dispose: not null }
+            || _options.Definition is not null
         )
         {
             AppDomain.CurrentDomain.ProcessExit += _exit;
         }
 
+        var engineName = _options.Definition?.Name ?? _options.EngineHandle?.Name ?? _options.Engine!.Name;
+        var reserve = _options.ReserveHost ?? Standalone.DefaultReservations.Reserve;
+        _reservation = reserve(engineName, _options.TargetName);
+        var held = await HostReservations.AvailabilityAsync(_reservation, engineName, _signal).ConfigureAwait(false);
+        void CheckCapacity(int? limit)
+        {
+            if (limit is { } max && held.Occupied >= max)
+            {
+                var message = $"target \"{_options.TargetName}\" has no free runtime slots (limit {max})";
+                if (held.Fixed < max)
+                {
+                    throw HostReservations.ResourceBusy(message);
+                }
+
+                throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, message);
+            }
+        }
+
+        CheckCapacity(held.Limit);
         var scope = new PrepareScope
         {
             RunId = _runId,
@@ -352,25 +414,56 @@ internal sealed class StandaloneHost
             Env = _env,
             Notice = Notice,
             Headed = _options.Headed,
-            LiveSession = _options.LiveSession,
+            ReservedResources = held.ReservedResources,
+            Overrides = _options.Overrides,
+            OnCleanupFailure = failure => Add([failure]),
+            ReserveHost = reserve,
+            Track = Track,
         };
-        var prepared = _options.EngineHandle is { } handle
-            ? await _engines
-                .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
-                .ConfigureAwait(false)
+        var prepared =
+            _options.Definition is { } definition
+                ? await _engines
+                    .PrepareAsync(definition, _options.TargetName, 1, scope, _options.App, _signal)
+                    .ConfigureAwait(false)
+            : _options.EngineHandle is { } handle
+                ? await _engines
+                    .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
+                    .ConfigureAwait(false)
             : await _engines
                 .PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal)
                 .ConfigureAwait(false);
+        CheckCapacity(prepared?.Limit);
         if (prepared is not null)
         {
             // What prepare left is the worker's environment; the run's own variables are never overwritten.
-            _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared.Env);
+            _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
 
-        if (_options.EngineHandle is { } initialized)
+        // The engine's later hosts see what this one's prepare reserved and its target's limit until this host closes.
+        CommitAllocation(new HostAllocation(_engines.ReservedResources(engineName), prepared?.Limit));
+
+        if (_options.Definition is { } started)
+        {
+            WorkerData = prepared?.Workers?[0];
+            await _engines
+                .StartWorkerOnceAsync(
+                    started,
+                    _options.TargetName,
+                    scope,
+                    _workerEnv ?? _env,
+                    _options.App,
+                    WorkerData,
+                    _options.LaunchTimeout,
+                    _options.CleanupTimeout,
+                    _signal
+                )
+                .ConfigureAwait(false);
+            _workerSessions = _engines.Worker(started);
+        }
+        else if (_options.EngineHandle is { } initialized)
         {
             await _engines
-                .InitEngineOnceAsync(
+                .StartWorkerOnceAsync(
                     initialized,
                     _options.TargetName,
                     scope,
@@ -386,12 +479,12 @@ internal sealed class StandaloneHost
 
         if (_signal.IsCancellationRequested)
         {
-            throw new EngineException(
-                EngineErrorCodes.Cancelled,
-                $"opening a host on target \"{_options.TargetName}\" was cancelled"
-            );
+            throw HostCancelled();
         }
     }
+
+    private EngineException HostCancelled() =>
+        new(EngineErrorCodes.Cancelled, $"opening a host on target \"{_options.TargetName}\" was cancelled");
 
     private async Task LaunchAsync(
         E2ESessionOptions session,
@@ -444,8 +537,8 @@ internal sealed class StandaloneHost
             var attempt = Wrap(started, scope, hosted);
             lock (_gate)
             {
-                _live = attempt;
-                _opening = null;
+                _lives.Add(attempt);
+                _openings.Remove(result.Task);
             }
 
             result.SetResult(attempt);
@@ -465,7 +558,7 @@ internal sealed class StandaloneHost
             await RetireAsync(launchErrors).ConfigureAwait(false);
             lock (_gate)
             {
-                _opening = null;
+                _openings.Remove(result.Task);
             }
 
             result.SetException(cause);
@@ -510,10 +603,18 @@ internal sealed class StandaloneHost
         }
 
         // Recorded before teardown counts its own failures.
+        int others;
         lock (_gate)
         {
             _errors.AddRange(failures);
             _unsafeToReuse = true;
+            // The others open on the worker keep it until they close; with none, it is disposed of now.
+            others = _lives.Count + _openings.Count - 1;
+        }
+
+        if (others > 0)
+        {
+            return;
         }
 
         await _hostEnd.CancelAsync().ConfigureAwait(false);
@@ -548,9 +649,9 @@ internal sealed class StandaloneHost
                 scope.Dispose();
                 lock (_gate)
                 {
-                    if (ReferenceEquals(_live, attempt))
+                    if (attempt is not null)
                     {
-                        _live = null;
+                        _lives.Remove(attempt);
                     }
                 }
             }
@@ -562,6 +663,19 @@ internal sealed class StandaloneHost
                 {
                     _unsafeToReuse = true;
                 }
+            }
+
+            // A worker retired while others were open is disposed of once the last of them closes.
+            bool retireNow;
+            lock (_gate)
+            {
+                retireNow = _concurrent && _unsafeToReuse && _lives.Count == 0 && _openings.Count == 0;
+            }
+
+            if (retireNow)
+            {
+                await _hostEnd.CancelAsync().ConfigureAwait(false);
+                await _tearingDown.Value.ConfigureAwait(false);
             }
 
             return errors;
@@ -580,27 +694,30 @@ internal sealed class StandaloneHost
     {
         // Cancel a launch before awaiting it, then end the attempt before finishing the engine it ran on. A live attempt closes before the
         // host's token ends, so its own cleanup does not run under a cancelled session.
-        Task<StandaloneAttempt>? opening;
+        Task<StandaloneAttempt>[] opening;
         lock (_gate)
         {
-            opening = _opening;
+            opening = [.. _openings];
         }
 
-        if (opening is not null)
+        if (opening.Length > 0)
         {
             await _hostEnd.CancelAsync().ConfigureAwait(false);
-            await ((Task)opening).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            foreach (var pending in opening)
+            {
+                await ((Task)pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
         }
 
-        StandaloneAttempt? live;
+        StandaloneAttempt[] live;
         lock (_gate)
         {
-            live = _live;
+            live = [.. _lives];
         }
 
-        if (live is not null)
+        foreach (var closed in await Task.WhenAll(live.Select(attempt => attempt.CloseAsync())).ConfigureAwait(false))
         {
-            Add(await live.CloseAsync().ConfigureAwait(false));
+            Add(closed);
         }
 
         await _hostEnd.CancelAsync().ConfigureAwait(false);
@@ -636,6 +753,7 @@ internal sealed class StandaloneHost
                             Add([failure]);
                         },
                         SharesWorker = shares,
+                        Track = Track,
                     }
                 )
                 .ConfigureAwait(false);
@@ -667,7 +785,87 @@ internal sealed class StandaloneHost
             }
 
             AppDomain.CurrentDomain.ProcessExit -= _exit;
+            EndReservation();
         }
+    }
+
+    /// <summary>
+    /// Gives up the reservation once no work it started still runs: a prepare that outlived its caller or an abandoned finish marks the engine
+    /// blocked until it settles, as upstream's <c>teardown</c> does with its pending work.
+    /// </summary>
+    private void EndReservation()
+    {
+        Task[] pending;
+        lock (_pending)
+        {
+            pending = [.. _pending];
+        }
+
+        if (pending.Length == 0)
+        {
+            _reservation?.Release();
+            return;
+        }
+
+        bool committed;
+        lock (_gate)
+        {
+            committed = _allocation is not null || _abandoned;
+        }
+
+        if (!committed)
+        {
+            CommitAbandoned();
+        }
+
+        _ = WaitThenReleaseAsync(pending);
+
+        async Task WaitThenReleaseAsync(Task[] work)
+        {
+            await Task.WhenAll(work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _reservation?.Release();
+        }
+    }
+
+    private void Track(Task work)
+    {
+        lock (_pending)
+        {
+            _pending.Add(work);
+        }
+
+        _ = work.ContinueWith(
+            finished =>
+            {
+                lock (_pending)
+                {
+                    _pending.Remove(finished);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
+    private void CommitAllocation(HostAllocation allocation)
+    {
+        lock (_gate)
+        {
+            _allocation = allocation;
+        }
+
+        _reservation?.Commit(allocation);
+    }
+
+    private void CommitAbandoned()
+    {
+        lock (_gate)
+        {
+            _abandoned = true;
+        }
+
+        _reservation?.CommitAbandoned();
     }
 
     /// <summary>The release for a process that ends while the host is open (an unhandled exit), which no close will reach. It waits, because nothing runs after it.</summary>

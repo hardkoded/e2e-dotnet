@@ -45,7 +45,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
     {
         var root = TempRoot();
         await using var session = await StartAsync(root, ExecutorKit.WorldWithAPassword(_ => { }));
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.AssertAsync("the counter shows zero", new AssertOptions { Screenshot = false });
         Assert.Empty(Screenshots(root));
         await session.Agent.AssertAsync("the counter shows zero");
@@ -95,7 +95,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
     {
         var root = TempRoot();
         await using var session = await StartAsync(root, ExecutorKit.WorldWithAPassword(_ => { }));
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.Agent.AssertAsync(
@@ -121,7 +121,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         AgentException error;
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync(
                 "sign in with the given credentials",
                 new ActOptions
@@ -157,7 +157,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         var session = await StartAsync(root, ExecutorKit.WorldWithAPassword(_ => { }));
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.AssertAsync(statement));
             session.Complete(error);
             return (session, error);

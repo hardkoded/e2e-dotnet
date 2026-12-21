@@ -87,12 +87,56 @@ public sealed class RecordingTests : IAsyncLifetime
     {
         var (session, artifactsDir) = await RecordingWorker(new ToyCloud());
         await session.StartVideoAsync(None);
+        await WebEngine.EnsurePageAsync(session);
         var segments = await session.StopVideoAsync(None);
         var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("video/webm", recorded.Data.Type);
         Assert.Equal(Path.Combine(artifactsDir, "engine", "video", "video.webm"), recorded.Data.SourceFile);
         Assert.True(File.Exists(Path.Combine(artifactsDir, "engine", "video", "video.webm")));
         await session.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Records_through_the_provider_for_only_the_first_of_two_handles_opening_at_once()
+    {
+        var cloud = new RecordingCloud();
+        var worker = await PreparedWorker(cloud);
+        var firstDir = NewArtifactsDir();
+        var secondDir = NewArtifactsDir();
+        var startingFirst = worker.StartAsync(
+            new EngineStartOptions
+            {
+                AttemptId = "a1",
+                ArtifactsDir = firstDir,
+                ActionTimeout = TimeSpan.FromSeconds(10),
+            },
+            None
+        );
+        var startingSecond = worker.StartAsync(
+            new EngineStartOptions
+            {
+                AttemptId = "a2",
+                ArtifactsDir = secondDir,
+                ActionTimeout = TimeSpan.FromSeconds(10),
+            },
+            None
+        );
+        var sessions = await Task.WhenAll(startingFirst, startingSecond);
+        var first = sessions[0];
+        var second = sessions[1];
+        await Task.WhenAll(first.StartVideoAsync(None), second.StartVideoAsync(None));
+        Assert.Single(cloud.Recorded);
+        await Task.WhenAll(WebEngine.EnsurePageAsync(first), WebEngine.EnsurePageAsync(second));
+        var segments = await Task.WhenAll(first.StopVideoAsync(None), second.StopVideoAsync(None));
+        Assert.Equal(
+            ["video/mp4", "video/webm"],
+            segments
+                .SelectMany(list => list)
+                .Select(segment => segment is VideoFile file ? file.Data.Type : ((VideoLink)segment).Url)
+                .Order(StringComparer.Ordinal)
+        );
+        await first.DisposeAsync();
+        await second.DisposeAsync();
     }
 
     [Fact]
@@ -229,14 +273,8 @@ public sealed class RecordingTests : IAsyncLifetime
     /// <summary>A worker holding slot 0's lease on the real browser, and attempt <c>a1</c> started in a fresh artifact directory.</summary>
     private async Task<(IEngineSession Session, string ArtifactsDir)> RecordingWorker(ToyCloud cloud)
     {
-        cloud.OnAcquire = (request, token) =>
-            Task.FromResult<BrowserLease>(new ToyLease { Id = "lease-0", CdpEndpoint = _remote.Endpoint });
-        var worker = new WebEngine(new WebEngineOptions { Browser = cloud });
-        _workers.Add(worker);
-        var prepared = await worker.PrepareAsync(Runner.PrepareInfo(1), None);
-        worker.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));
-        var artifactsDir = Directory.CreateTempSubdirectory("e2e-provider-recording-").FullName;
-        _made.Add(artifactsDir);
+        var worker = await PreparedWorker(cloud);
+        var artifactsDir = NewArtifactsDir();
         var session = await worker.StartAsync(
             new EngineStartOptions
             {
@@ -247,6 +285,25 @@ public sealed class RecordingTests : IAsyncLifetime
             None
         );
         return (session, artifactsDir);
+    }
+
+    /// <summary>A worker holding slot 0's lease on the real browser.</summary>
+    private async Task<WebEngine> PreparedWorker(ToyCloud cloud)
+    {
+        cloud.OnAcquire = (request, token) =>
+            Task.FromResult<BrowserLease>(new ToyLease { Id = "lease-0", CdpEndpoint = _remote.Endpoint });
+        var worker = new WebEngine(new WebEngineOptions { Browser = cloud });
+        _workers.Add(worker);
+        var prepared = await worker.PrepareAsync(Runner.PrepareInfo(1), None);
+        worker.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));
+        return worker;
+    }
+
+    private string NewArtifactsDir()
+    {
+        var artifactsDir = Directory.CreateTempSubdirectory("e2e-provider-recording-").FullName;
+        _made.Add(artifactsDir);
+        return artifactsDir;
     }
 
     /// <summary>A provider that records: its stop writes <c>replay.mp4</c>, or whatever name it is told to report.</summary>

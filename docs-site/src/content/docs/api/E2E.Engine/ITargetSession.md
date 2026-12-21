@@ -162,6 +162,36 @@ The pointer action kinds the engine declared for `performAt`; empty without the 
 
 **Value:** [IReadOnlySet&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlyset-1)
 
+<a id="E2E_Engine_ITargetSession_ReportsErrors_"></a>
+<a id="E2E_Engine_ITargetSession_ReportsErrors"></a>
+
+### ReportsErrors
+
+
+```csharp
+bool ReportsErrors { get; }
+```
+
+
+Whether the handle declared `Errors`, so [Errors](/api/E2E/App/#E2E_App_Errors) and [Errors](/api/E2E/WindowScreen/#E2E_WindowScreen_Errors) read what it reports. Upstream's `reportsErrors`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_ITargetSession_ReportsLogs_"></a>
+<a id="E2E_Engine_ITargetSession_ReportsLogs"></a>
+
+### ReportsLogs
+
+
+```csharp
+bool ReportsLogs { get; }
+```
+
+
+Whether the handle declared `Logs`, so [Logs](/api/E2E/App/#E2E_App_Logs) and [Logs](/api/E2E/WindowScreen/#E2E_WindowScreen_Logs) read what it reports. Upstream's `reportsLogs`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_ITargetSession_RestoreState_"></a>
 <a id="E2E_Engine_ITargetSession_RestoreState"></a>
 
@@ -260,18 +290,41 @@ Ends the attempt's isolation within the operation's budget. Idempotent.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_ITargetSession_LocateAsync_"></a>
-<a id="E2E_Engine_ITargetSession_LocateAsync_E2E_LocatorExpression_E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ITargetSession_Extend_"></a>
+<a id="E2E_Engine_ITargetSession_Extend_E2E_Engine_EngineStepFactory_E2E_Screen_"></a>
 
-### LocateAsync(LocatorExpression, OperationContext)
+### Extend(EngineStepFactory, Screen)
 
 
 ```csharp
-Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation)
+EngineExtension? Extend(EngineStepFactory step, Screen screen)
 ```
 
 
-Resolves a query immediately; the runner owns query polling and strictness.
+What the engine adds over this session ([Extend](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Extend)), held to its shape (`CheckExtension`);
+null when the engine declares none. Upstream's `extend`. A default member: the session fakes of the tests declare none.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `step` | [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) |  |
+| `screen` | [Screen](/api/E2E/Screen/) |  |
+
+**Returns:** [EngineExtension](/api/E2E.Engine/EngineExtension/)
+
+<a id="E2E_Engine_ITargetSession_LocateNodesAsync_"></a>
+<a id="E2E_Engine_ITargetSession_LocateNodesAsync_E2E_LocatorExpression_E2E_Engine_OperationContext_"></a>
+
+### LocateNodesAsync(LocatorExpression, OperationContext)
+
+
+```csharp
+Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression, OperationContext operation)
+```
+
+
+Resolves a query immediately, returning each match with a fresh ref and its own fields (only observations include children); the runner owns query polling and strictness. Upstream's `locateNodes`.
 
 **Parameters**
 
@@ -280,7 +333,7 @@ Resolves a query immediately; the runner owns query polling and strictness.
 | `expression` | [LocatorExpression](/api/E2E/LocatorExpression/) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;NodeRef&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_ITargetSession_ObserveAsync_"></a>
 <a id="E2E_Engine_ITargetSession_ObserveAsync_E2E_Engine_OperationContext_E2E_Engine_ObserveOptions_"></a>
@@ -350,51 +403,6 @@ Performs one pointer action at a viewport point, in CSS pixels, with no node beh
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_ITargetSession_ReadAsync_"></a>
-<a id="E2E_Engine_ITargetSession_ReadAsync_E2E_Engine_NodeRef_E2E_Engine_OperationContext_"></a>
-
-### ReadAsync(NodeRef, OperationContext)
-
-
-```csharp
-Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation)
-```
-
-
-Reads one node from the resolution that minted its ref.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `reference` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
-| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-
-**Returns:** [Task&lt;SemanticNode&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Engine_ITargetSession_ReadStyleAsync_"></a>
-<a id="E2E_Engine_ITargetSession_ReadStyleAsync_E2E_Engine_NodeRef_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_"></a>
-
-### `ReadStyleAsync(NodeRef, IReadOnlyList<string>, OperationContext)`
-
-
-```csharp
-Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(NodeRef reference, IReadOnlyList<string> properties, OperationContext operation)
-```
-
-
-Reads the requested, allow-listed rendered properties of a node without changing app state (upstream's `readStyle`); `UNSUPPORTED_CAPABILITY` without the computed-style capability.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `reference` | [NodeRef](/api/E2E.Engine/NodeRef/) |  |
-| `properties` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-
-**Returns:** [Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Engine_ITargetSession_RootRefAsync_"></a>
 <a id="E2E_Engine_ITargetSession_RootRefAsync_E2E_Engine_OperationContext_"></a>
 
@@ -428,7 +436,8 @@ Task SettleAsync(OperationContext operation)
 ```
 
 
-Rethrows a failure the engine collected on a path no step awaited; a no-op without the hook.
+Waits for the engine's background handlers ([Flush](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Flush)), unless a reported failure is already pending (the flush is
+skipped, so a hung handler cannot delay it), then rethrows the first failure the engine reported as an `error` event that no step or settle threw yet. Upstream's `settle`.
 
 **Parameters**
 
@@ -439,27 +448,41 @@ Rethrows a failure the engine collected on a path no step awaited; a no-op witho
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_ITargetSession_SwipeAsync_"></a>
-<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_"></a>
+<a id="E2E_Engine_ITargetSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_E2E_Engine_OperationContext_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext)
+### SwipeAsync(Swipe, OperationContext)
 
 
 ```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation)
+Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation)
 ```
 
 
-Performs a viewport swipe: `perform(root, swipe)`, observing first when no observation has named the root yet.
+Performs a viewport swipe: `perform(root, swipe)`, observing first when no observation has named the root yet. Upstream's
+`swipe(action: SwipeAction, operation)`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_ITargetSession_ThrowPending_"></a>
+<a id="E2E_Engine_ITargetSession_ThrowPending"></a>
+
+### ThrowPending()
+
+
+```csharp
+void ThrowPending()
+```
+
+
+Throws the first failure the engine reported as an `error` event that no step threw yet, as a step does before it starts:
+`screen.StopRecording()` does once its recording is saved. Upstream's `throwPending`.
 
 <a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_"></a>
 <a id="E2E_Engine_ITargetSession_ViewportIntersectionAsync_E2E_Engine_NodeRef_E2E_Engine_OperationContext_"></a>

@@ -37,7 +37,7 @@ public sealed record ResolveExpressionOptions
     /// <summary>
     /// Answers a <c>custom</c> expression, the engine's own kind of node (a platform selector, say): the nodes it addresses among the
     /// candidates, in document order. The candidates are the descendants of what the node's scope matches, or the whole range without one;
-    /// the third argument resolves another expression (the node's <c>Source</c>, say) over the same range. Without it a custom node is
+    /// the third argument resolves another expression (the node's <c>Source</c>, say) over the same candidates, within each scope match on its own, merged in document order. Without it a custom node is
     /// <c>UNSUPPORTED_CAPABILITY</c>, since a semantic tree knows no engine's own kinds. Upstream's <c>ResolveExpressionOptions.custom</c>.
     /// </summary>
     public CustomResolver? Custom { get; init; }
@@ -56,6 +56,13 @@ public sealed record ResolveExpressionOptions
     /// answers the innermost matches. Upstream's <c>ResolveExpressionOptions.labels</c>.
     /// </summary>
     public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; init; }
+
+    /// <summary>
+    /// Whether a node's <c>checked</c> or <c>pressed</c> state is mixed, as an indeterminate checkbox's is on the web. A <c>role</c> query
+    /// that requires either state matches a mixed node with neither <c>true</c> nor <c>false</c>, as a browser's role selector does.
+    /// Without it every node reads as its boolean state. Upstream's <c>ResolveExpressionOptions.mixed</c>.
+    /// </summary>
+    public Func<SemanticNode, bool>? Mixed { get; init; }
 }
 
 /// <summary>
@@ -85,7 +92,8 @@ public static class ExpressionResolution
             options?.Custom,
             options?.TextQuery == TextQuery.Text,
             options?.OffTree,
-            options?.Labels
+            options?.Labels,
+            options?.Mixed
         );
     }
 
@@ -94,7 +102,7 @@ public static class ExpressionResolution
     /// all whitespace). So a value named by the label beside it (a <c>5</c> named <c>Words</c>) is found by <c>5</c>, and an icon button by
     /// its name. Upstream's <c>shownText</c> (<c>engine/resolve.ts</c>).
     /// </summary>
-    public static string? ShownText(SemanticNode node)
+    internal static string? ShownText(SemanticNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         return node.Text is not null && node.Text.Any(static c => !char.IsWhiteSpace(c)) ? node.Text : node.Name;

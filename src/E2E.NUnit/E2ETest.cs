@@ -27,6 +27,7 @@ namespace E2E.NUnit;
 /// Settings come from <see cref="E2EFixture"/>.
 /// </summary>
 [LooksBeforeTeardown]
+[SessionTeardown]
 public abstract partial class E2ETest : E2EFixture
 {
     /// <summary>
@@ -135,6 +136,7 @@ public abstract partial class E2ETest : E2EFixture
     {
         _bodyDone = false;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
+        var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
         {
             Assert.Ignore(leftOut);
@@ -180,12 +182,26 @@ public abstract partial class E2ETest : E2EFixture
             if (HasSession)
             {
                 HandOverAttempt();
-                CurrentSession?.StartSerialMember(CacheTitle(current.Test), current.Test.MethodName);
+                CurrentSession?.StartSerialMember(
+                    CacheTitle(current.Test),
+                    current.Test.MethodName,
+                    FailsOnAppError(method),
+                    FailOnAppErrorOption(method) == true
+                );
+                try
+                {
+                    RequireAppErrorsForMember(method, CacheTitle(current.Test));
+                }
+                catch (ConfigurationException refused)
+                {
+                    RecordSetupFailure(refused);
+                    throw;
+                }
+
                 return Task.CompletedTask;
             }
         }
 
-        var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (method?.GetCustomAttribute<FixmeAttribute>(true) is { } fixme)
         {
             return SkipFixmeWithoutSessionAsync(method, fixme);
@@ -208,6 +224,7 @@ public abstract partial class E2ETest : E2EFixture
         try
         {
             await started.ConfigureAwait(false);
+            await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
@@ -225,7 +242,19 @@ public abstract partial class E2ETest : E2EFixture
 
             Assert.Ignore(E2E.Units.SetupFailedSkip(failure.Session, failure.SetupTestId).Reason);
         }
+        catch (ConfigurationException refused)
+        {
+            // A refusal once the handle opened (failOnAppError on an engine that reports no errors): the MCP runner rethrows it as the open's error.
+            RecordSetupFailure(refused);
+            throw;
+        }
     }
+
+    /// <summary>The NUnit test property that keeps a configuration refusal from set-up for <c>e2e mcp</c>'s <c>open_session {test}</c>.</summary>
+    internal const string SetupFailureProperty = "E2E.SetupFailure";
+
+    private static void RecordSetupFailure(ConfigurationException refused) =>
+        TestExecutionContext.CurrentContext.CurrentTest.Properties.Set(SetupFailureProperty, refused);
 
     // A test registered with [Fixme] that the run fixture did not collect (an [Explicit] fixture runs alone) is reported here, and skips before its session starts.
     private async Task SkipFixmeWithoutSessionAsync(MethodInfo method, FixmeAttribute fixme)
@@ -255,6 +284,13 @@ public abstract partial class E2ETest : E2EFixture
         if (session is null)
         {
             return;
+        }
+
+        var deferredState = SessionTeardown.Current;
+        if (deferredState is not null)
+        {
+            // The fixture that started the session is this one, whatever instance the command wrapper saw.
+            deferredState.Fixture = this;
         }
 
         var skipped = FailSkippedAfterSoftFailure();
@@ -288,25 +324,6 @@ public abstract partial class E2ETest : E2EFixture
         // cut short can still drive the session.
         session.EnterTeardownBudget(current.CancellationToken);
 
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed)
-        {
-            try
-            {
-                await session.FinishSetupAsync(true, current.CancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // The run was cancelled: the test's own result stands.
-            }
-#pragma warning disable CA1031 // Reported below, after the session is released.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                late ??= ex;
-            }
-        }
-
         // A test marked as expected to fail (the NUnit property E2E.Fail) has its verdict settled with the attempt.
         if (
             !skipped
@@ -318,18 +335,98 @@ public abstract partial class E2ETest : E2EFixture
 
         // A host that asked for this test (e2e mcp's open_session {test}) keeps the session open: it completes and disposes it at close.
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
+        // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check);
+        // while a host keeps the session open, only a body app error fails the opening now and the teardown's runs at close.
+        if ((ErrorForCache(current.Result) ?? late) is null)
+        {
+            if (deferredState is null)
+            {
+                if (await AppErrorsAfterTeardownAsync(session, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+                {
+                    session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                    late ??= appErrors;
+                }
+            }
+            else if (FailsOnAppError(CurrentMethod) && session.UncaughtAppErrorFailure() is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                late ??= appErrors;
+            }
+        }
+
+        // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
         if (
-            (EngineInUse is not null || EngineHandleInUse is not null)
+            current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed
+            && (ErrorForCache(current.Result) ?? late) is null
+        )
+        {
+            try
+            {
+                await session.FinishSetupAsync(true, current.CancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The run was cancelled: the test's own result stands, so what the setup left is kept as it is.
+                late ??= null;
+            }
+#pragma warning disable CA1031 // Reported below, after the session is released.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                late ??= ex;
+            }
+        }
+
+        DeferredTeardown? deferred = null;
+        if (deferredState is not null)
+        {
+            var method = CurrentMethod;
+            var bodyPassed = (ErrorForCache(current.Result) ?? late) is null;
+            deferred = new DeferredTeardown(() => RunDeferredTeardownAsync(session, method, deferredState, bodyPassed));
+        }
+
+        if (
+            (EngineInUse is not null || EngineHandleInUse is not null || EngineDefinitionInUse is not null)
             && SessionHandover.TryOffer(
                 current.Test.FullName,
                 session,
                 EngineInUse,
                 EngineHandleInUse,
-                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken)
+                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
+                session.FailurePhase switch
+                {
+                    "afterEach" => RunPhase.AfterEach,
+                    "beforeEach" => RunPhase.BeforeEach,
+                    "beforeAll" => RunPhase.BeforeAll,
+                    _ => RunPhase.Body,
+                },
+                EngineDefinitionInUse,
+                deferred
             )
         )
         {
             return;
+        }
+
+        if (deferred is not null)
+        {
+            IReadOnlyList<Exception> failures;
+            try
+            {
+                failures = await deferred.RunAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The teardown's own failure is the test's failure, as NUnit would have recorded it.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                failures = [ex];
+            }
+
+            if (late is null && failures.Count > 0)
+            {
+                late = failures[0] is TeardownFailure { InnerException: { } cause } ? cause : failures[0];
+                session.FailurePhase = "afterEach";
+            }
         }
 
         try
@@ -389,6 +486,35 @@ public abstract partial class E2ETest : E2EFixture
 
     internal Task SettleLate() => SettleAttemptAsync();
 
+    /// <summary>The method of the NUnit test running now, for its <c>failOnAppError</c> option and refusal.</summary>
+    internal MethodInfo? CurrentMethod =>
+        TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo
+        ?? ByName(TestExecutionContext.CurrentContext.CurrentTest.MethodName);
+
+    private MethodInfo? ByName(string? name) =>
+        name is null
+            ? null
+            : GetType()
+                .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
+                .FirstOrDefault(method => string.Equals(method.Name, name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Snapshots what the app threw while the test body ran, before a derived <c>[TearDown]</c> navigates away: the evidence of the failure is
+    /// captured now, and the failure stays pending until the teardown is over (upstream's body check before <c>enter('afterEach')</c>).
+    /// </summary>
+    internal void NoteAppErrorsAfterBody()
+    {
+        try
+        {
+            AppErrorsAfterBodyAsync(CurrentMethod).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // The evidence is a courtesy; the final check still reports the app error.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
+        }
+    }
+
     private Exception? _serialFailure;
 
     internal override bool InSerialGroup => IsSerial;
@@ -428,6 +554,17 @@ public abstract partial class E2ETest : E2EFixture
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
         var memberError = ErrorForCache(current.Result) ?? late;
+
+        // An app error the member passed with is found once its teardown is over (upstream's final check per serial member).
+        if (memberError is null && CurrentSession is { } serialSession)
+        {
+            if (await AppErrorsAfterTeardownAsync(serialSession, CurrentMethod).ConfigureAwait(false) is { } appErrors)
+            {
+                serialSession.FailurePhase = serialSession.AppErrorAtBody ? "body" : "afterEach";
+                memberError = appErrors;
+                late ??= appErrors;
+            }
+        }
 
         // The member's own record in the group's attempt: its steps, app log, error, and skip. A member skipped for a failed predecessor never ran.
         CurrentSession?.FinishSerialMember(

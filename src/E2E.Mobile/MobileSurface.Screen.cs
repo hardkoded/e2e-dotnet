@@ -50,6 +50,9 @@ internal sealed partial class MobileSurface
     /// </summary>
     private const double KeyboardDragRatio = 0.03;
 
+    /// <summary>How long the downward pan that dismisses an interactive keyboard takes. Upstream's <c>KEYBOARD_PAN_MS</c>.</summary>
+    private static readonly TimeSpan KeyboardPan = TimeSpan.FromMilliseconds(300);
+
     /// <summary>
     /// Waits between captures while the keyboard reads as moving (<see cref="KeyboardUnknown.Settling"/>): an iPhone keyboard
     /// slides in or out in about a third of a second, longer on a loaded simulator, and a reading taken mid-slide can say
@@ -75,11 +78,27 @@ internal sealed partial class MobileSurface
     /// <summary>The newest projected screen, whose capture generation the refs of an action must come from.</summary>
     private ProjectedSnapshot? _latestScreen;
 
+    /// <summary>
+    /// Latest capture taken before any further input, reused by screen swipes to read the scroll container and keyboard bounds without
+    /// re-capturing. Upstream's <c>unchangedCapture</c>.
+    /// </summary>
+    private (RawSnapshot Raw, ProjectedSnapshot Projected, DateTimeOffset At)? _unchangedCapture;
+
+    /// <summary>
+    /// How long a screen swipe reuses the latest capture to locate its scroll container. Older captures are discarded because the app can
+    /// update on its own, such as loading a list or showing a banner. Kept separate from <c>transition</c> because tests can set
+    /// <c>transition: 0</c> while <c>scrollUntilVisible</c> still swipes right after each read. Upstream's <c>CAPTURE_REUSE_MS</c>.
+    /// </summary>
+    private static readonly TimeSpan CaptureReuse = TimeSpan.FromMilliseconds(500);
+
     /// <summary>The screen as last projected before the last action, with its keyboard state, to tell controls that were already there from ones that came with it.</summary>
     private ProjectedSnapshot? _screenBeforeAction;
 
     /// <summary>When this session last acted on the device (an input or an app launch). The screen may be in transition for a while after.</summary>
     private DateTimeOffset _lastActionAt = DateTimeOffset.MinValue;
+
+    /// <summary>Whether the screen was projected since the last action, so a point placed from it is current (upstream's <c>observedSinceAction</c>).</summary>
+    private bool _observedSinceAction;
 
     /// <summary>When a test's swipe or scroll last went out without agent-device's stabilization wait; <see cref="DateTimeOffset.MinValue"/> when nothing is pending.</summary>
     private DateTimeOffset _skippedStabilizationAt = DateTimeOffset.MinValue;
@@ -93,6 +112,12 @@ internal sealed partial class MobileSurface
 
     /// <summary>Pause between the reads that confirm a control stopped moving after a gesture. Upstream's <c>GESTURE_STEADY_POLL_MS</c>.</summary>
     private static readonly TimeSpan GestureSteadyPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Pause between the reads that confirm a toggle took the state a check or uncheck tapped it into. Upstream's <c>CHECKED_POLL_MS</c>.</summary>
+    private static readonly TimeSpan CheckedPoll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Time left below which a read-back stops, so the last read is not begun just to be cut off. Upstream's <c>CHECKED_MARGIN_MS</c>.</summary>
+    private static readonly TimeSpan CheckedMargin = TimeSpan.FromMilliseconds(50);
 
     /// <summary>The screen as the last look projected it. An action records it as the screen before the action.</summary>
     internal ProjectedSnapshot? LatestScreen => _latestScreen;
@@ -123,7 +148,28 @@ internal sealed partial class MobileSurface
     )
     {
         var before = _latestScreen;
+        // The screen can change even when the command fails.
+        _unchangedCapture = null;
         var result = await CommandAsync(label, run, cancellationToken).ConfigureAwait(false);
+        MarkAction(before);
+        return result;
+    }
+
+    /// <summary>
+    /// Runs a device command that changes the screen (the home screen, a dismissed alert, a rotation, a fold, a locale change) through
+    /// <see cref="DeviceCommandAsync{T}"/> and records it as an action, so a control that arrives with the change waits out the transition budget
+    /// before a test acts on it, as it does after a tap. Upstream's <c>deviceScreenCommand</c>.
+    /// </summary>
+    internal async Task<T> DeviceScreenCommandAsync<T>(
+        string label,
+        Func<IDeviceClient, CancellationToken, Task<T>> run,
+        CancellationToken cancellationToken
+    )
+    {
+        var before = _latestScreen;
+        // The screen can change even when the command fails.
+        _unchangedCapture = null;
+        var result = await DeviceCommandAsync(label, run, cancellationToken).ConfigureAwait(false);
         MarkAction(before);
         return result;
     }
@@ -136,7 +182,18 @@ internal sealed partial class MobileSurface
     {
         _screenBeforeAction = before;
         _lastActionAt = _runtime.Clock.GetUtcNow();
+        _observedSinceAction = false;
+        _unchangedCapture = null;
     }
+
+    /// <summary>
+    /// The transition wait of a test's point action, only for a point placed blind: with nothing read since the last action, the test
+    /// chose the point without seeing what the action did. A point placed from a read after it (a percentage resolved on the viewport, a
+    /// <c>position</c> inside a control's box, a replayed <c>tap_at</c>) is current, and waiting would send it late. Upstream's
+    /// <c>waitOutTransitionAtPoint</c>.
+    /// </summary>
+    private Task WaitOutTransitionAtPointAsync(InputBudget input, CancellationToken cancellationToken) =>
+        _observedSinceAction ? Task.CompletedTask : WaitOutTransitionAsync(input, cancellationToken);
 
     /// <summary>
     /// Forgets the screen after a launch or a close. There is no screen before it worth matching against: every
@@ -169,6 +226,7 @@ internal sealed partial class MobileSurface
     )
     {
         ArgumentNullException.ThrowIfNull(expression);
+        RequireApp();
         var raw = await LocateSnapshotAsync(InputBudget("locate", timeout, cancellationToken), cancellationToken)
             .ConfigureAwait(false);
         if (raw is null)
@@ -225,21 +283,21 @@ internal sealed partial class MobileSurface
     /// </summary>
     private void TraceScreen(RawSnapshot raw, ProjectedSnapshot projected)
     {
-        if (_screenSink is not { } sink || _knownViewport is not { } viewport)
+        if (_screenSink is not { } sink || _knownViewport is not { } known)
         {
             return;
         }
+
+        var viewport = ShownViewport(known);
 
         try
         {
             sink(
                 new Observation
                 {
-                    Route = DeviceSupport.ScreenLocation(
-                        raw.AppBundleId ?? raw.AppName ?? _appIdentity,
-                        SnapshotProjection.ScreenTitle(projected)
-                    ) ?? "",
+                    Route = LocationFor(raw, projected, viewport) ?? "",
                     Roots = [SnapshotProjection.ScreenRoot(projected.Roots, viewport)],
+                    Viewport = new TraceViewport((int)Math.Round(viewport.Width), (int)Math.Round(viewport.Height)),
                     Truncated = raw.Truncated || raw.Sparse,
                 }
             );
@@ -265,6 +323,7 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        RequireApp();
         var entry = Resolve(node);
         if (entry.OriginUnknown)
         {
@@ -413,8 +472,186 @@ internal sealed partial class MobileSurface
             SnapshotProjection.MayTakeText(entry.Node),
             snapshot.KeyboardVisible,
             snapshot.OriginUnknown,
-            snapshot.Viewport
+            snapshot.Screen
         );
+
+    /// <summary>The nodes of a read that share the entry's role and test id (<c>Named</c>), and also its name and text (<c>Alike</c>). Upstream's <c>lookalikes</c>.</summary>
+    private static (
+        Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Named,
+        Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Alike
+    ) Lookalikes(NodeBinding entry)
+    {
+        var node = entry.Node;
+        List<ProjectedNode> Named(IReadOnlyList<ProjectedNode> nodes) =>
+            [.. nodes.Where(candidate => candidate.Node.Role == node.Role && candidate.Node.TestId == node.TestId)];
+        List<ProjectedNode> Alike(IReadOnlyList<ProjectedNode> nodes) =>
+            [.. Named(nodes).Where(candidate => candidate.Node.Name == node.Name && candidate.Node.Text == node.Text)];
+        return (Named, Alike);
+    }
+
+    /// <summary>Whether <see cref="FindTapped"/> can follow the entry at all: it stood alone in the read the tap aimed at. Upstream's <c>standsAlone</c>.</summary>
+    private static bool StandsAlone(NodeBinding entry, IReadOnlyList<ProjectedNode> before)
+    {
+        var (named, alike) = Lookalikes(entry);
+        return (entry.Node.TestId is not null && named(before).Count == 1) || alike(before).Count == 1;
+    }
+
+    /// <summary>
+    /// The toggle a check or uncheck tapped, in a read taken after the tap, or null when the screen cannot tell it (the caller counts
+    /// that as replaced and confirms nothing). The tree holds no identity, so only a toggle that stood alone before the tap is followed:
+    /// the one node with its role and test id, else the one with its role, test id, name and text. It is then looked up by its test id
+    /// when it has one, wherever it stands and whatever it reads, else by role, name and text at its old bounds. With lookalikes on the
+    /// screen nothing is confirmed, since a row that left, moved or was refilled cannot be told from the tapped one. Nor can a lookalike
+    /// that takes its place at its bounds, or a control on the next screen that has its test id. Upstream's <c>findTapped</c>.
+    /// </summary>
+    private static ProjectedNode? FindTapped(
+        NodeBinding entry,
+        IReadOnlyList<ProjectedNode> index,
+        IReadOnlyList<ProjectedNode> before
+    )
+    {
+        var (named, alike) = Lookalikes(entry);
+        if (entry.Node.TestId is not null && named(before).Count == 1)
+        {
+            var now = named(index);
+            return now.Count == 1 ? now[0] : null;
+        }
+
+        var here = alike(index);
+        if (alike(before).Count != 1 || here.Count != 1)
+        {
+            return null;
+        }
+
+        return SameRect(here[0].Node.Rect, entry.Node.Rect) ? here[0] : null;
+    }
+
+    /// <summary>
+    /// Re-reads a toggle after the tap of a check or uncheck until it reports the wanted state, as the web engine does after its click:
+    /// a tap the app ignores, or one that lands beside the control, fails at the end of the budget instead of passing. A control the
+    /// screen no longer shows (an app that replaces a picked option, removes a row, or navigates on change) took the tap, or cannot be
+    /// told from a lookalike, so nothing is confirmed and the action is done, as it was before the read-back; only a control found still
+    /// in its old state fails. Lookalikes are counted in <paramref name="pressed"/>, the screen the tap aimed at. Reads go on until the
+    /// budget is nearly spent, each bounded by what is left of it. When no read showed the control's state (every capture cut short,
+    /// unreadable, or failed), the tap's effect is unknown and the failure is <c>ACTION_MAY_HAVE_COMMITTED</c>, so a replay hands the
+    /// action off as uncertain instead of failed. Nothing here is retryable: the tap went out, and a retry reading a state the app has
+    /// not reported yet would tap it again and flip it back. Upstream's <c>confirmChecked</c>.
+    /// </summary>
+    internal async Task ConfirmCheckedAsync(
+        NodeBinding entry,
+        bool wanted,
+        ProjectedSnapshot? pressed,
+        InputBudget budget,
+        CancellationToken cancellationToken
+    )
+    {
+        var verb = wanted ? "check" : "uncheck";
+        var before = pressed?.Index ?? [];
+        EngineException Unchanged(string detail = "", Exception? cause = null) =>
+            new(
+                EngineErrorCodes.NotActionable,
+                $"{verb} tapped node {entry.Id} but its checked state did not change{detail}",
+                retryable: false,
+                cause
+            );
+        EngineException Unconfirmed(Exception? cause = null) =>
+            new(
+                EngineErrorCodes.ActionMayHaveCommitted,
+                $"{verb} tapped node {entry.Id} but no read after the tap showed its checked state; the tap may have changed it",
+                retryable: false,
+                cause
+            );
+
+        // A control that was ambiguous when tapped is never followed, so no read, truncated or not, can show its state: the action is
+        // done, as before the read-back.
+        if (!StandsAlone(entry, before))
+        {
+            return;
+        }
+
+        // Whether a read after the tap found the control still in its old state.
+        var seenUnchanged = false;
+        while (true)
+        {
+            ProjectedNode? found = null;
+            var truncated = false;
+            Exception? unreadable = null;
+            try
+            {
+                var raw = await SnapshotAsync(false, budget, cancellationToken).ConfigureAwait(false);
+                var index = Project(raw).Index;
+                truncated = IsTruncated(raw);
+                found = FindTapped(entry, index, before);
+            }
+            catch (EngineException cause)
+            {
+                if (cancellationToken.IsCancellationRequested || cause.Code == EngineErrorCodes.Cancelled)
+                {
+                    throw;
+                }
+
+                if (!DeviceErrors.IsUnreadableCapture(cause))
+                {
+                    if (!seenUnchanged)
+                    {
+                        throw Unconfirmed(cause);
+                    }
+
+                    if (cause.Code is EngineErrorCodes.ActionMayHaveCommitted or EngineErrorCodes.OperationTimeout)
+                    {
+                        throw Unchanged(" before the device answered the last read", cause);
+                    }
+
+                    throw;
+                }
+
+                // A capture the app is still drawing says nothing about the toggle.
+                unreadable = cause;
+                truncated = true;
+            }
+
+            var remaining = budget.Remaining;
+
+            // A truncated or sparse capture may simply omit the control, so a miss there says nothing about replacement: read again.
+            if (found is null && !truncated)
+            {
+                return;
+            }
+
+            bool? isChecked = found is not null && found.States.TryGetValue("checked", out var state) ? state : null;
+            if (isChecked == wanted)
+            {
+                return;
+            }
+
+            if (isChecked is not null)
+            {
+                seenUnchanged = true;
+            }
+
+            // Read again while a read can still start with a margin to spare: each read is bounded by the budget, so a slow one cannot
+            // overrun it, and the last one is not begun just to be cut off.
+            if (remaining <= CheckedMargin)
+            {
+                throw seenUnchanged ? Unchanged("", unreadable) : Unconfirmed(unreadable);
+            }
+
+            var sleep = remaining - CheckedMargin < CheckedPoll ? remaining - CheckedMargin : CheckedPoll;
+            try
+            {
+                await _runtime.Delay(sleep, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw DeviceSupport.Cancelled($"{verb} cancelled");
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled($"{verb} cancelled");
+            }
+        }
+    }
 
     /// <summary>The same control in the newest capture: the binding itself when it came from that capture, else found there again where it was.</summary>
     internal NodeBinding Current(NodeBinding entry)
@@ -500,11 +737,96 @@ internal sealed partial class MobileSurface
     internal async Task<NodeBinding> SettledAsync(
         NodeBinding entry,
         InputBudget input,
-        CancellationToken cancellationToken
-    ) =>
-        await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
+        CancellationToken cancellationToken,
+        LocatorAction? action = null
+    )
+    {
+        if (action is LocatorAction.Focus && FieldFocus(entry) == FieldFocusState.Pending)
+        {
+            await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
+
+            // Only the locator knows the scope. An identical field can move into the old position.
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"recheck focus on node {entry.Id} after the transition",
+                retryable: true
+            );
+        }
+
+        return await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
             ? await RelocatedAsync(entry, input, cancellationToken).ConfigureAwait(false)
             : entry;
+    }
+
+    /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
+    internal async Task FocusFieldAsync(
+        IDeviceClient client,
+        NodeBinding field,
+        OperationContext context,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A touch surface focuses by tapping, and a tap on anything but an editable field activates it.
+        if (field.Node.Role != "textbox")
+        {
+            throw DeviceSupport.Unsupported(
+                $"agent-device can only focus editable fields; node {field.Id} is {field.Node.Role ?? "unknown"}"
+            );
+        }
+
+        if (context.Origin == OperationOrigin.Test && FieldFocus(field) == FieldFocusState.Confirmed)
+        {
+            return;
+        }
+
+        await DeviceActions.PressAsync(this, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether the latest complete capture settles a field's focus. Only the latest complete capture can establish focus,
+    /// including with a hardware keyboard. Upstream's <c>fieldFocus</c>.
+    /// </summary>
+    internal FieldFocusState FieldFocus(NodeBinding field)
+    {
+        var states = field.Node.States;
+        if (
+            _unchangedCapture is not { } capture
+            || capture.Raw.FocusRead is null
+            || IsTruncated(capture.Raw)
+            || field.Ref.Length == 0
+            || field.Node.Role != "textbox"
+            || states?.Disabled == true
+            || states?.Hidden == true
+            || states?.Secure == true
+            || states?.Readonly == true
+        )
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Each capture mints new ids, even when the driver reuses a ref.
+        var index = capture.Projected.Index;
+        if (!index.Any(entry => entry.Id == field.Id))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // Switching fields needs the usual tap. Only wait for focus that might belong to this field.
+        if (index.Any(entry => entry.Id != field.Id && entry.Node.States?.Focused == true))
+        {
+            return FieldFocusState.Unknown;
+        }
+
+        // A placeholder tap can open the keyboard before the tree reports focus or moves the field.
+        if (capture.Raw.FocusRead == FocusRead.Transition)
+        {
+            return FieldFocusState.Pending;
+        }
+
+        return states?.Focused == true ? FieldFocusState.Confirmed : FieldFocusState.Unknown;
+    }
 
     /// <summary>
     /// The stabilization wait a gesture carries: none for a test's own step (<c>postGestureStabilization: false</c>),
@@ -629,7 +951,18 @@ internal sealed partial class MobileSurface
     /// cannot cover the rest of the transition, it throws <c>OPERATION_TIMEOUT</c> rather than sending an input the
     /// transition has not finished for. Upstream's <c>waitOutTransition</c>.
     /// </summary>
-    internal async Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken)
+    internal Task WaitOutTransitionAsync(InputBudget? input, CancellationToken cancellationToken) =>
+        WaitOutTransitionAsync(input, TimeSpan.FromMilliseconds(Options.TransitionMilliseconds), cancellationToken);
+
+    /// <summary>
+    /// <see cref="WaitOutTransitionAsync(InputBudget?, CancellationToken)"/> for an <paramref name="interval"/> since the last action, which
+    /// is the transition budget unless the caller shortens it (upstream's <c>waitOutTransition(operation, budget, interval)</c>).
+    /// </summary>
+    internal async Task WaitOutTransitionAsync(
+        InputBudget? input,
+        TimeSpan interval,
+        CancellationToken cancellationToken
+    )
     {
         // The wait resolves on cancellation, and the clock can move before a cancelled wait is noticed. Nothing waits and
         // nothing goes out once the caller has already been told the operation was cancelled.
@@ -639,11 +972,14 @@ internal sealed partial class MobileSurface
         }
 
         var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
-        var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
+        var remaining = interval - since;
         if (remaining <= TimeSpan.Zero)
         {
             return;
         }
+
+        // The screen can change during the wait, so a capture from before it isn't reused.
+        _unchangedCapture = null;
 
         var available = input?.Remaining ?? remaining;
         if (available > TimeSpan.Zero)
@@ -773,7 +1109,8 @@ internal sealed partial class MobileSurface
         // A capture that leaves nodes out never reads as unchanged, so it never ends the scroll.
         string? Signature((RawSnapshot Raw, ProjectedSnapshot Projected) capture) =>
             IsTruncated(capture.Raw) ? null : ScrollTo.RegionSignature(capture.Projected.Index, region);
-        var (from, to) = DeviceSupport.SwipeWithin(region, ScrollTo.EdgeDirection(edge), null);
+        var drag = DeviceSupport.DragWithin(region, ScrollTo.EdgeDirection(edge), 0.5);
+        var (from, to) = (new Point(drag.X, drag.Y), new Point(drag.X + drag.Dx, drag.Y + drag.Dy));
         await ScrollTo
             .DragToEdgeAsync(
                 new EdgeDevice(
@@ -822,17 +1159,205 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Where <c>scrollTo</c> drags: the node's box, or the screen for the root, clipped to the screen and cut off above the soft keyboard.
-    /// Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a keyboard that is up with bounds the
-    /// capture does not give. Upstream's <c>scrollRegion</c>.
+    /// Returns the cached capture if it is within <see cref="CaptureReuse"/>, otherwise takes a fresh full snapshot. Interactive-only snapshots
+    /// can omit scroll containers, so this always captures the full tree in that mode. Upstream's <c>fullCapture</c>.
     /// </summary>
-    private Rect ScrollRegion(NodeBinding? entry, RawSnapshot raw, ProjectedSnapshot projected)
+    internal async Task<(RawSnapshot Raw, ProjectedSnapshot Projected)> FullCaptureAsync(
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
     {
-        var viewport = projected.Viewport ?? _knownViewport;
+        var latest = Options.Snapshot == SnapshotMode.Interactive ? null : _unchangedCapture;
+        if (latest is { } cached && _runtime.Clock.GetUtcNow() - cached.At <= CaptureReuse)
+        {
+            return (cached.Raw, cached.Projected);
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        return (raw, Project(raw));
+    }
+
+    /// <summary>
+    /// <see cref="LocatorAction.ScrollIntoView"/> on a device: drags a node clipped at the top or bottom edge of its nearest scroll container
+    /// toward the middle of the part of the container on screen and above the soft keyboard. A node already inside its container stays put,
+    /// and one with no scroll container on screen or under an unknown-origin capture is left alone. Returns whether it sent any drag, so the
+    /// caller records an action only when it moved. Upstream's <c>scrollIntoView</c> case of <c>perform</c>.
+    /// </summary>
+    internal async Task<bool> ScrollIntoViewAsync(
+        IDeviceClient client,
+        NodeBinding target,
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        // A device only lists on-screen nodes, so the target is already at least partly visible. Drag it toward the middle when clipped at a
+        // container edge, and leave it alone if it has no scroll container on screen or sits under a keyboard with unknown bounds.
+        if (target.OriginUnknown)
+        {
+            return false;
+        }
+
+        var (raw, projected) = await FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+        var found = Refind(target, projected.Index)
+            ?? throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"node {target.Id} is gone from the screen; re-resolve",
+                retryable: true
+            );
+        var container = SnapshotProjection.ScrollBoxOf(found.Parent);
+        var rect = found.Node.Rect;
+        if (container is not { } box || rect is not { } node || projected.OriginUnknown)
+        {
+            return false;
+        }
+
+        // Keep drags on screen and above the soft keyboard, matching scrollRegion. Any edge clipped by the screen or keyboard has hidden
+        // content past it.
+        var viewport = _knownViewport ?? projected.Viewport;
+        var region = AboveKeyboard(viewport is { } known ? ScrollTo.ClipTo(box.Rect, known) : box.Rect, raw, viewport);
+        if (region is not { Width: >= 1, Height: >= 1 } visibleRegion)
+        {
+            return false;
+        }
+
+        var visible = visibleRegion.WithHidden(
+            box.HiddenAbove || visibleRegion.Y > box.Y + 1,
+            box.HiddenBelow || visibleRegion.Y + visibleRegion.Height < box.Y + box.Height - 1
+        );
+        var unit = Options.Platform == MobilePlatform.Ios ? BoxUnit.Points : BoxUnit.Dp;
+        var drags = DeviceSupport.CentringDrags(new Rect(node.X, node.Y, node.Width, node.Height), visible, unit);
+        if (drags.Count == 0)
+        {
+            return false;
+        }
+
+        // Settle even in deterministic tests because a follow-up positioned tap reads the node's box once and taps a bare coordinate,
+        // skipping the moving-list check that node actions perform.
+        await PanAsync(client, drags, ScrollStep.Duration, SettleArgs(), input, cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
+    /// Dispatches <paramref name="drags"/> sequentially for <paramref name="duration"/> each, applying <paramref name="settle"/> only on the
+    /// last drag. Throws <c>OPERATION_TIMEOUT</c> up front when the remaining budget can't fit all drags, or
+    /// <c>ACTION_MAY_HAVE_COMMITTED</c> if a later drag runs out of time. Both carry an <c>OPERATION_TIMEOUT</c> cause so
+    /// <c>scrollUntilVisible</c> treats them as a timeout. Stops before the next drag if <paramref name="signal"/> aborts. Upstream's
+    /// <c>pan</c>.
+    /// </summary>
+    internal async Task PanAsync(
+        IDeviceClient client,
+        IReadOnlyList<Drag> drags,
+        TimeSpan duration,
+        JsonObject settle,
+        InputBudget input,
+        CancellationToken signal
+    )
+    {
+        var needed = duration * drags.Count;
+        var remaining = input.Remaining;
+        if (needed >= remaining)
+        {
+            var shortSpan = new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"the swipe's drags take {(long)needed.TotalMilliseconds} ms, but only {Math.Max(0, Math.Floor(remaining.TotalMilliseconds))} ms of its timeout remain",
+                retryable: false
+            );
+            throw new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"{shortSpan.Message}. Nothing was sent.",
+                retryable: false,
+                shortSpan
+            );
+        }
+
+        for (var index = 0; index < drags.Count; index++)
+        {
+            if (signal.IsCancellationRequested)
+            {
+                throw new EngineException(EngineErrorCodes.Cancelled, "swipe cancelled", retryable: false);
+            }
+
+            var drag = drags[index];
+            var last = index == drags.Count - 1;
+            var args = DeviceArgs.Of(
+                ("x", JsonValue.Create(drag.X)),
+                ("y", JsonValue.Create(drag.Y)),
+                ("dx", JsonValue.Create(drag.Dx)),
+                ("dy", JsonValue.Create(drag.Dy)),
+                ("durationMs", JsonValue.Create(duration.TotalMilliseconds))
+            );
+            if (last)
+            {
+                foreach (var (key, value) in settle)
+                {
+                    args[key] = value?.DeepClone();
+                }
+            }
+
+            await input
+                .SwipeAsync(
+                    token => client.CallAsync(DeviceMethods.InteractionsPan, args, token),
+                    CancellationToken.None,
+                    duration
+                )
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
+    /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
+    /// </summary>
+    internal async Task<Rect> SwipeRegionAsync(
+        NodeBinding target,
+        InputBudget? input,
+        CancellationToken cancellationToken
+    )
+    {
+        static EngineException RefuseUnknownOrigin() =>
+            DeviceSupport.NotActionable(
+                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
+            );
+
+        if (target.OriginUnknown)
+        {
+            throw RefuseUnknownOrigin();
+        }
+
+        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
+        var projected = Project(raw);
+        return projected.OriginUnknown ? throw RefuseUnknownOrigin() : ScrollRegion(target, raw, projected);
+    }
+
+    /// <summary>
+    /// Returns the drag region for <c>scrollTo</c> and <c>swipe</c>: the node's bounds, or the screen for the root, clipped to the screen and
+    /// cut off above the soft keyboard. When <paramref name="swipeDirection"/> is set on the root, prefers the scroll container under the
+    /// screen's centre that scrolls that way. Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a
+    /// keyboard that is up with bounds the capture does not give. Upstream's <c>scrollRegion</c>.
+    /// </summary>
+    internal Rect ScrollRegion(
+        NodeBinding? entry,
+        RawSnapshot raw,
+        ProjectedSnapshot projected,
+        ScrollDirection? swipeDirection = null
+    )
+    {
+        var viewport = projected.Screen ?? _knownViewport;
         Rect? rect;
         if (entry is null)
         {
-            rect = viewport is { } screen ? new Rect(0, 0, screen.Width, screen.Height) : null;
+            var screen = viewport is { } known ? new Rect(0, 0, known.Width, known.Height) : (Rect?)null;
+            // Ignore containers when the capture couldn't place the window on screen, because their bounds are in a different coordinate space.
+            var container =
+                screen is { } whole && swipeDirection is { } direction && !projected.OriginUnknown
+                    ? SnapshotProjection.ScrollBoxAt(
+                        projected.Index,
+                        new Point(whole.Width / 2, whole.Height / 2),
+                        direction
+                    )
+                    : null;
+            rect = container?.Rect ?? screen;
         }
         else
         {
@@ -863,18 +1388,32 @@ internal sealed partial class MobileSurface
             throw DeviceSupport.NotActionable($"{target} has no bounds on screen to scroll within");
         }
 
-        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
-        if (keyboard is null && KeyboardShowing(raw))
+        var region = AboveKeyboard(area, raw, viewport);
+        if (region is null)
         {
             throw DeviceSupport.NotActionable(
                 "the soft keyboard is up and its bounds are unknown, so a drag could land on it; dismiss it first"
             );
         }
 
-        var region = ScrollTo.Above(area, keyboard);
-        return region.Height < 1
+        return region.Value.Height < 1
             ? throw DeviceSupport.NotActionable($"the soft keyboard covers {target}; dismiss it first")
-            : region;
+            : region.Value;
+    }
+
+    /// <summary>
+    /// Clips <paramref name="rect"/> to the area above the soft keyboard so drags never start on a key. Returns null when the keyboard is up
+    /// without known bounds. Upstream's <c>aboveKeyboard</c>.
+    /// </summary>
+    private static Rect? AboveKeyboard(Rect rect, RawSnapshot raw, ViewportSize? viewport)
+    {
+        var keyboard = viewport is { } known ? KeyboardTop(raw, known) : null;
+        if (keyboard is null && KeyboardShowing(raw))
+        {
+            return null;
+        }
+
+        return ScrollTo.Above(rect, keyboard);
     }
 
     // --- the keyboard ---
@@ -918,10 +1457,11 @@ internal sealed partial class MobileSurface
     /// answer fails, with the reason, instead of guessing. Changes nothing on the device. Upstream's <c>keyboardShown</c>.
     /// </summary>
     public Task<bool> KeyboardShownAsync(CancellationToken cancellationToken) =>
-        KeyboardShownAsync(cancellationToken, InputBudget("context.isKeyboardShown", cancellationToken));
+        KeyboardShownAsync(cancellationToken, InputBudget("screen.keyboard.isShown", cancellationToken));
 
     internal async Task<bool> KeyboardShownAsync(CancellationToken cancellationToken, InputBudget input)
     {
+        RequireApp();
         var (_, answer) = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
         return answer.Shown
             ?? throw new EngineException(answer.Unknown!.Code, answer.Unknown.Message, retryable: false);
@@ -954,6 +1494,8 @@ internal sealed partial class MobileSurface
 
             var startedAt = _runtime.Clock.GetTimestamp();
             var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
+            // Drop the cached capture since this raw snapshot supersedes it without being projected.
+            _unchangedCapture = null;
             captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));
             if (reading.Value.Answer.Unknown is not { Settling: true })
@@ -972,14 +1514,15 @@ internal sealed partial class MobileSurface
     /// Maestro's <c>hideKeyboard</c> does, in <see cref="DismissKeyboardByGestureAsync"/>.
     /// </summary>
     public Task DismissKeyboardAsync(CancellationToken cancellationToken) =>
-        DismissKeyboardAsync(cancellationToken, InputBudget("context.dismissKeyboard", cancellationToken));
+        DismissKeyboardAsync(cancellationToken, InputBudget("keyboard dismiss", cancellationToken));
 
     /// <summary>
     /// <see cref="DismissKeyboardAsync(CancellationToken)"/> under an input's budget: the
-    /// <c>context.dismissKeyboard</c> fixture gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
+    /// <c>keyboard dismiss</c> budget gets one of its own. Upstream's <c>dismissKeyboard(signal, input?)</c>.
     /// </summary>
     internal async Task DismissKeyboardAsync(CancellationToken cancellationToken, InputBudget input)
     {
+        RequireApp();
         var before = _latestScreen;
         try
         {
@@ -1011,18 +1554,12 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// A keyboard with no dismiss key goes the way a user sends it away: a short drag on the screen, which a
-    /// scroll view turns into a dismissal, each followed by a fresh look at whether the keyboard is still there.
-    /// Horizontal first: on a vertical scroll view it is no scroll, so React Native's scroll view takes it as the touch
-    /// outside the keyboard that dismisses by default, where a vertical drag scrolls the content and dismisses only
-    /// under <c>keyboardDismissMode="on-drag"</c>. Vertical second, for the scroll views that dismiss on a drag alone.
-    /// The simulator's "Speed up your typing" tip, which sits over a keyboard the first time it appears, goes through
-    /// its Continue button first. A drag that starts on a control presses it (a horizontal one is no scroll, so the
-    /// control keeps the touch), so each drag starts where the latest capture shows none, inside a scroll view when
-    /// the screen has one, see <see cref="Keyboard.KeyboardDragStart"/>, and a screen with no such point is refused
-    /// rather than touched. The sequence stops the moment the keyboard is gone, and a keyboard that outlives both
-    /// drags fails naming what does work. Each look is the observation's own capture, sparse-tree retries included: a
-    /// one-node tree has no keys and would pass for a dismissed keyboard.
+    /// React Native scroll views dismiss on a touch outside the keyboard by default, so try a short horizontal drag first to keep the
+    /// content still. SwiftUI's interactive dismissal needs a downward scroll past the top of the keyboard. Only that gesture can start
+    /// on a list row. Recheck the keyboard and the available space after each gesture. A drag that starts on a control presses it, so
+    /// each gesture starts where the latest capture shows none, see <see cref="Keyboard.KeyboardDragStart"/>, and a screen with no such
+    /// point is refused rather than touched. The simulator's "Speed up your typing" tip goes through its Continue button first. Each look
+    /// is the observation's own capture, sparse-tree retries included: a one-node tree has no keys and would pass for a dismissed keyboard.
     /// </summary>
     private async Task DismissKeyboardByGestureAsync(InputBudget input, CancellationToken cancellationToken)
     {
@@ -1037,26 +1574,74 @@ internal sealed partial class MobileSurface
             return;
         }
 
-        foreach (var horizontal in new[] { true, false })
+        foreach (var gesture in new[] { "horizontal", "vertical", "interactive" })
         {
             var raw = reading.Raw;
             var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
-            var viewport = await ViewportForAsync(projected.Viewport, input, cancellationToken).ConfigureAwait(false);
+            var viewport = await ViewportForAsync(
+                    LearnScreen(projected.Viewport, raw.Viewport is not null).Screen,
+                    input,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
             var top = KeyboardTop(raw, viewport)
                 ?? throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
                     $"keyboard dismissal failed: agent-device reports the keyboard up without a frame or any keyboard element on screen, so a drag could start on the keyboard. {KeyboardAlternatives}",
                     retryable: false
                 );
-            var from = Keyboard.KeyboardDragStart(projected, viewport, top)
+            var from = Keyboard.KeyboardDragStart(projected, viewport, top, Options.Platform)
                 ?? throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
                     $"keyboard dismissal failed: the keyboard has no dismiss key, and every point above it (in a scroll view, when the screen has one) is on a control, so a drag would press one. {KeyboardAlternatives}",
                     retryable: false
                 );
-            var to = horizontal
-                ? new Point(from.X - (viewport.Width * KeyboardDragRatio), from.Y)
-                : new Point(from.X, from.Y - (viewport.Height * KeyboardDragRatio));
+            var point = from.Point;
+            if (gesture == "interactive" || from.OnRow)
+            {
+                if (Options.Platform != MobilePlatform.Ios || !from.InScrollView)
+                {
+                    break;
+                }
+
+                // agent-device clips swipes at the keyboard. A timed pan can follow it halfway down.
+                var dy = ((top + viewport.Height) / 2) - point.Y;
+                await CommandAsync(
+                        "keyboard.dismiss",
+                        (client, token) =>
+                            SendInputAsync(
+                                input,
+                                () =>
+                                    client.CallAsync(
+                                        DeviceMethods.InteractionsPan,
+                                        DeviceArgs.Of(
+                                            ("x", JsonValue.Create(point.X)),
+                                            ("y", JsonValue.Create(point.Y)),
+                                            ("dx", JsonValue.Create(0)),
+                                            ("dy", JsonValue.Create(dy)),
+                                            ("durationMs", JsonValue.Create(KeyboardPan.TotalMilliseconds))
+                                        ),
+                                        token
+                                    ),
+                                token,
+                                KeyboardPan,
+                                swipe: true
+                            ),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                if (await KeyboardShownAsync(cancellationToken, input).ConfigureAwait(false))
+                {
+                    break;
+                }
+
+                return;
+            }
+
+            var to =
+                gesture == "horizontal"
+                    ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
+                    : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
             await CommandAsync(
                     "keyboard.dismiss",
                     (client, token) =>
@@ -1065,7 +1650,7 @@ internal sealed partial class MobileSurface
                             () =>
                                 client.CallAsync(
                                     DeviceMethods.InteractionsSwipe,
-                                    DeviceArgs.Of(("from", PointNode(from)), ("to", PointNode(to))),
+                                    DeviceArgs.Of(("from", PointNode(point)), ("to", PointNode(to))),
                                     token
                                 ),
                             token,
@@ -1083,7 +1668,7 @@ internal sealed partial class MobileSurface
 
         throw new EngineException(
             EngineErrorCodes.UnsupportedCapability,
-            $"keyboard dismissal failed: the keyboard has no dismiss key and stayed up through a horizontal and a vertical drag. {KeyboardAlternatives}",
+            $"keyboard dismissal failed: the keyboard has no dismiss key and stayed up after dragging. {KeyboardAlternatives}",
             retryable: false
         );
     }
@@ -1162,6 +1747,11 @@ internal sealed partial class MobileSurface
                                     token
                                 )
                                 .ConfigureAwait(false);
+                            if (InDp() && Text(shot?["coordinates"]?["unit"]) == "px")
+                            {
+                                throw DeviceErrors.DensityUnknown("screenshot");
+                            }
+
                             return await read(
                                     new RawScreenshotResult
                                     {
@@ -1171,6 +1761,9 @@ internal sealed partial class MobileSurface
                                         LogicalWidth = Number(shot?["logicalWidth"]),
                                         LogicalHeight = Number(shot?["logicalHeight"]),
                                         PixelDensity = Number(shot?["pixelDensity"]),
+                                        Coordinates = Text(shot?["coordinates"]?["unit"]) is { } unit
+                                            ? new CoordinateLabel(unit, Number(shot?["coordinates"]?["pixelDensity"]))
+                                            : null,
                                     },
                                     file
                                 )
@@ -1182,9 +1775,10 @@ internal sealed partial class MobileSurface
                             {
                                 directory.Delete(recursive: true);
                             }
-                            catch (IOException)
+                            catch (IOException cause)
                             {
                                 // The capture is best effort and so is its cleanup.
+                                System.Diagnostics.Debug.WriteLine(cause.Message);
                             }
                         }
                     },
@@ -1211,39 +1805,88 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
-        var secure = SecureBounds(
-            Project(await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false))
-        )
+        var projected = Project(await SnapshotOrEmptyAsync(false, budget, cancellationToken).ConfigureAwait(false));
+        var secure = SecureBounds(projected)
             ?? throw new ConfigurationException(
                 "POLICY_DENIED",
                 "a secure field on screen has no bounds to mask, so the screenshot is withheld"
             );
-        var data = await CaptureScreenshotAsync(
-                async (shot, file) =>
-                    await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
-                normalizeStatusBar,
-                budget,
-                cancellationToken
-            )
+        var (data, density) = await RawScreenshotAsync(normalizeStatusBar, budget, cancellationToken)
             .ConfigureAwait(false);
+        if (secure.Count > 0 && DensityChanged(projected, density))
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "the display density changed between the screen capture and the screenshot, so the secure fields on it can't be placed to mask them; screenshot withheld",
+                retryable: false
+            );
+        }
+
         var viewport = _knownViewport;
-        var (masked, regions) = RedactSecure(data, secure, viewport)
+        var redacted = RedactSecure(data, secure, MaskScale(projected, viewport))
             ?? throw new EngineException(
                 EngineErrorCodes.EngineFailure,
                 "the screenshot could not be read to mask the secure fields on screen; screenshot withheld",
                 retryable: false
             );
-        var scale =
-            viewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(masked) is { } size
-                ? size.Width / known.Width
-                : 1;
-        return new EngineScreenshot(masked, scale, regions);
+        if (redacted.SizeMismatch)
+        {
+            var remedy = InDp()
+                ? $". If the app window sits beside a side navigation bar, {DeviceErrors.PixelsOption} masks it"
+                : "";
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"the screenshot's size doesn't match the screen, so the secure fields on it can't be placed to mask them; screenshot withheld{remedy}",
+                retryable: false
+            );
+        }
+
+        var masked = redacted.Data!;
+        var scale = PixelScale(projected)
+            ?? (
+                viewport is { Width: > 0 } known && DeviceSupport.ReadPngSize(masked) is { } size
+                    ? size.Width / known.Width
+                    : 1
+            );
+        return new EngineScreenshot(masked, scale, redacted.Masked);
     }
 
     /// <summary>
+    /// Raw device pixels, and the display density agent-device labelled them with under dp. Upstream's <c>rawScreenshot</c>. A screenshot
+    /// agent-device labels <c>px</c> under dp read no display density, which no retry changes.
+    /// </summary>
+    private Task<(byte[] Data, double? Density)> RawScreenshotAsync(
+        bool normalizeStatusBar,
+        InputBudget budget,
+        CancellationToken cancellationToken
+    ) =>
+        CaptureScreenshotAsync(
+            async (shot, file) =>
+            {
+                return (
+                    await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
+                    shot.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null
+                );
+            },
+            normalizeStatusBar,
+            budget,
+            cancellationToken
+        );
+
+    /// <summary>
+    /// The image pixels per viewport unit an Android capture is at: 1 under <see cref="MobileCoordinates.Px"/>, whatever the viewport measures,
+    /// and the density agent-device divided by under dp, since a window beside a side navigation bar is narrower than the whole-display image.
+    /// Null elsewhere, where the scale is the image's width over the viewport's.
+    /// </summary>
+    private double? PixelScale(ProjectedSnapshot projected) =>
+        Options.Coordinates == MobileCoordinates.Px ? 1 : projected.Density;
+
+    /// <summary>
     /// The viewport's pixels for an observation (upstream's <c>capturePixels</c>). Best effort: a screenshot that cannot be taken, or whose
-    /// secure fields cannot be proven covered, costs the observation its image, not the step, unless the operation's budget ran out. A screen
-    /// with a secure field that has no bounds to mask takes none and reports no regions masked, so the harness knows the pixels were withheld.
+    /// secure fields cannot be proven covered, costs the observation its image, not the step, unless the operation's budget ran out or an
+    /// Android screenshot under dp has no display density, which no retry changes. A screen with a secure field that has no bounds to mask
+    /// takes none and reports no regions masked, so the harness knows the pixels were withheld, and so does one whose image is not the size of
+    /// the screen its labelled bounds describe or whose display density changed since the capture.
     /// </summary>
     private async Task<(EngineScreenshot? Pixels, int? MaskedRegionCount)> CapturePixelsAsync(
         ProjectedSnapshot projected,
@@ -1260,18 +1903,13 @@ internal sealed partial class MobileSurface
         }
 
         byte[] data;
+        double? density;
         try
         {
-            data = await CaptureScreenshotAsync(
-                    async (shot, file) =>
-                        await File.ReadAllBytesAsync(shot.Path ?? file, cancellationToken).ConfigureAwait(false),
-                    comparable,
-                    budget,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            (data, density) = await RawScreenshotAsync(comparable, budget, cancellationToken).ConfigureAwait(false);
         }
-        catch (EngineException cause) when (cause.Code == EngineErrorCodes.OperationTimeout)
+        catch (EngineException cause)
+            when (cause.Code == EngineErrorCodes.OperationTimeout || DeviceErrors.IsDensityUnknown(cause))
         {
             throw;
         }
@@ -1280,19 +1918,62 @@ internal sealed partial class MobileSurface
             return (null, null);
         }
 
-        if (
-            RedactSecure(data, secure, viewport) is not { } redacted
-            || DeviceSupport.ReadPngSize(redacted.Data) is not { } size
-        )
+        if (secure.Count > 0 && DensityChanged(projected, density))
+        {
+            return (null, 0);
+        }
+
+        if (RedactSecure(data, secure, MaskScale(projected, viewport)) is not { } redacted)
+        {
+            return (null, null);
+        }
+
+        if (redacted.SizeMismatch)
+        {
+            return (null, 0);
+        }
+
+        if (DeviceSupport.ReadPngSize(redacted.Data!) is not { } size)
         {
             return (null, null);
         }
 
         return (
-            new EngineScreenshot(redacted.Data, viewport.Width > 0 ? size.Width / viewport.Width : 1, redacted.Masked),
+            new EngineScreenshot(
+                redacted.Data!,
+                PixelScale(projected) ?? (viewport.Width > 0 ? size.Width / viewport.Width : 1),
+                redacted.Masked
+            ),
             null
         );
     }
+
+    /// <summary>
+    /// How <see cref="RedactSecure"/> places secure bounds on a screenshot: as they are on Android under <see cref="MobileCoordinates.Px"/>, at
+    /// the capture's density under dp, and by the image's width over <paramref name="viewport"/>'s otherwise, where an image turned 90 degrees
+    /// from <paramref name="viewport"/> is masked at both turns. Under
+    /// <see cref="MobileCoordinates.Px"/> the image is checked against the capture's screen, reported or read off its nodes. Under dp it is
+    /// checked against the screen only when agent-device reported it, and withheld otherwise (see <see cref="LearnScreen"/>). Upstream's <c>maskScale</c>.
+    /// </summary>
+    private PointScale MaskScale(ProjectedSnapshot projected, ViewportSize? viewport)
+    {
+        if (Options.Coordinates == MobileCoordinates.Px)
+        {
+            return new PointScale.Physical(projected.Screen);
+        }
+
+        var screen = projected.ScreenReported ? projected.Screen : null;
+        return projected.Density is { } density
+            ? new PointScale.ByDensity(density, screen)
+            : new PointScale.ByWidth(viewport?.Width, viewport?.Height);
+    }
+
+    /// <summary>
+    /// Whether a dp screenshot is labelled with a display density other than the capture's: the density changed between the two, so the
+    /// capture's bounds no longer place its secure fields on the image. Upstream's <c>densityChanged</c>.
+    /// </summary>
+    private static bool DensityChanged(ProjectedSnapshot projected, double? density) =>
+        density is not null && density != projected.Density;
 
     /// <summary>
     /// The bounds of every secure node on the screen, in logical points, or null when one has none: no screenshot of that screen can be
@@ -1319,35 +2000,28 @@ internal sealed partial class MobileSurface
         return bounds;
     }
 
+    /// <summary>What <see cref="RedactSecure"/> made of an image: the masked bytes, or a size mismatch with the screen <see cref="PointScale"/> names.</summary>
+    private readonly record struct Redaction(byte[]? Data, int Masked, bool SizeMismatch);
+
     /// <summary>
-    /// Paints the secure bounds black on a screenshot of the same screen. Returns the masked bytes and how many regions it painted, or null
-    /// when the image cannot be read or edited: the caller then withholds the image rather than ship one it could not prove redacted.
-    /// Bounds are in logical points. The image may be at device scale, so they are scaled by the image-to-viewport ratio.
+    /// Paints the secure bounds black on a screenshot of the same screen, placed by <paramref name="scale"/>. Returns the masked bytes and how many
+    /// regions it painted, or null when the image cannot be read or edited: the caller then withholds the image rather than ship one it could not
+    /// prove redacted. An image that is not the screen <paramref name="scale"/> names is a size mismatch (see <see cref="ScreenshotMasking.MaskPng"/>).
+    /// Upstream's <c>redactSecure</c>.
     /// </summary>
-    private static (byte[] Data, int Masked)? RedactSecure(
-        byte[] data,
-        IReadOnlyList<BoundingBox> secure,
-        ViewportSize? viewport
-    )
+    private static Redaction? RedactSecure(byte[] data, IReadOnlyList<BoundingBox> secure, PointScale scale)
     {
         if (secure.Count == 0)
         {
-            return (data, 0);
+            return new Redaction(data, 0, false);
         }
 
-        if (DeviceSupport.ReadPngSize(data) is not { } size)
-        {
-            return null;
-        }
-
-        var scale = viewport is { Width: > 0 } known ? size.Width / known.Width : 1;
-        var rects = secure
-            .Select(rect => new Rect(rect.X * scale, rect.Y * scale, rect.Width * scale, rect.Height * scale))
-            .ToList();
-
+        var rects = secure.Select(rect => new Rect(rect.X, rect.Y, rect.Width, rect.Height)).ToList();
         try
         {
-            return (ScreenshotMasking.MaskPng(data, rects), rects.Count);
+            return ScreenshotMasking.MaskPng(data, rects, scale) is { } masked
+                ? new Redaction(masked, rects.Count, false)
+                : new Redaction(null, 0, true);
         }
         catch (Exception cause) when (cause is InvalidDataException or InvalidOperationException)
         {

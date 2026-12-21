@@ -3,7 +3,7 @@ title: Deep links
 description: "Test deep links in a mobile app with e2e: open order links from a cold start and while the app runs, and check where Back goes."
 ---
 
-The app is [`tester-army/e2e-deep-links`](https://github.com/tester-army/e2e-deep-links): an Expo app where `e2edeeplinks://order/42` opens order #42, as a notification tap or an email link does. The order screen shows whether the link opened the app ("At launch") or arrived while it ran ("While running").
+The app is [`e2e-inc/e2e-deep-links`](https://github.com/e2e-inc/e2e-deep-links): an Expo app where `e2edeeplinks://order/42` opens order #42, as a notification tap or an email link does. The order screen shows whether the link opened the app ("At launch") or arrived while it ran ("While running").
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No iOS simulator or Android emulator run was made. Check the ids and texts against the app you build.
@@ -12,7 +12,7 @@ The snippets compile against the packages, but they have not been run against th
 ## Run the app
 
 ```bash
-git clone https://github.com/tester-army/e2e-deep-links
+git clone https://github.com/e2e-inc/e2e-deep-links
 cd e2e-deep-links
 npm install
 npm run ios        # or: npm run android
@@ -33,7 +33,7 @@ Run Android with `E2E_MOBILE_PLATFORM=android`.
 
 ## Open a link from a cold start
 
-`MobileContext.CloseAppAsync()` ends the app. `MobileContext.OpenLinkAsync(url, app)` hands the link to the app, as the OS does. iOS needs the app argument, so pass `AppId`. The report shows the link without its userinfo (`user:password@` or `token@`), query, or fragment, where a login or a magic link's token rides. A string that does not parse shows as `<link>`, never as typed.
+`App.CloseAsync()` ends the app. `Screen.NavigateAsync(url, new MobileNavigateOptions { App = app })` hands the link to the app, as the OS does. iOS needs the app argument, so pass `AppId`. The report shows the link without its userinfo (`user:password@` or `token@`), query, or fragment, where a login or a magic link's token rides. A string that does not parse shows as `<link>`, never as typed.
 
 ```csharp
 using E2E.Mobile.NUnit;
@@ -46,8 +46,8 @@ public sealed class LinkTests : MobileAppTest
     [Test]
     public async Task A_link_opens_the_order_from_a_cold_start()
     {
-        await MobileContext.CloseAppAsync();
-        await MobileContext.OpenLinkAsync(Scheme + "order/42", AppId);
+        await App.CloseAsync();
+        await Screen.NavigateAsync(Scheme + "order/42", new MobileNavigateOptions { App = AppId });
 
         var order = Screen.GetByTestId("order-42");
         await Expect.That(order.GetByTestId("order-title")).ToHaveTextAsync("Order #42");
@@ -73,7 +73,7 @@ public async Task A_link_opens_the_order_while_the_app_runs()
     var previous = Screen.GetByTestId("order-41");
     await Expect.That(previous.GetByTestId("opened")).ToHaveTextAsync("From your orders");
 
-    await MobileContext.OpenLinkAsync(Scheme + "order/42", AppId);
+    await Screen.NavigateAsync(Scheme + "order/42", new MobileNavigateOptions { App = AppId });
 
     var order = Screen.GetByTestId("order-42");
     await Expect.That(order.GetByTestId("opened")).ToHaveTextAsync("While running");
@@ -89,7 +89,7 @@ public async Task A_link_opens_the_order_while_the_app_runs()
 [Test]
 public async Task An_unknown_order_shows_the_fallback()
 {
-    await MobileContext.OpenLinkAsync(Scheme + "order/999", AppId);
+    await Screen.NavigateAsync(Scheme + "order/999", new MobileNavigateOptions { App = AppId });
 
     var order = Screen.GetByTestId("order-999");
     await Expect.That(order.GetByTestId("order-missing")).ToHaveTextAsync("No order #999");
@@ -100,8 +100,8 @@ public async Task An_unknown_order_shows_the_fallback()
 [Test]
 public async Task A_link_to_no_screen_shows_that_it_goes_nowhere()
 {
-    await MobileContext.CloseAppAsync();
-    await MobileContext.OpenLinkAsync(Scheme + "track/42", AppId);
+    await App.CloseAsync();
+    await Screen.NavigateAsync(Scheme + "track/42", new MobileNavigateOptions { App = AppId });
 
     var notFound = Screen.GetByTestId("not-found-screen");
     await Expect.That(notFound.GetByTestId("not-found")).ToHaveTextAsync("This link goes nowhere");
@@ -113,7 +113,7 @@ public async Task A_link_to_no_screen_shows_that_it_goes_nowhere()
 
 ## First link on an iOS simulator
 
-The first time a simulator opens the scheme, iOS asks "Open in e2e Deep Links?". `MobileContext.OpenLinkAsync` does not answer it. Open one link by hand once and tap Open, so later runs see no prompt. The upstream repository saves the answer on the simulator before each iOS test; this guide has no such step.
+The first time a simulator opens the scheme, iOS asks "Open in e2e Deep Links?". `Screen.NavigateAsync` does not answer it. Open one link by hand once and tap Open, so later runs see no prompt. The upstream repository saves the answer on the simulator before each iOS test; this guide has no such step.
 
 ## Run
 

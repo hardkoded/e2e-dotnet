@@ -49,7 +49,7 @@ The app doesn't inherit the runner's environment, so model keys and CI tokens st
 
 ## Write a test
 
-Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. Call `App.RestartAsync()` to relaunch on the same data, or `App.ClearStateAsync()` to relaunch on empty data.
+Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. `App.OpenAsync()` keeps an app that runs, and waits first for a quit the app started to end or to be cancelled by the app (an app that opens no inspector cannot say, so it is not waited for). Call `App.OpenAsync(new AppOpenOptions { Restart = true })` or `App.RestartAsync()` to relaunch on the same data, or `Context.Storage.ClearAsync()` to empty the data and close the app, then `App.OpenAsync()` to launch it on empty data.
 
 ```csharp
 using E2E.Electron.NUnit;
@@ -81,7 +81,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 
 ## Launch with per-test arguments
 
-`ElectronContext.LaunchAsync()` launches the app as `App.OpenAsync()` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()`, `App.RestartAsync()`, and `App.ClearStateAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
+`App.OpenAsync(new ElectronAppOpenOptions { ... })` adds arguments and environment variables to the target's for one launch. `Cwd` sets the directory the process starts in for that launch. The next launch uses the target's defaults unless you pass the options again. If the app is running, include `Restart = true`.
 
 `ElectronContext.UserDataDir` exists before the app is launched, so a test can put data in it first:
 
@@ -90,7 +90,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 public async Task Opens_on_saved_settings()
 {
     File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
-    await ElectronContext.LaunchAsync(new ElectronLaunchOptions
+    await App.OpenAsync(new ElectronAppOpenOptions
     {
         LaunchArguments = ["--skip-onboarding"],
         Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = ElectronContext.UserDataDir },
@@ -183,6 +183,8 @@ await ElectronContext.Mouse.MoveAsync(0, 0);
 - A shortcut the page handles works. A menu accelerator needs a native press, on macOS: see [Use the menu bar](#use-the-menu-bar).
 - `TypeAsync` takes plain text, never a `Secret`. Fill one with `FillAsync()`.
 
+To test touch handlers, enable [`ElectronOptions.Touchscreen`](/reference/electron/#touchscreen) — `new ElectronOptions { Touchscreen = true }` from `CreateElectronOptions()`, or passed to `ElectronEngine.Create()`. See the reference for which actions send touch input and which stay on the mouse.
+
 ## Use the menu bar
 
 On macOS, `ElectronContext.Menu` reads and clicks the app's menu bar with the menus closed, so nothing opens on screen and the app can stay in the background.
@@ -258,7 +260,7 @@ Downloads go inside the test's user-data directory, not your own Downloads folde
 
 ## Record video
 
-Run with `--video on`, or set `video` in the config, to record every test. The video follows the window `Screen` reads, through `App.RestartAsync()` too, and is saved as one `.webm` with the test's results. To record part of a test, call `App.StartRecordingAsync()` and `App.StopRecordingAsync()`.
+Run with `--video on`, or set `video` in the config, to record every test. The video follows the window `Screen` reads, through `App.RestartAsync()` too, and is saved as one `.webm` with the test's results. To record part of a test, call `Screen.StartRecordingAsync()` and `Screen.StopRecordingAsync()`.
 
 Encoding needs ffmpeg: the engine finds one, or downloads it on the first recording. Set `E2E_FFMPEG_PATH` to use your own.
 
@@ -282,7 +284,7 @@ Electron needs a display server to open windows. On Linux CI, run the tests unde
 xvfb-run --auto-servernum dotnet test
 ```
 
-The engine adds `--no-sandbox` on Linux automatically.
+The engine adds `--no-sandbox` on Linux automatically. Leave Chromium's frame rate limit on: the engine keeps a hidden window drawing during mouse moves, drags, and scrolling, so a `show: false` window needs no switch to stay fast.
 
 ## What differs from the web
 
@@ -297,6 +299,7 @@ The engine adds `--no-sandbox` on Linux automatically.
 | CSS selectors | `Locator()` on a screen's `ElectronScreenMembers` searches the window document and its shadow roots one root at a time, and never enters frames. A closed root is searched when a script attaches it; a declarative one (`shadowrootmode="closed"`) is not, and one attached while the app starts can be missed |
 | Large windows | A locator fails in a window with more than 50,000 elements |
 | Crashed renderers | A crashed window fails reads until you reload it with `ElectronContext.EvaluateAsync()` or restart the app |
+| Console and errors | [`App.Logs`](/reference/context/#app-logs-and-errors) captures console messages from every window and from the main process, with main-process lines prefixed with `[main] `. `App.Errors` captures uncaught errors and renderer crashes from every window |
 
 [Behavior on Electron](/reference/electron/#behavior-on-electron) has the full list.
 
@@ -318,7 +321,6 @@ The app runs in an isolated environment, password fields are never read and are 
 - Content inside an `iframe` or `webview` (a `webview` guest is listed as a window, so `ScreensAsync()` lists it and `WaitForScreenAsync()` reaches it)
 - Routes and cookies (use `session.defaultSession` in `ElectronContext.EvaluateAsync()` instead)
 - Session save and restore
-- Reading the app's console from a test
 
 ### Not in the port
 

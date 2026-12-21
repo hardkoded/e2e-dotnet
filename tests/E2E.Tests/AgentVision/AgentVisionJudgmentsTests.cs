@@ -28,7 +28,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         var result = await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.AssertAsync("the page renders a chart", new AssertOptions { Vision = VisionMode.On });
         });
 
@@ -47,7 +47,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync(inconclusive: "no order total");
         var result = await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.AssertAsync("the page renders a chart", new AssertOptions { Vision = VisionMode.On });
             await session.Agent.AssertAsync("no order total");
         });
@@ -63,7 +63,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.AssertAsync("the page renders a chart", new AssertOptions { Vision = VisionMode.On });
         });
 
@@ -78,7 +78,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.AssertAsync("the page renders a chart", new AssertOptions { Vision = VisionMode.On });
         });
 
@@ -93,7 +93,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         var result = await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByLabel("Password").FillAsync(Secret.Create("memberPassword", Password));
             await session.Agent.AssertAsync(
                 "the password field has a value",
@@ -116,7 +116,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         var result = await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.AssertAsync("the chart trends upward", new AssertOptions { Vision = VisionMode.Only });
         });
 
@@ -139,7 +139,7 @@ public sealed class AgentVisionJudgmentsTests
         var run = await VisionRun.StartAsync();
         var result = await run.RunAsync(async session =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByLabel("Password").FillAsync(Secret.Create("memberPassword", Password));
             await session.Agent.AssertAsync(
                 "the password field looks filled",
@@ -192,6 +192,7 @@ internal sealed class VisionRun
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
                     new WebEngine(new WebEngineOptions { Headless = true })
                 ),
+                Model = Judge,
                 Judge = Judge,
                 BaseUrl = _site.Url,
                 CacheEnabled = false,

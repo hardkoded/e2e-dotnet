@@ -8,7 +8,7 @@ using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from <c>describe('dialogs')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('dialogs')</c> in upstream's <c>packages/electron/tests/integration/dialogs.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class DialogsTests : IAsyncDisposable
@@ -22,16 +22,30 @@ public sealed class DialogsTests : IAsyncDisposable
         "new BrowserWindow({ show: false }).loadURL('data:text/html,<title>Asking</title><script>setTimeout(() => { alert(\"Heads up\"); document.title = String(confirm(\"Sure?\")); }, 50)</script>')";
 
     [Fact]
-    public async Task Dismisses_a_dialog_nothing_answers_and_holds_it_as_the_failure_of_the_next_step()
+    public async Task Dismisses_a_dialog_nothing_answers_and_reports_it_as_an_error_event_at_once()
     {
         var app = _launch.AppWith($$"""app.whenReady().then(() => { {{Asking}}; });""");
         await app.LaunchAsync();
         await PollAsync(() => app.Windows.Require().Page.TitleAsync(), "false");
-        var taken = app.Dialogs.Take();
-        Assert.Equal("INVALID_STATE", Assert.IsAssignableFrom<E2EException>(taken).Code);
-        Assert.Matches(@"^unhandled alert dialog: Heads up; answer it with electron\.onDialog", taken!.Message);
-        // Once: the step after the one it failed goes on.
-        Assert.Null(app.Dialogs.Take());
+        Exception[] errors;
+        lock (app.DialogErrors)
+        {
+            errors = [.. app.DialogErrors];
+        }
+
+        Assert.Collection(
+            errors,
+            first =>
+            {
+                Assert.Equal("INVALID_STATE", Assert.IsAssignableFrom<E2EException>(first).Code);
+                Assert.Matches(@"^unhandled alert dialog: Heads up; answer it with electron\.onDialog", first.Message);
+            },
+            second =>
+            {
+                Assert.Equal("INVALID_STATE", Assert.IsAssignableFrom<E2EException>(second).Code);
+                Assert.Matches(@"^unhandled confirm dialog: Sure\?", second.Message);
+            }
+        );
     }
 
     [Fact]
@@ -52,26 +66,26 @@ public sealed class DialogsTests : IAsyncDisposable
         await app.LaunchAsync();
         await PollAsync(() => app.Windows.Require().Page.TitleAsync(), "true");
         Assert.Equal(["alert: Heads up", "confirm: Sure?"], seen);
-        Assert.Null(app.Dialogs.Take());
         off();
         await EvaluateRawAsync(
             app.Windows.Require(),
             new { expression = "document.title = String(confirm(\"Again?\"))" }
         );
         Assert.Equal("false", await app.Windows.Require().Page.TitleAsync());
-        Assert.Null(app.Dialogs.Take());
+        Assert.Empty(app.DialogErrors);
     }
 
     [Fact]
-    public async Task Dismisses_a_dialog_its_handler_leaves_open_or_throws_on_and_fails_the_next_step()
+    public async Task Dismisses_a_dialog_its_handler_leaves_open_or_throws_on_and_reports_it_as_an_error_event()
     {
         var app = _launch.AppWith($$"""app.whenReady().then(() => { {{Asking}}; });""");
         var off = app.Dialogs.Add((Func<Dialog, Task>)(_ => Task.CompletedTask));
         await app.LaunchAsync();
         await PollAsync(() => app.Windows.Require().Page.TitleAsync(), "false");
-        var left = app.Dialogs.Take();
+        await app.Dialogs.SettledAsync();
+        var left = app.DialogErrors[0];
         Assert.Equal("INVALID_STATE", Assert.IsAssignableFrom<E2EException>(left).Code);
-        Assert.Matches(@"returned without calling accept or dismiss for alert dialog: Heads up", left!.Message);
+        Assert.Matches(@"returned without calling accept or dismiss for alert dialog: Heads up", left.Message);
         off();
         app.Dialogs.Add((Func<Dialog, Task>)(_ => throw new InvalidOperationException("boom")));
         await EvaluateRawAsync(
@@ -79,8 +93,9 @@ public sealed class DialogsTests : IAsyncDisposable
             new { expression = "document.title = String(confirm(\"Again?\"))" }
         );
         Assert.Equal("false", await app.Windows.Require().Page.TitleAsync());
-        var thrown = app.Dialogs.Take();
+        await app.Dialogs.SettledAsync();
+        var thrown = app.DialogErrors[^1];
         Assert.Equal("ENGINE_FAILURE", Assert.IsAssignableFrom<E2EException>(thrown).Code);
-        Assert.Equal("dialog handler failed: boom", thrown!.Message);
+        Assert.Equal("dialog handler failed: boom", thrown.Message);
     }
 }

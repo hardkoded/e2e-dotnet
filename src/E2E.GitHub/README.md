@@ -1,6 +1,6 @@
 # E2E.GitHub
 
-A GitHub pull request comment reporter for the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports `@e2e-dev/github`. Not an official TesterArmy product.
+A GitHub pull request comment reporter for the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports `@e2e-dev/github`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.GitHub

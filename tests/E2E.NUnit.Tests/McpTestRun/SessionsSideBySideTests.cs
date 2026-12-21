@@ -4,11 +4,12 @@
 
 using System.Collections.Concurrent;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
-/// <c>describe('sessions side by side')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315). Both <c>it</c>s run through
+/// <c>describe('sessions side by side')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#1315). Both <c>it</c>s run through
 /// <see cref="SessionHost"/> in process, as upstream's <c>inProcessHost</c> does, on a real browser at the testbed. Both are <c>Partial_</c>: the
 /// open's text is the port's (<c>Test "&lt;full name&gt;" ended without failing after ...</c>, which names the test by its NUnit full name and does not
 /// say <c>passed</c> or give <c>file:line</c>, see COMPATIBILITY.md), so the tests check the outcome and not the text upstream matches. The tests run in
@@ -51,19 +52,22 @@ public sealed class SessionsSideBySideTests
         var sessions = Host(dir);
         try
         {
-            var holding = sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = HeldName });
+            var holding = sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = HeldName });
             await held.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
             using var cancel = new CancellationTokenSource();
-            var waiting = sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = MarkedName }, cancel.Token);
+            var waiting = sessions.OpenAsync(
+                new E2E.Cli.Session.OpenSessionOptions { Test = MarkedName },
+                cancel.Token
+            );
             // Long enough for the second session to boot and queue behind the first.
             await Task.Delay(TimeSpan.FromSeconds(3));
             await cancel.CancelAsync();
-            var cancelled = await Assert.ThrowsAsync<E2EException>(async () => await waiting);
+            var cancelled = await Assert.ThrowsAsync<InfrastructureException>(async () => await waiting);
             Assert.That(cancelled!.Code, Is.EqualTo("CANCELLED"));
 
             gate.TrySetResult();
-            Assert.That(await holding, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
+            Assert.That((await holding).Text, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
             Assert.That(File.Exists(marked), Is.False);
         }
@@ -91,11 +95,11 @@ public sealed class SessionsSideBySideTests
         try
         {
             var opened = await Task.WhenAll(
-                sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = SlowName }),
-                sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = QuickName })
+                sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = SlowName }),
+                sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = QuickName })
             );
-            Assert.That(opened[0], Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
-            Assert.That(opened[1], Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
+            Assert.That(opened[0].Text, Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
+            Assert.That(opened[1].Text, Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
 
             // Each body records when it ran; one at a time means no two of them overlap.
@@ -161,7 +165,7 @@ public sealed class HeldTurnFixture : E2ETest
     [Test]
     public async Task Holds_its_turn()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         ((TaskCompletionSource)AppContext.GetData(SessionsSideBySideTests.HeldKey)!).TrySetResult();
         await ((TaskCompletionSource)AppContext.GetData(SessionsSideBySideTests.GateKey)!).Task.WaitAsync(
             SessionsSideBySideTests.GateWait
@@ -192,7 +196,7 @@ public sealed class MarkedTurnFixture : E2ETest
     [Test]
     public async Task Marks()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -220,7 +224,7 @@ public sealed class SlowLoadFixture : E2ETest
     public async Task Loads_slowly()
     {
         var start = DateTime.UtcNow;
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         // Each poll takes a while, so two bodies overlap unless they take turns.
         await Expect
             .Poll(async () =>
@@ -254,7 +258,7 @@ public sealed class QuickLoadFixture : E2ETest
     public async Task Loads_quickly()
     {
         var start = DateTime.UtcNow;
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Expect
             .Poll(async () =>
             {

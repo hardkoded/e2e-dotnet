@@ -20,6 +20,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <button data-testid="textarea">Note <textarea>hi</textarea> end</button>
             <button data-testid="aria-label-ignored">Name <input aria-label="ignored" value="v"> end</button>
             <button data-testid="select">Pick <select><option>A</option><option selected>B</option></select> now</button>
+            <button data-testid="option-label">Pick <select><option label="Large">L</option></select> now</button>
             <div role="button" data-testid="no-selection">Choose <select><option>A</option><option>B</option></select> now</div>
             <div role="button" data-testid="multiple">Pick <select multiple><option selected>A</option><option selected>B</option></select> now</div>
             <div role="button" data-testid="aria-listbox">Pick <div role="listbox"><div role="option" aria-selected="true">X</div><div role="option">Y</div></div> now</div>
@@ -35,6 +36,11 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <span id="count">Count <input value="2"> rows</span><button aria-labelledby="count" data-testid="referenced">z</button>
             <label for="qty">Qty <input value="5"> items</label><input id="qty" data-testid="label-for">
             <label>Inside <input value="9" data-testid="own-label"></label>
+            <table>
+              <tr data-testid="labelled-checkbox"><td><input type="checkbox" id="done"></td><td>Audit</td></tr>
+              <tr data-testid="file"><td>Report</td><td><input type="file"></td></tr>
+            </table>
+            <label for="done">Done</label>
             """;
         var cases = new (string TestId, string Role, string Name)[]
         {
@@ -44,6 +50,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             // An embedded control's value comes before its aria-label.
             ("aria-label-ignored", "button", "Name v end"),
             ("select", "button", "Pick B now"),
+            ("option-label", "button", "Pick Large now"),
             ("no-selection", "button", "Choose A now"),
             ("multiple", "button", "Pick A B now"),
             ("aria-listbox", "button", "Pick X now"),
@@ -60,6 +67,9 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             ("label-for", "textbox", "Qty 5 items"),
             // A control inside its own label is the name's subject, never part of it.
             ("own-label", "textbox", "Inside"),
+            // A control that adds no value adds its label, or a file input its button's text.
+            ("labelled-checkbox", "row", "Done Audit"),
+            ("file", "row", "Report Choose File"),
         };
         await AssertNamesAsync(html, cases);
     }
@@ -106,6 +116,10 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <button data-testid="hidden"><img src="{{Pixel}}" alt="Hidden" style="display:none"><span aria-hidden="true">x</span><img src="{{Pixel}}" alt="Kept"></button>
             <a href="#" data-testid="link"><img src="{{Pixel}}" alt="Home"></a>
             <input type="image" src="{{Pixel}}" alt="Go" data-testid="image-input">
+            <button data-testid="presentational-alt"><img src="{{Pixel}}" role="presentation" alt="icon">Dismiss</button>
+            <button data-testid="presentational-title"><span role="none" title="Tip"></span>Open</button>
+            <button data-testid="presentational-svg"><svg role="presentation" width="10" height="10"><title>Star icon</title></svg>Bookmark guide</button>
+            <button data-testid="svg-desc"><svg role="presentation" width="10" height="10"><desc>Five points</desc></svg>Save</button>
             """,
             [
                 ("img", "button", "Search"),
@@ -119,6 +133,11 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("hidden", "button", "Kept"),
                 ("link", "link", "Home"),
                 ("image-input", "button", "Go"),
+                // A presentational icon has no alt or title of its own to add.
+                ("presentational-alt", "button", "Dismiss"),
+                ("presentational-title", "button", "Open"),
+                ("presentational-svg", "button", "Bookmark guide"),
+                ("svg-desc", "button", "Save"),
             ]
         );
     }

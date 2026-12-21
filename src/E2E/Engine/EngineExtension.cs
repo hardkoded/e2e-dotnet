@@ -16,7 +16,14 @@ public abstract record EngineStepBudget
     /// <summary>The harness's assertion timeout.</summary>
     public static EngineStepBudget Assertion { get; } = new HarnessBudget("assertion");
 
-    /// <summary>The test's own timeout, for a step whose arguments ask for time on top of the action (a paced <c>keyboard.type</c>).</summary>
+    /// <summary>The lifecycle timeout (<c>launch({ timeout })</c> or the config's <c>timeout</c>), capped by the test.</summary>
+    public static EngineStepBudget Lifecycle { get; } = new HarnessBudget("lifecycle");
+
+    /// <summary>The navigation timeout, which is the lifecycle timeout where none is set; capped by the test.</summary>
+    public static EngineStepBudget Navigation { get; } = new HarnessBudget("navigation");
+
+    /// <summary>The test's own timeout, for a step whose arguments ask for time on top of the action (a paced <c>keyboard.type</c>).
+    /// 'test' is the time left in the test, or the action timeout in a session with no deadline, such as one from <c>launch()</c>.</summary>
     public static EngineStepBudget Test { get; } = new HarnessBudget("test");
 
     /// <summary>The step owns its deadline (upstream's <c>false</c>).</summary>
@@ -91,8 +98,10 @@ public abstract class EngineStepFactory
 public sealed record EngineExtension
 {
     /// <summary>
-    /// What the engine adds to the test's <c>context</c>. A member may not shadow a core one (<c>INVALID_CONFIG</c>). An expectation surface
-    /// attached with <see cref="EngineExtend.Expectable{T}"/> comes along, so <c>expect(context)</c> reaches it.
+    /// What the engine adds to the test's <c>context</c>, read as <c>context.Members&lt;T&gt;()</c>. Upstream copies these members onto the context and
+    /// refuses one named like a core one (<c>INVALID_CONFIG</c>, also on a launched context, which it then opens nothing for); a C# object takes no
+    /// members at run time, so a member named like a core one sits on this object of its own and shadows nothing, and no check refuses it (#3683).
+    /// An expectation surface attached with <see cref="EngineExtend.Expectable{T}"/> comes along, so <c>expect(context)</c> reaches it.
     /// </summary>
     public object? Context { get; init; }
 
@@ -101,6 +110,20 @@ public sealed record EngineExtension
     /// access, so a fact the engine learns late is current.
     /// </summary>
     public object? Metadata { get; init; }
+
+    /// <summary>
+    /// What the engine adds to the test's <c>app</c> (upstream's <c>app</c>, copied onto <c>app</c> by <c>createApp(..., extension()?.app)</c>). .NET-only
+    /// shape: <c>app.Members&lt;T&gt;()</c> reads it, as <see cref="Context"/> is read by <c>context.Members&lt;T&gt;()</c>.
+    /// </summary>
+    public object? App { get; init; }
+
+    /// <summary>
+    /// Builds each screen's <c>screen.Keyboard</c> from core's (upstream's <c>keyboard</c>, applied by <c>engineScreenExtender</c>): the function
+    /// receives the core <see cref="E2E.Keyboard"/>, the screen it belongs to, and that screen's <see cref="EngineStepFactory"/>, and returns the
+    /// keyboard the screen exposes. Subclass <see cref="E2E.Keyboard"/> over the core one to change or add a key. Requires
+    /// <see cref="EngineSessionHandle.Screens"/> where the engine addresses screens.
+    /// </summary>
+    public Func<Keyboard, EngineScreen, EngineStepFactory, Keyboard>? Keyboard { get; init; }
 
     /// <summary>
     /// Members of each screen of the handle, built once per screen. The <see cref="EngineStepFactory"/> there is bound to that screen's id.

@@ -4,11 +4,12 @@
 
 using System.Text.Json;
 using E2E.Electron.Cdp;
+using E2E.Engine;
 
 namespace E2E.Electron;
 
-/// <summary>One line the main process wrote to its console. Upstream's <c>MainConsole</c>.</summary>
-public delegate void MainConsole(string type, string text);
+/// <summary>One line the main process wrote to its console, and where in its code. Upstream's <c>MainConsole</c>.</summary>
+public delegate void MainConsole(string type, string text, LogLocation? location);
 
 /// <summary>
 /// The app's main process, reached over the Node inspector it opens with <c>--inspect</c>: where <c>context.evaluate</c> runs, and where the
@@ -43,7 +44,11 @@ public sealed class MainProcess
                 var args = @event.TryGetProperty("args", out var list)
                     ? list.EnumerateArray()
                     : Enumerable.Empty<JsonElement>();
-                onConsole(type, ConsoleTexts.ConsoleText(args));
+                onConsole(
+                    type,
+                    ConsoleTexts.ConsoleText(args),
+                    ConsoleTexts.LocationOf(@event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null)
+                );
             });
             await root.SendAsync("Runtime.enable").ConfigureAwait(false);
             return new MainProcess(connection);
@@ -53,6 +58,26 @@ public sealed class MainProcess
             connection.Close();
             throw;
         }
+    }
+
+    /// <summary>Registers a runtime binding in the main process: <paramref name="handler"/> gets each payload the app sends to it. Upstream's <c>bind</c>.</summary>
+    public async Task BindAsync(string name, Action<string> handler)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(handler);
+        var root = _connection.Root;
+        root.On("Runtime.bindingCalled", @event =>
+        {
+            if (
+                @event.TryGetProperty("name", out var called)
+                && called.GetString() == name
+                && @event.TryGetProperty("payload", out var payload)
+            )
+            {
+                handler(payload.GetString() ?? "");
+            }
+        });
+        await root.SendAsync("Runtime.addBinding", new { name }).ConfigureAwait(false);
     }
 
     /// <summary>

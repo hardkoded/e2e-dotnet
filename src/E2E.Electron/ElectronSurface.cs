@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Desktop;
@@ -51,6 +52,31 @@ internal sealed partial class ElectronSurface
     private readonly DevTools _devtools;
     private readonly Windows _windows;
     private readonly DialogRouter _dialogs;
+
+    /// <summary>Input that waits for a move or wheel event to reach the page on a frame. A click sends its press and release alongside the move. Upstream's <c>FRAME_INPUT</c>.</summary>
+    private static readonly HashSet<string> FrameInput =
+    [
+        "mouse.move",
+        "mouse.wheel",
+        "hover",
+        "longPress",
+        "dragTo",
+        "swipe",
+        "swipeTo",
+    ];
+
+    /// <summary>Touch input that waits for frames (<c>checkStable</c> or <c>nextFrame</c> after lifting). Upstream's <c>TOUCH_FRAME_INPUT</c>.</summary>
+    private static readonly HashSet<string> TouchFrameInput =
+    [
+        "tap",
+        "doubleTap",
+        "multiTap",
+        "check",
+        "uncheck",
+        "setInputFiles",
+        "setInputFilePayloads",
+    ];
+
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -60,8 +86,8 @@ internal sealed partial class ElectronSurface
     private EngineAttemptContext? _attempt;
     private string? _userDataDir;
 
-    /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
-    private LaunchExtra _launchExtra = s_noExtra;
+    // Set when the attempt starts to end, ahead of the quit it waits for: a call queued behind that quit finds the handle closed, as upstream's `disposed`.
+    private volatile bool _ending;
 
     /// <summary>Where the attempt's download copies are written, kept until the attempt ends.</summary>
     private string? _scratchDir;
@@ -79,7 +105,7 @@ internal sealed partial class ElectronSurface
         _options = options;
         _devtools = new DevTools();
         _windows = new Windows();
-        _dialogs = new DialogRouter();
+        _dialogs = new DialogRouter(error => _attempt?.OnEvent?.Invoke(new EngineEvent.Failure(error)));
         _app = new AppProcess(options, _windows, _dialogs);
         _windows.OnShown = window => _recorder?.Follow(window?.Page);
     }
@@ -114,7 +140,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>
-    /// .NET-only: puts the surface mid-attempt, as a test of <c>app.restart()</c> and <c>app.clearState()</c> needs it. Upstream's tests
+    /// .NET-only: puts the surface mid-attempt, as a test of <c>app.restart()</c> and <c>context.storage.clear()</c> needs it. Upstream's tests
     /// <c>Object.assign</c> <c>userDataDir</c>, <c>attempt</c>, <c>executable</c> and <c>recorder</c> over the surface's private fields.
     /// </summary>
     internal void MidAttemptForTest(string userDataDir, EngineAttemptContext attempt, string executable)
@@ -208,12 +234,22 @@ internal sealed partial class ElectronSurface
     public Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        try
+        {
+            // Electron takes no launch settings: any override is refused before the attempt starts (upstream's `rejectUnknownOptions('electron launch', overrides, [])`).
+            Internal.Options.RejectUnknownOptions("electron launch", context.Overrides);
+        }
+        catch (TestException refused)
+        {
+            return Task.FromException(refused);
+        }
+
+        _dialogs.Reset();
         _attempt = context;
         _recordings = 0;
-        _dialogs.Reset();
-        _launchExtra = s_noExtra;
-        // The app's data lives here for the whole attempt: `app.restart()` keeps it, `app.clearState()` empties it.
+        // The app's data lives here for the whole attempt: `app.restart()` keeps it, `context.storage.clear()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
+        _ending = false;
         return Task.CompletedTask;
     }
 
@@ -221,6 +257,7 @@ internal sealed partial class ElectronSurface
     public async Task EndAttemptAsync(EngineCleanupContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _ending = true;
         var uncollected = _recorder;
         _recorder = null;
         if (uncollected is not null)
@@ -237,6 +274,7 @@ internal sealed partial class ElectronSurface
             }
         }
 
+        ExceptionDispatchInfo? failure = null;
         try
         {
             await _app.SerializedAsync(async () =>
@@ -246,34 +284,49 @@ internal sealed partial class ElectronSurface
                 })
                 .ConfigureAwait(false);
         }
-        finally
+#pragma warning disable CA1031 // Held back until every directory is removed: the first failure is the one reported.
+        catch (Exception cause)
+#pragma warning restore CA1031
         {
-            var userDataDir = _userDataDir;
-            _userDataDir = null;
-            _attempt = null;
-            // settleAttempt reported what the attempt's dialogs left; its handlers go with it.
-            _dialogs.Reset();
-            var scratch = _scratchDir;
-            _scratchDir = null;
-            _downloads = 0;
-            if (scratch is not null)
+            failure = ExceptionDispatchInfo.Capture(cause);
+        }
+
+        var userDataDir = _userDataDir;
+        _userDataDir = null;
+        _attempt = null;
+        // Its handlers go with the attempt.
+        _dialogs.Reset();
+        var scratch = _scratchDir;
+        _scratchDir = null;
+        _downloads = 0;
+        // Each directory is removed even when an earlier step failed; the first failure is the one reported.
+        foreach (var directory in new[] { userDataDir, scratch })
+        {
+            if (directory is null)
             {
-                await RemoveDirectoryAsync(scratch).ConfigureAwait(false);
+                continue;
             }
 
-            if (userDataDir is not null)
+            try
             {
-                await RemoveDirectoryAsync(userDataDir).ConfigureAwait(false);
+                await RemoveDirectoryAsync(directory).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // As above.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                failure ??= ExceptionDispatchInfo.Capture(cause);
             }
         }
+
+        failure?.Throw();
     }
 
-    /// <summary>A dialog the test's last step opened has no next step to fail: the attempt fails with it, as a step would. Upstream's <c>settleAttempt</c>.</summary>
+    /// <summary>Waits for the dialog handlers running now, within the call's budget: what they fail with goes out as <c>error</c> events. Upstream's <c>settleAttempt</c>.</summary>
     public async Task SettleAttemptAsync(EngineCleanupContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         await Budgets.AnswerWithinAsync(Answered(_dialogs.SettledAsync()), context.Timeout).ConfigureAwait(false);
-        FailOnDialog();
     }
 
     /// <summary>Ends the attempt that is still open, if any. Upstream's <c>dispose</c>.</summary>
@@ -288,8 +341,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>app.open()</c> and <c>app.restart()</c>: quits the app if it runs and launches it again on the attempt's app data. Upstream's <c>restart</c>.</summary>
     public async Task RestartAsync(OperationContext operation)
     {
-        // A dialog the app left unanswered is this step's failure, not one of the next app's.
-        FailOnDialog();
         // Started now: the quit, and a launch or quit ahead in the queue, spend the operation's time too.
         using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
@@ -298,17 +349,81 @@ internal sealed partial class ElectronSurface
                 budget.Check();
                 await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
                     .ConfigureAwait(false);
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
+                await LaunchAsync(operation, budget, s_noExtra).ConfigureAwait(false);
                 return true;
             })
             .ConfigureAwait(false);
     }
 
-    /// <summary><c>app.clearState()</c>: quits the app, empties its data, and launches it again. Upstream's <c>reset</c>.</summary>
+    /// <summary>
+    /// <c>app.open()</c>: launches the app, or keeps the one that runs once its own quit, if one is under way, has ended or been cancelled
+    /// by the app. With <see cref="AppOpenOptions.Restart"/> it quits a running app and launches it again. The arguments, variables, and directory
+    /// of <see cref="ElectronAppOpenOptions"/> apply to this launch only, so a running app refuses them without <c>Restart</c>. Upstream's <c>openApp</c>.
+    /// </summary>
+    public async Task OpenAppAsync(object? options, OperationContext operation)
+    {
+        Internal.Options.RejectUnknownOptions("app.open", options, typeof(ElectronAppOpenOptions));
+        var (restart, extra) = ElectronOptionsResolver.CheckLaunchOptions(
+            options switch
+            {
+                ElectronAppOpenOptions electron => electron,
+                AppOpenOptions core => new ElectronAppOpenOptions { Restart = core.Restart, Timeout = core.Timeout },
+                _ => null,
+            },
+            _projectRoot
+        );
+        using var budget = new Budget(operation, "app.open");
+        await _app.SerializedAsync(async () =>
+            {
+                budget.Check();
+                if (!restart)
+                {
+                    await budget.RunAsync(() => _app.WaitForPendingExitAsync(budget)).ConfigureAwait(false);
+                }
+
+                if (_app.Running && !restart)
+                {
+                    if (extra is not null)
+                    {
+                        throw new TestException(
+                            "INVALID_ARGUMENT",
+                            "the app is already running; pass { restart: true } or call app.close() first"
+                        );
+                    }
+
+                    return true;
+                }
+
+                if (restart)
+                {
+                    await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
+                        .ConfigureAwait(false);
+                }
+
+                await LaunchAsync(operation, budget, extra ?? s_noExtra).ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary><c>app.close()</c>: quits the app and preserves its data for the next launch. Upstream's <c>closeApp</c>.</summary>
+    public async Task CloseAppAsync(OperationContext operation)
+    {
+        using var budget = new Budget(operation, "app.close");
+        await _app.SerializedAsync(async () =>
+            {
+                budget.Check();
+                await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
+                    .ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+    }
+
+    /// <summary><c>context.storage.clear()</c>: quits the app and empties its data, leaving it closed for the next <c>app.open()</c>. Upstream's <c>reset</c>.</summary>
     public async Task ResetAsync(OperationContext operation)
     {
-        FailOnDialog();
-        using var budget = new Budget(operation, "app.clearState");
+        using var budget = new Budget(operation, "context.storage.clear");
         await _app.SerializedAsync(async () =>
             {
                 budget.Check();
@@ -329,7 +444,6 @@ internal sealed partial class ElectronSurface
                     );
                 }
 
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
                 return true;
             })
             .ConfigureAwait(false);
@@ -339,24 +453,6 @@ internal sealed partial class ElectronSurface
     public string DataDirectory() =>
         _userDataDir
         ?? throw ElectronErrors.InvalidState("electron.userDataDir is read inside a test: no attempt is running");
-
-    /// <summary><c>context.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
-    public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
-    {
-        FailOnDialog();
-        using var budget = new Budget(operation, "context.launch");
-        await _app.SerializedAsync(async () =>
-            {
-                budget.Check();
-                // Set in turn with the launches: one already under way starts with what it was asked for.
-                _launchExtra = extra;
-                await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
-                    .ConfigureAwait(false);
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
-                return true;
-            })
-            .ConfigureAwait(false);
-    }
 
     // --- reading ---
 
@@ -380,8 +476,8 @@ internal sealed partial class ElectronSurface
             )
             .ConfigureAwait(false);
 
-    /// <summary>Runs one read of the window an operation goes to, as <see cref="ReadTargetAsync"/> describes. Upstream's <c>inTarget</c>.</summary>
-    private async Task<T?> InTargetAsync<T>(
+    /// <summary>Runs one read of the window an operation goes to, as <see cref="ReadTargetAsync"/> describes. Upstream's <c>inTarget</c>. Internal, not private, as upstream's tests reach it as <c>surface['inTarget']</c>.</summary>
+    internal async Task<T?> InTargetAsync<T>(
         string? screen,
         Deadline deadline,
         Func<AppWindow, Task<T>> readWindow,
@@ -404,6 +500,11 @@ internal sealed partial class ElectronSurface
             }
 
             var window = ((CallWindow.Found)where).Window;
+            if (window.Page.TouchEmulationError is { } touchFailure)
+            {
+                throw touchFailure;
+            }
+
             // The first window closed and another became first while this read ran: not the window the read began on.
             if (named.Value is not null && window != named.Value)
             {
@@ -495,7 +596,15 @@ internal sealed partial class ElectronSurface
 
                 var snapshot = Locate.SnapshotOf(raw, ReadContext());
                 return options?.Pixels == true
-                    ? await Capture.WithPixelsAsync(_devtools, raw, snapshot, options.FullPage).ConfigureAwait(false)
+                    ? await Capture
+                        .WithPixelsAsync(
+                            _devtools,
+                            raw,
+                            snapshot,
+                            options.FullPage,
+                            options.Scale ?? ScreenshotScale.Css
+                        )
+                        .ConfigureAwait(false)
                     : snapshot;
             })
             .ConfigureAwait(false);
@@ -507,7 +616,6 @@ internal sealed partial class ElectronSurface
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(operation);
         // An app that is not running has nothing to find, ever: say so rather than let the locator wait out its timeout.
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -576,8 +684,6 @@ internal sealed partial class ElectronSurface
                 .ConfigureAwait(false);
             return;
         }
-
-        FailOnDialog();
         var (window, node) = _windows.Bind(nodeRef, operation.Screen);
         await ActAsync(operation, EngineActionKinds.Of(action), window, async budget =>
             {
@@ -684,7 +790,6 @@ internal sealed partial class ElectronSurface
     /// <summary><c>context.menu.items()</c>: the app's menu bar, read through macOS accessibility with the menus closed. Upstream's <c>menuItems</c>.</summary>
     public async Task<IReadOnlyList<ElectronMenuItem>> MenuItemsAsync(OperationContext operation)
     {
-        FailOnDialog();
         var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         return await Budgets
@@ -706,7 +811,6 @@ internal sealed partial class ElectronSurface
     public async Task ClickMenuAsync(IReadOnlyList<TextMatch> path, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(path);
-        FailOnDialog();
         var driver = NativeDriver("context.menu");
         var pid = _app.Pid();
         await Budgets
@@ -717,6 +821,9 @@ internal sealed partial class ElectronSurface
 
     // --- the fixture's keyboard and mouse ---
 
+    /// <summary>.NET-only: what a test answers for input instead of sending it to a window. Upstream's tests replace <c>surface.input</c>.</summary>
+    internal Func<string, OperationContext, Func<AppWindow, Budget, Task>, Task>? InputHook { get; set; }
+
     /// <summary>
     /// <c>context.keyboard.*</c> and <c>context.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
     /// focus and pointer are, taking its turn after the gestures before it as every action does. Upstream's <c>input</c>.
@@ -724,6 +831,12 @@ internal sealed partial class ElectronSurface
     public async Task InputAsync(string label, Func<AppWindow, Budget, Task> send, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(send);
+        if (InputHook is { } hook)
+        {
+            await hook(label, operation, send).ConfigureAwait(false);
+            return;
+        }
+
         var window = RequireWindow(operation);
         await ActAsync(operation, label, window, budget => send(window, budget)).ConfigureAwait(false);
     }
@@ -765,12 +878,15 @@ internal sealed partial class ElectronSurface
     /// <summary>
     /// The open window of a screen's own member (<c>url</c>, <c>evaluate</c>, <c>activate</c>, <c>close</c>), by the screen its operation names. No
     /// window is <c>ACTION_FAILED</c> whatever the reason, as the screen's <c>title()</c> is: it has closed, the app has none open, or the app
-    /// is not running. Upstream's <c>screenWindow</c>.
+    /// is not running. A window that refused to emulate a touchscreen fails, unless <paramref name="allowFailedTouch"/> lets a test close it.
+    /// Upstream's <c>screenWindow</c>.
     /// </summary>
-    public AppWindow ScreenWindow(string? screen) =>
+    public AppWindow ScreenWindow(string? screen, bool allowFailedTouch = false) =>
         _windows.Resolve(screen) switch
         {
-            CallWindow.Found found => found.Window,
+            CallWindow.Found found => allowFailedTouch || found.Window.Page.TouchEmulationError is null
+                ? found.Window
+                : throw found.Window.Page.TouchEmulationError!,
             CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
             _ => throw new TestException(
                 "ACTION_FAILED",
@@ -807,7 +923,6 @@ internal sealed partial class ElectronSurface
     public async Task ActivateWindowAsync(AppWindow window, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(window);
-        FailOnDialog();
         await Budgets
             .WithBudgetAsync(operation, "activate window", async budget =>
             {
@@ -862,7 +977,6 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(function);
-        FailOnDialog();
         if (window.Page.IsClosed())
         {
             throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
@@ -884,14 +998,13 @@ internal sealed partial class ElectronSurface
     public async Task ReloadWindowAsync(AppWindow window, OperationContext operation, string api = "window.reload")
     {
         ArgumentNullException.ThrowIfNull(window);
-        FailOnDialog();
         if (window.Page.IsClosed())
         {
             throw new TestException("ACTION_FAILED", $"{api}: the window has closed");
         }
 
         await Budgets
-            .WithBudgetAsync(operation, api, budget => budget.SendAsync(() => window.Page.ReloadAsync()))
+            .WithBudgetAsync(operation, api, budget => window.Page.ReloadAsync(budget, operation.Signal))
             .ConfigureAwait(false);
     }
 
@@ -902,8 +1015,6 @@ internal sealed partial class ElectronSurface
         {
             return await hook(which, operation).ConfigureAwait(false);
         }
-
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -919,7 +1030,6 @@ internal sealed partial class ElectronSurface
     public async Task<AppWindow> WaitForWindowAsync(Func<Task> trigger, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(trigger);
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -1053,7 +1163,6 @@ internal sealed partial class ElectronSurface
     public async Task<object?> EvaluateAsync(string function, object? arg, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(function);
-        FailOnDialog();
         // Started outside the bound, so a failure of the function's own is reported as it is.
         var run = _app.EvaluateAsync(function, arg);
         // A cancelled step never awaits it.
@@ -1064,47 +1173,38 @@ internal sealed partial class ElectronSurface
 
     // --- reads of one node ---
 
-    /// <summary>Reads the computed style of a node. Upstream's <c>readStyle</c>.</summary>
-    public async Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        NodeRef nodeRef,
-        IReadOnlyList<string> properties,
-        OperationContext operation
-    )
-    {
-        var requested = ComputedStyles.ValidateComputedStyleProperties(properties);
-        var (window, node) = _windows.Bind(nodeRef, operation.Screen);
-        var value = await Budgets
-            .WithBudgetAsync(operation, "read computed style", async _ =>
-                await _devtools
-                    .CallOnAsync(
-                        window.Page,
-                        await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        "readStyle",
-                        (object)requested
-                    )
-                    .ConfigureAwait(false)
-            )
-            .ConfigureAwait(false);
-        return value.Deserialize<Dictionary<string, string>>(s_json) ?? [];
-    }
-
     /// <summary>Measures how much of a node is in the viewport. Upstream's <c>viewportIntersection</c>.</summary>
     public async Task<ViewportIntersection> ViewportIntersectionAsync(NodeRef nodeRef, OperationContext operation)
     {
         var (window, node) = _windows.Bind(nodeRef, operation.Screen);
-        var value = await Budgets
+        if (window.Page.TouchEmulationError is { } failure)
+        {
+            throw failure;
+        }
+
+        // The version the launch reported, not the page's user agent, which an app can set: undefined until one reports it.
+        var chromiumMajor =
+            _app.Versions is { } versions
+            && versions.TryGetValue("chromium", out var chromium)
+            && int.TryParse(
+                chromium,
+                System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var major
+            )
+                ? major
+                : (int?)null;
+        return await Budgets
             .WithBudgetAsync(operation, "measure viewport intersection", async _ =>
                 await _devtools
-                    .CallOnAsync(
+                    .ViewportIntersectionAsync(
                         window.Page,
                         await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        "viewportIntersection"
+                        chromiumMajor
                     )
                     .ConfigureAwait(false)
             )
             .ConfigureAwait(false);
-        return value.Deserialize<ViewportIntersection>(s_json)
-            ?? throw ElectronErrors.InvalidState("the page did not measure the node");
     }
 
     // --- history ---
@@ -1116,25 +1216,37 @@ internal sealed partial class ElectronSurface
         await ActAsync(operation, "back", window, async budget =>
             {
                 var page = window.Page;
-                var history = await page.Session.SendAsync("Page.getNavigationHistory").ConfigureAwait(false);
-                var currentIndex = history.GetProperty("currentIndex").GetInt32();
-                var entries = history.GetProperty("entries");
-                if (currentIndex < 1 || currentIndex - 1 >= entries.GetArrayLength())
-                {
-                    throw ElectronErrors.NotActionable("the window has no page to go back to");
-                }
+                var session = page.Session;
+                var (previousUrl, (document, withinDocument, inChildFrames)) = await PageTarget
+                    .RetryWhileCommittingAsync(
+                        async () =>
+                        {
+                            var history = await session.SendAsync("Page.getNavigationHistory").ConfigureAwait(false);
+                            var currentIndex = history.GetProperty("currentIndex").GetInt32();
+                            var entries = history.GetProperty("entries");
+                            if (currentIndex < 1 || currentIndex - 1 >= entries.GetArrayLength())
+                            {
+                                throw ElectronErrors.NotActionable("the window has no page to go back to");
+                            }
 
-                var previous = entries[currentIndex - 1];
-                var previousId = previous.GetProperty("id").GetInt32();
-                var previousUrl = previous.GetProperty("url").GetString();
-                var (document, withinDocument, inChildFrames) = (
-                    page.Generation,
-                    page.SameDocumentNavigations,
-                    page.ChildFrameNavigations
-                );
-                await budget
-                    .SendAsync(() =>
-                        page.Session.SendAsync("Page.navigateToHistoryEntry", new { entryId = previousId })
+                            var entry = entries[currentIndex - 1];
+                            var entryId = entry.GetProperty("id").GetInt32();
+                            var snapshot = (page.Generation, page.SameDocumentNavigations, page.ChildFrameNavigations);
+                            await budget
+                                .SendAsync(() => session.SendAsync("Page.navigateToHistoryEntry", new { entryId }))
+                                .ConfigureAwait(false);
+                            return (entry.GetProperty("url").GetString(), snapshot);
+                        },
+                        budget.Waits,
+                        operation.Signal,
+                        () =>
+                        {
+                            if (budget.Sent)
+                            {
+                                budget.Withdraw();
+                            }
+                        },
+                        budget.Clock
                     )
                     .ConfigureAwait(false);
                 // The command answers as the navigation starts: the step ends once the window shows the entry, a document that
@@ -1190,7 +1302,6 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(trigger);
         var attempt = _attempt ?? throw ElectronErrors.InvalidState("a download is waited for inside a test");
-        FailOnDialog();
         var timeout = operation.Timeout ?? Time.Unbounded;
         var deadline = In(timeout);
         TestException Unanswered() =>
@@ -1352,7 +1463,7 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>A directory of the attempt's own for the copies of downloads core keeps, removed when the attempt ends. Upstream's <c>scratch</c>.</summary>
-    private string Scratch()
+    internal string Scratch()
     {
         if (ScratchHook is { } hook)
         {
@@ -1413,16 +1524,6 @@ internal sealed partial class ElectronSurface
     }
 
     // --- shared with the fixtures ---
-
-    /// <summary>Fails the step that follows a dialog nothing answered, or whose handler failed. Upstream's <c>failOnDialog</c>.</summary>
-    public void FailOnDialog()
-    {
-        var unhandled = _dialogs.Take();
-        if (unhandled is not null)
-        {
-            throw unhandled;
-        }
-    }
 
     [GeneratedRegex("[^A-Za-z0-9._-]+")]
     private static partial Regex UnsafeFilenameRun();
@@ -1567,9 +1668,12 @@ internal sealed partial class ElectronSurface
     }
 
     /// <summary>The attempt's app data directory, which an ended attempt (a disposed handle) no longer has. Upstream's <c>checkOpen</c>.</summary>
-    private string CheckOpen() => _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
+    private string CheckOpen() =>
+        _ending
+            ? throw ElectronErrors.InvalidState("the context has closed")
+            : _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
 
-    private async Task LaunchAsync(OperationContext operation, Budget budget)
+    private async Task LaunchAsync(OperationContext operation, Budget budget, LaunchExtra extra)
     {
         if (_attempt is not { } attempt || _userDataDir is not { } userDataDir)
         {
@@ -1578,7 +1682,7 @@ internal sealed partial class ElectronSurface
 
         var executable = _executable ?? throw ElectronErrors.InvalidState("the electron engine was not initialized");
         await _app.LaunchAsync(
-                new LaunchSetup(executable, _projectRoot, _appInfo, _runEnv, userDataDir, attempt, _launchExtra),
+                new LaunchSetup(executable, _projectRoot, _appInfo, _runEnv, userDataDir, attempt, extra),
                 operation,
                 budget
             )
@@ -1592,7 +1696,7 @@ internal sealed partial class ElectronSurface
     private ReadContext ReadContext() => new(_options.TestIdAttribute, _windows.Open());
 
     private ActionContext BuildActionContext(OperationContext operation) =>
-        new(_devtools, _windows, _projectRoot, operation.Screen);
+        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen);
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
     private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
@@ -1605,7 +1709,6 @@ internal sealed partial class ElectronSurface
     /// </summary>
     private AppWindow RequireWindow(OperationContext operation)
     {
-        FailOnDialog();
         if (!_app.Running)
         {
             throw _app.NotRunning();
@@ -1613,7 +1716,9 @@ internal sealed partial class ElectronSurface
 
         return _windows.Resolve(operation.Screen) switch
         {
-            CallWindow.Found found => found.Window,
+            CallWindow.Found found => found.Window.Page.TouchEmulationError is null
+                ? found.Window
+                : throw found.Window.Page.TouchEmulationError!,
             CallWindow.Closed closed => throw Windows.ClosedScreen(closed.Screen),
             _ => throw ElectronErrors.InvalidState("the app has no open window"),
         };
@@ -1625,11 +1730,63 @@ internal sealed partial class ElectronSurface
     /// </summary>
     private async Task ActAsync(OperationContext operation, string label, AppWindow window, Func<Budget, Task> input)
     {
-        await Budgets
-            .WithBudgetAsync(operation, label, budget =>
-                window.Page.ExclusiveAsync(() => input(budget), budget.Deadline)
-            )
-            .ConfigureAwait(false);
+        var page = window.Page;
+        Action? release = null;
+        var ended = false;
+        var gate = new object();
+        try
+        {
+            await Budgets
+                .WithBudgetAsync(operation, label, budget => page.ExclusiveAsync(
+                        async () =>
+                        {
+                            // Checked again once its turn has come: the window may have refused to emulate a touchscreen meanwhile.
+                            if (page.TouchEmulationError is { } touchFailure)
+                            {
+                                throw touchFailure;
+                            }
+
+                            // Hidden X11 and Windows windows can go a second between frames. Wake only this window for the gesture.
+                            var needsFrames =
+                                FrameInput.Contains(label) || (_options.Touchscreen && TouchFrameInput.Contains(label));
+                            var hiddenThrottled =
+                                OperatingSystem.IsLinux() || (OperatingSystem.IsWindows() && _options.Touchscreen);
+                            if (
+                                hiddenThrottled
+                                && needsFrames
+                                && !await _app.WindowVisibleAsync(page).ConfigureAwait(false)
+                            )
+                            {
+                                budget.Check();
+                                // A gesture its caller stopped waiting for can start after the call ended: it takes nothing then.
+                                lock (gate)
+                                {
+                                    if (!ended)
+                                    {
+                                        release = page.KeepDrawing();
+                                    }
+                                }
+                            }
+
+                            await input(budget).ConfigureAwait(false);
+                        },
+                        budget.Deadline
+                    ))
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            // A renderer that never answers must not keep drawing after the call times out.
+            Action? held;
+            lock (gate)
+            {
+                ended = true;
+                held = release;
+            }
+
+            held?.Invoke();
+        }
+
         if (operation.Origin == OperationOrigin.Agent)
         {
             await Time.Sleep(

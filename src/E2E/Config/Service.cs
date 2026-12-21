@@ -13,7 +13,16 @@ namespace E2E;
 /// (10 seconds by default); and Ctrl+C is pressed a second time in <c>e2e run</c> or <c>e2e explore</c>. Upstream's <c>signal</c>, an
 /// <c>AbortSignal</c>.
 /// </param>
-public sealed record ServiceStartContext(CancellationToken Signal);
+/// <param name="Services">
+/// The values of the services in <see cref="Service.Needs"/>, keyed by name (upstream's <c>services</c>). A service the start function does not
+/// list has no entry.
+/// </param>
+public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues Services)
+{
+    /// <summary>A context for a service that needs no other service.</summary>
+    public ServiceStartContext(CancellationToken signal)
+        : this(signal, ServiceValues.Empty) { }
+}
 
 /// <summary>
 /// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
@@ -25,13 +34,32 @@ public sealed class Service
     internal Service(
         Func<ServiceStartContext, IAsyncEnumerable<object>> start,
         TimeSpan? startupTimeout,
-        TimeSpan? shutdownTimeout
+        TimeSpan? shutdownTimeout,
+        bool? autoStart = null,
+        IReadOnlyDictionary<string, Service>? needs = null
     )
     {
+        Needs = needs ?? s_noNeeds;
         Start = start;
         StartupTimeout = startupTimeout;
         ShutdownTimeout = shutdownTimeout;
+        AutoStart = autoStart;
     }
+
+    private static readonly IReadOnlyDictionary<string, Service> s_noNeeds = new Dictionary<string, Service>();
+
+    /// <summary>
+    /// The services this service uses (upstream's <c>needs</c>), keyed by the names they have in the config's <c>services</c>. Each value is the
+    /// same object the config has under that name. They start before this service, even with <c>autoStart: false</c>, and stop after it;
+    /// <see cref="Start"/> gets their values in <see cref="ServiceStartContext.Services"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, Service> Needs { get; }
+
+    /// <summary>Whether the service starts on its own (upstream's <c>autoStart</c>): <c>null</c> means it does (default <c>true</c>). When <c>false</c>, the service starts only for the targets that list its name in <c>needs</c>, and its value is only visible to those targets.</summary>
+    public bool? AutoStart { get; }
+
+    /// <summary>Whether the service starts on its own (<see cref="AutoStart"/> is not <c>false</c>).</summary>
+    public bool StartsOnItsOwn => AutoStart != false;
 
     /// <summary>
     /// How long the service gets to yield (default 60 seconds). When the timeout passes, the service's signal is cancelled and startup fails
@@ -62,26 +90,77 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
     public static ServiceValues Empty { get; } = new(new Dictionary<string, object>());
 
     private readonly Dictionary<string, object> _values;
+    private readonly Action<string>? _onRead;
+    private readonly Action? _onReadAll;
 
     internal ServiceValues(Dictionary<string, object> values) => _values = values;
 
-    /// <inheritdoc />
-    public int Count => _values.Count;
+    private ServiceValues(Dictionary<string, object> values, Action<string>? onRead, Action? onReadAll)
+    {
+        _values = values;
+        _onRead = onRead;
+        _onReadAll = onReadAll;
+    }
+
+    /// <summary>
+    /// The same values, reporting each key read and each listing (upstream's recording <c>Proxy</c> over the service values): an app
+    /// command's <c>env</c> function reads through it so the command holds the services it read.
+    /// </summary>
+    internal static ServiceValues Recording(ServiceValues values, Action<string> onRead, Action onReadAll)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(onRead);
+        ArgumentNullException.ThrowIfNull(onReadAll);
+        return new ServiceValues(values._values, onRead, onReadAll);
+    }
 
     /// <inheritdoc />
-    public IEnumerable<string> Keys => _values.Keys;
+    public int Count
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Count;
+        }
+    }
 
     /// <inheritdoc />
-    public IEnumerable<object> Values => _values.Values;
+    public IEnumerable<string> Keys
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Keys;
+        }
+    }
 
     /// <inheritdoc />
-    public object this[string key] => _values[key];
+    public IEnumerable<object> Values
+    {
+        get
+        {
+            _onReadAll?.Invoke();
+            return _values.Values;
+        }
+    }
+
+    /// <inheritdoc />
+    public object this[string key]
+    {
+        get
+        {
+            _onRead?.Invoke(key);
+            return _values[key];
+        }
+    }
 
     /// <summary>The value service <paramref name="name"/> yielded, as the type its <c>DefineService</c> yields.</summary>
     /// <exception cref="KeyNotFoundException">No service has that name.</exception>
     public TValue Get<TValue>(string name)
-        where TValue : class =>
-        _values.TryGetValue(name, out var value)
+        where TValue : class
+    {
+        _onRead?.Invoke(name);
+        return _values.TryGetValue(name, out var value)
             ? (TValue)value
             : throw new KeyNotFoundException(
                 "no service named \""
@@ -89,22 +168,36 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
                     + "\"; services: "
                     + (_values.Count == 0 ? "none" : string.Join(", ", _values.Keys))
             );
+    }
 
     /// <inheritdoc />
-    public bool ContainsKey(string key) => _values.ContainsKey(key);
+    public bool ContainsKey(string key)
+    {
+        _onRead?.Invoke(key);
+        return _values.ContainsKey(key);
+    }
 
     /// <inheritdoc />
-    public bool TryGetValue(string key, out object value) => _values.TryGetValue(key, out value!);
+    public bool TryGetValue(string key, out object value)
+    {
+        _onRead?.Invoke(key);
+        return _values.TryGetValue(key, out value!);
+    }
 
     /// <inheritdoc />
-    public IEnumerator<KeyValuePair<string, object>> GetEnumerator() => _values.GetEnumerator();
+    public IEnumerator<KeyValuePair<string, object>> GetEnumerator()
+    {
+        _onReadAll?.Invoke();
+        return _values.GetEnumerator();
+    }
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>
 /// The function that builds <c>app.command.env</c> from the services (upstream's <c>env</c> function, <c>types.ts</c> <c>CommandConfig</c>).
-/// The run calls it once, after the services start and before any app command starts, and checks what it returns like an <c>env</c> object.
+/// The run calls it once for each distinct set of services its targets see, after the services start and before any app command starts, and
+/// checks what it returns like an <c>env</c> object.
 /// A null value is dropped, so the app keeps the variable it inherits. <paramref name="cancellationToken"/> is cancelled when the run is.
 /// </summary>
 public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(
@@ -123,15 +216,21 @@ public static class Define
     /// <param name="start">The async iterator.</param>
     /// <param name="startupTimeout">How long it gets to yield (default 60 seconds).</param>
     /// <param name="shutdownTimeout">How long the code after the yield gets to finish (default 10 seconds).</param>
+    /// <param name="autoStart">Whether the service starts on its own (default <c>true</c>); <c>false</c> means the service starts only for the targets that list its name in <c>needs</c>, or when a service that starts needs it.</param>
+    /// <param name="needs">
+    /// The services this service uses, keyed by the names they have in the config's <c>services</c>; each value must be the same object the config has under that name. They start first and stop last, and <c>start</c> receives their values.
+    /// </param>
     public static Service DefineService<TValue>(
         Func<ServiceStartContext, IAsyncEnumerable<TValue>> start,
         TimeSpan? startupTimeout = null,
-        TimeSpan? shutdownTimeout = null
+        TimeSpan? shutdownTimeout = null,
+        bool? autoStart = null,
+        IReadOnlyDictionary<string, Service>? needs = null
     )
         where TValue : class
     {
         ArgumentNullException.ThrowIfNull(start);
-        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout);
+        return new Service(context => Widen(start(context)), startupTimeout, shutdownTimeout, autoStart, needs);
     }
 
     private static async IAsyncEnumerable<object> Widen<TValue>(IAsyncEnumerable<TValue> source)

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Reports;
 
@@ -26,11 +27,26 @@ public sealed record EngineSessionSpec
     public Func<string, OperationContext, Task>? Open { get; init; }
 
     /// <summary>
-    /// Opens a link in the app under test, as a deep link or a universal link would: <c>App.OpenAsync(path)</c> on a target that declares
+    /// Launches or foregrounds the app for <c>App.OpenAsync(options)</c>: the options object is the test's options object (a
+    /// <see cref="E2E.AppOpenOptions"/> or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
+    /// <c>openApp</c> of the session handle.
+    /// </summary>
+    public Func<object?, OperationContext, Task>? OpenApp { get; init; }
+
+    /// <summary>
+    /// Opens a link in the app under test, as a deep link or a universal link would: <c>Screen.NavigateAsync(path)</c> on a target that declares
     /// <c>app.linkBase</c> lands here with the link joined and its scheme checked. A device engine's hook; a target whose engine lacks it
     /// cannot declare <c>linkBase</c>. Upstream's <c>session.openLink</c>.
     /// </summary>
     public Func<string, OperationContext, Task>? OpenLink { get; init; }
+
+    /// <summary>
+    /// Opens <see cref="EngineNavigateOptions.Url"/> as the test wrote it and takes the engine-specific
+    /// <see cref="EngineNavigateOptions.Options"/> of <c>Screen.NavigateAsync(url, options)</c>. When set it replaces <see cref="Open"/> and
+    /// <see cref="OpenLink"/> as the engine's navigate; without it, <c>Options</c> is refused with <c>INVALID_ARGUMENT</c>, since the
+    /// engine takes none. Upstream's <c>navigate</c> of the session handle.
+    /// </summary>
+    public Func<EngineNavigateOptions, OperationContext, Task>? Navigate { get; init; }
 
     public Func<OperationContext, Task>? Back { get; init; }
 
@@ -51,6 +67,9 @@ public sealed record EngineSessionSpec
     public Func<OperationContext, Task>? Restart { get; init; }
 
     public Func<OperationContext, Task>? Reset { get; init; }
+
+    /// <summary>Closes every tab and keeps the context and its storage (upstream's <c>session.close</c>, the engine's <c>closeApp</c>).</summary>
+    public Func<OperationContext, Task>? Close { get; init; }
 }
 
 /// <summary>
@@ -90,7 +109,7 @@ public sealed record EngineMembersSpec
     /// </summary>
     public Func<ContextInit, Context>? ContextFactory { get; init; }
 
-    /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen. Requires <see cref="EngineSpec.Screens"/>.</summary>
+    /// <summary>Declares what the engine adds to each <c>screen</c>; runs once per screen, including a single-screen engine's.</summary>
     public Delegate? Screen { get; init; }
 }
 
@@ -138,17 +157,6 @@ public sealed record EngineSpec
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe { get; init; }
 
     /// <summary>
-    /// Reads only the requested, allow-listed rendered properties of a node the engine minted, without changing app state; needs
-    /// <see cref="Observe"/>. Throw a retryable <c>NODE_STALE</c> if the node no longer binds. The harness redacts the values.
-    /// </summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
-
-    /// <summary>
     /// Measures how much of a node <see cref="Locate"/> returned is inside the viewport, for <c>toBeInViewport</c>, without scrolling or changing
     /// app state; needs <see cref="Locate"/>. Throw <c>NODE_STALE</c> if the node no longer binds, and <c>UNSUPPORTED_CAPABILITY</c> for a
     /// node whose geometry the platform does not report.
@@ -167,6 +175,12 @@ public sealed record EngineSpec
     /// <summary>Whether the tap actions accept modifier keys; only with <see cref="Perform"/>.</summary>
     public bool? TapModifiers { get; init; }
 
+    /// <summary>Whether the handle reports the app's console as <c>console</c> events, which <c>app.Logs</c> reads.</summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>Whether the handle reports each error the app did not catch as a <c>pageError</c> event, which <c>app.Errors</c> reads.</summary>
+    public bool? Errors { get; init; }
+
     /// <summary>
     /// <see cref="Prepare"/> binds the target to the device <c>EnginePrepareInfo.Device</c> names, for <c>e2e run --device</c>, over the device
     /// the engine was configured with; needs <see cref="Prepare"/>. Declared and carried in the manifest; the port has no <c>--device</c> flag to read it yet (#2213).
@@ -175,12 +189,6 @@ public sealed record EngineSpec
 
     /// <summary>The engine grants <c>app.permissions: 'all'</c>. Declared and carried in the manifest; the port does not read it yet (#2213).</summary>
     public bool? GrantsAllPermissions { get; init; }
-
-    /// <summary>
-    /// The engine reads the object form of <c>app.launchArguments</c> from <c>EngineAppInfo.LaunchArgumentValues</c>. Without it the harness
-    /// refuses an object at config load.
-    /// </summary>
-    public bool? LaunchArgumentValues { get; init; }
 
     /// <summary>
     /// How long the state behind the engine's fixtures, <c>app</c>, and <c>screen</c> lives: <see cref="EngineIsolation.Attempt"/> (the
@@ -202,6 +210,12 @@ public sealed record EngineSpec
 
     /// <summary>What this engine adds to the core <c>context</c> and to each <c>screen</c>; see <see cref="EngineMembersSpec"/>.</summary>
     public EngineMembersSpec? Members { get; init; }
+
+    /// <summary>
+    /// Platform-specific test APIs and agent tools built over this engine's attempt (<see cref="EngineSessionHandle.Extend"/>), temporary while
+    /// <see cref="EngineHandle"/> stands in for the contract-v2 handle: <see cref="EngineHandleBridge"/> forwards it. Core calls it once per attempt.
+    /// </summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
 
     /// <summary>
     /// A fresh handle with the same options: a host on it is isolated from this one's, with cookies, storage, and app data of its own, and both run
@@ -233,6 +247,12 @@ public sealed record EngineSpec
 
     /// <summary>Reports the engine's readiness checks.</summary>
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
+
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
+    /// <c>replayProfile</c>; the port has no per-launch overrides, so it takes none.
+    /// </summary>
+    public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 
     /// <summary>Initializes a worker.</summary>
     public Func<EngineInitInfo, Task>? Init { get; init; }
@@ -289,7 +309,7 @@ public sealed class EngineHandle
 
     public int? Workers => Spec.Workers;
 
-    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>computed-style</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
+    /// <summary>The capabilities the spec declares: <c>observation</c>, <c>actions</c>, <c>location</c>, <c>viewport-intersection</c>, <c>pointer</c>, <c>keyboard</c>, <c>state</c>, <c>artifacts</c>, and each fixture name.</summary>
     public IReadOnlySet<string> Capabilities { get; }
 
     /// <summary>The action kinds <see cref="Perform"/> honors, or null without the actions capability.</summary>
@@ -297,6 +317,12 @@ public sealed class EngineHandle
 
     /// <summary>Whether the tap actions take modifier keys; null when the spec does not declare it.</summary>
     public bool? TapModifiers => Spec.TapModifiers == true ? true : null;
+
+    /// <summary>Whether the handle reports the app's console; null when the spec does not declare it.</summary>
+    public bool? Logs => Spec.Logs == true ? true : null;
+
+    /// <summary>Whether the handle reports the errors the app did not catch; null when the spec does not declare it.</summary>
+    public bool? Errors => Spec.Errors == true ? true : null;
 
     /// <summary>The pointer action kinds <see cref="PerformAt"/> honors, or null without the pointer capability.</summary>
     public IReadOnlyList<string>? PointerActions => Spec.PointerActions;
@@ -307,20 +333,10 @@ public sealed class EngineHandle
     /// <summary>Whether the engine grants <c>app.permissions: 'all'</c>; null when the spec does not declare it.</summary>
     public bool? GrantsAllPermissions => Spec.GrantsAllPermissions == true ? true : null;
 
-    /// <summary>Whether the engine reads the object form of <c>app.launchArguments</c>; null when the spec does not declare it.</summary>
-    public bool? LaunchArgumentValues => Spec.LaunchArgumentValues == true ? true : null;
-
     /// <summary><see cref="EngineIsolation.Worker"/> when the engine's fixtures, app, and screen outlive an attempt; null for the default, <see cref="EngineIsolation.Attempt"/>.</summary>
     public string? Isolation => Spec.Isolation == EngineIsolation.Worker ? EngineIsolation.Worker : null;
 
     public Func<OperationContext, ObserveOptions?, Task<EngineSnapshot>>? Observe => Spec.Observe;
-
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        OperationContext,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle => Spec.ReadStyle;
 
     public Func<NodeRef, OperationContext, Task<ViewportIntersection>>? ViewportIntersection =>
         Spec.ViewportIntersection;
@@ -338,6 +354,9 @@ public sealed class EngineHandle
 
     /// <summary>What the engine adds to the core <c>context</c> and to each <c>screen</c>; null when it adds none.</summary>
     public EngineMembersSpec? Members => Spec.Members;
+
+    /// <summary>What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>); null when it adds none.</summary>
+    public Func<EngineStepFactory, Screen, EngineExtension>? Extend => Spec.Extend;
 
     /// <summary>A fresh handle with the same options, for a second isolated host; null when the engine cannot host one.</summary>
     public Func<EngineHandle>? Sibling => Spec.Sibling;
@@ -361,6 +380,9 @@ public sealed class EngineHandle
 
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor => Spec.Doctor;
 
+    /// <summary>Effective non-secret settings that distinguish replays; null for the default profile. Upstream's <c>replayProfile</c>.</summary>
+    public Func<object?, JsonObject?>? ReplayProfile => Spec.ReplayProfile;
+
     public Func<EngineInitInfo, Task>? Init => Spec.Init;
 
     public Func<EngineAttemptContext, Task>? StartAttempt => Spec.StartAttempt;
@@ -372,98 +394,51 @@ public sealed class EngineHandle
     public Func<EngineDisposeContext, Task>? Dispose => Spec.Dispose;
 
     /// <summary>
-    /// This handle with the run and the attempt named in the context of every call that carries none. .NET-only: upstream's engine calls are built by the session
-    /// that makes them, one handle each, so a call knows its attempt. A handle several attempts share (a test's own and the contexts it makes) reads it from the call.
+    /// The engine capabilities the handle's own members declare: the read of an <see cref="EngineHandle"/> as the
+    /// <see cref="EngineCapabilities"/> flags the harness still reports and branches on. Upstream reads the handle's own members at each
+    /// of those places; the flags go away with <see cref="IEngine"/> (#2341).
     /// </summary>
-    internal EngineHandle Stamped(string runId, string attemptId)
+    internal EngineCapabilities CapabilitiesOfMembers()
     {
-        OperationContext Stamp(OperationContext context) =>
-            context with
-            {
-                RunId = context.RunId.Length == 0 ? runId : context.RunId,
-                AttemptId = context.AttemptId.Length == 0 ? attemptId : context.AttemptId,
-            };
+        ArgumentNullException.ThrowIfNull(this);
+        var flags = EngineCapabilities.None;
+        var actions = Actions ?? [];
+        var session = Session;
+        Add(ref flags, Observe is not null, EngineCapabilities.Observation);
+        Add(ref flags, Perform is not null, EngineCapabilities.Actions);
+        Add(ref flags, Locate is not null, EngineCapabilities.Location);
+        Add(ref flags, Keyboard is not null, EngineCapabilities.Keyboard);
+        Add(ref flags, actions.Contains("swipe") || actions.Contains("scrollIntoView"), EngineCapabilities.Scroll);
+        Add(ref flags, session?.Back is not null, EngineCapabilities.History);
+        Add(ref flags, Artifacts?.Screenshot is not null, EngineCapabilities.Screenshot);
+        Add(ref flags, TapModifiers == true, EngineCapabilities.TapModifiers);
+        Add(ref flags, Artifacts?.StartVideo is not null, EngineCapabilities.Video);
 
-        var spec = Spec;
-        return new EngineHandle(
-            spec with
-            {
-                Observe = spec.Observe is { } observe ? (context, options) => observe(Stamp(context), options) : null,
-                ReadStyle = spec.ReadStyle is { } readStyle
-                    ? (node, properties, context) => readStyle(node, properties, Stamp(context))
-                    : null,
-                ViewportIntersection = spec.ViewportIntersection is { } intersect
-                    ? (node, context) => intersect(node, Stamp(context))
-                    : null,
-                Locate = spec.Locate is { } locate ? (expression, context) => locate(expression, Stamp(context)) : null,
-                Perform = spec.Perform is { } perform
-                    ? (node, action, context) => perform(node, action, Stamp(context))
-                    : null,
-                PerformAt = spec.PerformAt is { } performAt
-                    ? (point, action, context) => performAt(point, action, Stamp(context))
-                    : null,
-                Keyboard = spec.Keyboard is { } keyboard
-                    ? keyboard with
-                    {
-                        Type = keyboard.Type is { } type
-                            ? (text, replace, context) => type(text, replace, Stamp(context))
-                            : null,
-                        Press = keyboard.Press is { } press ? (key, context) => press(key, Stamp(context)) : null,
-                        Dismiss = keyboard.Dismiss is { } dismiss ? context => dismiss(Stamp(context)) : null,
-                    }
-                    : null,
-                Screens = spec.Screens is { } screens
-                    ? screens with
-                    {
-                        List = screens.List is { } list ? context => list(Stamp(context)) : null,
-                        Activate = screens.Activate is { } activate
-                            ? (id, context) => activate(id, Stamp(context))
-                            : null,
-                        Close = screens.Close is { } close ? (id, context) => close(id, Stamp(context)) : null,
-                        Open = screens.Open is { } open ? context => open(Stamp(context)) : null,
-                    }
-                    : null,
-                Session = spec.Session is { } session
-                    ? session with
-                    {
-                        Open = session.Open is { } openUrl ? (url, context) => openUrl(url, Stamp(context)) : null,
-                        OpenLink = session.OpenLink is { } openLink
-                            ? (url, context) => openLink(url, Stamp(context))
-                            : null,
-                        Back = session.Back is { } back ? context => back(Stamp(context)) : null,
-                        Resize = session.Resize is { } resize ? (size, context) => resize(size, Stamp(context)) : null,
-                        SwitchTab = session.SwitchTab is { } switchTab
-                            ? (index, context) => switchTab(index, Stamp(context))
-                            : null,
-                        CloseTab = session.CloseTab is { } closeTab
-                            ? (index, context) => closeTab(index, Stamp(context))
-                            : null,
-                        Restart = session.Restart is { } restart ? context => restart(Stamp(context)) : null,
-                        Reset = session.Reset is { } reset ? context => reset(Stamp(context)) : null,
-                    }
-                    : null,
-                State = spec.State is { } state
-                    ? state with
-                    {
-                        Capture = state.Capture is { } capture ? context => capture(Stamp(context)) : null,
-                        Restore = state.Restore is { } restore
-                            ? (data, context) => restore(data, Stamp(context))
-                            : null,
-                    }
-                    : null,
-                Artifacts = spec.Artifacts is { } artifacts
-                    ? artifacts with
-                    {
-                        Screenshot = artifacts.Screenshot is { } screenshot
-                            ? (options, context) => screenshot(options, Stamp(context))
-                            : null,
-                        StartVideo = artifacts.StartVideo is { } start ? context => start(Stamp(context)) : null,
-                        StopVideo = artifacts.StopVideo is { } stop ? context => stop(Stamp(context)) : null,
-                    }
-                    : null,
-            },
-            Capabilities
+        // Upstream's launchesPinnedApp: a session with no open and an app it can launch beside it (a restart or an openApp hook).
+        Add(
+            ref flags,
+            session is { Open: null } && (session.Restart is not null || session.OpenApp is not null),
+            EngineCapabilities.PinnedApp
         );
+        Add(ref flags, actions.Contains("setInputFiles"), EngineCapabilities.Upload);
+        Add(ref flags, State is not null, EngineCapabilities.State);
+        Add(ref flags, session?.Resize is not null, EngineCapabilities.Resize);
+        Add(ref flags, session?.SwitchTab is not null, EngineCapabilities.SwitchTab);
+        Add(ref flags, session?.CloseTab is not null, EngineCapabilities.CloseTab);
+        Add(ref flags, session?.OpenLink is not null, EngineCapabilities.OpenLink);
+        Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
+        Add(ref flags, Logs == true, EngineCapabilities.Logs);
+        Add(ref flags, Errors == true, EngineCapabilities.Errors);
+        Add(ref flags, session?.Close is not null, EngineCapabilities.CloseApp);
+        return flags;
+    }
+
+    private static void Add(ref EngineCapabilities flags, bool declared, EngineCapabilities flag)
+    {
+        if (declared)
+        {
+            flags |= flag;
+        }
     }
 }
 
@@ -538,16 +513,6 @@ public static partial class EngineManifest
         if (spec.Observe is not null)
         {
             capabilities.Add("observation");
-        }
-
-        if (spec.ReadStyle is not null)
-        {
-            if (!capabilities.Contains("observation"))
-            {
-                throw Invalid(name, "declares readStyle without observe: style targets are observation refs");
-            }
-
-            capabilities.Add("computed-style");
         }
 
         if (spec.Perform is not null)
@@ -754,7 +719,7 @@ public static partial class EngineManifest
     }
 
     /// <summary>True when <paramref name="value"/> is an engine handle built by <see cref="DefineEngine"/>.</summary>
-    public static bool IsEngineHandle(object? value) => value is EngineHandle;
+    internal static bool IsEngineHandle(object? value) => value is EngineHandle;
 
     /// <summary>Validates a declared kind list (<c>actions</c>, <c>pointerActions</c>): a non-empty list of known kinds, each once.</summary>
     private static IReadOnlyList<string> DeclaredKinds(

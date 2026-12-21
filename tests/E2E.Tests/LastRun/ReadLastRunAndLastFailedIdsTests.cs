@@ -10,7 +10,7 @@ using Last = E2E.Reports.LastRun;
 namespace E2E.Tests.LastRun;
 
 /// <summary>
-/// Upstream's <c>describe('readLastRun and lastFailedIds')</c> (<c>tests/unit/last-run.test.ts</c>, tester-army/e2e <c>50fa7af</c>). The documents are
+/// Upstream's <c>describe('readLastRun and lastFailedIds')</c> (<c>tests/unit/last-run.test.ts</c>, e2e-inc/e2e <c>50fa7af</c>). The documents are
 /// built as JSON, as upstream's are, and written to a file that <c>ReadLastRunAsync</c> reads.
 /// </summary>
 public sealed partial class ReadLastRunAndLastFailedIdsTests : IDisposable

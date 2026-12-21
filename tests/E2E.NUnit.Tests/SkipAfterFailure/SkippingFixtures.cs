@@ -66,7 +66,7 @@ public sealed class SkippingFixture : E2ETest
     public async Task OpenBrowserPageAsync()
     {
         Attempts++;
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 
     [TearDown]

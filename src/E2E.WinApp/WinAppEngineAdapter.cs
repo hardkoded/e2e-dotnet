@@ -29,7 +29,7 @@ public interface IWindowActions
 
     Task PressAsync(WindowSession session, string key, CancellationToken cancellationToken, TimeSpan? timeout = null);
 
-    Task SwipeAsync(WindowSession session, ScrollDirection direction, CancellationToken cancellationToken);
+    Task SwipeAsync(WindowSession session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
 
     Task<EngineScreenshot> ScreenshotAsync(WindowSession session, CancellationToken cancellationToken);
 }
@@ -170,6 +170,29 @@ public sealed class WinAppEngineAdapter : IEngine
                 "INVALID_CONFIG",
                 "app.url is declared, but a windows target drives a desktop app, not a website; name the app with app.appPath (an executable) or app.bundleId (a running app's process name)"
             );
+        }
+
+        // .NET-only: the list-content check core used to run for every engine (upstream moved it into its desktop and mobile engines).
+        if (app.LaunchArguments is { } launchArguments)
+        {
+            for (var index = 0; index < launchArguments.Count; index++)
+            {
+                if (launchArguments[index] is null)
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"app.launchArguments must be an array of strings; item {index} is null"
+                    );
+                }
+
+                if (launchArguments[index].Contains('\0', StringComparison.Ordinal))
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        $"app.launchArguments item {index} holds a NUL character"
+                    );
+                }
+            }
         }
 
         if (app.BundleId is not null && app.BundleId.Length == 0)

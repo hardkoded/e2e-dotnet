@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using E2E.Engine;
@@ -99,7 +100,14 @@ public sealed class CdpSessionRecoveryTests
             );
             Assert.Equal(
                 "NODE_STALE",
-                (await Assert.ThrowsAsync<EngineException>(() => session.SwipeAsync(ScrollDirection.Down, None))).Code
+                (
+                    await Assert.ThrowsAsync<EngineException>(() =>
+                        session.SwipeAsync(
+                            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                            CancellationToken.None
+                        )
+                    )
+                ).Code
             );
             Assert.Equal(
                 "NODE_STALE",
@@ -131,6 +139,21 @@ public sealed class CdpSessionRecoveryTests
             Assert.False(browser.IsConnected);
             Assert.True(remote.Running);
         }
+    }
+
+    [Fact]
+    public async Task Observes_a_recovered_page_that_loaded_before_the_drop_without_waiting_for_its_load_again()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        await using var session = await StartAsync(app, Fixed(remote));
+
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        var heading = LocatorExpression.ForRole("heading", "Login", new RoleOptions());
+        Assert.Equal("Login", Assert.Single(await session.LocateAsync(heading, TimeSpan.FromSeconds(10), None)).Name);
+        // Less than the 5 s an observation gives a document to reach DOMContentLoaded, which the recovered one already has.
+        var observed = await session.ObserveAsync(TimeSpan.FromSeconds(4), CancellationToken.None);
+        Assert.Equal(app.Url + "login", observed.Location);
     }
 
     [Fact]
@@ -248,6 +271,51 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Keeps_the_browser_offline_after_reconnect_and_puts_it_back_online_when_the_test_does()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        await using var session = await StartAsync(app, Fixed(remote));
+        async Task<bool> Answered() =>
+            await EvaluateAsync<bool>(
+                session,
+                "() => fetch('/form', { cache: 'no-store' }).then((response) => response.ok, () => false)"
+            )
+                is true;
+        var browser = BrowserInfo.BrowserInfoHarness.FixtureOf(session, app.Url, None);
+        await browser.SetNetworkAsync(WebNetworkState.Offline);
+        Assert.False(await Answered());
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        Assert.Equal("Login", await EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent"));
+        Assert.False(await Answered());
+        await browser.SetNetworkAsync(WebNetworkState.Online);
+        Assert.True(await Answered());
+        // The host's browser outlives an attempt that ended offline, and is online again without it.
+        await browser.SetNetworkAsync(WebNetworkState.Offline);
+        await session.DisposeAsync();
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var direct = await playwright.Chromium.ConnectOverCDPAsync(remote.Endpoint);
+            try
+            {
+                var page = direct
+                    .Contexts[0]
+                    .Pages.FirstOrDefault(open => open.Url.EndsWith("/login", StringComparison.Ordinal));
+                Assert.NotNull(page);
+                Assert.True(
+                    await page.EvaluateAsync<bool>(
+                        "() => fetch('/form', { cache: 'no-store' }).then((response) => response.ok, () => false)"
+                    )
+                );
+            }
+            finally
+            {
+                await direct.CloseAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task Runs_configured_and_test_init_scripts_once_per_document_after_reconnect_too()
     {
         using var app = await FixtureApp.StartAsync();
@@ -279,6 +347,69 @@ public sealed class CdpSessionRecoveryTests
         await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         await session.OpenAsync(app.Url + "login", None);
         Assert.Equal<string[]>(["config", "test"], await Trail());
+    }
+
+    [Fact]
+    public async Task Reports_each_console_message_and_error_once_across_a_reconnect_from_the_same_screen()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var reported = new ConcurrentQueue<AppLogEntry>();
+        await using var session = await StartAsync(
+            app,
+            new WebEngine(
+                new WebEngineOptions
+                {
+                    Connect = new WebConnectOptions
+                    {
+                        CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                        ReconnectEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                    },
+                }
+            ),
+            appLog: reported.Enqueue
+        );
+        var fixture = WebEngine.SurfaceOf(session)!.Page();
+        IReadOnlyList<string> Texts() =>
+            [
+                .. reported
+                    .Where(entry =>
+                        (entry.Source == AppLogSource.Console && entry.Level != AppLogLevel.Debug)
+                        || entry.Source == AppLogSource.Error
+                    )
+                    .Select(entry => entry.Source == AppLogSource.Error ? entry.Error?.Message ?? "" : entry.Text)
+                    .Order(StringComparer.Ordinal),
+            ];
+        async Task AssertTextsAsync(string[] expected)
+        {
+            var value = Texts();
+            for (var tries = 0; !value.SequenceEqual(expected) && tries < 50; tries++)
+            {
+                await Task.Delay(100);
+                value = Texts();
+            }
+
+            Assert.Equal(expected, value);
+        }
+
+        await session.OpenAsync(app.Url + "page-errors", None);
+        await fixture.EvaluateAsync("() => { console.log('before'); return null; }");
+        await AssertTextsAsync(["before", "rejected", "thrown"]);
+
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await EvaluateAsync<string>(session, "() => { console.log('after'); return 'ok'; }");
+
+        // Chrome replays the document's earlier entries to the new CDP client, before the one logged after it.
+        await AssertTextsAsync(["after", "before", "rejected", "thrown"]);
+        var events = reported
+            .Where(entry =>
+                (entry.Source == AppLogSource.Console && entry.Level != AppLogLevel.Debug)
+                || entry.Source == AppLogSource.Error
+            )
+            .ToList();
+        var first = events[0];
+        Assert.Matches(@"^tab-\d+$", first.ScreenId ?? "");
+        Assert.All(events, entry => Assert.Equal((first.ScreenId, true), (entry.ScreenId, entry.FirstScreen)));
     }
 
     [Fact]
@@ -1058,25 +1189,40 @@ public sealed class CdpSessionRecoveryTests
     private static Task<IEngineSession> StartAsync(
         TinySite app,
         WebConnectOptions connect,
-        TimeSpan? actionTimeout = null
+        TimeSpan? actionTimeout = null,
+        Action<AppLogEntry>? appLog = null
     )
     {
-        return StartAsync(app, new WebEngine(new WebEngineOptions { Connect = connect }), actionTimeout);
+        return StartAsync(app, new WebEngine(new WebEngineOptions { Connect = connect }), actionTimeout, appLog);
     }
 
-    private static Task<IEngineSession> StartAsync(TinySite app, WebEngine engine, TimeSpan? actionTimeout = null) =>
-        StartAsync(app.Url, app.Url + "login", engine, actionTimeout);
+    private static Task<IEngineSession> StartAsync(
+        TinySite app,
+        WebEngine engine,
+        TimeSpan? actionTimeout = null,
+        Action<AppLogEntry>? appLog = null
+    ) => StartAsync(app.Url, app.Url + "login", engine, actionTimeout, appLog);
 
     /// <summary>Starts the engine's attempt at <paramref name="baseUrl"/> and opens <paramref name="loginUrl"/>; a page that is not served over the network cannot be aborted by a loaded runner.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The retry loop deliberately ignores OPERATION_TIMEOUT for a cold browser until the third attempt"
+    )]
     private static async Task<IEngineSession> StartAsync(
         string baseUrl,
         string loginUrl,
         WebEngine engine,
-        TimeSpan? actionTimeout = null
+        TimeSpan? actionTimeout = null,
+        Action<AppLogEntry>? appLog = null
     )
     {
         var session = await engine.StartAsync(
-            new EngineStartOptions { BaseUrl = baseUrl, ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(10) },
+            new EngineStartOptions
+            {
+                BaseUrl = baseUrl,
+                ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(10),
+                AppLog = appLog,
+            },
             None
         );
         try

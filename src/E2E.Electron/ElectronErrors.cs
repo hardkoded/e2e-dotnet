@@ -34,11 +34,22 @@ internal static partial class ElectronErrors
 
     /// <summary>Protocol failures that mean the node, or the document it was in, is gone. Upstream's <c>GONE</c>.</summary>
     [GeneratedRegex(
-        "No node found|Could not find node|Node is detached|No node with given id|Cannot find context with specified id|Execution context was destroyed|Cannot find object with id|Node is not an element|does not belong to the document|frame was detached",
+        "No node found|Could not find node|Node is detached|No node with given id|Cannot find context with specified id|Execution context was destroyed|Cannot find object with id|Could not find object with given id|Node is not an element|does not belong to the document|frame was detached",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         2000
     )]
     public static partial Regex Gone();
+
+    /// <summary>Protocol failures that mean the document's context went away, as when its window closes or it navigates. Upstream's <c>TORN_DOWN</c>.</summary>
+    [GeneratedRegex(
+        "Cannot find context with specified id|Execution context was destroyed|frame was detached",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        2000
+    )]
+    private static partial Regex TornDownPattern();
+
+    /// <summary>Whether a failure means the document's context went away, which its window closing and its navigating both do. Upstream's <c>tornDown</c>.</summary>
+    public static bool TornDown(Exception cause) => TornDownPattern().IsMatch(cause.Message);
 
     /// <summary>Failures that mean the window, or the whole app, closed. Upstream's <c>CLOSED</c>.</summary>
     [GeneratedRegex(
@@ -57,29 +68,9 @@ internal static partial class ElectronErrors
     /// </summary>
     public static Exception Translate(Exception cause, string label, bool committed)
     {
-        // A refusal by policy (a screenshot it cannot mask), of the test's own input, or of the machine (a download of ffmpeg that
-        // failed) is the harness's to report as it is.
-        if (cause is ConfigurationException or TestException or InfrastructureException)
+        if (cause is E2EException)
         {
-            return cause;
-        }
-
-        if (cause is EngineException engine)
-        {
-            if (
-                committed
-                && (engine.Code is EngineErrorCodes.OperationTimeout or EngineErrorCodes.Cancelled || engine.Retryable)
-            )
-            {
-                return new EngineException(
-                    EngineErrorCodes.ActionMayHaveCommitted,
-                    $"{label}: {engine.Message}; its input may have reached the app",
-                    false,
-                    engine
-                );
-            }
-
-            return engine;
+            return E2E.Engine.Timing.TranslateCallFailure(cause, label, committed);
         }
 
         var message = cause.Message;
@@ -114,12 +105,7 @@ internal static partial class ElectronErrors
                 : Stale($"{label}: the node is no longer in the window", cause);
         }
 
-        return new EngineException(
-            committed ? EngineErrorCodes.ActionMayHaveCommitted : EngineErrorCodes.EngineFailure,
-            $"{label} failed: {firstLine}",
-            false,
-            cause
-        );
+        return E2E.Engine.Timing.TranslateCallFailure(cause, label, committed);
     }
 
     private static string FirstLine(string message)

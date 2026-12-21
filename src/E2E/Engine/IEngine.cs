@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Internal;
 
 namespace E2E.Engine;
@@ -72,12 +73,6 @@ public enum EngineCapabilities
     CloseTab = 16384,
 
     /// <summary>
-    /// <see cref="IEngineSession.ReadStyleAsync(SemanticNode, IReadOnlyList{string}, OperationContext, CancellationToken)"/>: the engine reads allow-listed
-    /// rendered properties of an observed node. Upstream's <c>computed-style</c> capability (named <c>computed-style</c> in <c>requires</c>).
-    /// </summary>
-    ComputedStyle = 32768,
-
-    /// <summary>
     /// <see cref="IEngineSession.OpenLinkAsync(string, OperationContext, CancellationToken)"/>: the engine opens a link in the app under test, which
     /// <c>app.open(path)</c> needs on a target that declares <c>app.linkBase</c>. .NET-only name for upstream's optional <c>session.openLink</c>;
     /// C# has no optional member to test, so this declares it.
@@ -89,6 +84,25 @@ public enum EngineCapabilities
     /// node is inside the viewport, which <c>ToBeInViewportAsync</c> needs. Upstream's <c>viewport-intersection</c> capability.
     /// </summary>
     ViewportIntersection = 131072,
+
+    /// <summary>
+    /// The engine reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, each with its <c>ScreenId</c> (and
+    /// <c>FirstScreen</c>) where the engine has screens, for <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/>. Without it those fail with
+    /// <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>logs</c> on the handle.
+    /// </summary>
+    Logs = 262144,
+
+    /// <summary>
+    /// The engine reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>errors</c> on the handle.
+    /// </summary>
+    Errors = 524288,
+
+    /// <summary>
+    /// <see cref="IEngineSession.CloseAppAsync(OperationContext, CancellationToken)"/>, which <c>app.close()</c> needs: the engine closes
+    /// the app and keeps the context. Upstream's optional <c>engine.closeApp</c>.
+    /// </summary>
+    CloseApp = 1048576,
 }
 
 /// <summary>
@@ -145,8 +159,13 @@ public sealed class EngineFixtureContext
             label,
             () =>
             {
-                var bound = BoundOf(timeout ?? EngineStepBudget.Action);
-                var call = FixtureRecording.Translated(api, label, body);
+                var bound = ResolvedBudget(timeout ?? EngineStepBudget.Action);
+                // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`); the step ends with the
+                // cut's own reason, which the recorder reads from the signal.
+                var ended = _screen.Steps?.PhaseSignal ?? default;
+                var call = FixtureRecording.Translated(api, label, () =>
+                    ended.IsCancellationRequested ? Task.FromCanceled<T>(ended) : body()
+                );
                 // Upstream's withTimeout abandons the call the same way: a call that outlives its budget is not awaited, so its later fault is observed here.
                 _ = call.ContinueWith(
                     static task => _ = task.Exception,
@@ -168,13 +187,19 @@ public sealed class EngineFixtureContext
 
     /// <summary>
     /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
-    /// the action or assertion timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// the action, assertion, lifecycle (navigation), or test timeout (its remaining time, or the action timeout with no deadline), or a fixed time.
+    /// .NET-only adapter name and exposure: upstream's resolver is a free function, and the port's fixture recorder and Electron keyboard share this one.
     /// </summary>
-    private TimeSpan? BoundOf(EngineStepBudget budget) =>
+    internal TimeSpan? ResolvedBudget(EngineStepBudget budget) =>
         budget switch
         {
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "test" } => _screen.Engine.BudgetDeadline is { } deadline
+                ? _screen.Engine.OperationWithin(deadline).Timeout ?? _screen.Engine.ActionTimeout
+                : _screen.Engine.ActionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
+                ?? E2EDefaults.TestTimeout,
             EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
             _ => null,
         };
@@ -213,15 +238,15 @@ public interface IEngineFixtureHost
 }
 
 /// <summary>
-/// An engine that contributes fixtures to the sessions opened on it, which <see cref="Launch.LaunchAsync{TFixtures}"/> types a host and its sessions by.
+/// An engine that contributes fixtures to the contexts opened on it, which <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/> reads back as <c>context.Members&lt;TFixtures&gt;()</c>; the launched context itself is a plain <c>Context</c>.
 /// Upstream's <c>EngineHandle&lt;Fixtures&gt;</c> (<c>defineEngine&lt;Fixtures&gt;</c>).
 /// </summary>
 /// <typeparam name="TFixtures">What a session on this engine holds beside <c>Screen</c> and <c>App</c>, such as <c>Device</c> on a mobile engine.</typeparam>
 public interface IEngine<out TFixtures> : IEngine
     where TFixtures : class
 {
-    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="controls"/> the harness built (its <c>Browser</c> and <c>App</c>).</summary>
-    TFixtures CreateFixtures(IEngineSession session, Session controls);
+    /// <summary>The fixtures of one session, over the engine's own <paramref name="session"/> and the <paramref name="context"/> the harness built for it (its <see cref="Context.App"/> and <see cref="Context.Screen"/>). Upstream's engine fixtures read the context the same way.</summary>
+    TFixtures CreateFixtures(IEngineSession session, Context context);
 }
 
 /// <summary>Passed to <see cref="IEngine.StartAsync"/> once per test attempt.</summary>
@@ -232,7 +257,7 @@ public sealed class EngineStartOptions
     /// <summary>The target's name, for the errors an engine raises about its <c>app</c>. Upstream's <c>EngineInitContext.targetName</c>.</summary>
     public string? TargetName { get; init; }
 
-    /// <summary>The <c>launch()</c> host this worker belongs to; see <see cref="IEngineHostIdentity.HostId"/>. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
+    /// <summary>The <c>launch()</c> host this worker belongs to; hosts name their targets alike, so this keeps them apart. Upstream's <c>EngineInitInfo.hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>
@@ -240,12 +265,6 @@ public sealed class EngineStartOptions
     /// which the port does not call per worker, so a session start carries it.
     /// </summary>
     public bool Headed { get; init; }
-
-    /// <summary>
-    /// Whether the worker serves a live <c>e2e mcp</c> session; see <see cref="EngineInitInfo.LiveSession"/>. .NET-only place, as
-    /// <see cref="Headed"/>: upstream hands it to <c>init</c>, which the port does not call per worker.
-    /// </summary>
-    public bool LiveSession { get; init; }
 
     /// <summary>
     /// Takes a progress line the engine logs while it starts, as <see cref="EngineInitInfo.Log"/> does. .NET-only place, as <see cref="Headed"/>:
@@ -267,8 +286,7 @@ public sealed class EngineStartOptions
 
     /// <summary>
     /// Arguments every fresh launch passes the app, when the target declared them as an object of argument name to value (upstream's
-    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command. Only an engine that declares
-    /// <see cref="IEngine.LaunchArgumentValues"/> receives one.
+    /// <c>EngineAppInfo.launchArgumentValues</c>); the engine spells them for its launch command.
     /// </summary>
     public IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues { get; init; }
 
@@ -293,6 +311,11 @@ public sealed class EngineStartOptions
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
 
+    /// <summary>
+    /// The engine-specific settings of the client this attempt starts, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
     /// <summary>These start options with another <see cref="BasicAuth"/>: the harness's resolved credentials in place of the declared ones.</summary>
     internal EngineStartOptions WithBasicAuth(EngineBasicAuth? basicAuth) =>
         new()
@@ -301,7 +324,6 @@ public sealed class EngineStartOptions
             TargetName = TargetName,
             HostId = HostId,
             Headed = Headed,
-            LiveSession = LiveSession,
             Log = Log,
             BundleId = BundleId,
             AppPath = AppPath,
@@ -311,6 +333,7 @@ public sealed class EngineStartOptions
             Permissions = Permissions,
             AllPermissions = AllPermissions,
             BasicAuth = basicAuth,
+            Overrides = Overrides,
             ActionTimeout = ActionTimeout,
             ProjectRoot = ProjectRoot,
             ResolveSecret = ResolveSecret,
@@ -398,6 +421,13 @@ public sealed class EngineStartOptions
     /// app content out of phase names.
     /// </summary>
     public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>
+    /// Takes what the handle reports as it runs (<c>notice</c>, <c>error</c>, and the app's events), as <see cref="EngineOpenOptions.OnEvent"/>
+    /// does. .NET-only, temporary: an in-tree engine reports beside its other sinks until it moves onto <see cref="EngineSessionHandle"/>, which
+    /// opens with <see cref="EngineOpenOptions.OnEvent"/> alone. A sink that throws never fails the attempt.
+    /// </summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
 }
 
 /// <summary>What an engine asks of <see cref="EngineStartOptions.ResolveSecret"/> beside the value. Upstream's <c>ResolveSecretOptions</c>.</summary>
@@ -430,6 +460,12 @@ public interface IEngine
     string Platform { get; }
 
     string Version { get; }
+
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
+    /// agent sees, or null for the default settings (upstream's <c>replayProfile</c>). It only affects agent replay.
+    /// </summary>
+    JsonObject? ReplayProfile(object? overrides = null) => null;
 
     /// <summary>
     /// The locator action kinds every session of this engine declares (<see cref="IEngineSession.ActionKinds"/>), known before a session starts, so an
@@ -478,6 +514,18 @@ public interface IEngine
     Func<ContextInit, Context>? ContextFactory => null;
 
     /// <summary>
+    /// What this engine adds over an attempt (<see cref="EngineSpec.Extend"/>), given the started session as well because the in-tree adapter knows it only
+    /// once the attempt starts. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? Extend => null;
+
+    /// <summary>
+    /// Launches or foregrounds the app for <c>App.OpenAsync(options)</c> (<see cref="EngineSessionSpec.OpenApp"/>), given the started session as
+    /// the in-tree adapter knows it only then. .NET-only and transitional, removed with <see cref="IEngine"/> (#2341). The default adds none.
+    /// </summary>
+    Func<IEngineSession, object?, OperationContext, Task>? OpenApp => null;
+
+    /// <summary>
     /// The name of the fixture this engine's sessions contribute (<c>browser</c> on a web engine, <c>device</c> on a mobile one), known before a session
     /// starts, so a handle can declare its factory up front as upstream's <c>fixtures</c> does (<c>run/fixtures.ts</c>). .NET-only and transitional,
     /// removed with <see cref="IEngine"/> (#2341). Null contributes none.
@@ -494,13 +542,6 @@ public interface IEngine
     /// config can check each against <c>secrets</c>. Upstream's <c>EngineHandle.secrets</c>. The default holds none, so an engine without a secret option keeps compiling.
     /// </summary>
     IReadOnlyList<Secret> Secrets => [];
-
-    /// <summary>
-    /// Whether the engine reads the object form of <c>app.launchArguments</c> from <see cref="EngineAppInfo.LaunchArgumentValues"/> (upstream's
-    /// <c>EngineHandle.launchArgumentValues</c>). Without it the harness refuses an object at config load, and the engine only ever receives a list in
-    /// <see cref="EngineAppInfo.LaunchArguments"/>. The default is false, so an engine that predates the object form keeps compiling.
-    /// </summary>
-    bool LaunchArgumentValues => false;
 
     Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken);
 
@@ -537,7 +578,7 @@ public interface IEngineSession : IAsyncDisposable
         OpenAsync(url, cancellationToken);
 
     /// <summary>
-    /// Opens a link in the app under test, as a deep link or a universal link would: <c>App.OpenAsync(path)</c> on a target that declares
+    /// Opens a link in the app under test, as a deep link or a universal link would: <c>Screen.NavigateAsync(path)</c> on a target that declares
     /// <c>app.linkBase</c> lands here with the link joined and its scheme checked. Engines that declare <see cref="EngineCapabilities.OpenLink"/>
     /// implement it. Upstream's <c>session.openLink</c>.
     /// </summary>
@@ -631,22 +672,6 @@ public interface IEngineSession : IAsyncDisposable
         OperationContext context,
         CancellationToken cancellationToken
     ) => PerformAtAsync(point, action, cancellationToken);
-
-    /// <summary>
-    /// Reads only the requested, allow-listed rendered properties (<see cref="ComputedStyles.ComputedStyleProperties"/>) of a node this engine
-    /// minted, without changing app state, and returns a string for every property requested. Throw <c>NODE_STALE</c> if the node no longer
-    /// binds. The harness redacts the values before a tool sees them. Engines that declare <see cref="EngineCapabilities.ComputedStyle"/>
-    /// implement it; the default refuses with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>readStyle(ref, properties, operation)</c>.
-    /// </summary>
-    Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        Task.FromException<IReadOnlyDictionary<string, string>>(
-            new EngineException("UNSUPPORTED_CAPABILITY", "computed styles is not supported by this engine.")
-        );
 
     /// <summary>
     /// Whether this engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a
@@ -759,32 +784,21 @@ public interface IEngineSession : IAsyncDisposable
     ) => LocateAsync(expression, timeout, cancellationToken);
 
     /// <summary>
-    /// Scrolls the viewport about three quarters of a screen. Engines that declare
-    /// <see cref="EngineCapabilities.Scroll"/> implement it.
+    /// Scrolls the viewport, or the scroll container under it: upstream's <c>session.swipe(action, operation)</c>, whose action is the
+    /// distance and duration of the gesture. Engines that declare <see cref="EngineCapabilities.Scroll"/> implement it.
     /// </summary>
-    Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) => Unsupported("scroll");
+    Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) => Unsupported("scroll");
 
     /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, CancellationToken)"/> with the stride of the gesture: upstream's <c>swipe(direction,
-    /// momentum)</c>. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
-    /// </summary>
-    Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, cancellationToken);
-
-    /// <summary>
-    /// <see cref="SwipeAsync(ScrollDirection, Momentum?, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
+    /// <see cref="SwipeAsync(LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>: upstream swipes the screen root
     /// through <c>perform(root, swipe, operation)</c>. The default drops the context, as <see cref="PerformAsync(SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.
     /// </summary>
-    Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => SwipeAsync(direction, momentum, cancellationToken);
+    Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        SwipeAsync(swipe, cancellationToken);
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream performs it on the observation root (<c>perform(rootRef, scrollTo, operation)</c>),
-    /// which this interface has no node for, as for <see cref="SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>. An engine
+    /// which this interface has no node for, as for <see cref="SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)"/>. An engine
     /// that lists <c>scrollTo</c> in <see cref="ActionKinds"/> overrides it. The default refuses it, as an engine that does not declare the action does.
     /// </summary>
     Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
@@ -794,7 +808,7 @@ public interface IEngineSession : IAsyncDisposable
     /// Goes back one entry in the session history. With no earlier entry it does nothing.
     /// Engines that declare <see cref="EngineCapabilities.History"/> implement it.
     /// </summary>
-    Task BackAsync(CancellationToken cancellationToken) => Unsupported("app.back");
+    Task BackAsync(CancellationToken cancellationToken) => Unsupported("screen.back");
 
     /// <summary>
     /// <see cref="BackAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>back(operation)</c>. The default drops the
@@ -840,8 +854,17 @@ public interface IEngineSession : IAsyncDisposable
     /// </summary>
     Task RestartAsync(OperationContext context, CancellationToken cancellationToken) => RestartAsync(cancellationToken);
 
-    /// <summary>Discards cookies, storage, and history, and opens a blank document.</summary>
-    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("app.clearState");
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts: the next navigation opens a fresh first tab. Upstream's <c>closeApp</c>.</summary>
+    Task CloseAppAsync(CancellationToken cancellationToken) => Unsupported("app.close");
+
+    /// <summary>
+    /// <see cref="CloseAppAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.close</c>. The default drops the context (.NET-only).
+    /// </summary>
+    Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        CloseAppAsync(cancellationToken);
+
+    /// <summary>Discards cookies, storage, and history and leaves the app closed: the test opens it again with <c>App.OpenAsync()</c>.</summary>
+    Task ClearStateAsync(CancellationToken cancellationToken) => Unsupported("context.storage.clear");
 
     /// <summary>
     /// <see cref="ClearStateAsync(CancellationToken)"/> with <paramref name="context"/>: upstream's <c>session.reset</c>. The default drops the context (.NET-only).
@@ -946,10 +969,10 @@ public interface IEngineSession : IAsyncDisposable
     ) => Task.FromResult<Blob?>(null);
 
     /// <summary>
-    /// Starts recording the surface, once its page can be recorded. Engines that declare
-    /// <see cref="EngineCapabilities.Video"/> implement it. An attempt may start and stop more than once, never overlapping: the
-    /// runner calls it for the attempt's video and for each <c>app.StartRecordingAsync()</c>, and moves the files a stop returns
-    /// before the next start. Upstream's <c>startVideo</c>.
+    /// Starts recording the surface. Engines that declare <see cref="EngineCapabilities.Video"/> implement it. An attempt may
+    /// start and stop more than once, never overlapping: the runner calls it for the attempt's video and for each
+    /// <c>Screen.StartRecordingAsync()</c>, and moves the files a stop returns before the next start. A surface with nothing
+    /// to show yet, such as one with no page open, may defer the capture until it does. Upstream's <c>startVideo</c>.
     /// </summary>
     Task StartVideoAsync(CancellationToken cancellationToken) => Unsupported("video recording");
 
@@ -1002,10 +1025,10 @@ public interface IEngineSession : IAsyncDisposable
         RestoreStateAsync(state, cancellationToken);
 
     /// <summary>
-    /// After the body has settled, and again after teardown, before the verdict, within the cleanup budget: report a failure that landed
-    /// on a path no step awaited (a callback the session ran for the test: a request interceptor, a native dialog handler). Wait for one
-    /// still running, then throw its error; the attempt fails with it the way a step would, an error already classified keeping its code.
-    /// MUST report each failure once. Upstream's <c>settleAttempt</c>, whose <c>EngineCleanupContext</c> is the timeout and the token.
+    /// After the body has settled, and again after teardown, before the verdict, within the cleanup budget: wait for the callbacks the
+    /// session ran for the test (a request interceptor, a native dialog handler) that are still running. Report what one fails with as an
+    /// <see cref="EngineEvent.Failure"/> through <see cref="EngineStartOptions.OnEvent"/> as it happens, which core holds for the next step
+    /// or the settle; a failure thrown from here still fails the attempt, after a reported one. MUST report each failure once. Upstream's <c>settleAttempt</c>, whose <c>EngineCleanupContext</c> is the timeout and the token.
     /// </summary>
     Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -1050,9 +1073,9 @@ public sealed record EngineScreenshotOptions(bool FullPage = false, BoundingBox?
 /// The facts handed to an engine's prepare (<see cref="IPreparableEngine.PrepareAsync"/>), once per run and target in the runner
 /// process, before any worker exists. Upstream's <c>EnginePrepareInfo</c>.
 /// </summary>
-public sealed record EnginePrepareInfo : IEngineHostIdentity
+public sealed record EnginePrepareInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1091,6 +1114,11 @@ public sealed record EnginePrepareInfo : IEngineHostIdentity
     public bool Headed { get; init; }
 
     /// <summary>
+    /// The engine-specific settings of the client this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
     /// Reports one line of progress. A run streams it as a notice to the reporter; the standalone host of <c>e2e explore</c> and
     /// <c>e2e mcp</c> has no reporter, so it drops the line.
     /// </summary>
@@ -1101,6 +1129,12 @@ public sealed record EnginePrepareInfo : IEngineHostIdentity
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>
     public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// Resource ids reserved for this engine across the run (device ids other targets or workers hold), so prepare picks none of them.
+    /// Upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>. Empty when nothing is reserved.
+    /// </summary>
+    public IReadOnlyList<string> ReservedResources { get; init; } = [];
 }
 
 /// <summary>What prepare learned that the run must honour. Upstream's <c>EnginePrepareResult</c>.</summary>
@@ -1119,15 +1153,28 @@ public sealed record EnginePrepareResult
     /// (a device binding) to each worker's start, in <see cref="EngineStartOptions.Env"/>. The run's own variables win on a clash.
     /// </summary>
     public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Resource ids this prepare reserved for the engine, which every later prepare of the same engine receives as
+    /// <see cref="EnginePrepareInfo.ReservedResources"/>. Upstream's <c>reservedResources</c> of <c>EngineProvisionResult</c>.
+    /// </summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>
+    /// The most runtimes this target runs at once, from <c>0</c> up, across the run and every dedicated host. Null when the engine has no
+    /// known limit. A dedicated host refuses when the limit is full: <c>UNSUPPORTED_CAPABILITY</c> when the run's scheduled workers fill it, or
+    /// a retryable <c>ENGINE_FAILURE</c> when another dedicated host holds the last slot. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.
+    /// </summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>
 /// The facts handed to an engine's finish (<see cref="IPreparableEngine.FinishAsync"/>), once per run and target after the last worker is
 /// gone, with the cleanup budget of one hook. Upstream's <c>EngineFinishInfo</c>.
 /// </summary>
-public sealed record EngineFinishInfo : IEngineHostIdentity
+public sealed record EngineFinishInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     /// <summary>The run id.</summary>
@@ -1267,6 +1314,11 @@ public sealed record EngineValidateOptions
     /// taken before the read decides nothing. Upstream's <c>EngineValidateOptions.fileApp</c>.
     /// </summary>
     public bool FileApp { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client being validated, as upstream's <c>EngineValidateOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>What <see cref="IEngine.Validate"/> may return. Upstream's <c>EngineValidateResult</c>.</summary>
@@ -1336,9 +1388,9 @@ public enum EngineDoctorStatus
 public sealed record EngineDoctorCheck(string Id, EngineDoctorStatus Status, string? Message = null);
 
 /// <summary>What a worker's init is given, once per worker, before its first attempt. Upstream's <c>EngineInitInfo</c>.</summary>
-public sealed record EngineInitInfo : IEngineHostIdentity
+public sealed record EngineInitInfo
 {
-    /// <inheritdoc/>
+    /// <summary>Set when a <c>launch()</c> host holds the target: a token no other host has. Upstream's <c>hostId</c>.</summary>
     public string? HostId { get; init; }
 
     public required string RunId { get; init; }
@@ -1354,14 +1406,6 @@ public sealed record EngineInitInfo : IEngineHostIdentity
     /// <summary>Whether the run asked for a visible surface (<c>--headed</c>). Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
 
-    /// <summary>
-    /// True when the worker serves a live session that a coding agent drives (<c>e2e mcp</c>), and never for a test run (<c>e2e run</c>,
-    /// <c>OpenHost</c>, a <c>launch()</c> host, or an <c>e2e mcp</c> session that runs a test first, <c>open_session {test}</c>). An engine can offer a
-    /// session what a test must not do, such as driving an app the user already has open. False from a harness older than this field: treat
-    /// false as a test run. Upstream's <c>liveSession</c>.
-    /// </summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>The directory relative paths in the config resolve against, as <see cref="EnginePrepareInfo.ProjectRoot"/>. Upstream's <c>projectRoot</c>.</summary>
     public string? ProjectRoot { get; init; }
 
@@ -1371,18 +1415,14 @@ public sealed record EngineInitInfo : IEngineHostIdentity
     public required Action<string> Log { get; init; }
 
     /// <summary>
+    /// Returns the ids currently reserved for this engine across the run and its live hosts. Call it with the start's signal each time an extra
+    /// resource, such as a device, is needed. Upstream's <c>getReservedResources</c> of <c>EngineStartOptions</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+
+    /// <summary>
     /// Upstream's <c>signal</c>: aborts when the host abandons the call. Set when the info crosses the engine protocol; a hook the host calls
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>
     public CancellationToken Signal { get; init; }
-}
-
-/// <summary>Who holds a target, for the lifecycle hooks: prepare, init, finish. Upstream's <c>EngineHostIdentity</c> (<c>engine/contract.ts</c>).</summary>
-public interface IEngineHostIdentity
-{
-    /// <summary>
-    /// Set when a <c>launch()</c> host holds the target: a token no other host has. Hosts name their targets alike, so an engine that names
-    /// what it holds after the target (a device session) adds this to keep hosts apart. Upstream's <c>hostId</c>.
-    /// </summary>
-    string? HostId { get; }
 }

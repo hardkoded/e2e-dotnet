@@ -24,6 +24,12 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares <c>screens</c>: one tab titled <c>Main</c> to start with. With <see cref="OpensScreens"/>, <c>screens.open</c> too.</summary>
     public bool Screens { get; init; }
 
+    /// <summary>Declares <c>logs</c>, so <c>app.Logs</c> and <c>screen.Logs</c> read the <c>console</c> events the test emits (upstream's <c>logs</c>).</summary>
+    public bool Logs { get; init; }
+
+    /// <summary>Declares <c>errors</c>, so <c>app.Errors</c> and <c>screen.Errors</c> read the <c>pageError</c> events the test emits (upstream's <c>errors</c>).</summary>
+    public bool Errors { get; init; }
+
     public bool OpensScreens { get; init; }
 
     /// <summary>Declares a keyboard; every call is a <c>keyboard</c> record. With <see cref="DismissibleKeyboard"/>, <c>keyboard.dismiss</c> too.</summary>
@@ -34,6 +40,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>Declares <c>session.open</c> and <c>session.back</c>.</summary>
     public bool Navigation { get; init; }
 
+    /// <summary>Declares <c>session.close</c> (upstream's <c>closeApp</c>) and nothing else of the session: every call is a <c>session.close</c> record.</summary>
+    public bool CloseApp { get; init; }
+
     /// <summary>Declares <c>performAt</c> for the <c>tap</c> pointer kind.</summary>
     public bool PointerActions { get; init; }
 
@@ -42,6 +51,12 @@ internal sealed record FakeEngineBehavior
 
     /// <summary>Adds <c>Ping</c> to the context and <c>WhoAmI</c> to each screen (upstream's <c>members</c> of <c>context-fixture.test.ts</c>).</summary>
     public bool Members { get; init; }
+
+    /// <summary>The engine's <c>extend</c> builds each screen's keyboard from core's, adding a recorded <c>screen.keyboard.down</c> (upstream's <c>extend</c> with <c>keyboard</c> in context-fixture.test.ts).</summary>
+    public bool KeyboardExtension { get; init; }
+
+    /// <summary>Supplies the engine's extension (upstream's <c>extend</c> of <see cref="FakeEngineBehavior"/>); replaces the preset <see cref="Members"/> and <see cref="KeyboardExtension"/>.</summary>
+    public Func<EngineStepFactory, EngineExtension>? Extend { get; init; }
 
     /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
     public bool Fixtures { get; init; }
@@ -67,6 +82,12 @@ internal sealed record FakeEngineBehavior
     /// is each handle's own (a call names the attempt it runs on), and opening a page on the handle starts it over.
     /// </summary>
     public bool Counter { get; init; }
+
+    /// <summary>
+    /// The shop scene of upstream's <c>core-shop</c> helper: an <c>Add to cart</c> button, a <c>sale-price</c> of <c>39,000</c>, and a <c>Cart</c> region that a
+    /// tap on the button shows on the screen it was tapped on only (upstream's <c>shop</c> over screens).
+    /// </summary>
+    public bool Shop { get; init; }
 
     /// <summary>Declares the storage capability: a capture reads <c>{"ok":true}</c>, and a restore is recorded in <see cref="FakeScreensEngine.RestoredStates"/> (upstream's <c>storage</c>).</summary>
     public bool Storage { get; init; }
@@ -218,6 +239,49 @@ internal sealed class FakeScreensEngine
                 States: new SemanticNodeStates(Hidden: false)
             ),
         ];
+    }
+
+    private readonly HashSet<string?> _carts = [];
+
+    /// <summary>The shop scene as the screen an operation goes to shows it: the cart is there once its button was tapped on that screen.</summary>
+    private IReadOnlyList<SemanticNode> ShopNodes(OperationContext operation)
+    {
+        var screen = Windows?.Resolve(operation.Screen).Id;
+        bool carted;
+        lock (_attemptIds)
+        {
+            carted = _carts.Contains(screen);
+        }
+
+        List<SemanticNode> nodes =
+        [
+            new SemanticNode(
+                new NodeRef("add", ""),
+                Role: "button",
+                Name: "Add to cart",
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+            new SemanticNode(
+                new NodeRef("price", ""),
+                Role: "paragraph",
+                Text: "39,000",
+                TestId: "sale-price",
+                States: new SemanticNodeStates(Hidden: false)
+            ),
+        ];
+        if (carted)
+        {
+            nodes.Add(
+                new SemanticNode(
+                    new NodeRef("cart", ""),
+                    Role: "region",
+                    Name: "Cart",
+                    States: new SemanticNodeStates(Hidden: false)
+                )
+            );
+        }
+
+        return nodes;
     }
 
     private static bool Names(LocatorExpression expression, SemanticNode node) =>
@@ -419,7 +483,9 @@ internal sealed class FakeScreensEngine
                         new SemanticNode(
                             new NodeRef("root", ""),
                             Role: "document",
-                            Children: _behavior.Counter ? [.. CounterNodes(operation)] : [ShownOn(operation)]
+                            Children: _behavior.Shop ? [.. ShopNodes(operation)]
+                                : _behavior.Counter ? [.. CounterNodes(operation)]
+                                : [ShownOn(operation)]
                         ),
                         new ViewportSize { Width = 1280, Height = 720 }
                     )
@@ -439,15 +505,23 @@ internal sealed class FakeScreensEngine
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
                     _behavior.Locate?.Invoke(expression)
                         ?? (
-                            _behavior.Counter
-                                ? [.. CounterNodes(operation).Where(node => Names(expression, node))]
-                                : [ShownOn(operation)]
+                            _behavior.Shop ? [.. ShopNodes(operation).Where(node => Names(expression, node))]
+                            : _behavior.Counter ? [.. CounterNodes(operation).Where(node => Names(expression, node))]
+                            : [ShownOn(operation)]
                         )
                 );
             },
             Perform = (reference, action, operation) =>
             {
                 Record($"perform({reference.Id},{EngineActionKinds.Of(action)})", operation);
+                if (_behavior.Shop && reference.Id == "add" && EngineActionKinds.Of(action) == "tap")
+                {
+                    lock (_attemptIds)
+                    {
+                        _carts.Add(Windows?.Resolve(operation.Screen).Id);
+                    }
+                }
+
                 if (_behavior.Counter && reference.Id == "increment" && EngineActionKinds.Of(action) == "tap")
                 {
                     lock (_attemptIds)
@@ -532,6 +606,33 @@ internal sealed class FakeScreensEngine
                     Back = operation =>
                     {
                         Record("session.back", operation);
+                        return Task.CompletedTask;
+                    },
+                    Reset = operation =>
+                    {
+                        Record("session.reset", operation);
+                        return Task.CompletedTask;
+                    },
+                    Close = _behavior.CloseApp
+                        ? operation =>
+                        {
+                            Record("session.close", operation);
+                            return Task.CompletedTask;
+                        }
+                        : null,
+                },
+            };
+        }
+
+        if (_behavior.CloseApp && !_behavior.Navigation)
+        {
+            spec = spec with
+            {
+                Session = new EngineSessionSpec
+                {
+                    Close = operation =>
+                    {
+                        Record("session.close", operation);
                         return Task.CompletedTask;
                     },
                 },
@@ -620,22 +721,69 @@ internal sealed class FakeScreensEngine
             spec = spec with { Screens = Windows.Hooks };
         }
 
+        if (_behavior.Logs)
+        {
+            spec = spec with { Logs = true };
+        }
+
+        if (_behavior.Errors)
+        {
+            spec = spec with { Errors = true };
+        }
+
         if (_behavior.Members)
+        {
+            // Upstream's `members` of context-fixture.test.ts: the engine's `extend` adds `ping` to the context and `whoami` to each screen.
+            spec = spec with
+            {
+                Extend = (step, _) =>
+                    new EngineExtension
+                    {
+                        Context = new FakeContextMembers(
+                            step.Step<string>(new EngineStepOptions { Name = "context.ping" }, _ =>
+                            {
+                                ExtensionCalls.Add("ping");
+                                return Task.FromResult("pong");
+                            })
+                        ),
+                        Screen = (_, _, screenStep) =>
+                            new FakeScreenMembers(
+                                screenStep.Step<string?>(new EngineStepOptions { Name = "screen.whoami" }, call =>
+                                {
+                                    ExtensionCalls.Add($"whoami:{call.ScreenId}");
+                                    return Task.FromResult(call.ScreenId);
+                                })
+                            ),
+                    },
+            };
+        }
+
+        if (_behavior.KeyboardExtension)
         {
             spec = spec with
             {
-                Members = new EngineMembersSpec
-                {
-                    Context = new Func<EngineFixtureContext, FakeContextMembers>(context => new FakeContextMembers(
-                        context,
-                        ExtensionCalls
-                    )),
-                    Screen = new Func<EngineFixtureContext, FakeScreenMembers>(context => new FakeScreenMembers(
-                        context,
-                        ExtensionCalls
-                    )),
-                },
+                Extend = (_, _) =>
+                    new EngineExtension
+                    {
+                        Keyboard = (core, screen, screenStep) =>
+                            new FakeDownKeyboard(
+                                core,
+                                screenStep.Step<string, bool>(
+                                    new EngineStepOptions { Name = "screen.keyboard.down" },
+                                    (call, key) =>
+                                    {
+                                        ExtensionCalls.Add($"down:{key}:{call.ScreenId}");
+                                        return Task.FromResult(true);
+                                    }
+                                )
+                            ),
+                    },
             };
+        }
+
+        if (_behavior.Extend is { } extend)
+        {
+            spec = spec with { Extend = (step, _) => extend(step) };
         }
 
         if (_behavior.Fixtures)
@@ -665,22 +813,19 @@ internal sealed class FakeGadget(EngineFixtureContext context)
 }
 
 /// <summary>The members of the fake engine's context: <c>context.ping</c>, a recorded step.</summary>
-internal sealed class FakeContextMembers(EngineFixtureContext context, List<string> calls)
+internal sealed class FakeContextMembers(Func<Task<string>> ping)
 {
-    public Task<string> PingAsync() => context.RunOperationAsync(StepKind.Resource, "context.ping", "", () =>
-        {
-            calls.Add("ping");
-            return Task.FromResult("pong");
-        });
+    public Task<string> PingAsync() => ping();
 }
 
 /// <summary>The members of each screen of the fake engine: <c>screen.whoami</c> says which screen its call names.</summary>
-internal sealed class FakeScreenMembers(EngineFixtureContext context, List<string> calls)
+internal sealed class FakeScreenMembers(Func<Task<string?>> whoAmI)
 {
-    public Task<string?> WhoAmIAsync() => context.RunOperationAsync(StepKind.Resource, "screen.whoami", "", () =>
-        {
-            var screen = context.Operation().Screen;
-            calls.Add($"whoami:{screen}");
-            return Task.FromResult(screen);
-        });
+    public Task<string?> WhoAmIAsync() => whoAmI();
+}
+
+/// <summary>The keyboard the fake engine builds from core's: core's keys, and <c>down</c> as a recorded step.</summary>
+internal sealed class FakeDownKeyboard(E2E.Keyboard core, Func<string, Task<bool>> down) : E2E.Keyboard(core)
+{
+    public Task DownAsync(string key) => down(key);
 }

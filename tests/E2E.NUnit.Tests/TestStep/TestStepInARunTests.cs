@@ -8,7 +8,7 @@ using static E2E.NUnit.Tests.TestStep.TestStepKit;
 namespace E2E.NUnit.Tests.TestStep;
 
 /// <summary>
-/// <c>describe('test.step in a run')</c> of upstream's <c>tests/integration/test-step.test.ts</c> (tester-army/e2e#2312), whose tests run the CLI over a
+/// <c>describe('test.step in a run')</c> of upstream's <c>tests/integration/test-step.test.ts</c> (e2e-inc/e2e#2312), whose tests run the CLI over a
 /// project. These run the fixtures through NUnit and read each run's <c>report.json</c>. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeout
 /// of <c>hangs in a step</c> is 10 s, not 1500 ms. The suite's <c>test.beforeAll</c> that seeds with a <c>test.step</c> is not ported: the port has no suite
 /// hooks that <c>E2E</c> times, NUnit owns <c>[OneTimeSetUp]</c>. The skip is NUnit's <c>Assert.Ignore</c> (upstream's <c>test.skip</c>).
@@ -36,7 +36,7 @@ public sealed class TestStepInARunTests
                 new[]
                 {
                     (0, "step", "test.step", "Open the app", (int?)null, (string?)"beforeEach", "passed"),
-                    (1, "app", "app.open", "...", (int?)0, (string?)"beforeEach", "passed"),
+                    (1, "app", "screen.navigate", "...", (int?)0, (string?)"beforeEach", "passed"),
                     (2, "step", "test.step", "Read the heading", (int?)null, (string?)null, "passed"),
                     (3, "step", "test.step", "Find it", (int?)2, (string?)null, "passed"),
                     (4, "locator", "locator.waitFor", "...", (int?)3, (string?)null, "passed"),

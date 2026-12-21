@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>tests/integration/launch.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
+/// <summary>Upstream's <c>describe('an app with no inspector')</c> of <c>packages/electron/tests/integration/no-inspector.test.ts</c>. Each test is skipped on Windows, as upstream's <c>it.skipIf(process.platform === 'win32')</c> skips it.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
@@ -32,20 +32,8 @@ public sealed class AnAppWithNoInspectorTests : IAsyncDisposable
             });
             """
         );
-        // Drops the engine's first switch, --inspect=0, as a binary with the EnableNodeCliInspectArguments fuse off ignores it.
-        var wrapper = Path.Combine(launched.Directory, "no-inspector");
-        File.WriteAllText(wrapper, $"#!/bin/sh\nshift\nexec \"{ElectronBinary.Binary()}\" \"$@\"\n");
-        File.SetUnixFileMode(wrapper, (UnixFileMode)0b111_101_101);
+        await LaunchTestHelpers.LaunchWithoutInspectorAsync(launched);
         var data = Path.Combine(launched.Directory, "data");
-        var setup = launched.Setup with
-        {
-            Executable = wrapper,
-            ProjectRoot = launched.Directory,
-            App = new EngineAppInfo { AppPath = "." },
-            UserDataDir = data,
-        };
-        await launched.App.LaunchAsync(setup, Operation());
-        Assert.Matches("opened no inspector", string.Join("\n", launched.Logs));
         var refused = await Assert.ThrowsAnyAsync<Exception>(() => launched.App.EvaluateAsync("() => 1", null));
         Assert.Matches("opened no inspector", refused.Message);
         await launched.Windows.Require().Page.EvaluateAsync<object>("() => document.querySelector('a')?.click()");

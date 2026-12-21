@@ -40,7 +40,7 @@ public string? Actor { get; init; }
 ```
 
 
-The session that produced the artifact when it is not the test's own: one the test opened with [Launch](/api/E2E/Launch/).
+The context that produced the artifact when it is not the test's own: one the test made with `context.create()`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

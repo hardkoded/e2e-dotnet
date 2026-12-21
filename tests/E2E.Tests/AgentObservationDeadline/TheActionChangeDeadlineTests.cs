@@ -25,7 +25,7 @@ public sealed class TheActionChangeDeadlineTests
                 : ModelResponses.Call("scroll", new { direction = "down" })
         );
         await using var session = await StartAsync(engine, model: model);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var result = await session.Agent.ActAsync("scroll once and inspect the result");
         session.Complete();
 
@@ -47,7 +47,7 @@ public sealed class TheActionChangeDeadlineTests
             return Passed("the list has not changed");
         });
         await using var session = await StartAsync(engine, executor: executor);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var result = await session.Agent.ActAsync("scroll once and inspect the result");
         session.Complete();
 

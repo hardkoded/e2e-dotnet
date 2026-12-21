@@ -100,7 +100,7 @@ public sealed class NavigationLinkTests
     [Fact]
     public void Shares_the_refused_list_with_core_by_scheme_in_any_case()
     {
-        Assert.True(E2E.Internal.Urls.IsRefusedLinkScheme("JavaScript:"));
-        Assert.False(E2E.Internal.Urls.IsRefusedLinkScheme("shopapp:"));
+        Assert.True(DeviceLinks.IsRefusedLinkScheme("JavaScript:"));
+        Assert.False(DeviceLinks.IsRefusedLinkScheme("shopapp:"));
     }
 }

@@ -53,11 +53,15 @@ public partial class App : Application
             "sequential-onboarding" => nameof(SequentialOnboarding),
             "control-inventory" => nameof(ControlInventory),
             "modal-flow" => nameof(ModalFlow),
-            "bottom-tabs" => nameof(BottomTabs),
+            "bottom-tabs" => "//BottomTabs",
             "text-input-variations" => nameof(TextInputs),
             "debounced-search" => nameof(DebouncedSearch),
             "error-recovery" => nameof(ErrorRecovery),
             "choice-controls" => nameof(ChoiceControls),
+            "broken-accessibility" => nameof(BrokenAccessibility),
+            "vision-only" => nameof(VisionOnly),
+            "flattened-registration-form" => nameof(FlattenedForm),
+            "flattened-login" => nameof(FlattenedLogin),
             _ => null,
         };
         if (route is null)

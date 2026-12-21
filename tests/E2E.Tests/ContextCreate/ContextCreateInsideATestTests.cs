@@ -61,7 +61,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 );
                 _facts = (reviewer.Name, reviewer.Target, context.Name);
                 await session.App.OpenAsync();
-                await reviewer.App.OpenAsync("/review");
+                await reviewer.Screen.NavigateAsync("/review");
                 await session.Screen.GetByRole("button", "Increment").TapAsync();
                 await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("0");
                 await reviewer.Screen.GetByRole("button", "Increment").TapAsync();
@@ -73,12 +73,12 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             {
                 await session.App.OpenAsync();
                 var guest = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await guest.App.OpenAsync("/first");
+                await guest.Screen.NavigateAsync("/first");
                 await guest.CloseAsync();
                 await guest.CloseAsync();
-                var after = await Refusal(() => guest.App.OpenAsync("/after-close"));
+                var after = await Refusal(() => guest.Screen.NavigateAsync("/after-close"));
                 var again = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await again.App.OpenAsync("/second");
+                await again.Screen.NavigateAsync("/second");
                 _after = after;
             }),
             new InMemoryTest("makes a sibling from a made context", async session =>
@@ -86,8 +86,8 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 await session.App.OpenAsync();
                 var second = await ContextOf(session).CreateAsync(new ContextOptions { Name = "second" });
                 var third = await second.CreateAsync(new ContextOptions { Name = "third" });
-                await third.App.OpenAsync("/third");
-                await second.App.OpenAsync("/second");
+                await third.Screen.NavigateAsync("/third");
+                await second.Screen.NavigateAsync("/second");
             }),
             new InMemoryTest("refuses what create() cannot make", async session =>
             {
@@ -100,15 +100,15 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 _refused = new Dictionary<string, string>
                 {
                     ["none"] = await Refusal(() => context.CreateAsync(null!)),
-                    ["unnamed"] = await Refusal(() => Make(null)),
+                    ["named"] = (await Make("Context-1")).Name,
+                    ["unnamed"] =
+                        (await context.CreateAsync(new ContextOptions())).Name + "," + (await Make(null)).Name,
                     ["blank"] = await Refusal(() => Make("")),
                     ["path"] = await Refusal(() => Make("../up")),
                     ["own"] = await Refusal(() => Make("default")),
                     ["ownCase"] = await Refusal(() => Make("Default")),
-                    ["launch"] = await Refusal(() => Make("launch-1")),
                     ["twice"] = await Refusal(() => Make("open")),
                     ["otherCase"] = await Refusal(() => Make("OPEN")),
-                    ["launchCase"] = await Refusal(() => Make("Launch-2")),
                     ["video"] = await Refusal(() => Make("Video")),
                     ["part"] = await Refusal(() => Make("guest-part2")),
                     ["both"] = await Refusal(() =>
@@ -147,7 +147,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
             new InMemoryTest("uses the context its hook made", async session =>
             {
                 await session.App.OpenAsync();
-                await _fromHook!.App.OpenAsync("/from-the-hook");
+                await _fromHook!.Screen.NavigateAsync("/from-the-hook");
             })
             {
                 Scopes =
@@ -200,7 +200,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         Assert.Equal(
             [
                 (null, "app.open", R.StepStatus.Passed),
-                ("reviewer", "app.open", R.StepStatus.Passed),
+                ("reviewer", "screen.navigate", R.StepStatus.Passed),
                 (null, "locator.tap", R.StepStatus.Passed),
                 ("reviewer", "expect.toHaveText", R.StepStatus.Passed),
                 ("reviewer", "locator.tap", R.StepStatus.Passed),
@@ -303,7 +303,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
-            [((string?)null, "/"), ("third", "/third"), ("second", "/second")],
+            [((string?)null, ""), ("third", "/third"), ("second", "/second")],
             attempt.Steps.Select(step => (step.Actor, step.Label))
         );
     }
@@ -314,25 +314,22 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
         Assert.Equal(R.AttemptStatus.Passed, AttemptOf("refuses what create() cannot make").Status);
         var refused = _refused!;
 
-        Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) takes \{ name \}", refused["none"]);
-        foreach (var key in new[] { "unnamed", "blank", "path" })
+        Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) takes an options object", refused["none"]);
+        Assert.Equal("Context-1", refused["named"]);
+        Assert.Equal("context-2,context-3", refused["unnamed"]);
+        foreach (var key in new[] { "blank", "path" })
         {
             Assert.Matches(@"^INVALID_ARGUMENT: context\.create\(\) needs a name", refused[key]);
         }
 
         Assert.Matches("^INVALID_ARGUMENT: .*\"default\": that is the test's own", refused["own"]);
         Assert.Matches("^INVALID_ARGUMENT: .*\"Default\": that is the test's own", refused["ownCase"]);
-        Assert.Matches("^INVALID_ARGUMENT: .*\"launch-1\"", refused["launch"]);
         Assert.Matches("^INVALID_ARGUMENT: .*already made a context named \"open\"", refused["twice"]);
 
         // Two names that differ only in case would share a video file and a screenshot name.
         Assert.Matches(
             "^INVALID_ARGUMENT: .*already made a context named \"OPEN\".*case does not tell two names apart",
             refused["otherCase"]
-        );
-        Assert.Matches(
-            @"^INVALID_ARGUMENT: .*""Launch-2"": a session opened with launch\(\) is called that",
-            refused["launchCase"]
         );
         Assert.Matches("^INVALID_ARGUMENT: .*\"Video\": the test's own video is called that", refused["video"]);
 
@@ -425,7 +422,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Equal(
-            [((string?)null, "/"), ("from-hook", "/from-the-hook")],
+            [((string?)null, ""), ("from-hook", "/from-the-hook")],
             attempt.Steps.Select(step => (step.Actor, step.Label))
         );
     }

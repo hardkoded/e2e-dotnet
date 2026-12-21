@@ -22,7 +22,7 @@ The page holds, in order:
    - where the page went (`↪ navigated to /login`, a new tab, a loaded frame). A navigation the test asked for is the step itself and is not listed;
    - for an agent step, the cache's decision (`cache: replayed 1 of 3 recorded actions, then the agent took over: ...`), the model the recording was made with, and the entry file;
    - how the screen changed since the step before (`screen: 2 changes since step 3`); `unchanged` after an action means it had no visible effect.
-4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when recorded. `App log` lists up to 50 lines, errors and warnings first. The web engine collects console output, uncaught exceptions, failed requests, and 4xx and 5xx responses; the mobile and document engines report none. `Screen at failure` gives the URL, viewport, node count, a screenshot (`attempt-<n>/screenshots/failure.png`), the nodes closest to what a failed locator asked for, and the screen as the agent reads it (also in `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test body fails, before teardown. A crashed page leaves the section out.
+4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when recorded. `App log` lists up to 50 lines, errors and warnings first. The web engine collects console output, uncaught exceptions, failed requests, and 4xx and 5xx responses; the mobile and document engines report none. `Screen at failure` gives the URL, viewport, node count, a screenshot (`attempt-<n>/screenshots/failure.png`), the nodes closest to what a failed locator asked for, and the screen as the agent reads it (also in `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test body fails, before teardown. A crashed page leaves the section out. A kept attempt also writes every console entry and uncaught error it kept (up to the [stream limits](/reference/context/#app-logs-and-errors)) as `attempt-<n>/logs/default.jsonl`, and `logs/<name>.jsonl` for each context the test made, linked under `## App log` ([App log files](/reference/config/#app-log-files)).
 5. `## Also failed` (another error, such as from cleanup) and `## Evidence` (the video).
 
 `Agent turns of step N` shows the last 12 turns of the step that ended the attempt, oldest first: tool calls, results, and the loop's `[loop]` notes. The built-in agent and any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your own uses `AttachTurns`. Text from the app is shown as code or escaped, and secrets are redacted.
@@ -91,9 +91,16 @@ daemon such as Expo Simulators' that pass can outlast
 own file or gives a link instead. `retain-on-failure` deletes the recording of a
 passed attempt.
 
-`App.StartRecordingAsync` and `App.StopRecordingAsync` record one span into
+`Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
+runner sets a hold a pause could wait at, so it returns right away in a test
+and in a program alike. Use `E2E_HEADLESS=0` and your test framework's
+debugger to stop at a line.
+
+`Screen.StartRecordingAsync` and `Screen.StopRecordingAsync` record one span into
 `recordings/001-<name>.<ext>` beside `video/`. The engine has one recorder, so a
-start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records.
+start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records,
+and with `INVALID_ARGUMENT` while another recording is running or its stop is
+still finishing.
 
 A video masks nothing: secrets show. Keep `video` off unless you need it, and
 do not share the files. A mode set on a target is required: an engine that
@@ -142,20 +149,50 @@ directory every few seconds and on exit. Each test project runs in its own
 process, so several projects write several files; delete old ones, a new
 process does not clear them.
 
-The file has the AI SDK devtools shape, `{ runs[], steps[] }`: one run is one
-agent step (`<test title> · <api> "<label>"`), one step is one model call (an
-`ActAsync` turn, an `AssertAsync` judgment, a repair round) with the prompt as
-sent, tool schemas, response, usage, and error. Screenshots become byte counts,
-and the recorder redacts the prompt, tool results, response, and errors with the
-secrets the attempt knows. A step that replays from the cache makes no model
-call and leaves nothing; pair it with `"cache": { "mode": "off" }` to capture
-every call.
+The file is [OpenTelemetry](https://opentelemetry.io) traces as one line of OTLP
+JSON. Model calls use the
+[GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai).
+Each test attempt that calls the model gets one trace. This is local only; the
+port sends nothing.
+
+| Span | Holds |
+| --- | --- |
+| `<test title>` | The attempt. Named agents add ` · as <agent>`. Retries add ` · attempt <n>`, starting at 2. |
+| `agent.act "<label>"` and other agent steps | One step. |
+| `invoke_agent <model>` | One agent loop (or one judgment), with its first prompt, final output, and total token usage. |
+| `step <n>` | One round of a generation: a model call and the tools it asked for. |
+| `chat <model>` | One model call with system instructions, input and output messages, tool definitions, token usage, finish reason, and provider metadata. |
+| `execute_tool <tool>` | One tool the agent ran, with its arguments and result. |
+
+Every span of a test carries `e2e.test.title`, `e2e.test.id`, `e2e.test.attempt`
+(zero-based), and `e2e.target`. Spans of a step add `e2e.step.api` and
+`e2e.step.label`. Screenshots become byte counts, and the recorder redacts
+attribute names, JSON keys, and text with the secrets the attempt knows. If two
+names become identical, it adds ` (2)` to the second so both values survive. A
+step that replays from the cache makes no model call and leaves nothing; pair it
+with `"cache": { "mode": "off" }` to capture every call.
+
+A failed attempt marks its attempt span with `status.code` 2, `error.type` as
+the error code, and the first redacted line of its message. A provider failure
+sets `error.type` to the reply's HTTP status and `http.response.status_code` on
+the `chat`, `step <n>`, and `invoke_agent` spans.
+
+To list spans in order and read one model response, set `SPAN_ID` to the ID of a
+`chat` span from the first command.
 
 ```console
-npx unbox-ai .e2e/ai-trace-1234.json        # viewer: treemap, waterfall, diffed turns
-npx unbox-ai runs .e2e/ai-trace-1234.json   # one line per agent step
+jq -r '[.resourceSpans[].scopeSpans[].spans[]] | sort_by(.startTimeUnixNano | tonumber)[] | [.spanId, .name, (.status.code // 0)] | @tsv' .e2e/ai-trace-1234.json
+jq -r --arg id "$SPAN_ID" '.resourceSpans[].scopeSpans[].spans[] | select(.spanId == $id) | .attributes[] | select(.key == "gen_ai.output.messages") | .value.stringValue' .e2e/ai-trace-1234.json
+```
+
+To load the trace into a viewer such as Jaeger, post the file to its OTLP/HTTP
+JSON receiver.
+
+```console
+curl -X POST -H 'Content-Type: application/json' \
+  --data-binary @.e2e/ai-trace-1234.json http://localhost:4318/v1/traces
 ```
 
 Do not open the raw file in an agent's context: it repeats the prompt on every
-turn and can be several megabytes. Add `.e2e/ai-trace-*.json` to `.gitignore`.
+turn and can be several megabytes. Query it with `jq`. Add `.e2e/ai-trace-*.json` to `.gitignore`.
 

@@ -26,13 +26,20 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
     internal static TestOutcome? OutcomeOf(TUnitContext context) =>
         Outcomes.TryGetValue(context, out var outcome) ? outcome : null;
 
+    [SlopwatchSuppress("SW003", "A settle the run cancelled is secondary: the body's own failure stays the verdict")]
     public async ValueTask ExecuteTest(TUnitContext context, Func<ValueTask> action)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(action);
+        // The body runs in its poll scope, as the in-memory runner runs it (upstream's `runInPollScope(bodyPolls, mainWork)`):
+        // starting it here keeps that scope in its flow, so a body a timeout abandons reads an ended budget wherever it
+        // resumes, while this executor — and the hooks that follow it — stay out of the body's scope.
+        var polls = (context.Metadata.TestDetails.ClassInstance as E2ETest)?.CurrentSession?.BodyPolls;
         try
         {
-            await action().ConfigureAwait(false);
+            await (
+                polls is null ? action().AsTask() : PollScopes.RunInPollScope(polls, () => action().AsTask())
+            ).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -97,12 +104,19 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
         }
 
         // Soft failures fail the test when the after-test hook runs. The app is looked at now, before a derived teardown can move it.
-        // The close drains the failures, so the outcome keeps them for the hook.
+        // The close drains the failures, so the outcome keeps them for the hook. A body that passed is checked for an uncaught app
+        // error now, the evidence captured before a derived [After(Test)] hook navigates away; the failure is reported at OnTestEnd.
         var kept = context.Metadata.TestDetails.ClassInstance is E2ETest owner ? owner.CloseSoftFailures() : null;
         Outcomes.AddOrUpdate(context, new TestOutcome(null, null, kept));
         if (kept is not null)
         {
             await LookAsync(context, kept).ConfigureAwait(false);
+        }
+        else if (context.Metadata.TestDetails.ClassInstance is E2ETest fixture)
+        {
+            await fixture
+                .NoteAppErrorsAfterBodyAsync(E2ETest.TestMethodOf(context.Metadata.TestDetails))
+                .ConfigureAwait(false);
         }
     }
 

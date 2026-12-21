@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Tests.ExpectSoft;
 
@@ -20,7 +21,7 @@ public sealed class ExpectSoftTests
     {
         // Partial: the hook's matcher is a locator matcher, so the message is the locator failure, not "expected 1 to be 2".
         await using var session = await StartAsync();
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         Assert.Null(session.CloseSoftFailures());
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Expect.Soft(session.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync()
@@ -34,7 +35,7 @@ public sealed class ExpectSoftTests
     public async Task Keeps_locator_failures_lets_the_caller_continue_and_numbers_each_in_order_under_one_header()
     {
         await using var session = await StartAsync();
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         var screen = session.Screen;
 
         await Expect.Soft(screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
@@ -60,12 +61,12 @@ public sealed class ExpectSoftTests
     public async Task Closes_with_nothing_when_every_soft_locator_matcher_passed_and_a_lone_failure_reads_in_the_singular()
     {
         await using var passed = await StartAsync();
-        await passed.App.OpenAsync("/settings/billing");
+        await passed.Screen.NavigateAsync("/settings/billing");
         await Expect.Soft(passed.Screen.GetByRole("heading", "Billing")).ToBeVisibleAsync();
         Assert.Null(passed.CloseSoftFailures());
 
         await using var failed = await StartAsync();
-        await failed.App.OpenAsync("/settings/billing");
+        await failed.Screen.NavigateAsync("/settings/billing");
         await Expect.Soft(failed.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
         var error = Assert.IsType<TestException>(failed.CloseSoftFailures());
         Assert.StartsWith("1 soft assertion failed\n1. ", error.Message, StringComparison.Ordinal);
@@ -120,7 +121,7 @@ public sealed class ExpectSoftTests
             page.Heading("Billing");
         });
         await using var session = await StartAsync(twins);
-        await session.App.OpenAsync("/twins");
+        await session.Screen.NavigateAsync("/twins");
         var screen = session.Screen;
 
         await Expect.Soft(screen.GetByRole("heading", "Billing")).Not.ToBeVisibleAsync();
@@ -149,6 +150,25 @@ public sealed class ExpectSoftTests
                 TestTimeout = TimeSpan.FromSeconds(10),
             }
         );
+    }
+
+    /// <summary>Partial: the port carries no JavaScript stack, so the check that the first failure's frames carry over without its message is not ported.</summary>
+    [Fact]
+    public void Partial_redacts_each_message_before_indenting_it_so_a_secret_that_spans_lines_is_still_matched_whole()
+    {
+        const string key = "-----BEGIN KEY-----\nMIIBOgIBAAJBAKj34GkxFhD9\n-----END KEY-----";
+        var ledger = Redactor.For([Secret.Create("deployKey", key)]);
+        var failures = new SoftFailures { Redact = ledger.Redact };
+        failures.Keep(new TestException("ASSERTION_FAILED", "expected \"" + key + "\" to be \"x\""));
+
+        var error = failures.Close();
+
+        Assert.Equal("1 soft assertion failed\n1. expected \"<secret:deployKey>\" to be \"x\"", error?.Message);
+        var text = error!.ToString();
+        foreach (var line in key.Split('\n'))
+        {
+            Assert.DoesNotContain(line, text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Reports;
 
 namespace E2E.Engine;
@@ -43,8 +44,14 @@ public sealed record EnginePointerActions
     public required IReadOnlyList<string> Kinds { get; init; }
 }
 
-/// <summary>Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it.</summary>
-public sealed record EngineNavigateOptions(string Url);
+/// <summary>
+/// Upstream's <c>EngineNavigateOptions</c>: the URL as the test or the agent wrote it, and the engine-specific options of
+/// <c>Screen.NavigateAsync(url, options)</c>. <see cref="Options"/> is the options object a test passed (core reads
+/// <see cref="ActionOptions.Timeout"/> from it); null when the call passed none or only a timeout.
+/// </summary>
+/// <param name="Url">The path or URL to open.</param>
+/// <param name="Options">The test's options object when it carries engine-specific members; the engine validates it and rejects a member it does not take.</param>
+public sealed record EngineNavigateOptions(string Url, object? Options = null);
 
 /// <summary>Upstream's <c>EngineTypeOptions</c>.</summary>
 public sealed record EngineTypeOptions(string Text)
@@ -111,8 +118,8 @@ public sealed record EngineStorage
 /// <summary>Upstream's <c>EngineArtifacts</c>: screenshots and videos.</summary>
 public sealed record EngineArtifacts
 {
-    /// <summary>A PNG screenshot with secure fields masked at the source. Required. The bytes stand for upstream's <c>Blob</c>.</summary>
-    public Func<EngineScreenshotOptions?, EngineCall, Task<byte[]>>? Screenshot { get; init; }
+    /// <summary>A PNG screenshot with secure fields masked at the source, as a <see cref="Blob"/>. Required.</summary>
+    public Func<EngineScreenshotOptions?, EngineCall, Task<Blob>>? Screenshot { get; init; }
 
     /// <summary>Starts recording the surface. Declared with <see cref="StopVideo"/>.</summary>
     public Func<EngineCall, Task>? StartVideo { get; init; }
@@ -154,13 +161,18 @@ public sealed record EngineSessionHandle
     /// <summary>What <see cref="PerformAt"/> honors. Required with it.</summary>
     public EnginePointerActions? PointerActions { get; init; }
 
-    /// <summary>Requires <see cref="Observe"/>. Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.</summary>
-    public Func<
-        NodeRef,
-        IReadOnlyList<string>,
-        EngineCall,
-        Task<IReadOnlyDictionary<string, string>>
-    >? ReadStyle { get; init; }
+    /// <summary>
+    /// The handle reports what the app writes to its console as <see cref="EngineEvent.Console"/> events, each with its <c>ScreenId</c> (and
+    /// <c>FirstScreen</c>) where the handle has screens, for <see cref="App.Logs"/> and <see cref="WindowScreen.Logs"/>. Without it those fail with
+    /// <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Logs { get; init; }
+
+    /// <summary>
+    /// The handle reports each error the app did not catch as an <see cref="EngineEvent.PageError"/> event with its <c>Error</c> parts, for
+    /// <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/>. Without it those fail with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    public bool? Errors { get; init; }
 
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
@@ -174,6 +186,18 @@ public sealed record EngineSessionHandle
     /// <summary>Opens a URL as the test or the agent wrote it. A path with nothing to resolve against is <c>APP_URL_REQUIRED</c>, a refused scheme <c>POLICY_DENIED</c>.</summary>
     public Func<EngineNavigateOptions, EngineCall, Task>? Navigate { get; init; }
 
+    /// <summary>
+    /// Launches or foregrounds the app the handle drives, a pinned app or a browser's page, for <c>App.OpenAsync(options)</c>. The options
+    /// object is the engine-specific options of <c>App.OpenAsync(options)</c>, as upstream's <c>openApp(options, call)</c> takes.
+    /// </summary>
+    public Func<object?, EngineCall, Task>? OpenApp { get; init; }
+
+    /// <summary>.NET-only: whether the bridge built this handle for a pinned app (no <c>Open</c>); null when the handle decides from its members.</summary>
+    internal bool? LaunchesPinnedApp { get; init; }
+
+    /// <summary>.NET-only: whether the bridge built this handle for an engine whose navigate opens a link (a device); null when the handle decides from its members.</summary>
+    internal bool? OpensLinks { get; init; }
+
     /// <summary>Navigates back once in the surface's history.</summary>
     public Func<EngineCall, Task>? Back { get; init; }
 
@@ -182,6 +206,9 @@ public sealed record EngineSessionHandle
 
     /// <summary>Recreates the app's execution, keeping persisted storage.</summary>
     public Func<EngineCall, Task>? Restart { get; init; }
+
+    /// <summary>Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's <c>closeApp</c>).</summary>
+    public Func<EngineCall, Task>? CloseApp { get; init; }
 
     /// <summary>Clears persisted storage and recreates the app's execution, as <see cref="Restart"/> does.</summary>
     public Func<EngineCall, Task>? Reset { get; init; }
@@ -212,6 +239,114 @@ public sealed record EngineSessionHandle
 
     /// <summary>Releases what the handle holds. Required: a handle without it can never be closed. Upstream's <c>dispose</c>.</summary>
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+
+    /// <summary>
+    /// The engine capabilities the handle's own members declare: the read of an <see cref="EngineSessionHandle"/> as the
+    /// <see cref="EngineCapabilities"/> flags the harness still reports and branches on. Upstream reads the handle's own members at each of those
+    /// places; the flags go away with <see cref="IEngine"/> (#2341).
+    /// </summary>
+    internal EngineCapabilities CapabilitiesOfMembers()
+    {
+        var flags = EngineCapabilities.None;
+        var kinds = Actions?.Kinds ?? [];
+        if (Observe is not null)
+        {
+            flags |= EngineCapabilities.Observation;
+        }
+
+        if (Perform is not null)
+        {
+            flags |= EngineCapabilities.Actions;
+        }
+
+        if (Locate is not null)
+        {
+            flags |= EngineCapabilities.Location;
+        }
+
+        if (Keyboard is not null)
+        {
+            flags |= EngineCapabilities.Keyboard;
+        }
+
+        if (kinds.Contains("swipe") || kinds.Contains("scrollIntoView"))
+        {
+            flags |= EngineCapabilities.Scroll;
+        }
+
+        if (Back is not null)
+        {
+            flags |= EngineCapabilities.History;
+        }
+
+        if (Artifacts?.Screenshot is not null)
+        {
+            flags |= EngineCapabilities.Screenshot;
+        }
+
+        if (Actions?.Modifiers == true)
+        {
+            flags |= EngineCapabilities.TapModifiers;
+        }
+
+        if (Artifacts?.StartVideo is not null)
+        {
+            flags |= EngineCapabilities.Video;
+        }
+
+        if (OpenApp is not null && (LaunchesPinnedApp ?? true))
+        {
+            flags |= EngineCapabilities.PinnedApp;
+        }
+
+        if (kinds.Contains("setInputFiles"))
+        {
+            flags |= EngineCapabilities.Upload;
+        }
+
+        if (Storage is { Get: not null, Set: not null })
+        {
+            flags |= EngineCapabilities.State;
+        }
+
+        if (Resize is not null)
+        {
+            flags |= EngineCapabilities.Resize;
+        }
+
+        if (Screens is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab | EngineCapabilities.CloseTab;
+        }
+
+        // The bridge's read of an in-tree engine: a pinned app's navigate opens a link; a URL engine's openApp opens its page.
+        if (Navigate is not null && OpenApp is not null && (OpensLinks ?? true))
+        {
+            flags |= EngineCapabilities.OpenLink;
+        }
+
+        if (Screens?.Focus is not null)
+        {
+            flags |= EngineCapabilities.SwitchTab;
+        }
+
+        if (Screens?.Close is not null)
+        {
+            flags |= EngineCapabilities.CloseTab;
+        }
+
+        if (MeasureViewportIntersection is not null)
+        {
+            flags |= EngineCapabilities.ViewportIntersection;
+        }
+
+        if (CloseApp is not null)
+        {
+            flags |= EngineCapabilities.CloseApp;
+        }
+
+        return flags;
+    }
 }
 
 /// <summary>Handed to <see cref="EngineWorker.Open"/> (upstream's <c>EngineOpenOptions</c>).</summary>
@@ -226,8 +361,16 @@ public sealed record EngineOpenOptions
     /// <summary>The handle keeps a trace: the engine may emit <c>snapshot</c> events.</summary>
     public bool Traced { get; init; }
 
+    /// <summary>Unprompted events on this handle: what the app did, where it went, what failed. Upstream's <c>onEvent</c>.</summary>
+    public Action<EngineEvent>? OnEvent { get; init; }
+
     /// <summary>Aborts with the attempt, and when <see cref="EngineWorker.Open"/> exceeds the launch timeout. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings for this client alone, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>
@@ -268,6 +411,14 @@ public sealed record EnginePrepareOptions
     /// <summary>Aborts on interrupt only: provisioning has no budget.</summary>
     public CancellationToken Signal { get; init; }
 
+    /// <summary>Resource ids reserved for this engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>.</summary>
+    public IReadOnlyList<string> ReservedResources { get; init; } = [];
+
+    /// <summary>
+    /// The engine-specific settings of the client this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
     /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter.</summary>
     public required Action<string> OnNotice { get; init; }
 }
@@ -285,6 +436,16 @@ public sealed record EnginePrepareResult<TWorkerData>
 
     /// <summary>Called after the last worker is gone, on every exit path.</summary>
     public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
+
+    /// <summary>Resource ids this prepare reserved for the engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionResult</c>.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>
+    /// The most runtimes this target runs at once, from <c>0</c> up, across the run and every dedicated host. Null when the engine has no
+    /// known limit. A dedicated host refuses when the limit is full: <c>UNSUPPORTED_CAPABILITY</c> when the run's scheduled workers fill it, or
+    /// a retryable <c>ENGINE_FAILURE</c> when another dedicated host holds the last slot. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.
+    /// </summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>Handed to <see cref="Engine{TWorkerData}.Start"/>, once per worker or host (upstream's <c>EngineStartOptions</c>).</summary>
@@ -303,6 +464,17 @@ public sealed record EngineStartOptions<TWorkerData>
     /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
     public bool Headed { get; init; }
 
+    /// <summary>
+    /// Settings for a dedicated runtime only; shared runtimes use the engine defaults. Upstream's <c>EngineStartOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
+    /// Returns IDs currently reserved for this engine. Call it with the start's signal each time an extra resource is needed. Upstream's
+    /// <c>getReservedResources</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+
     /// <summary>Aborts on interrupt and when the start exceeds the launch timeout.</summary>
     public CancellationToken Signal { get; init; }
 
@@ -312,11 +484,10 @@ public sealed record EngineStartOptions<TWorkerData>
 
 /// <summary>
 /// The body of one target under contract v2 (upstream's <c>Engine</c>, <c>engine/index.ts</c>): static facts, run setup, and an optional
-/// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns. <c>Validate</c> and <c>Doctor</c>
-/// arrive with their own ports (#3281).
+/// <see cref="Start"/>. What a target can do is graded from the handle <see cref="EngineWorker.Open"/> returns.
 /// </summary>
 /// <typeparam name="TWorkerData">Upstream's <c>WorkerData</c>.</typeparam>
-public sealed record Engine<TWorkerData>
+public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
 {
     /// <summary>Engine name, for diagnostics.</summary>
     public required string Name { get; init; }
@@ -326,6 +497,35 @@ public sealed record Engine<TWorkerData>
 
     /// <summary>Platform label this engine drives (<c>web</c>, <c>ios</c>, <c>android</c>, or a label of the engine's own).</summary>
     public required string Platform { get; init; }
+
+    /// <summary>The secrets the engine's options hold, as handles; each name is kept once (upstream's <c>secrets</c>, <c>engine/index.ts</c>).</summary>
+    public IReadOnlyList<Secret>? Secrets { get; init; }
+
+    /// <summary>
+    /// Checks the app a target declares, at config load. Throw <c>INVALID_CONFIG</c> for a field the platform needs and the target left out, or one
+    /// it cannot drive. May return a stable, non-secret <see cref="EngineValidateResult.AppIdentity"/>, or null as upstream's <c>void</c>.
+    /// </summary>
+    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+
+    /// <summary>
+    /// Read-only checks of this machine for <c>e2e doctor</c>: never install, launch, lease, or start anything a check could instead look up. A
+    /// check that cannot tell reports nothing rather than guess. A throw is reported as one failed check of the target.
+    /// </summary>
+    public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; init; }
+
+    /// <summary>
+    /// Effective non-secret settings that distinguish replays, including factory defaults: return a plain object of the values that change
+    /// what the agent sees, or null for the default settings. Upstream's <c>replayProfile</c>. It only affects agent replay; it does not
+    /// restrict storage transfer.
+    /// </summary>
+    public Func<object?, JsonObject?>? ReplayProfile { get; init; }
+
+    /// <summary>
+    /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine
+    /// handle <c>defineEngine</c> returns; here the engine is the handle). <c>context.create()</c> hosts the context it makes on one. Without it the
+    /// engine cannot host a second context beside the test's.
+    /// </summary>
+    public Func<Engine<TWorkerData>>? Sibling { get; init; }
 
     /// <summary>
     /// Gets ready before any worker starts: download a browser, build a device pool, lease cloud resources. Outside every budget and the run's clock.
@@ -339,4 +539,83 @@ public sealed record Engine<TWorkerData>
     /// nothing beside <c>Dispose</c>: an engine for tests that drive no UI (<see cref="EngineManifest.StartEmpty"/>).
     /// </summary>
     public Func<EngineStartOptions<TWorkerData>, Task<EngineWorker>>? Start { get; init; }
+
+    /// <summary>
+    /// .NET-only: the engine with its worker data erased, so core starts and opens an engine of any <typeparamref name="TWorkerData"/> through one
+    /// <c>Engine&lt;object&gt;</c> (the harness holds targets by their definition, as upstream's TypeScript erases <c>WorkerData</c> at the run).
+    /// The worker entry <c>Prepare</c> handed out is passed back to <c>Start</c> as it was; an entry of another type is not handed on.
+    /// </summary>
+    Engine<object> IErasedEngine.Erase() => AsDefinition();
+
+    internal Engine<object> AsDefinition() =>
+        new()
+        {
+            Name = Name,
+            Version = Version,
+            Platform = Platform,
+            Secrets = Secrets,
+            Validate = Validate,
+            Doctor = Doctor,
+            ReplayProfile = ReplayProfile,
+            Sibling = Sibling is { } sibling ? () => sibling().AsDefinition() : null,
+            Prepare = Prepare is { } prepare
+                ? async options =>
+                {
+                    var prepared = await prepare(options).ConfigureAwait(false);
+                    return new EnginePrepareResult<object>
+                    {
+                        Workers = prepared.Workers?.Select(worker => (object)worker!).ToList(),
+                        Dispose = prepared.Dispose,
+                        ReservedResources = prepared.ReservedResources,
+                        Limit = prepared.Limit,
+                    };
+                }
+                : null,
+            Start = Start is { } start
+                ? options =>
+                    start(
+                        new EngineStartOptions<TWorkerData>
+                        {
+                            App = options.App,
+                            ProjectRoot = options.ProjectRoot,
+                            Worker = options.Worker is TWorkerData worker ? worker : default,
+                            Headed = options.Headed,
+                            Overrides = options.Overrides,
+                            GetReservedResources = options.GetReservedResources,
+                            Signal = options.Signal,
+                            OnNotice = options.OnNotice,
+                        }
+                    )
+                : null,
+        };
+}
+
+/// <summary>.NET-only, internal: an <see cref="Engine{TWorkerData}"/> as the <c>Engine&lt;object&gt;</c> core starts, whatever its worker data.</summary>
+internal interface IErasedEngine
+{
+    /// <summary>See <see cref="Engine{TWorkerData}.AsDefinition"/>.</summary>
+    Engine<object> Erase();
+}
+
+/// <summary>
+/// .NET-only: the one <c>Engine&lt;object&gt;</c> of a v2 engine, so every place that holds the engine by its <see cref="IEngineDefinition"/> (a target,
+/// a launch, a session) hands core the same instance, which core prepares and finishes by identity (<see cref="PreparedEngines"/>).
+/// </summary>
+internal static class EngineDefinitions
+{
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Engine<object>> Erased = new();
+
+    /// <summary>The engine's one erased form.</summary>
+    public static Engine<object> Of(IEngineDefinition engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        if (engine is Engine<object> erased)
+        {
+            return erased;
+        }
+
+        return engine is IErasedEngine source
+            ? Erased.GetValue(engine, _ => source.Erase())
+            : throw new ArgumentException("The engine definition is not an Engine<TWorkerData>.", nameof(engine));
+    }
 }

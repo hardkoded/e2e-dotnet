@@ -15,7 +15,7 @@ public sealed class LedgerTests : E2ETest
     [Fact]
     public async Task The_dashboard_links_to_the_transaction_register()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Expect.That(Screen.GetByRole("heading", "Dashboard")).ToBeVisibleAsync();
         await Expect.That(Screen.GetByTestId("demo-banner")).ToContainTextAsync("Local demo");
         await Expect.That(Screen.GetByText("Net worth")).ToBeVisibleAsync();
@@ -29,7 +29,7 @@ public sealed class LedgerTests : E2ETest
     [Trait("TestCategory", "RealModel")]
     public async Task An_agent_filters_the_register_by_category()
     {
-        await App.OpenAsync("/transactions");
+        await Screen.NavigateAsync("/transactions");
         await Agent.ActAsync("filter the register to show only the Groceries category");
         await Agent.AssertAsync(
             "every transaction listed is in the Groceries category, or the register says no transactions match"

@@ -15,7 +15,7 @@ public sealed class ImageOnlyUiTests : BenchmarkTest
     [SetUp]
     public async Task OpenTheImageOnlyUi()
     {
-        await App.OpenAsync("/e/image-only-ui");
+        await Screen.NavigateAsync("/e/image-only-ui");
         await Expect.That(WebContext.Locator("svg")).ToHaveCountAsync(3);
     }
 

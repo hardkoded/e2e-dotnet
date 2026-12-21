@@ -32,6 +32,7 @@ internal static class ScreenPinningSession
                 TargetName = Target,
                 TestTitle = "screens",
                 CacheEnabled = false,
+                Model = judge,
                 Judge = judge,
                 AssertionTimeout = timeout ?? TimeSpan.FromSeconds(2),
                 TestTimeout = TimeSpan.FromSeconds(30),

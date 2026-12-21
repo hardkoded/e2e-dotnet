@@ -10,7 +10,7 @@ using static E2E.Tests.LastRun.LastRunDocuments;
 namespace E2E.Tests.Output;
 
 /// <summary>
-/// Upstream's <c>describe('output')</c> (<c>tests/integration/output.test.ts</c>, tester-army/e2e <c>50fa7af</c>), for the two <c>it</c>s about the artifact
+/// Upstream's <c>describe('output')</c> (<c>tests/integration/output.test.ts</c>, e2e-inc/e2e <c>50fa7af</c>), for the two <c>it</c>s about the artifact
 /// tree a <c>--last-failed</c> rerun starts from. Both are <c>Partial_</c>: the port has no runner, so the host's selection stands for the rerun's start (the
 /// previous report is written by hand, and the rerun's attempt is a session over an engine that masks its screenshots), and the port never wipes the tree
 /// for a full run. Not ported here: the other <c>it</c>s of the describe (they need the runner).
@@ -146,7 +146,7 @@ public sealed class OutputTests : IDisposable
         );
         try
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
                 session.Screen.GetByRole("button", "Submit now").TapAsync()
             );

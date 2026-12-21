@@ -84,6 +84,44 @@ public sealed class RenderTracePageTests
     }
 
     [Fact]
+    public void Links_each_app_log_file_under_App_log_by_its_context_and_no_jsonl_the_app_downloaded()
+    {
+        ReportArtifact File(string id, string kind, string path, string? actor = null) =>
+            new(
+                id,
+                kind,
+                path,
+                Redaction: ArtifactRedaction.Complete,
+                Producer: new ArtifactProducer { Kind = ArtifactProducerKind.Attempt },
+                Actor: actor
+            );
+        var body = Page([
+            Failed(
+                artifacts:
+                [
+                    File("a:0", "download", "t/downloads/export.jsonl"),
+                    File("a:1", "log", "t/logs/made.jsonl", "made"),
+                    File("a:2", "log", "t/logs/default.jsonl"),
+                ]
+            ),
+        ]);
+        var lines = body.Split('\n');
+        var at = Array.IndexOf(lines, "## App log");
+        Assert.Equal(
+            [
+                "## App log",
+                "",
+                "Every console entry and uncaught error the attempt kept, one JSON object per line:",
+                "",
+                "- made app log `.e2e/artifacts/t/logs/made.jsonl`",
+            ],
+            lines[at..(at + 5)]
+        );
+        Assert.Equal("- app log `.e2e/artifacts/t/logs/default.jsonl`", lines[at + 5]);
+        Assert.DoesNotContain("export.jsonl", body.Split("## Evidence")[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Names_the_session_of_a_step_that_ran_on_one_the_test_opened_beside_its_own_and_places_it_in_that_sessions_recording()
     {
         DateTimeOffset At(int seconds) => new(2026, 10, 27, 10, 0, seconds, TimeSpan.Zero);
@@ -143,7 +181,7 @@ public sealed class RenderTracePageTests
                                 Step(1, api: "locator.tap", startedAt: At(5), durationMs: 500),
                                 Step(
                                     2,
-                                    api: "app.stopRecording",
+                                    api: "screen.stopRecording",
                                     startedAt: At(8),
                                     durationMs: 1000,
                                     artifacts: madeByStopStep
@@ -399,7 +437,7 @@ public sealed class RenderTracePageTests
                     Step(1, StepKind.Step, "test.step", label: "Type the password", parent: 0),
                     Step(2, api: "locator.fill", label: "Password", parent: 1),
                     Step(3, api: "locator.tap", status: StepStatus.Failed, error: error, label: "Submit", parent: 0),
-                    Step(4, api: "app.back", label: ""),
+                    Step(4, api: "screen.back", label: ""),
                 ]
             ),
         ]);
@@ -411,7 +449,7 @@ public sealed class RenderTracePageTests
                 "2. ✓ ↳ `test.step` \"Type the password\"",
                 "3. ✓ ↳ ↳ `locator.fill` `Password`",
                 "4. ✗ ↳ `locator.tap` `Submit`",
-                "5. ✓ `app.back`",
+                "5. ✓ `screen.back`",
             ],
             lines.Skip(at + 2).Take(5).Select(line => System.Text.RegularExpressions.Regex.Replace(line, @" \(.*$", ""))
         );

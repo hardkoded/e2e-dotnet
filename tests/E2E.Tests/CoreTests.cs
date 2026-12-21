@@ -13,7 +13,7 @@ public sealed class CoreTests
     {
         var result = await RunAsync(async ctx =>
         {
-            await ctx.App.OpenAsync("/settings/billing");
+            await ctx.Screen.NavigateAsync("/settings/billing");
             await ctx.Screen.GetByRole("button", "Upgrade to Pro").TapAsync();
             await Expect.That(ctx.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
         });
@@ -32,7 +32,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/dup");
+                await ctx.Screen.NavigateAsync("/dup");
                 await ctx.Screen.GetByRole("button", "Save").TapAsync();
             },
             world
@@ -53,7 +53,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/dup");
+                await ctx.Screen.NavigateAsync("/dup");
                 await ctx.Screen.GetByRole("button", "Save").First().TapAsync();
             },
             world
@@ -72,7 +72,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/total");
+                await ctx.Screen.NavigateAsync("/total");
                 await Expect.That(ctx.Screen.GetByText("Total: 42")).ToHaveCountAsync(1);
                 Assert.Equal("Total: 42", await ctx.Screen.GetByText("Total: 42").TextContentAsync());
             },
@@ -93,7 +93,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/buttons");
+                await ctx.Screen.NavigateAsync("/buttons");
                 await ctx.Screen.GetByRole("button").Filter("SAVE").TapAsync();
             },
             world
@@ -115,7 +115,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/later");
+                await ctx.Screen.NavigateAsync("/later");
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(80);
@@ -144,7 +144,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/later");
+                await ctx.Screen.NavigateAsync("/later");
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(80);
@@ -166,7 +166,7 @@ public sealed class CoreTests
         var waited = TimeSpan.Zero;
         var result = await RunAsync(async ctx =>
         {
-            await ctx.App.OpenAsync("/settings/billing");
+            await ctx.Screen.NavigateAsync("/settings/billing");
             var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -191,7 +191,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/disabled");
+                await ctx.Screen.NavigateAsync("/disabled");
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
@@ -221,7 +221,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/wait");
+                await ctx.Screen.NavigateAsync("/wait");
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(80);
@@ -242,7 +242,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await Expect.That(ctx.Screen.GetByRole("status", "Missing")).ToBeVisibleAsync();
             },
             assertionTimeout: TimeSpan.FromMilliseconds(200)
@@ -281,7 +281,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/settings/billing");
+            await ctx.Screen.NavigateAsync("/settings/billing");
             await ctx.Agent.ActAsync("upgrade the workspace to the Pro plan");
             await ctx.Agent.AssertAsync("the invoice preview shows a prorated amount");
         }
@@ -328,7 +328,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/todos");
+            await ctx.Screen.NavigateAsync("/todos");
             await ctx.Agent.ActAsync("add the todo Buy milk");
             await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Typed Buy milk");
         }
@@ -374,7 +374,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/form");
+                await ctx.Screen.NavigateAsync("/form");
                 await ctx.Agent.ActAsync("save the form");
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Saved");
             },
@@ -415,7 +415,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/todos");
+            await ctx.Screen.NavigateAsync("/todos");
             await ctx.Agent.ActAsync("add two todos");
             await Expect.That(ctx.Screen.GetByRole("button", "Delete")).ToHaveCountAsync(2);
         }
@@ -457,7 +457,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/todos");
+            await ctx.Screen.NavigateAsync("/todos");
             await ctx.Agent.ActAsync("start editing Buy milk");
             await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Editing Buy milk");
         }
@@ -510,7 +510,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/settings/billing");
+            await ctx.Screen.NavigateAsync("/settings/billing");
             await ctx.Agent.ActAsync("upgrade");
             await Expect.That(ctx.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
         }
@@ -563,7 +563,7 @@ public sealed class CoreTests
         await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("upgrade");
                 await Expect.That(ctx.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
             },
@@ -576,7 +576,7 @@ public sealed class CoreTests
         var second = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("upgrade");
                 await Expect.That(ctx.Screen.GetByRole("status", "Pro")).ToBeVisibleAsync();
             },
@@ -602,7 +602,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/login");
+                await ctx.Screen.NavigateAsync("/login");
                 await ctx.Agent.ActAsync(
                     "sign in",
                     new ActOptions
@@ -645,7 +645,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/login");
+                await ctx.Screen.NavigateAsync("/login");
                 await ctx.Agent.ActAsync(
                     "sign in",
                     new ActOptions
@@ -694,7 +694,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/signup");
+            await ctx.Screen.NavigateAsync("/signup");
             await ctx.Agent.ActAsync(
                 "sign up with {email}",
                 new ActOptions { Params = new Dictionary<string, object?> { ["email"] = Values.Unique(email) } }
@@ -717,7 +717,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("upgrade");
             },
             model: new ScriptedModel(_ => ModelResponses.Done("failed", "No upgrade button.", code))
@@ -736,7 +736,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.AssertAsync("the plan is Pro");
             },
             model: new ScriptedModel(_ => ModelResponses.Done("failed", "Not Pro.", code))
@@ -767,7 +767,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/wait");
+                await ctx.Screen.NavigateAsync("/wait");
                 _ = Task.Run(async () =>
                 {
                     await Task.Delay(80);
@@ -816,7 +816,7 @@ public sealed class CoreTests
 
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/wizard");
+            await ctx.Screen.NavigateAsync("/wizard");
             await ctx.Agent.ActAsync("go to the next step");
             await ctx.Agent.ActAsync("go to the next step");
             await Expect.That(ctx.Screen.GetByRole("status", "Done")).ToBeVisibleAsync();
@@ -861,7 +861,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync(
                     "add {items} to the cart",
                     new ActOptions
@@ -961,7 +961,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await ctx.Agent.ActAsync("upgrade", new ActOptions { MaxSteps = 1 });
             },
             model: model
@@ -983,7 +983,7 @@ public sealed class CoreTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 await (
                     which switch
                     {

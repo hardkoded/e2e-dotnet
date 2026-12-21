@@ -83,10 +83,8 @@ same dictionary. A config file cannot declare one as code.
   `report_finding`) is `INVALID_CONFIG`.
 - A tool that needs the screen takes the second `AgentTool` constructor,
   whose delegate also gets an `AgentToolContext`: `ObserveAsync` (read-only
-  tools only; a mutating tool gets `POLICY_DENIED`), `ReadAsync`, and
-  `AttachScreenshotAsync`. A read-only tool can read a node's computed style
-  with `context.ReadAsync(new ExecutorTarget(id), new ExecutorReadOptions { Style = ["color"] })`
-  (the web engine; allow-listed properties in `ComputedStyles.ComputedStyleProperties`).
+  tools only; a mutating tool gets `POLICY_DENIED`) and
+  `AttachScreenshotAsync`.
   `AttachScreenshotAsync(pixels, label)` adds the image to the step's artifacts
   and returns its artifact id. A reused label gets a numbered file
   (`evidence-2.png`) and never overwrites the earlier image.
@@ -94,8 +92,7 @@ same dictionary. A config file cannot declare one as code.
   tools built with the second constructor: `config.WithTools(tools, agent)` puts
   them beside the declared ones (a tool of the same name replaces it). An MCP
   session serves them with a context that can `ObserveAsync` (the whole screen,
-  with the tree and pixels it asks for), `ReadAsync` (a read-only tool, on an
-  engine that reads computed styles) and `AttachScreenshotAsync`, which saves
+  with the tree and pixels it asks for) and `AttachScreenshotAsync`, which saves
   the PNG under `<output>/results/mcp/<session>/` and returns
   `<session>:artifact:<n>`. A custom platform is set
   the same way: `config.WithTarget(name, handle)` takes the engine handle's platform,
@@ -122,7 +119,7 @@ same dictionary. A config file cannot declare one as code.
   session), so a factory that throws starts no app command and releases its hold on the services
   it started (they stop only when no other holder remains);
   a run with no test to run, and test discovery, call none. A tool passed to one `ActAsync` call replaces a configured one of
-  its name, a factory tool included, and `CreateAgent` takes no factories, since a program starts
+  its name, a factory tool included, and `launch()` takes no factories in its `Agents`, since a program starts
   no services. A [cached run](#cached-runs) runs a tool built by a factory again, so it reads fresh
   data from the service. Return only what the step
   needs, since service data reaches the model as plain text.

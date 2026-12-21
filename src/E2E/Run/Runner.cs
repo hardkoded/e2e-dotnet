@@ -27,6 +27,15 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
     /// <summary>The test's own <c>video</c> option (<c>TestOptions.video</c>), in place of the config's.</summary>
     public RecordingMode? Video { get; init; }
 
+    /// <summary>The test's own <c>failOnAppError</c> option (upstream's <c>failOnAppError</c> of a test), in place of the target's; null leaves it to the target.</summary>
+    public bool? FailOnAppError { get; init; }
+
+    /// <summary>The reason the test is marked expected to fail (upstream's <c>fail</c> test option) (.NET-only: the test harness's shape of <c>test.fail</c>).</summary>
+    public string? ExpectedFailure { get; init; }
+
+    /// <summary>The test's own <c>trace</c> option (<c>TestOptions.trace</c>), in place of the config's.</summary>
+    public RecordingMode? Trace { get; init; }
+
     /// <summary>The worker fixtures the test names (<c>RegisteredTest.names</c> of <c>scope: 'worker'</c> fixtures): set up inside the first test that names them.</summary>
     public IReadOnlyList<FixtureDefinition> WorkerFixtures { get; init; } = [];
 
@@ -41,6 +50,9 @@ internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
 
     /// <summary>The scopes the test sits in, outermost first (upstream's describe chain, for the suite hooks).</summary>
     public IReadOnlyList<InMemoryScope> Scopes { get; init; } = [];
+
+    /// <summary>The target names the test declares (upstream's <c>targets</c> option of a test): null runs it on every target.</summary>
+    public IReadOnlyList<string>? Targets { get; init; }
 
     /// <summary>The saved session the test restores (upstream's <c>session</c> option of <c>test</c>; <see cref="E2ESessionAttribute"/>).</summary>
     public string? Session { get; init; }
@@ -73,6 +85,15 @@ internal sealed record InMemoryScope(
 
     /// <summary>The scope's <c>afterEach</c> hooks, in declaration order (upstream's <c>TestHook</c> of kind <c>afterEach</c>); <see cref="RealmManager.HooksFor"/> returns them in reverse.</summary>
     public IReadOnlyList<TestHook> AfterEach { get; init; } = [];
+
+    /// <summary>The describe's own <c>failOnAppError</c> option (upstream's <c>failOnAppError</c> of <c>describe</c>), or null to leave it to a scope around it.</summary>
+    public bool? FailOnAppError { get; init; }
+
+    /// <summary>The describe's own <c>fail</c> option (upstream's <c>fail</c> of <c>describe</c>), or null to leave it to a scope around it.</summary>
+    public string? ExpectedFailure { get; init; }
+
+    /// <summary>The target names the describe declares (upstream's <c>targets</c> option of a <c>describe</c>): null runs it on every target.</summary>
+    public IReadOnlyList<string>? Targets { get; init; }
 }
 
 /// <summary>
@@ -82,6 +103,54 @@ internal sealed record InMemoryScope(
 /// </summary>
 internal static class InMemoryRegistration
 {
+    /// <summary>The <c>failOnAppError</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static bool? FailOnAppErrorOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        bool? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.FailOnAppError is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.FailOnAppError ?? value;
+    }
+
+    /// <summary>The <c>fail</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static string? ExpectedFailureOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        string? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.ExpectedFailure is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.ExpectedFailure ?? value;
+    }
+
+    /// <summary>The <c>targets</c> option of <paramref name="test"/>: its own, else the innermost scope that sets one, else null (upstream's <c>resolveOptions</c> layers).</summary>
+    public static IReadOnlyList<string>? TargetsOptionOf(InMemoryTest test)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+        IReadOnlyList<string>? value = null;
+        foreach (var scope in test.Scopes)
+        {
+            if (scope.Targets is { } scopeValue)
+            {
+                value = scopeValue;
+            }
+        }
+
+        return test.Targets ?? value;
+    }
+
     /// <summary>The registration of <paramref name="tests"/> and, by position, the <see cref="RegisteredTest"/> of each.</summary>
     public static (ModuleRegistration Registration, IReadOnlyList<RegisteredTest> Tests) Build(
         IReadOnlyList<InMemoryTest> tests
@@ -257,7 +326,41 @@ internal sealed record RunOptions
 
     /// <summary>The fixtures and isolation <see cref="Engine"/> declares (.NET-only: upstream's engine declares <c>fixtures</c> and <c>isolation</c> itself, and an <see cref="IEngine"/> holds neither). Null for an engine with none, whose attempts are isolated.</summary>
     public InMemoryEngineFixtures? EngineFixtures { get; init; }
+
+    /// <summary>
+    /// The engine and fixtures each configured target runs on, by target name (.NET-only: upstream's config holds each target's engine; the
+    /// port's JSON config names only a platform). A target without an entry runs on <see cref="Engine"/> or <see cref="EngineHandle"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, InMemoryTargetEngine>? TargetEngines { get; init; }
+
+    /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
+    internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
+
+    /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
+    internal bool TargetScopedResults { get; init; }
+
+    /// <summary>
+    /// The engines a multi-target run prepared for every target before the first one ran, shared by each target's run (upstream's one
+    /// <c>EngineResources</c> of <c>provisionEngines</c>, <c>run/runner.ts</c>). The multi-target run finishes them, not the target's run.
+    /// </summary>
+    internal PreparedEngines? SharedPrepared { get; init; }
+
+    /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
+    internal HostReservations? SharedReservations { get; init; }
+
+    /// <summary>How many tests failed before this target's run began, so the run's failure limit carries across targets.</summary>
+    internal int FailuresBefore { get; init; }
 }
+
+/// <summary>What one target of an in-memory run runs on (.NET-only: upstream's config holds the engine itself).</summary>
+/// <param name="Engine">The in-tree engine, or null when <paramref name="Handle"/> or the target's declared engine is used.</param>
+/// <param name="Handle">The handle the target runs, or null when <paramref name="Engine"/> or the target's declared engine is used.</param>
+/// <param name="Fixtures">The fixtures and isolation the engine declares; null for none.</param>
+internal sealed record InMemoryTargetEngine(
+    IEngine? Engine = null,
+    EngineHandle? Handle = null,
+    InMemoryEngineFixtures? Fixtures = null
+);
 
 /// <summary>
 /// What an in-memory run's engine contributes to the built-in fixtures of an attempt (.NET-only, see <see cref="RunOptions.EngineFixtures"/>).
@@ -279,6 +382,12 @@ internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
 {
     /// <summary>The report as its <c>report.json</c> document, when the run built one from the report's records (.NET-only: <see cref="Runner.RunDiscoveredAsync"/>); null otherwise.</summary>
     public System.Text.Json.Nodes.JsonObject? Document { get; init; }
+
+    /// <summary>The report's model before it was written as JSON, when the run built one (a multi-target run merges the targets' models into one report).</summary>
+    internal Report1Document? Model { get; init; }
+
+    /// <summary>How many tests failed in this run, so a multi-target coordinator carries the failure limit to the next target.</summary>
+    internal int Failures { get; init; }
 }
 
 /// <summary>How a run ended. Upstream's <c>RunStatus</c>, with the values a single run in the port can have.</summary>
@@ -378,6 +487,11 @@ internal static partial class Runner
             config = config.WithService(name, service);
         }
 
+        if (config.Targets.Count > 1)
+        {
+            return await RunMultipleTargetsAsync(options, config, cancellationToken).ConfigureAwait(false);
+        }
+
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
         var results = new List<ReportResult>();
         var runPlatform = options.Engine?.Platform
@@ -394,24 +508,14 @@ internal static partial class Runner
             nodes[skipped.Id] = node;
         }
 
-        void AddInterrupted(InMemoryTest test, int index) =>
-            AddSkipped(
-                new ReportResult
-                {
-                    Id = Guid.CreateVersion7().ToString(),
-                    File = test.File ?? options.Tests.File,
-                    TitlePath = [test.Title],
-                    DeclarationIndex = index,
-                    Status = ResultStatus.Interrupted,
-                }
-            );
-
         ResolvedConfig? resolvedConfig = null;
         var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
-        var prepared = new PreparedEngines();
+        var prepared = options.SharedPrepared ?? new PreparedEngines();
+        var reservations = options.SharedReservations
+            ?? ReservationsOf(prepared, ScheduledAllocations(options, config));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -421,7 +525,7 @@ internal static partial class Runner
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         var signal = stopped.Token;
         var interrupted = false;
-        var failed = 0;
+        var failed = options.FailuresBefore;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform
@@ -440,8 +544,71 @@ internal static partial class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        string ResultIdOf(InMemoryTest test, string title) =>
+            AttemptReport.ResultId(
+                test.File ?? options.Tests.File,
+                title,
+                options.TargetScopedResults ? workerTarget.Name : null
+            );
+
+        void AddInterrupted(InMemoryTest test, int index) =>
+            AddSkipped(
+                new ReportResult
+                {
+                    Id = Guid.CreateVersion7().ToString(),
+                    File = test.File ?? options.Tests.File,
+                    TitlePath = [test.Title],
+                    DeclarationIndex = index,
+                    TargetId = workerTarget.Name,
+                    Platform = workerTarget.Platform,
+                    Status = ResultStatus.Interrupted,
+                }
+            );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
         var suiteRunErrors = new List<ReportError>();
+        // A model failure that stops the run (upstream's `abortRun`): recorded once, however many attempts meet it, and no later test starts. It is
+        // queued for the runner, which merges it with the run's other errors after teardown, so a test body abandoned by a timeout cannot touch the lists.
+        // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
+        System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
+        var runAborted = 0;
+        prepared.Models = new WorkerModels(failure =>
+        {
+            if (Interlocked.Exchange(ref runAborted, 1) != 0)
+            {
+                return;
+            }
+
+            var redact = Redactor.For(config.AllSecrets).Redact;
+            Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
+            strayBetweenErrors.Enqueue(
+                (
+                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)),
+                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                )
+            );
+            interrupt.Cancel();
+        });
+        using var strayBetween = StrayRejections.OnBetween(
+            (last, cause) =>
+            {
+                var redact = Redactor.For(config.AllSecrets).Redact;
+                var error = new TestException(
+                    "UNHANDLED_REJECTION",
+                    "a promise rejected between tests, most likely left by \""
+                        + last
+                        + "\", the last test to finish in this worker: "
+                        + redact(cause.Message),
+                    cause
+                );
+                // Reported by the finalizer thread: queued, and added to the run's errors where the report is built.
+                strayBetweenErrors.Enqueue(
+                    (
+                        ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact)),
+                        ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(error).Category)
+                    )
+                );
+            }
+        );
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
@@ -450,14 +617,20 @@ internal static partial class Runner
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                 );
-                suiteRunErrors.Add(
-                    ReportError.Of(
-                        ErrorSerializer.Serialize(failure, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact),
-                        phase
-                    )
-                );
-                exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
-            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
+                {
+                    suiteRunErrors.Add(
+                        ReportError.Of(
+                            ErrorSerializer.Serialize(
+                                failure,
+                                config.ProjectRoot,
+                                Redactor.For(config.AllSecrets).Redact
+                            ),
+                            phase
+                        )
+                    );
+                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                }
+            }) { InterruptSignal = interrupt.Token, Open = ct => new InMemoryFixture(config, options, options.Tests.File, prepared, reservations, SuiteHooks).OpenSuiteAttemptAsync(workerTarget, ct) },
             config.CleanupTimeout,
             config.AssertionTimeout,
             config.ToPass
@@ -485,8 +658,20 @@ internal static partial class Runner
             {
                 Trace = declaredTarget.Trace,
                 Video = declaredTarget.Video,
+                FailOnAppError = declaredTarget.FailOnAppError,
             }
             : new ResolvedTarget(workerTarget.Name, workerTarget.Platform, new AppConfig());
+        var targetHasTests = options.Tests.Tests.Any(test =>
+            InMemoryRegistration.TargetsOptionOf(test) is not { } declaredTargets
+            || declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
+        );
+        TargetConfig[] activeTargets = targetHasTests && config.Targets.Count > 0 ? [config.Targets[0]] : [];
+        if (options.MaxFailures is { } beforeLimit && failed >= beforeLimit)
+        {
+            // The failure limit was reached on an earlier target: report this target's runnable tests as left out, and start no service or app.
+            interrupt.Cancel();
+        }
+
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
@@ -500,12 +685,12 @@ internal static partial class Runner
             // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
             // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
             E2EException? factoryFailure = null;
-            if (options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+            if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
             {
                 try
                 {
                     var services = await RunApps
-                        .StartServicesAsync(config, null, signal, null, options.ForceSignal)
+                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
                         .ConfigureAwait(false);
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
@@ -517,7 +702,10 @@ internal static partial class Runner
                         mergedAgents[pair.Key] = pair.Value;
                     }
 
-                    ResolvedAgent.CheckAgentTools(mergedAgents, services);
+                    foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                    {
+                        ResolvedAgent.CheckAgentTools(mergedAgents, view);
+                    }
                 }
                 catch (E2EException ex)
                 {
@@ -561,6 +749,8 @@ internal static partial class Runner
                         File = test.File ?? options.Tests.File,
                         TitlePath = [test.Title],
                         DeclarationIndex = index,
+                        TargetId = workerTarget.Name,
+                        Platform = workerTarget.Platform,
                         Status = ResultStatus.Skipped,
                         Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
                     }
@@ -573,6 +763,31 @@ internal static partial class Runner
                 var test = options.Tests.Tests[index];
                 var following = order.Skip(turn + 1).Select(next => registeredTests[next]).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
+                if (
+                    InMemoryRegistration.TargetsOptionOf(test) is { } declaredTargets
+                    && !declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
+                )
+                {
+                    AddSkipped(
+                        new ReportResult
+                        {
+                            Id = ResultIdOf(test, test.Title),
+                            File = test.File ?? options.Tests.File,
+                            TitlePath = [test.Title],
+                            DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
+                            Selected = false,
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip(
+                                "target-unavailable",
+                                Selector.OffTargetReason("targets", declaredTargets)
+                            ),
+                        }
+                    );
+                    continue;
+                }
+
                 if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
                 {
                     // The unit ran with its first member.
@@ -608,11 +823,15 @@ internal static partial class Runner
                         config,
                         options,
                         prepared,
+                        reservations,
                         serialTarget,
                         realms,
                         workers,
                         workerTarget,
                         resultsRoot,
+                        // The serial host's interrupt signal: the run's abort (a model failure) and the failure limit cancel it, so the
+                        // unit stops admitting members and group retries. The member in flight keeps its own step signal.
+                        interrupt.Token,
                         signal,
                         AddSkipped,
                         serialGroups.Add,
@@ -699,6 +918,13 @@ internal static partial class Runner
                     continue;
                 }
 
+                if (Volatile.Read(ref runAborted) != 0)
+                {
+                    // A model failure aborted the run: the test ends interrupted, and the run's exit code is the failure's, not 130 (upstream's `abortRun`).
+                    AddInterrupted(test, index);
+                    continue;
+                }
+
                 if (interrupt.IsCancellationRequested)
                 {
                     // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
@@ -709,6 +935,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "failure-limit",
@@ -747,11 +975,18 @@ internal static partial class Runner
                 {
                     for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
                     {
+                        if (attempt > 1 && Volatile.Read(ref runAborted) != 0)
+                        {
+                            // A model failure aborted the run: a retry opens no attempt.
+                            break;
+                        }
+
                         var fixture = new InMemoryFixture(
                             config,
                             options,
                             test.File ?? options.Tests.File,
                             prepared,
+                            reservations,
                             test
                         );
                         IReadOnlyList<Exception> cleanup;
@@ -840,6 +1075,8 @@ internal static partial class Runner
                             File = test.File ?? options.Tests.File,
                             TitlePath = [test.Title],
                             DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "hook-failed",
@@ -965,23 +1202,34 @@ internal static partial class Runner
                 .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
-            await prepared
-                .FinishAsync(
-                    new FinishScope
-                    {
-                        RunId = AttemptReport.RunId,
-                        Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
-                        CleanupTimeout = E2EDefaults.CleanupTimeout,
-                        Notice = (target, line) =>
-                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
-                        OnFailure = failure =>
-                            exitCodes.Add(
-                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                            ),
-                    }
-                )
-                .ConfigureAwait(false);
+            // A multi-target run shares them across its targets, so it finishes them after the last one.
+            if (options.SharedPrepared is null)
+            {
+                await prepared
+                    .FinishAsync(
+                        new FinishScope
+                        {
+                            RunId = AttemptReport.RunId,
+                            Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                            Notice = (target, line) =>
+                                Console.Error.WriteLine(
+                                    $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
+                                ),
+                            OnFailure = failure =>
+                                exitCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                ),
+                        }
+                    )
+                    .ConfigureAwait(false);
+            }
         }
+
+        // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
+        StrayRejections.Collect();
+        var strayRunErrors = strayBetweenErrors.ToArray();
+        exitCodes.AddRange(strayRunErrors.Select(each => each.ExitCode));
 
         // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
         if (interrupted)
@@ -1026,7 +1274,12 @@ internal static partial class Runner
                 SerialGroups = serialGroups,
                 ReportTargets = first?.Run.Targets ?? [],
                 Limits = first?.Run.Limits,
-                RunErrors = [.. first?.Run.Errors ?? [], .. realms.RunErrors],
+                RunErrors =
+                [
+                    .. first?.Run.Errors ?? [],
+                    .. realms.RunErrors,
+                    .. strayRunErrors.Select(each => each.Error),
+                ],
                 Redact = Redactor.For(config.AllSecrets).Redact,
                 Ci = await CiDetection
                     .DetectAsync(name =>
@@ -1042,7 +1295,12 @@ internal static partial class Runner
             serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
-        return new RunOutcome(exitCode, status, merged) { Document = wire };
+        return new RunOutcome(exitCode, status, merged)
+        {
+            Document = wire,
+            Model = runReport,
+            Failures = failed,
+        };
     }
 
     /// <summary>
@@ -1110,7 +1368,77 @@ internal static partial class Runner
         public void Dispose() => restore();
     }
 
-    /// <summary>The exit code of the first failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
+    /// <summary>
+    /// The host reservations of a run: the fixed ids and worker count each engine's target holds, from what the run prepared and what its
+    /// scheduled targets take. Upstream's fixed reservations callback of <c>run/runner.ts</c>.
+    /// </summary>
+    private static HostReservations ReservationsOf(
+        PreparedEngines prepared,
+        IReadOnlyDictionary<string, TargetAllocation> scheduled
+    ) =>
+        new(
+            (engine, target) =>
+            {
+                var allocation = prepared.AllocationOf(target) ?? scheduled.GetValueOrDefault(target);
+                return new HostFixedAllocation(
+                    prepared.ReservedResources(engine),
+                    allocation?.Workers ?? 0,
+                    allocation?.Limit
+                );
+            }
+        );
+
+    /// <summary>
+    /// What the run's scheduled targets hold before any host opens: one worker for each target whose tests run and whose engine has a
+    /// <c>prepare</c> hook, as upstream's <c>provisionEngines</c> allocates for an in-process run. The target's prepare fills in its limit here
+    /// once it runs; a multi-target run prepares its planned targets up front (see <c>ProvisionEnginesAsync</c>).
+    /// </summary>
+    private static Dictionary<string, TargetAllocation> ScheduledAllocations(RunOptions options, E2EConfig config)
+    {
+        var allocations = new Dictionary<string, TargetAllocation>(StringComparer.Ordinal);
+        foreach (var target in options.AllTargets ?? config.Targets)
+        {
+            var scheduled = options.Tests.Tests.Any(test =>
+            {
+                var declared = InMemoryRegistration.TargetsOptionOf(test);
+                return declared is null || declared.Contains(target.Name, StringComparer.Ordinal);
+            });
+            if (!scheduled || !HasPrepareHook(options, target))
+            {
+                continue;
+            }
+
+            // The port's runner is in-process, where upstream's runWorkers is one, so a scheduled target takes one worker.
+            allocations[target.Name] = new TargetAllocation(1, null);
+        }
+
+        return allocations;
+    }
+
+    // Whether the target's engine declares a prepare hook the port runs (an in-tree engine or handle that prepares, or a v2 engine's Prepare).
+    private static bool HasPrepareHook(RunOptions options, TargetConfig target)
+    {
+        var runtime = RuntimeForTarget(options, target);
+        if (runtime?.Engine is { } engine)
+        {
+            return engine is IPreparableEngine;
+        }
+
+        if (runtime?.Handle is { } handle)
+        {
+            return handle.Prepare is not null;
+        }
+
+        if (target.Engine is { } definition && definition is IErasedEngine)
+        {
+            return EngineDefinitions.Of(definition).Prepare is not null;
+        }
+
+        return target.EngineHandle is { Prepare: not null };
+    }
+
+    /// <summary>
+    /// The exit code of the first failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
     private static IEnumerable<int> FailureCodes(Exception? failure, E2EConfig config)
     {
         if (failure is null)
@@ -1156,14 +1484,33 @@ internal static partial class Runner
             var selection = await HostTestFilters
                 .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
+            // Only targets with tests to run start the services they need (upstream's active targets); each target's app command still
+            // starts, with the services it sees among the ones that started.
+            var activeTargets = (selection.Pairs ?? [])
+                .Where(pair => pair.Disposition == Disposition.Run)
+                .Select(pair => pair.Target.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Select(name => config.Targets.FirstOrDefault(target => target.Name == name))
+                .OfType<TargetConfig>()
+                .ToList();
             // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
             // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
-            if (discovered.Any(test => !selection.Excluded.ContainsKey(test.Key)))
+            if (activeTargets.Count > 0)
             {
                 started = true;
-                await RunApps
-                    .StartServicesAsync(config, null, cancellationToken, cleanup.Add, forceToken)
+                var services = await RunApps
+                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
                     .ConfigureAwait(false);
+                var configAgents = config.Agents.ToDictionary(
+                    pair => pair.Key,
+                    pair => pair.Value.CreateOptions(),
+                    StringComparer.Ordinal
+                );
+                foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                {
+                    ResolvedAgent.CheckAgentTools(configAgents, view);
+                }
+
                 foreach (var target in config.Targets)
                 {
                     // Nothing spawns once the run was interrupted.
@@ -1173,7 +1520,7 @@ internal static partial class Runner
                     }
 
                     await RunApps
-                        .StartAsync(config, target, null, cancellationToken, cleanup.Add)
+                        .StartAsync(config, target, null, cancellationToken, cleanup.Add, services)
                         .ConfigureAwait(false);
                 }
             }
@@ -1335,11 +1682,15 @@ internal static partial class Runner
         RunOptions options,
         string file,
         PreparedEngines prepared,
+        HostReservations reservations,
         InMemoryTest registered
     ) : E2EFixture
     {
         /// <summary>The shared session of the serial group attempt this fixture runs a member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>).</summary>
         public SharedSerialSession? SharedSession { get; init; }
+
+        /// <summary>The member's id in the report, which its artifact ids are minted from.</summary>
+        public string? MemberId { get; init; }
 
         /// <summary>The video the group attempt planned for the session this fixture launches as the group's.</summary>
         public VideoRecording? PlannedVideo { get; init; }
@@ -1358,7 +1709,15 @@ internal static partial class Runner
 
         internal override bool LaunchesSerialGroup => Launcher;
 
+        /// <summary>A serial group's launching session and a suite hook's short attempt run no test, so <c>failOnAppError</c> is not checked for them.</summary>
+        internal override bool RunsTestAttempt => !LaunchesSerialGroup && !ReferenceEquals(registered, SuiteHooks);
+
+        internal override bool? FailOnAppErrorOption(System.Reflection.MethodBase? testMethod) =>
+            InMemoryRegistration.FailOnAppErrorOptionOf(registered);
+
         internal override SharedSerialSession? Shared => SharedSession;
+
+        internal override string? SerialMemberId => MemberId;
 
         internal override VideoRecording? GivenVideo => PlannedVideo;
 
@@ -1366,9 +1725,10 @@ internal static partial class Runner
 
         protected override ResolvedRecording Trace =>
             // The plan already holds the attempt's decision (`PairRecordings` of the group's attempt): the launching session takes the screens whenever it says traced, on any attempt.
-            InGroup
-                ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
-                : base.Trace;
+            Launcher ? new ResolvedRecording(Traced ? RecordingMode.On : RecordingMode.Off, RecordingSource.Test)
+            : InGroup ? base.Trace
+            : registered.Trace is { } mode ? new ResolvedRecording(mode, RecordingSource.Test)
+            : base.Trace;
 
         protected override E2EConfig Config => config;
 
@@ -1403,6 +1763,8 @@ internal static partial class Runner
 
         internal override PreparedEngines Prepared => prepared;
 
+        internal override HostReservations Reservations => reservations;
+
         // The sessions of a test registered in memory are the ones it says; the run schedules their setup tests itself.
         internal override (string? Restore, IReadOnlyList<string>? Saves, IReadOnlyList<string> Consumed) SessionNames(
             System.Reflection.MethodBase? testMethod
@@ -1413,6 +1775,8 @@ internal static partial class Runner
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
+        protected override bool TargetScopedResults => options.TargetScopedResults;
+
         internal override string? TestFile => file;
 
         // A run given an environment resolves CI against it, not against the process's, as its other settings do.
@@ -1420,9 +1784,55 @@ internal static partial class Runner
             options.Env is { } env ? E2EConfig.IsCi(name => env.GetValueOrDefault(name)) : null;
 
         protected override IEngine CreateEngine() =>
-            options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
+            TargetRuntime?.Engine ?? options.Engine ?? TargetEngines.Create(Config.Target, null, null, null);
 
-        protected override EngineHandle? CreateEngineHandle() => options.EngineHandle;
+        protected override EngineHandle? CreateEngineHandle() => TargetRuntime?.Handle ?? options.EngineHandle;
+
+        private InMemoryTargetEngine? TargetRuntime
+        {
+            get
+            {
+                var target = Config.Targets[0];
+                if (options.TargetEngines is { } map && map.TryGetValue(target.Name, out var found))
+                {
+                    return found;
+                }
+
+                return null;
+            }
+        }
+
+        internal override SessionTargetRuntime? ResolveSessionTarget(string name)
+        {
+            var targets = options.AllTargets ?? config.Targets;
+            var target = targets.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, name, StringComparison.Ordinal)
+            );
+            if (target is null)
+            {
+                return null;
+            }
+
+            InMemoryTargetEngine? runtime = null;
+            if (options.TargetEngines is { } map && map.TryGetValue(name, out var mapped))
+            {
+                runtime = mapped;
+            }
+            else if (options.TargetEngines is null)
+            {
+                runtime = new InMemoryTargetEngine(options.Engine, options.EngineHandle, options.EngineFixtures);
+            }
+
+            if (runtime?.Engine is not null || runtime?.Handle is not null)
+            {
+                return SessionTargetRuntime.Resolve(target, runtime.Engine, runtime.Handle, null, ProjectRoot);
+            }
+
+            var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var handle = definition is null ? target.EngineHandle : null;
+            var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+            return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+        }
 
         protected override string? ResultsDirectory => OutputLayout.Of(Config.ResolveOutput(options.Output)).Results;
 
@@ -1492,13 +1902,16 @@ internal static partial class Runner
         /// <summary>The built-in fixtures of the attempt the session just started is: the engine's, read now, and the ones the target alone decides.</summary>
         private BuiltInReader AttemptBuiltIns(BuiltInTarget workerTarget, string reader, E2ESession? session = null)
         {
-            var engine = options.EngineFixtures?.Read() ?? new Dictionary<string, object?>();
+            var engine = TargetRuntime?.Fixtures?.Read()
+                ?? options.EngineFixtures?.Read()
+                ?? new Dictionary<string, object?>();
             var attemptless = BuiltInFixtures.Of(workerTarget, new Dictionary<string, object?>());
             return name =>
                 engine.TryGetValue(name, out var value) ? value
                 : session is not null && name == "app" ? session.App
                 : session is not null && name == "screen" ? session.Screen
                 : session is not null && name == "context" ? session.Context.Context
+                : session is not null && name == "request" ? session.Request
                 : attemptless.NeedsAttempt(name)
                     ? throw new ConfigurationException(
                         "UNSUPPORTED_CAPABILITY",
@@ -1591,10 +2004,15 @@ internal static partial class Runner
                 await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)
                     .ConfigureAwait(false);
                 current = TakeSession();
+                // An expected-failure mark the in-memory test sets is settled with the verdict, as an adapter sets its framework's mark.
+                current!.ExpectedFailure = ExpectedFailureMarks.ExpectedFailureOption(
+                    InMemoryRegistration.ExpectedFailureOptionOf(test)
+                );
+                // The attempt's signal, which its timeout aborts too: setup stops there (upstream's `attemptAbort.signal`).
                 attemptFixtures = plan.Open(
                     AttemptBuiltIns(workerTarget, "this test's fixtures", current),
                     workers,
-                    cancellationToken
+                    current!.TimeoutSignal
                 );
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1605,23 +2023,32 @@ internal static partial class Runner
 
             var session = current!;
             Exception? error = null;
+            // The phase a failure of the main work landed in (upstream's `phase`): fixture setup counts as `beforeEach`.
+            var phaseEntered = "beforeEach";
             IReadOnlyList<Exception> cleanup;
             try
             {
                 try
                 {
+                    // A test that fails on the app's uncaught errors needs a session that reports them; the refusal is the attempt's failure.
+                    session.RequireFailOnAppError();
                     // The fixtures the test names are set up, then its beforeEach hooks and body run, under the test's own timeout.
                     using var leave = attemptFixtures.Enter() is var restore ? new Leaving(restore) : null;
+                    Task MainWork() =>
+                        attemptFixtures.RunAsync(
+                            (phase, owner) =>
+                            {
+                                phaseEntered = phase;
+                                // The code that starts steps from now on, as `StepRecorder.owner` names it.
+                                session.Phase = phase == "beforeEach" ? StepPhase.BeforeEach : null;
+                                session.Scope.Steps.Owner = owner;
+                            },
+                            session.TimeoutSignal
+                        );
                     await CutBodyAsync(
-                            attemptFixtures.RunAsync(
-                                (phase, owner) =>
-                                {
-                                    // The code that starts steps from now on, as `StepRecorder.owner` names it.
-                                    session.Phase = phase == "beforeEach" ? StepPhase.BeforeEach : null;
-                                    session.Scope.Steps.Owner = owner;
-                                },
-                                session.TimeoutSignal
-                            ),
+                            session.BodyPolls is { } bodyPolls
+                                ? PollScopes.RunInPollScope(bodyPolls, MainWork)
+                                : MainWork(),
                             session,
                             cancellationToken
                         )
@@ -1633,6 +2060,7 @@ internal static partial class Runner
                 {
                     // Whatever the body throws fails the test, as upstream's runner reads any error a test throws.
                     error = ex;
+                    session.FailurePhase = phaseEntered;
                     await session.CaptureFailureEvidenceAsync(ex).ConfigureAwait(false);
                 }
 
@@ -1654,6 +2082,20 @@ internal static partial class Runner
                         .Scope.Steps.WaitForRunningAsync(TimeSpan.FromSeconds(5), named: false)
                         .ConfigureAwait(false);
                 }
+
+                // An error the app threw during the body fails the test only once teardown is over, since one thrown there counts too and a teardown
+                // failure comes first. The screen it threw on is the one to look at, so the evidence is taken now, before a teardown navigates away.
+                if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
+                {
+                    if (session.UncaughtAppErrorFailure() is { } appErrors)
+                    {
+                        session.NoteAppErrorAtBody();
+                        await session.CaptureFailureEvidenceAsync(appErrors).ConfigureAwait(false);
+                    }
+                }
+
+                // The body's phase is over: what it left running reads an ended budget from here, in this attempt's teardown too.
+                _ = session.BodyPolls?.Close();
 
                 // Upstream's enter('afterEach'): the hooks run under a budget of their own, so a body its timeout cut short can still drive the session.
                 session.EnterTeardownBudget(cancellationToken);
@@ -1728,10 +2170,31 @@ internal static partial class Runner
                         .ConfigureAwait(false);
                 }
 
+                // Soft failures fail the attempt once the body and hooks settled, before an app error can take the verdict from the failed assertion.
+                if (error is null)
+                {
+                    error = session.CloseSoftFailures();
+                }
+
+                // Read once every hook and teardown settled, so an error the app threw during an `afterEach` counts too. The failure that came first, a
+                // skip, or an interrupt stays the verdict. The clients the test launched and left open close first, so an error one reports while it
+                // closes counts as it would have had the test disposed of it.
                 // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
+                // It is read first, so the app error cannot take the verdict from the line that started it.
                 if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
                 {
                     error ??= notAwaited;
+                }
+
+                if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
+                {
+                    await session.CloseGuestsAsync().ConfigureAwait(false);
+                    if (session.UncaughtAppErrorFailure() is { } appErrors)
+                    {
+                        await session.CaptureFailureEvidenceAsync(appErrors).ConfigureAwait(false);
+                        error = appErrors;
+                        session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                    }
                 }
 
                 // A setup test that passed saves the sessions it staged, after its hooks and its soft failures (upstream's `finishSetup`); a failed one saves nothing.
@@ -1765,7 +2228,7 @@ internal static partial class Runner
                 session.AttemptDocument(),
                 session.AttemptNode(),
                 session.ResolvedConfig(),
-                error,
+                session.SettledError,
                 cleanup
             );
         }
@@ -1776,22 +2239,35 @@ internal static partial class Runner
     /// is given up on and fails with <c>TEST_TIMEOUT</c>, though what it awaits is not the test's own session.
     /// </summary>
     private static Task CutBodyAsync(Task running, E2ESession session, CancellationToken cancellationToken) =>
-        CutAsync(running, session.TimeoutSignal, session.TestTimeoutError, cancellationToken);
+        CutAsync(running, session.TimeoutSignal, session.TestTimeoutError, cancellationToken, session);
+
+    /// <summary>A task that never ends: what a cut waits on when no session can stray.</summary>
+    private static readonly Task NeverTask = new TaskCompletionSource().Task;
 
     /// <summary>Awaits <paramref name="running"/> until it ends or <paramref name="cut"/> fires: then it is given up on, and a cancelled caller surfaces as cancellation, anything else as <paramref name="cutBy"/>.</summary>
     private static async Task CutAsync(
         Task running,
         CancellationToken cut,
         Func<Exception> cutBy,
-        CancellationToken caller
+        CancellationToken caller,
+        E2ESession? session = null
     )
     {
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var registration = cut.Register(() => gone.TrySetResult()).ConfigureAwait(false);
-        if (await Task.WhenAny(running, gone.Task).ConfigureAwait(false) == running)
+        if (await Task.WhenAny(running, gone.Task, session?.StrayLanded ?? NeverTask).ConfigureAwait(false) == running)
         {
             await running.ConfigureAwait(false);
             return;
+        }
+
+        // A task nobody observed faulted while the body ran: the body is cut with its rejection (upstream's `strayFailure` calling `attemptAbort.abort()`, then `cutBody`).
+        if (!gone.Task.IsCompleted && session?.TakeStray() is { } stray)
+        {
+            _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            await session.Budget.AbortAsync().ConfigureAwait(false);
+            caller.ThrowIfCancellationRequested();
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(stray).Throw();
         }
 
         // What the work does after it was cut is nobody's to observe.

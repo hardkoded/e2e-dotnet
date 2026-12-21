@@ -103,6 +103,22 @@ The attempt id: the one [AttemptId](/api/E2E.Engine/EngineStartOptions/#E2E_Engi
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_OperationContext_Diagnostic_"></a>
+<a id="E2E_Engine_OperationContext_Diagnostic"></a>
+
+### Diagnostic
+
+
+```csharp
+public bool Diagnostic { get; init; }
+```
+
+
+A best-effort read of the harness's own (failure evidence, a held screen, a hint, the attempt's video), which leaves a pending `error`
+event for the step or the settle it fails. The engine never sees it. Upstream's `SessionCall.diagnostic`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_OperationContext_Origin_"></a>
 <a id="E2E_Engine_OperationContext_Origin"></a>
 
@@ -169,24 +185,6 @@ take it as their [CancellationToken](https://learn.microsoft.com/dotnet/api/syst
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
 
-<a id="E2E_Engine_OperationContext_TimeoutSignal_"></a>
-<a id="E2E_Engine_OperationContext_TimeoutSignal"></a>
-
-### TimeoutSignal
-
-
-```csharp
-public CancellationToken TimeoutSignal { get; init; }
-```
-
-
-.NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it. Upstream tells the two by the
-abort reason of `signal` (`isTimeoutReason`); a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason. The owner of the budget
-links [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) to it, so [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) cancels as well. An engine reads a cancelled [OperationContext.Signal](#E2E_Engine_OperationContext_Signal) as
-`OPERATION_TIMEOUT` when this one is cancelled too, and as `CANCELLED` otherwise. Default: never cancelled.
-
-**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
-
 <a id="E2E_Engine_OperationContext_Test_"></a>
 <a id="E2E_Engine_OperationContext_Test"></a>
 
@@ -217,3 +215,44 @@ The time the engine has for the call, at least 1 ms. Upstream's `timeoutMs`. A w
 performs; null (a context built by hand) leaves the engine its own action timeout.
 
 **Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+<a id="E2E_Engine_OperationContext_TimeoutSignal_"></a>
+<a id="E2E_Engine_OperationContext_TimeoutSignal"></a>
+
+### TimeoutSignal
+
+
+```csharp
+public CancellationToken TimeoutSignal { get; init; }
+```
+
+
+.NET-only: the token that cancels when the call's budget ran out, as opposed to the caller stopping it. Upstream tells the two by the
+abort reason of `signal` (`isTimeoutReason`); a [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason. The owner of the budget
+links [Signal](#E2E_Engine_OperationContext_Signal) to it, so [Signal](#E2E_Engine_OperationContext_Signal) cancels as well. An engine reads a cancelled [Signal](#E2E_Engine_OperationContext_Signal) as
+`OPERATION_TIMEOUT` when this one is cancelled too, and as `CANCELLED` otherwise. Default: never cancelled.
+
+**Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)
+
+## Methods
+
+<a id="E2E_Engine_OperationContext_DiagnosticCall_"></a>
+<a id="E2E_Engine_OperationContext_DiagnosticCall_E2E_Engine_OperationContext_"></a>
+
+### DiagnosticCall(OperationContext)
+
+
+```csharp
+public static OperationContext DiagnosticCall(OperationContext operation)
+```
+
+
+`operation` as a diagnostic read. Upstream's `diagnosticCall` (`engine/surface.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](./) |  |
+
+**Returns:** [OperationContext](./)

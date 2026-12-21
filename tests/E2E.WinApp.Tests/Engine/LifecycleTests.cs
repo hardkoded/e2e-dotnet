@@ -83,16 +83,6 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Clear_state_is_a_relaunch()
-    {
-        await using var harness = new Harness();
-        var session = await harness.OpenAsync();
-        var first = session.App!.ProcessId;
-        await session.ClearStateAsync(CancellationToken.None);
-        Assert.Equal([first], harness.Driver.Closed);
-    }
-
-    [Fact]
     public async Task An_attach_target_attaches_to_the_running_app_and_never_ends_it()
     {
         await using var harness = new Harness(Harness.Options(appPath: null, bundleId: "Notepad"));

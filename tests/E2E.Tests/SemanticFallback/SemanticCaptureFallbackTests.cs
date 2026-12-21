@@ -10,7 +10,7 @@ using Microsoft.Playwright;
 namespace E2E.Tests.SemanticFallback;
 
 /// <summary>
-/// Upstream's <c>describe('semantic capture fallback')</c> (<c>packages/web/tests/unit/semantic-fallback.test.ts</c>, tester-army/e2e at
+/// Upstream's <c>describe('semantic capture fallback')</c> (<c>packages/web/tests/unit/semantic-fallback.test.ts</c>, e2e-inc/e2e at
 /// <c>f185ca8</c>). Upstream opens an actual attempt on a fake browser whose independent mask probes can fail without a semantic reader, and
 /// mocks <c>captureDocument</c>. The port opens a session on the same kind of fake (a <see cref="Fake{T}"/> browser, page and frame), and the
 /// fake frame's <c>EvaluateHandleAsync</c> is the reader (upstream's <c>captureDocument</c>), the stand-in for the caret stylesheet's handle
@@ -27,6 +27,9 @@ public sealed class SemanticCaptureFallbackTests
     );
 
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(1);
+
+    // The stall test measures what is left after a wait that runs on the real clock (upstream fakes the timers), so it gets room a busy machine cannot eat.
+    private static readonly TimeSpan StalledBudget = TimeSpan.FromSeconds(5);
 
     [Fact]
     public async Task Takes_fresh_masked_pixels_after_a_timeout_retires_old_refs_and_reports_unavailable_semantics()
@@ -103,13 +106,13 @@ public sealed class SemanticCaptureFallbackTests
         // The reader waits out its deadline, as one that stalls does.
         setup.Reader = async () =>
         {
-            await Task.Delay(Budget, None);
+            await Task.Delay(StalledBudget, None);
             throw Timeout;
         };
 
         var captured = await setup.Session.ObserveAsync(
             new ObserveOptions { Pixels = true, PixelFallback = true },
-            Budget,
+            StalledBudget,
             None
         );
 

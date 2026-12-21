@@ -79,6 +79,12 @@ public abstract class Reporter
     public abstract string Name { get; }
 
     /// <summary>
+    /// Whether this reporter shows the run on the terminal (upstream's <c>interactive</c>), so the runner prints no run error itself. Only a reporter that
+    /// overrides <see cref="OnEvent"/> can show the run. False by default.
+    /// </summary>
+    public virtual bool Interactive => false;
+
+    /// <summary>
     /// Every run event as it happens, exactly what the list reporter renders (upstream's <c>onEvent</c>). Must not block or throw: a throw quarantines this
     /// reporter's events for the rest of the run, with one line on stderr, and never changes the run's outcome. Event types are added over time; a
     /// reporter handles the ones it knows and ignores the rest. Events arrive in <see cref="RunEvent.Seq"/> order, one at a time, from whichever thread

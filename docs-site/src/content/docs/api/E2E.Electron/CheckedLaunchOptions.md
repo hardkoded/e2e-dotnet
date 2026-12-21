@@ -1,6 +1,6 @@
 ---
 title: "CheckedLaunchOptions"
-description: "What electron.launch() was given, checked. Upstream's return shape of checkLaunchOptions."
+description: "What app.open() was given, checked. Upstream's return shape of checkLaunchOptions."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record CheckedLaunchOptions : IEquatable<CheckedLaunchOptions>
 ```
 
 
-What `electron.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
+What `app.open()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -30,63 +30,53 @@ What `electron.launch()` was given, checked. Upstream's return shape of `checkLa
 ## Constructors
 
 <a id="E2E_Electron_CheckedLaunchOptions__ctor_"></a>
-<a id="E2E_Electron_CheckedLaunchOptions__ctor_System_Collections_Generic_IReadOnlyList_System_String__System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_"></a>
+<a id="E2E_Electron_CheckedLaunchOptions__ctor_System_Boolean_E2E_Electron_LaunchExtra_"></a>
 
-### `CheckedLaunchOptions(IReadOnlyList<string>, IReadOnlyDictionary<string, string>, string?)`
+### CheckedLaunchOptions(bool, LaunchExtra?)
 
 
 ```csharp
-public CheckedLaunchOptions(IReadOnlyList<string> Args, IReadOnlyDictionary<string, string> Env, string? Cwd)
+public CheckedLaunchOptions(bool Restart, LaunchExtra? Extra = null)
 ```
 
 
-What `electron.launch()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
+What `app.open()` was given, checked. Upstream's return shape of `checkLaunchOptions`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Args` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `Env` | [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
-| `Cwd` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `Restart` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether the app is launched again when it runs. |
+| `Extra` | [LaunchExtra](/api/E2E.Electron/LaunchExtra/) | The arguments, variables, and directory of the test's own, or null when it gave none. |
 
 ## Properties
 
-<a id="E2E_Electron_CheckedLaunchOptions_Args_"></a>
-<a id="E2E_Electron_CheckedLaunchOptions_Args"></a>
+<a id="E2E_Electron_CheckedLaunchOptions_Extra_"></a>
+<a id="E2E_Electron_CheckedLaunchOptions_Extra"></a>
 
-### Args
-
-
-```csharp
-public IReadOnlyList<string> Args { get; init; }
-```
-
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-<a id="E2E_Electron_CheckedLaunchOptions_Cwd_"></a>
-<a id="E2E_Electron_CheckedLaunchOptions_Cwd"></a>
-
-### Cwd
+### Extra
 
 
 ```csharp
-public string? Cwd { get; init; }
+public LaunchExtra? Extra { get; init; }
 ```
 
 
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+The arguments, variables, and directory of the test's own, or null when it gave none.
 
-<a id="E2E_Electron_CheckedLaunchOptions_Env_"></a>
-<a id="E2E_Electron_CheckedLaunchOptions_Env"></a>
+**Value:** [LaunchExtra](/api/E2E.Electron/LaunchExtra/)
 
-### Env
+<a id="E2E_Electron_CheckedLaunchOptions_Restart_"></a>
+<a id="E2E_Electron_CheckedLaunchOptions_Restart"></a>
+
+### Restart
 
 
 ```csharp
-public IReadOnlyDictionary<string, string> Env { get; init; }
+public bool Restart { get; init; }
 ```
 
 
-**Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+Whether the app is launched again when it runs.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

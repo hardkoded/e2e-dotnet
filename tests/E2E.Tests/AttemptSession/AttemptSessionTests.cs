@@ -149,6 +149,188 @@ public sealed class AttemptSessionTests
     }
 
     [Fact]
+    public async Task Leaves_the_persistent_tab_on_its_earlier_document_until_the_attempts_first_page_opens()
+    {
+        var current = Remote("current");
+        var initial = FakeTarget.Create("initial");
+        var calls = new List<string>();
+        initial.PageFake.Members["GotoAsync"] = args =>
+        {
+            calls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        current.Pages.Add(initial.Page);
+        var recorded = false;
+        current.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!recorded)
+            {
+                recorded = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        Assert.Equal(["configure", "goto about:blank"], calls);
+    }
+
+    [Fact]
+    public async Task Opens_a_fresh_page_instead_of_adopting_a_second_tab_that_kept_its_earlier_document_if_the_initial_tab_closes()
+    {
+        var current = Remote("current");
+        var first = FakeTarget.Create("first");
+        var second = FakeTarget.Create("second");
+        var fresh = FakeTarget.Create("fresh");
+        var firstClosed = false;
+        var secondCalls = new List<string>();
+        first.PageFake.Members["get_IsClosed"] = _ => firstClosed;
+        second.PageFake.Members["GotoAsync"] = args =>
+        {
+            secondCalls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        current.Pages.Add(first.Page);
+        current.Pages.Add(second.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        firstClosed = true;
+        current.Pages.Add(fresh.Page);
+        Assert.Same(fresh.Page, await WebEngine.EnsurePageAsync(owner));
+        Assert.Empty(secondCalls);
+    }
+
+    [Fact]
+    public async Task Leaves_the_tabs_documents_alone_when_it_reconnects()
+    {
+        var original = Remote("current");
+        var recovered = Remote("current");
+        var tab = FakeTarget.Create("tab");
+        var calls = new List<string>();
+        tab.PageFake.Members["GotoAsync"] = args =>
+        {
+            calls.Add($"goto {args[0]}");
+            return Task.FromResult<IResponse?>(null);
+        };
+        recovered.Pages.Add(tab.Page);
+        _connections.Add(original.Browser);
+        _connections.Add(recovered.Browser);
+        var originalConfigured = false;
+        original.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!originalConfigured)
+            {
+                originalConfigured = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        var recoveredConfigured = false;
+        recovered.ContextFake.Members["AddInitScriptAsync"] = _ =>
+        {
+            if (!recoveredConfigured)
+            {
+                recoveredConfigured = true;
+                calls.Add("configure");
+            }
+
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        await using var owner = await Engine().StartAsync(Start(), None);
+        original.Disconnect();
+        await owner.ScreensAsync(OperationContext.Test, None);
+        Assert.Same(recovered.Browser, WebEngine.SurfaceOf(owner)!.Context().Browser);
+        Assert.Equal(["configure", "configure"], calls);
+    }
+
+    [Fact]
+    public async Task Leaves_out_a_popup_of_another_clients_tab_that_the_browser_lists_before_its_opener_when_it_reconnects()
+    {
+        var original = Remote("current");
+        var recovered = Remote("current");
+        var (popup, _) = Closable("popup", "other");
+        var (other, _) = Closable("other");
+        recovered.Pages.Add(popup.Page);
+        recovered.Pages.Add(other.Page);
+        _connections.Add(original.Browser);
+        _connections.Add(recovered.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        original.Disconnect();
+        await owner.ScreensAsync(OperationContext.Test, None);
+        Assert.True(WebEngine.IsLeftOut(owner, popup.Page));
+        Assert.True(WebEngine.IsLeftOut(owner, other.Page));
+    }
+
+    [Fact]
+    public async Task Discards_a_replacement_first_tab_when_its_open_times_out_during_preparation()
+    {
+        var current = Remote("current");
+        var (first, closeFirst) = Closable("first");
+        current.Pages.Add(first.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        var (popup, _) = Closable("popup", "first");
+        current.Popup(popup.Page);
+        var tabs = WebEngine.TabsOf(owner);
+        await PollAsync(() => tabs.Open.Count == 2);
+        closeFirst();
+        await WebEngine.TabsSettledAsync(owner);
+        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+
+        var (replacement, closeReplacement) = Closable("replacement");
+        using var controller = new CancellationTokenSource();
+        var closes = 0;
+        replacement.PageFake.Members["CloseAsync"] = _ =>
+        {
+            Interlocked.Increment(ref closes);
+            closeReplacement();
+            return Task.CompletedTask;
+        };
+        replacement.PageFake.Members["SetViewportSizeAsync"] = _ =>
+        {
+            controller.Cancel();
+            return Task.CompletedTask;
+        };
+        current.Pages.Add(replacement.Page);
+        var video = new OpenedPages();
+        WebEngine.SetVideo(owner, video);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            WebEngine.EnsurePageAsync(owner, true, controller.Token)
+        );
+        Assert.DoesNotContain(replacement.Page, video.Opened);
+        Assert.Equal(1, closes);
+        Assert.Same(popup.Page, Assert.Single(tabs.Open).Page);
+        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+    }
+
+    /// <summary>A recording that notes the pages it was told opened.</summary>
+    private sealed class OpenedPages : IAttemptVideo
+    {
+        public List<IPage> Opened { get; } = [];
+
+        public Task ArmAsync(IPage? page, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PageOpenedAsync(IPage page)
+        {
+            Opened.Add(page);
+            return Task.CompletedTask;
+        }
+
+        public Task PageClosingAsync() => Task.CompletedTask;
+
+        public Task PageClosedAsync() => Task.CompletedTask;
+
+        public Task<IReadOnlyList<VideoSegment>> StopAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<VideoSegment>>([]);
+
+        public Task AbandonAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task Shares_one_pending_page_between_concurrent_first_page_operations()
     {
         var current = Remote("current");
@@ -232,6 +414,27 @@ public sealed class AttemptSessionTests
         Assert.All(active.ViewportCalls, call => Assert.Equal((390, 600), call));
         await browser.SetViewportAsync(800, 600, None);
         Assert.Equal((800, 600), active.ViewportCalls[^1]);
+    }
+
+    [Fact]
+    public async Task Reads_a_failed_navigation_as_offline_only_while_a_test_holds_a_connected_browser_with_an_open_page_offline()
+    {
+        var current = Remote("current");
+        var initial = FakeTarget.Create("initial");
+        current.Pages.Add(initial.Page);
+        _connections.Add(current.Browser);
+        await using var owner = await Engine().StartAsync(Start(), None);
+        await WebEngine.EnsurePageAsync(owner);
+        Assert.False(WebEngine.NavigatedOffline(owner));
+        await ((IBrowserSession)owner).SetOfflineAsync(true, None);
+        Assert.True(current.OfflineCalls[^1]);
+        Assert.True(WebEngine.NavigatedOffline(owner));
+        // A page that closed or a browser that dropped failed the navigation itself.
+        initial.Closed = true;
+        Assert.False(WebEngine.NavigatedOffline(owner));
+        initial.Closed = false;
+        current.Disconnect();
+        Assert.False(WebEngine.NavigatedOffline(owner));
     }
 
     [Fact]
@@ -553,11 +756,102 @@ public sealed class AttemptSessionTests
         Assert.Equal(80, page.Gotos.Single(navigation => navigation.Url == Url).Timeout);
     }
 
+    [Fact]
+    public async Task Keeps_late_recording_completion_confined_to_the_attempt_that_started_it()
+    {
+        var directory = Directory.CreateTempSubdirectory("e2e-attempt-recorder-").FullName;
+        var old = Remote("old");
+        var current = Remote("current");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstTarget = FakeTarget.Create("old-page");
+        var nextTarget = FakeTarget.Create("next-page");
+        var nextStops = 0;
+        firstTarget.PageFake.Members["get_ViewportSize"] = _ => new PageViewportSizeResult
+        {
+            Width = 320,
+            Height = 200,
+        };
+        nextTarget.PageFake.Members["get_ViewportSize"] = _ => new PageViewportSizeResult { Width = 320, Height = 200 };
+        var (firstScreencast, firstScreencastFake) = Fake<IScreencast>.New();
+        firstTarget.PageFake.Members["get_Screencast"] = _ => firstScreencast;
+        firstScreencastFake.Members["StartAsync"] = args =>
+        {
+            var options = (ScreencastStartOptions)args[0]!;
+            File.WriteAllText(options.Path!, "old");
+            options.OnFrame?.Invoke(new ScreencastFrame());
+            started.TrySetResult();
+            return resume.Task.ContinueWith(_ => FakeRemote.Registration, TaskScheduler.Default);
+        };
+        firstScreencastFake.Members["StopAsync"] = _ => Task.CompletedTask;
+        var (nextScreencast, nextScreencastFake) = Fake<IScreencast>.New();
+        nextTarget.PageFake.Members["get_Screencast"] = _ => nextScreencast;
+        nextScreencastFake.Members["StartAsync"] = args =>
+        {
+            var options = (ScreencastStartOptions)args[0]!;
+            File.WriteAllText(options.Path!, "next");
+            options.OnFrame?.Invoke(new ScreencastFrame());
+            return Task.FromResult(FakeRemote.Registration);
+        };
+        nextScreencastFake.Members["StopAsync"] = _ =>
+        {
+            Interlocked.Increment(ref nextStops);
+            return Task.CompletedTask;
+        };
+        old.Pages.Add(firstTarget.Page);
+        current.Pages.Add(nextTarget.Page);
+        _connections.AddRange([old.Browser, current.Browser]);
+        IEngineSession? first = null;
+        IEngineSession? next = null;
+        try
+        {
+            first = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "old")), None);
+            await WebEngine.EnsurePageAsync(first);
+            var oldRecording = first.StartVideoAsync(None);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(30), None);
+            await first.DisposeAsync();
+            next = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "next")), None);
+            await next.StartVideoAsync(None);
+            await WebEngine.EnsurePageAsync(next);
+            resume.SetResult();
+            await oldRecording;
+            await first.StopVideoAsync(None);
+            Assert.Equal(0, nextStops);
+            var segments = await next.StopVideoAsync(None);
+            var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
+            Assert.Equal("next", System.Text.Encoding.UTF8.GetString(await recorded.Data.ToArrayAsync(None)));
+            Assert.Equal(1, nextStops);
+        }
+        finally
+        {
+            resume.TrySetResult();
+            if (next is not null)
+            {
+                await next.DisposeAsync();
+            }
+
+            if (first is not null)
+            {
+                await first.DisposeAsync();
+            }
+
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
     private FakeRemote Remote(string identity, Task<JsonElement?>? response = null) =>
         FakeRemote.Create(identity + "-" + _run, response);
 
-    private static EngineStartOptions Start(TimeSpan? actionTimeout = null) =>
-        new() { BaseUrl = Url, ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(1) };
+    private static EngineStartOptions Start(TimeSpan? actionTimeout = null, string? artifactsDir = null) =>
+        new()
+        {
+            BaseUrl = Url,
+            ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(1),
+            ArtifactsDir = artifactsDir,
+        };
 
     private static async Task PollAsync(Func<bool> condition)
     {

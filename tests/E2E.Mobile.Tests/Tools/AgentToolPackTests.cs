@@ -105,9 +105,9 @@ public sealed class AgentToolPackTests
         var androidSession = await androidHarness.Boot("android");
         Assert.Equal("Opened Clock.", await Run(tools, "open_app", """{"app":"Clock","relaunch":true}"""));
         Assert.Equal("Alert dismissed.", await Run(tools, "alert", """{"action":"dismiss"}"""));
-        Assert.Equal(["devices.boot", "apps.open", "command.alert"], androidHarness.Fake.Methods());
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot", "command.alert"], androidHarness.Fake.Methods());
         JsonAssert.Args(
-            """{"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
+            """{"snapshot":false,"app":"Clock","platform":"android","serial":"emulator-5554","relaunch":true}""",
             androidHarness.Fake.LastArgs("apps.open")
         );
 
@@ -121,7 +121,10 @@ public sealed class AgentToolPackTests
 
         await iosHarness.Boot("ios");
         Assert.Equal("Opened Reminders.", await Run(tools, "open_app", """{"app":"Reminders"}"""));
-        JsonAssert.Args("""{"app":"Reminders","platform":"ios"}""", iosHarness.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"Reminders","platform":"ios"}""",
+            iosHarness.Fake.LastArgs("apps.open")
+        );
     }
 
     // Partial: upstream also hands unstable_deviceSession an engine handle that mobile() did not return and expects INVALID_STATE. The port
@@ -192,7 +195,7 @@ public sealed class AgentToolPackTests
                 Run(tools, "open_app", $$"""{"app":"{{link}}"}""")
             );
             Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("context.openLink", failure.Message, StringComparison.Ordinal);
+            Assert.Contains("screen.navigate", failure.Message, StringComparison.Ordinal);
         }
 
         Assert.Equal(before, h.Fake.Calls.Count);
@@ -201,11 +204,14 @@ public sealed class AgentToolPackTests
             "Opened com.apple.Preferences.",
             await Run(tools, "open_app", """{"app":"com.apple.Preferences"}""")
         );
-        JsonAssert.Args("""{"app":"com.apple.Preferences","platform":"ios"}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"com.apple.Preferences","platform":"ios"}""",
+            h.Fake.LastArgs("apps.open")
+        );
     }
 
     private static async Task<(Harness Harness, Func<string, Task<string>> Open)> AttemptTools(
-        Func<MobileApp, MobileApp>? app = null,
+        Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         bool pinned = true
     )
     {
@@ -221,10 +227,13 @@ public sealed class AgentToolPackTests
         var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appBundleId"] = "dev.e2e.benchmark" });
         Assert.Equal("Opened the app under test (dev.e2e.benchmark).", await open("{}"));
-        JsonAssert.Args("""{"app":"dev.e2e.benchmark","platform":"ios"}""", h.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"app":"dev.e2e.benchmark","platform":"ios"}""",
+            h.Fake.LastArgs("apps.open")
+        );
         Assert.Equal("Opened the app under test (dev.e2e.benchmark).", await open("""{"relaunch":true}"""));
         JsonAssert.Args(
-            """{"app":"dev.e2e.benchmark","platform":"ios","relaunch":true}""",
+            """{"snapshot":false,"app":"dev.e2e.benchmark","platform":"ios","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -262,14 +271,15 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
-    public async Task Keeps_the_device_error_when_the_app_under_test_is_not_installed()
+    public async Task Reports_a_setup_error_when_the_app_under_test_is_not_installed()
     {
         var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
         h.Fake.Respond(DeviceMethods.AppsOpen, _ =>
             throw new AgentDeviceError("APP_NOT_INSTALLED", "No app found matching \"dev.e2e.benchmark\"")
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => open("{}"));
-        Assert.Contains("No app found matching \"dev.e2e.benchmark\"", failure.Message, StringComparison.Ordinal);
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() => open("{}"));
+        Assert.Equal("TEST_SETUP_FAILED", failure.Code);
+        Assert.Contains("dev.e2e.benchmark is not installed on the device", failure.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("Omit app", failure.Message, StringComparison.Ordinal);
     }
 
@@ -281,5 +291,26 @@ public sealed class AgentToolPackTests
         var failure = await Assert.ThrowsAsync<TestException>(() => open("""{"app":null,"relaunch":true}"""));
         Assert.Equal("INVALID_ARGUMENT", failure.Code);
         Assert.Equal(before, h.Fake.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Bounds_readiness_retries_in_open_app_when_the_caller_passes_no_abort_deadline()
+    {
+        var (h, open) = await AttemptTools(app => app with { BundleId = "dev.e2e.benchmark" });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appBundleId"] = "dev.e2e.benchmark" });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "app 'dev.e2e.benchmark' is not running",
+                new Dictionary<string, object?> { ["runnerErrorCode"] = "APP_NOT_RUNNING" }
+            )
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => open("{}"));
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        Assert.Contains(
+            "launched the app, but its screen stayed unreadable",
+            failure.Message,
+            StringComparison.Ordinal
+        );
     }
 }

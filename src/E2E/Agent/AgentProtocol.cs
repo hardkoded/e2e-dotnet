@@ -56,6 +56,9 @@ internal static class AgentProtocol
     /// <summary>The <c>agent.extract</c> response grammar's name, sent as the structured-output name (upstream's <c>EXTRACT_SCHEMA_NAME</c>).</summary>
     public const string ExtractSchemaName = "agent-extract-2";
 
+    /// <summary>The <c>explore-plan-1</c> response grammar's name, sent as the structured-output name (upstream's <c>planSchemaName</c> of the planner call).</summary>
+    public const string PlanSchemaName = "explore-plan-1";
+
     /// <summary>Where the caller's shape moves when it refers to its own root, so <c>#</c> refs still reach it inside the envelope (upstream's <c>EXTRACT_VALUE_DEFINITION</c>).</summary>
     private const string ExtractValueDefinition = "extractValue";
 
@@ -211,6 +214,25 @@ internal static class AgentProtocol
             : ProtocolValidation<ExtractResponse>.Success(
                 new ExtractResponse(false, null, missing.Trim().Length == 0 ? null : missing)
             );
+    }
+
+    /// <summary>
+    /// Pass the whole answer to the plan schema after accounting for the call. An executor may still wrap a plan in the old
+    /// envelope. A not-found answer has no plan, so it goes through the same repair round as any invalid plan (upstream's
+    /// <c>planResponse</c>).
+    /// </summary>
+    public static ProtocolValidation<JsonNode?> PlanResponse(JsonNode? value)
+    {
+        if (value is JsonObject { } record && record.ContainsKey("found"))
+        {
+            var legacy = ValidateExtractResponse(value);
+            if (legacy.Ok && legacy.Value is { Found: true } envelope)
+            {
+                return ProtocolValidation<JsonNode?>.Success(envelope.Value);
+            }
+        }
+
+        return ProtocolValidation<JsonNode?>.Success(value);
     }
 
     public static ProtocolValidation<JudgmentResponse> ValidateJudgmentResponse(JsonNode? value)

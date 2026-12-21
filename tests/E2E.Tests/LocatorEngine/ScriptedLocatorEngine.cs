@@ -11,8 +11,9 @@ internal delegate Task<IReadOnlyList<SemanticNode>> ResolveStep(TimeSpan budget)
 
 /// <summary>
 /// The <c>makeEngine</c> of upstream's <c>locator-engine.test.ts</c>: a <see cref="E2E.LocatorEngine"/> over a fake session whose locate and
-/// perform answer the next entry of a script, and a default past its end (the one match, an action that succeeds). The port's locate answers
-/// the nodes themselves, so a <c>read</c> script is optional: without one a node is read as it is resolved.
+/// perform answer the next entry of a script, and a default past its end (the one match, an action that succeeds). Upstream's <c>nodes</c> script answers
+/// the node of each match a resolve returns, one entry per node; past its end a match answers as the resolve gave it. Upstream's <c>measure</c> script
+/// answers each viewport measure; past its end the node is in view.
 /// </summary>
 internal sealed class ScriptedLocatorEngine
 {
@@ -42,9 +43,11 @@ internal sealed class ScriptedLocatorEngine
     private readonly List<LocatorAction> _performed = [];
     private readonly List<(Point Point, PointerAction Action)> _performedAt = [];
     private readonly object _gate = new();
-    private readonly List<Func<SemanticNode, Task<SemanticNode>>> _read;
+    private readonly List<Func<SemanticNode, SemanticNode>> _nodes;
+    private readonly List<Func<Task<global::E2E.Engine.ViewportIntersection>>> _measure;
     private readonly ResolveStep? _afterScript;
-    private int _reads;
+    private int _nodeReads;
+    private int _measures;
     private int _resolves;
     private int _performs;
 
@@ -54,14 +57,16 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan actionTimeout,
         TimeProvider? clock,
         bool measuresViewport,
-        List<Func<SemanticNode, Task<SemanticNode>>> read,
+        List<Func<SemanticNode, SemanticNode>> nodes,
+        List<Func<Task<global::E2E.Engine.ViewportIntersection>>> measure,
         ResolveStep? afterScript
     )
     {
         _afterScript = afterScript;
         _resolve = resolve;
         _perform = perform;
-        _read = read;
+        _nodes = nodes;
+        _measure = measure;
         Engine = new E2E.LocatorEngine(
             new LocatorEngineOptions
             {
@@ -81,10 +86,7 @@ internal sealed class ScriptedLocatorEngine
                 ActionTimeout = actionTimeout,
                 AssertionTimeout = TimeSpan.FromMilliseconds(1_000),
                 Clock = clock ?? TimeProvider.System,
-                Read = read.Count == 0 ? null : (node, _, _) => ReadAsync(node),
-                ViewportIntersection = measuresViewport
-                    ? (_, _, _) => Task.FromResult(new global::E2E.Engine.ViewportIntersection(true, 1))
-                    : null,
+                ViewportIntersection = measuresViewport ? (_, _, _) => MeasureAsync() : null,
             }
         );
     }
@@ -95,8 +97,11 @@ internal sealed class ScriptedLocatorEngine
     /// <summary>How many locates, and how many performs, the session has answered.</summary>
     public int Resolves => Locked(() => _resolves);
 
-    /// <inheritdoc cref="Resolves"/>
-    public int Reads => Locked(() => _reads);
+    /// <summary>How many nodes the locates answered, upstream's <c>calls.nodes</c>: one per match a locate returned.</summary>
+    public int NodeReads => Locked(() => _nodeReads);
+
+    /// <summary>How many viewport measures the session has answered, upstream's <c>calls.measure</c>.</summary>
+    public int Measures => Locked(() => _measures);
 
     /// <inheritdoc cref="Resolves"/>
     public int Performs => Locked(() => _performs);
@@ -168,7 +173,8 @@ internal sealed class ScriptedLocatorEngine
         TimeSpan? actionTimeout = null,
         TimeProvider? clock = null,
         bool measuresViewport = false,
-        IEnumerable<Func<SemanticNode, Task<SemanticNode>>>? read = null,
+        IEnumerable<Func<SemanticNode, SemanticNode>>? nodes = null,
+        IEnumerable<Func<Task<global::E2E.Engine.ViewportIntersection>>>? measure = null,
         ResolveStep? afterScript = null
     ) =>
         new(
@@ -177,42 +183,52 @@ internal sealed class ScriptedLocatorEngine
             actionTimeout ?? TimeSpan.FromMilliseconds(1_000),
             clock,
             measuresViewport,
-            [.. read ?? []],
+            [.. nodes ?? []],
+            [.. measure ?? []],
             afterScript
         );
 
-    /// <summary>A read that fails with a retryable <c>NODE_STALE</c>, as a ref superseded between the resolve and the read does.</summary>
-    public static Func<SemanticNode, Task<SemanticNode>> ReadStale { get; } =
-        _ =>
-            Task.FromException<SemanticNode>(
+    /// <summary>A node answer that fails with a non-retryable <c>ENGINE_FAILURE</c> (upstream's <c>'failure'</c> in <c>nodes</c>).</summary>
+    public static Func<SemanticNode, SemanticNode> NodeFailure { get; } =
+        _ => throw new EngineException(EngineErrorCodes.EngineFailure, "engine died", retryable: false);
+
+    /// <summary>A measure that fails with a retryable <c>NODE_STALE</c> (upstream's <c>'stale'</c> in <c>measure</c>).</summary>
+    public static Func<Task<global::E2E.Engine.ViewportIntersection>> MeasureStale { get; } =
+        () =>
+            Task.FromException<global::E2E.Engine.ViewportIntersection>(
+                new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true)
+            );
+
+    /// <summary>A measure that fails with a non-retryable <c>NODE_STALE</c> (upstream's <c>'stale-final'</c> in <c>measure</c>).</summary>
+    public static Func<Task<global::E2E.Engine.ViewportIntersection>> MeasureStaleFinal { get; } =
+        () =>
+            Task.FromException<global::E2E.Engine.ViewportIntersection>(
                 new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: false)
             );
 
-    /// <summary>A read that fails with a retryable <c>NODE_STALE</c> (upstream's <c>'stale-retryable'</c>).</summary>
-    public static Func<SemanticNode, Task<SemanticNode>> ReadStaleRetryable { get; } =
-        _ =>
-            Task.FromException<SemanticNode>(new EngineException(EngineErrorCodes.NodeStale, "stale", retryable: true));
-
-    /// <summary>A read that fails with a non-retryable <c>ENGINE_FAILURE</c>.</summary>
-    public static Func<SemanticNode, Task<SemanticNode>> ReadFailure { get; } =
-        _ =>
-            Task.FromException<SemanticNode>(
-                new EngineException(EngineErrorCodes.EngineFailure, "engine died", retryable: false)
-            );
-
-    /// <summary>A read that answers the node as located.</summary>
-    public static Func<SemanticNode, Task<SemanticNode>> ReadNode { get; } = Task.FromResult;
-
-    private Task<SemanticNode> ReadAsync(SemanticNode node)
+    private Task<global::E2E.Engine.ViewportIntersection> MeasureAsync()
     {
-        Func<SemanticNode, Task<SemanticNode>> step;
+        Func<Task<global::E2E.Engine.ViewportIntersection>>? step;
         lock (_gate)
         {
-            step = _reads < _read.Count ? _read[_reads] : ReadNode;
-            _reads++;
+            step = _measures < _measure.Count ? _measure[_measures] : null;
+            _measures++;
         }
 
-        return step(node);
+        return step is null ? Task.FromResult(new global::E2E.Engine.ViewportIntersection(true, 1)) : step();
+    }
+
+    /// <summary>The node a resolve answers for one match it returned, upstream's <c>nodeFor</c>.</summary>
+    private SemanticNode NodeFor(SemanticNode located)
+    {
+        Func<SemanticNode, SemanticNode>? step;
+        lock (_gate)
+        {
+            step = _nodeReads < _nodes.Count ? _nodes[_nodeReads] : null;
+            _nodeReads++;
+        }
+
+        return step is null ? located : step(located);
     }
 
     private T Locked<T>(Func<T> read)
@@ -225,7 +241,7 @@ internal sealed class ScriptedLocatorEngine
 
     private static ResolveStep Fail(Exception failure) => _ => Task.FromException<IReadOnlyList<SemanticNode>>(failure);
 
-    private Task<IReadOnlyList<SemanticNode>> LocateAsync(TimeSpan budget)
+    private async Task<IReadOnlyList<SemanticNode>> LocateAsync(TimeSpan budget)
     {
         ResolveStep? step;
         lock (_gate)
@@ -235,7 +251,8 @@ internal sealed class ScriptedLocatorEngine
             _resolves++;
         }
 
-        return (step ?? _afterScript ?? Nodes(Node))(budget);
+        var matched = await (step ?? _afterScript ?? Nodes(Node))(budget).ConfigureAwait(false);
+        return matched.Select(NodeFor).ToList();
     }
 
     private Task PerformAsync(LocatorAction action, OperationContext context)

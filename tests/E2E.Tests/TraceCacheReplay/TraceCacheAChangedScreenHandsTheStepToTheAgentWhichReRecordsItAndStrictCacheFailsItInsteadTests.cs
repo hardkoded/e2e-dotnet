@@ -206,7 +206,7 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
                 ReplayTimeout = TimeSpan.FromMilliseconds(300),
             }
         );
-        await session.App.OpenAsync(replay ? flow.ReplayRoute : flow.RecordRoute);
+        await session.Screen.NavigateAsync(replay ? flow.ReplayRoute : flow.RecordRoute);
         ActResult? result = null;
         Exception? error = null;
         try

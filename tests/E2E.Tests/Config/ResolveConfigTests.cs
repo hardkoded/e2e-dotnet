@@ -33,6 +33,69 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
+    public void Resolves_failOnAppError_per_target_with_precedence_and_validation_keeping_it_out_of_the_digest()
+    {
+        static bool[] Errors(string json) =>
+            [.. E2EConfig.Parse(json, Root, Env()).Targets.Select(target => target.FailOnAppError)];
+
+        Assert.False(E2EConfig.Parse("{}", Root, Env()).FailOnAppError);
+        Assert.True(E2EConfig.Parse("""{ "failOnAppError": true }""", Root, Env()).FailOnAppError);
+        const string targets =
+            """{ "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }""";
+        Assert.Equal([false, true, false], Errors(targets));
+        Assert.Equal(
+            [true, true, false],
+            Errors(
+                """{ "failOnAppError": true, "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }"""
+            )
+        );
+        Assert.Equal(
+            [false, true, false],
+            Errors(
+                """{ "failOnAppError": false, "targets": [{ "name": "plain" }, { "name": "on", "failOnAppError": true }, { "name": "off", "failOnAppError": false }] }"""
+            )
+        );
+        Assert.Equal(Digest("{}"), Digest("""{ "failOnAppError": true }"""));
+        Assert.Equal(Digest("""{ "targets": [{}] }"""), Digest("""{ "targets": [{ "failOnAppError": true }] }"""));
+        var root = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("""{ "failOnAppError": "true" }""", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", root.Code);
+        Assert.Contains("failOnAppError must be a boolean", root.Message, StringComparison.Ordinal);
+        var target = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse("""{ "targets": [{ "failOnAppError": null }] }""", Root, Env())
+        );
+        Assert.Equal("INVALID_CONFIG", target.Code);
+        Assert.Contains("targets[0].failOnAppError must be a boolean", target.Message, StringComparison.Ordinal);
+        var addedEngine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "added-engine",
+                Version = "1.0.0",
+                Platform = "web",
+            }
+        );
+        Assert.True(
+            E2EConfig
+                .Parse("""{ "failOnAppError": true }""", Root, Env())
+                .WithTarget("added", addedEngine)
+                .Targets.Single(item => item.Name == "added")
+                .FailOnAppError
+        );
+        Assert.False(
+            E2EConfig
+                .Parse(
+                    """{ "failOnAppError": true, "targets": [{ "name": "added", "failOnAppError": false }] }""",
+                    Root,
+                    Env()
+                )
+                .WithTarget("added", addedEngine)
+                .Targets.Single(item => item.Name == "added")
+                .FailOnAppError
+        );
+    }
+
+    [Fact]
     public void Resolves_ignoreSnapshots_the_flag_over_the_config_without_invalidating_recordings()
     {
         static bool Resolved(string json, CliOverrides? cli = null) =>
@@ -323,20 +386,25 @@ public sealed class ResolveConfigTests
     [Fact]
     public void Defaults_each_expect_toHaveScreenshot_tolerance_independently_and_keeps_it_out_of_the_config_digest()
     {
-        static ImageTolerance Resolve(string json) => E2EConfig.Parse(json, Root, Env()).ToHaveScreenshot;
-        var defaults = new ImageTolerance(0.2, null, null);
+        static ScreenshotDefaults Resolve(string json) => E2EConfig.Parse(json, Root, Env()).ToHaveScreenshot;
+        var defaults = new ScreenshotDefaults(new ImageTolerance(0.2, null, null), ScreenshotScale.Css);
         Assert.Equal(defaults, Resolve("{}"));
         Assert.Equal(defaults, Resolve("""{ "expect": { "toHaveScreenshot": {} } }"""));
         Assert.Equal(
             defaults with
             {
-                MaxDiffPixels = 0,
+                Tolerance = defaults.Tolerance with { MaxDiffPixels = 0 },
             },
             Resolve("""{ "expect": { "toHaveScreenshot": { "maxDiffPixels": 0 } } }""")
         );
         const string Loose =
             """{ "expect": { "toHaveScreenshot": { "threshold": 0, "maxDiffPixels": 50, "maxDiffPixelRatio": 1 } } }""";
-        Assert.Equal(new ImageTolerance(0, 50, 1), Resolve(Loose));
+        const string DeviceConfig = """{ "expect": { "toHaveScreenshot": { "scale": "device" } } }""";
+        Assert.Equal(new ScreenshotDefaults(new ImageTolerance(0, 50, 1), ScreenshotScale.Css), Resolve(Loose));
+        Assert.Equal(
+            new ScreenshotDefaults(new ImageTolerance(0.2, null, null), ScreenshotScale.Device),
+            Resolve(DeviceConfig)
+        );
         Assert.Equal(
             ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse("{}", Root, Env())),
             ResolvedConfig.ComputeConfigDigest(E2EConfig.Parse(Loose, Root, Env()))
@@ -352,8 +420,13 @@ public sealed class ResolveConfigTests
     )]
     [InlineData(
         """{ "mask": [] }""",
-        "expect.toHaveScreenshot has unknown key \"mask\"; expected one of threshold, maxDiffPixels, maxDiffPixelRatio"
+        "expect.toHaveScreenshot has unknown key \"mask\"; expected one of threshold, maxDiffPixels, maxDiffPixelRatio, scale"
     )]
+    [InlineData(
+        """{ "scale": "native" }""",
+        "expect.toHaveScreenshot.scale must be \"css\" or \"device\", got \"native\""
+    )]
+    [InlineData("""{ "scale": 1 }""", "expect.toHaveScreenshot.scale must be \"css\" or \"device\", got 1")]
     [InlineData("""{ "threshold": 1.5 }""", "expect.toHaveScreenshot.threshold must be a number from 0 to 1, got 1.5")]
     [InlineData(
         """{ "threshold": "0.1" }""",
@@ -1434,15 +1507,6 @@ public sealed class ResolveConfigTests
             Assert.Throws<ConfigurationException>(() => AppOn("ios", """{ "appPath": " " }""")).Message,
             StringComparison.Ordinal
         );
-        Assert.Contains(
-            "app.launchArguments must be an array of strings or an object of argument name to string, number, boolean, or array of strings; item 1 is a number",
-            Assert
-                .Throws<ConfigurationException>(() =>
-                    AppOn("ios", """{ "bundleId": "dev.shop.app", "launchArguments": ["-a", 1] }""")
-                )
-                .Message,
-            StringComparison.Ordinal
-        );
         var permission = Assert.Throws<ConfigurationException>(() =>
             AppOn("ios", """{ "bundleId": "dev.shop.app", "permissions": { "camera": "allow" } }""")
         );
@@ -1470,147 +1534,10 @@ public sealed class ResolveConfigTests
             """{ "bundleId": "dev.shop.app", "launchArguments": ["-e2e"], "permissions": { "camera": "grant" } }"""
         );
         Assert.Equal("dev.shop.app", app.BundleId);
-        Assert.Equal(["-e2e"], app.LaunchArguments!.List);
+        Assert.Equal(["-e2e"], app.LaunchArguments);
         Assert.Equal(
             new Dictionary<string, AppPermissionState> { ["camera"] = AppPermissionState.Grant },
             app.Permissions
-        );
-    }
-
-    /// <summary>
-    /// Partial: the port reads <c>e2e.config.json</c>, so a value is JSON: the field is named <c>target "ios" app.launchArguments</c> (the target's
-    /// platform names it), and a <c>Map</c>, a <c>Date</c>, a sparse array, an undefined value, and <c>NaN</c> cannot be written. The entry left out
-    /// (a null) and a number the JSON cannot spell are checked on the typed declaration.
-    /// </summary>
-    [Fact]
-    public void Partial_Takes_launch_arguments_as_an_object_of_name_to_string_number_boolean_or_list_of_strings_and_leaves_out_an_undefined_value()
-    {
-        var resolved = ResolvedOn(
-            "ios",
-            """{ "bundleId": "dev.shop.app", "launchArguments": { "AppleLanguages": ["fr"], "AppleLocale": "fr_FR", "e2e": true, "retries": 3 } }"""
-        ).LaunchArguments!.Values!;
-        Assert.Equal(["AppleLanguages", "AppleLocale", "e2e", "retries"], resolved.Keys);
-        Assert.Equal(["fr"], resolved["AppleLanguages"].Items);
-        Assert.Equal("fr_FR", resolved["AppleLocale"].Text);
-        Assert.True(resolved["e2e"].Flag);
-        Assert.Equal(3, resolved["retries"].Number);
-        Assert.Empty(
-            ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "launchArguments": {} }""").LaunchArguments!.Values!
-        );
-        var typed = TargetApps.ResolveTargetApp(
-            "web",
-            new AppConfig
-            {
-                BundleId = "dev.shop.app",
-                LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>
-                {
-                    ["e2e"] = true,
-                    ["skipOnboarding"] = null,
-                },
-            },
-            Root
-        );
-        Assert.Equal(["e2e"], typed.LaunchArguments!.Values!.Keys);
-
-        const string shape =
-            "target \"ios\" app.launchArguments must be an array of strings or an object of argument name to string, number, boolean, or array of strings";
-        static string Failure(string launchArguments) =>
-            Assert
-                .Throws<ConfigurationException>(() =>
-                    AppOn("ios", $$"""{ "bundleId": "dev.shop.app", "launchArguments": {{launchArguments}} }""")
-                )
-                .Message;
-        Assert.Equal($"{shape}, got a string", Failure("\"fr_FR\""));
-        Assert.Equal($"{shape}, got null", Failure("null"));
-        Assert.Equal("target \"ios\" app.launchArguments has an empty argument name", Failure("""{ "": "x" }"""));
-        var spaced = ResolvedOn(
-            "ios",
-            """{ "bundleId": "dev.shop.app", "launchArguments": { "NSSplitView Subview Frames Main": ["0, 0, 200, 600"] } }"""
-        ).LaunchArguments!.Values!;
-        Assert.Equal(["0, 0, 200, 600"], spaced["NSSplitView Subview Frames Main"].Items);
-        foreach (var name in new[] { " AppleLocale", "AppleLocale " })
-        {
-            Assert.Equal(
-                $"target \"ios\" app.launchArguments argument name \"{name}\" must not start or end with a space",
-                Failure($$"""{ "{{name}}": "fr_FR" }""")
-            );
-        }
-
-        foreach (var name in new[] { "Apple\tLocale", "Apple\u00a0Locale", "Apple\u2028Locale" })
-        {
-            Assert.Equal(
-                $"target \"ios\" app.launchArguments argument name {JsonQuote.Of(name)} must have no control characters and no whitespace other than a space",
-                Failure($$"""{ {{System.Text.Json.JsonSerializer.Serialize(name)}}: "fr_FR" }""")
-            );
-        }
-
-        Assert.Equal(
-            "target \"ios\" app.launchArguments argument name \"-AppleLocale\" starts with a dash; remove the dash, the engine adds it",
-            Failure("""{ "-AppleLocale": "fr_FR" }""")
-        );
-        Assert.Contains(
-            "argument name \"a\\u0000b\" must have no control characters and no whitespace other than a space",
-            Failure("""{ "a\u0000b": "x" }"""),
-            StringComparison.Ordinal
-        );
-        Assert.Equal(
-            "target \"ios\" app.launchArguments.env holds a NUL character",
-            Failure("""{ "env": "a\u0000" }""")
-        );
-        Assert.Equal(
-            "target \"ios\" app.launchArguments.tags holds a NUL character",
-            Failure("""{ "tags": ["a", "b\u0000"] }""")
-        );
-        Assert.Equal(
-            "target \"ios\" app.launchArguments item 1 holds a NUL character",
-            Failure("""["-a", "b\u0000"]""")
-        );
-
-        const string value =
-            "target \"ios\" app.launchArguments.{0} must be a string, number, boolean, or array of strings, got";
-        Assert.Equal(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, value, "locale") + " an object",
-            Failure("""{ "locale": { "language": "fr" } }""")
-        );
-        Assert.Equal(
-            "target \"ios\" app.launchArguments.languages must be a string, number, boolean, or array of strings; item 1 is a number",
-            Failure("""{ "languages": ["fr", 1] }""")
-        );
-        Assert.Equal(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, value, "retries")
-                + " a number beyond 2^53 - 1",
-            Failure("""{ "retries": 9007199254740992 }""")
-        );
-        Assert.Equal(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, value, "ratio")
-                + " a number beyond 2^53 - 1",
-            Failure("""{ "ratio": -1e300 }""")
-        );
-        Assert.Equal(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, value, "retries") + " null",
-            Failure("""{ "retries": null }""")
-        );
-        var edge = ResolvedOn(
-            "ios",
-            """{ "bundleId": "dev.shop.app", "launchArguments": { "retries": 9007199254740991, "ratio": -1.5 } }"""
-        ).LaunchArguments!.Values!;
-        Assert.Equal(9007199254740991d, edge["retries"].Number);
-        Assert.Equal(-1.5, edge["ratio"].Number);
-
-        var nan = Assert.Throws<ConfigurationException>(() =>
-            TargetApps.ResolveTargetApp(
-                "web",
-                new AppConfig
-                {
-                    LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["retries"] = double.NaN },
-                },
-                Root
-            )
-        );
-        Assert.Equal(
-            string.Format(System.Globalization.CultureInfo.InvariantCulture, value, "retries")
-                .Replace("\"ios\"", "\"web\"", StringComparison.Ordinal) + " NaN",
-            nan.Message
         );
     }
 

@@ -106,6 +106,58 @@ internal sealed class FixtureApp : IDisposable
         </html>
         """;
 
+    // Document boundaries (upstream's fixture-pages/frames.ts): a named frame holding a file input, a named frame holding a login, a frame,
+    // a named frame inside a frame, and the frame's own document.
+    private const string FrameUpload = """
+        <!doctype html>
+        <iframe name="attachments" srcdoc="
+          <input type=file aria-label=Attach onchange='this.nextElementSibling.textContent = this.files[0].name'>
+          <output></output>
+        "></iframe>
+        """;
+
+    private const string FrameLogin = """
+        <!doctype html>
+        <iframe name="login" srcdoc="
+          <input aria-label=Username oninput='this.nextElementSibling.hidden = !this.value'>
+          <output hidden>Username entered</output>
+          <input type=password aria-label=Password oninput='this.nextElementSibling.hidden = !this.value'>
+          <output hidden>Password entered</output>
+        "></iframe>
+        """;
+
+    private const string Frame = """
+        <!doctype html>
+        <html>
+        <head><title>Frame host</title></head>
+        <body>
+          <h1>Frame host</h1>
+          <iframe id="child" src="/child" title="child"></iframe>
+        </body>
+        </html>
+        """;
+
+    private const string FrameNested = """
+        <!doctype html>
+        <html>
+        <head><title>Nested frame host</title></head>
+        <body>
+          <h1>Nested frame host</h1>
+          <iframe id="outer" name="checkout" src="/frame" title="outer"></iframe>
+        </body>
+        </html>
+        """;
+
+    private const string Child = """
+        <!doctype html>
+        <html>
+        <head><title>Child frame</title></head>
+        <body>
+          <button onclick="this.textContent = 'Frame clicked'">Frame button</button>
+        </body>
+        </html>
+        """;
+
     private const string About = "<!doctype html><title>About</title><h1>About</h1><a href=\"/\">Home</a>";
 
     private const string Echo =
@@ -198,6 +250,21 @@ internal sealed class FixtureApp : IDisposable
                     break;
                 case "/echo":
                     await Html(context, Echo);
+                    break;
+                case "/frame-upload":
+                    await Html(context, FrameUpload);
+                    break;
+                case "/frame-login":
+                    await Html(context, FrameLogin);
+                    break;
+                case "/frame":
+                    await Html(context, Frame);
+                    break;
+                case "/frame-nested":
+                    await Html(context, FrameNested);
+                    break;
+                case "/child":
+                    await Html(context, Child);
                     break;
                 case "/slow":
                     // Answers after a while, so a call to it is still in flight when the client goes away.

@@ -71,7 +71,7 @@ public sealed class ActionsTapAtOnAnEngineThatTapsListedNodesOnlyTests
                 TestTitle = "taps outside the popover",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "dismiss the calendar popover",
             new ActOptions

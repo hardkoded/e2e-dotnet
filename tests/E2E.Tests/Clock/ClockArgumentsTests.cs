@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.Clock;
 
 /// <summary>
-/// Upstream's <c>describe('clock arguments')</c> (<c>packages/web/tests/unit/clock.test.ts</c>, tester-army/e2e#2256): the clock's argument grammar,
+/// Upstream's <c>describe('clock arguments')</c> (<c>packages/web/tests/unit/clock.test.ts</c>, e2e-inc/e2e#2256): the clock's argument grammar,
 /// Playwright's own, and the step labels, which run on raw arguments before any check. Playwright for .NET takes whole milliseconds, and a time as a
 /// <see cref="DateTime"/>, so a fraction of a millisecond is dropped and a time outside years 1 to 9999 is refused; there is no <c>null</c> or object
 /// argument to refuse, and a <see cref="DateTimeOffset"/> is never invalid.

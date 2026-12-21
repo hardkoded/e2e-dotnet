@@ -103,6 +103,21 @@ public required int Status { get; init; }
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_Engine_BrowserResponse_StatusText_"></a>
+<a id="E2E_Engine_BrowserResponse_StatusText"></a>
+
+### StatusText
+
+
+```csharp
+public string StatusText { get; init; }
+```
+
+
+The status text the server sent, or an empty string if it sent none.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_BrowserResponse_Url_"></a>
 <a id="E2E_Engine_BrowserResponse_Url"></a>
 

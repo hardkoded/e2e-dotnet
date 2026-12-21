@@ -4,6 +4,7 @@
 
 using System.Reflection;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.Cli.Tests.McpSessionTest;
 
@@ -111,7 +112,8 @@ public sealed class SessionTestsTests
             string name,
             CancellationToken cancellationToken,
             E2EConfig? host = null,
-            TargetConfig? hostTarget = null
+            TargetConfig? hostTarget = null,
+            ServiceValues? services = null
         ) => throw new NotSupportedException();
     }
 }

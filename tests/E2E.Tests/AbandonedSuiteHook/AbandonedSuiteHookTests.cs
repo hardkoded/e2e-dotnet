@@ -7,11 +7,14 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.AbandonedSuiteHook;
 
-/// <summary>Upstream: packages/e2e/tests/integration/abandoned-suite-hook.test.ts. Partial: the two files are in-memory tests with a <c>File</c> each, run in one process; and the late call is stopped before it reaches the engine, where upstream's reaches it with its signal aborted. The port refuses a step after a cut centrally (<c>StepRecorder.Refused</c>), where upstream's <c>refuseInAbortedRead</c> only refuses inside an aborted poll read and each call site decides for itself. Removing the central refusal makes this call reach the engine but breaks the <c>TestSlow</c>, Services and Mobile fixture tests, which need a late <c>app.open</c> of a timed-out test body refused. Tracked in #2753.</summary>
+/// <summary>
+/// Upstream's <c>tests/integration/abandoned-suite-hook.test.ts</c> (e2e-inc/e2e#2243). The two files are in-memory tests with a <c>File</c> each,
+/// run by one worker, as upstream's <c>workers: 1</c> run of two modules is.
+/// </summary>
 public sealed class AbandonedSuiteHookTests
 {
     [Fact]
-    public async Task Partial_Aborts_the_engine_calls_of_an_afterAll_hook_that_resumes_in_the_next_file_after_the_hooks_that_followed_it()
+    public async Task Aborts_the_engine_calls_of_an_afterAll_hook_that_resumes_in_the_next_file_after_the_hooks_that_followed_it()
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Exception? lateFailure = null;
@@ -20,18 +23,18 @@ public sealed class AbandonedSuiteHookTests
             new()
             {
                 Kind = "afterAll",
-                Names = ["app"],
+                Names = ["screen"],
                 Fixtures = [],
                 Fn = run,
             };
         // Hooks on both sides of the hanging one, so a passing hook enters its budget after the timeout in either run order.
-        var passing = AfterAll(fixtures => OpenAsync(fixtures["app"], "/hook"));
+        var passing = AfterAll(fixtures => OpenAsync(fixtures["screen"], "/hook"));
         var hanging = AfterAll(async fixtures =>
         {
             await release.Task;
             try
             {
-                await OpenAsync(fixtures["app"], "/late-hook");
+                await OpenAsync(fixtures["screen"], "/late-hook");
             }
             catch (Exception ex)
             {
@@ -58,14 +61,14 @@ public sealed class AbandonedSuiteHookTests
                     Config = """{ "cleanupTimeout": 300 }""",
                     Tests =
                     [
-                        new("has hooks", session => session.App.OpenAsync("/body"))
+                        new("has hooks", session => session.Screen.NavigateAsync("/body"))
                         {
                             File = "tests/a-hooks.e2e",
                             Scopes = [new InMemoryScope([], [passing, hanging, passing])],
                         },
                         new("next file", async session =>
                         {
-                            await session.App.OpenAsync("/next");
+                            await session.Screen.NavigateAsync("/next");
                             release.TrySetResult();
                             await finished.Task;
                         }) { File = "tests/b-next.e2e" },
@@ -76,9 +79,8 @@ public sealed class AbandonedSuiteHookTests
             var late = engine
                 .Operations.Where(operation => operation.Url?.EndsWith("/late-hook", StringComparison.Ordinal) == true)
                 .ToList();
-            // Upstream sees the call reach the engine with its signal aborted; the port's adapter stops it before it reaches the engine.
-            Assert.NotNull(lateFailure);
-            Assert.DoesNotContain(late, operation => !operation.AbortedAtCall);
+            // The suite's session is closed once the next file starts, so the late call is refused before reaching the engine.
+            Assert.Empty(late);
         }
         finally
         {
@@ -86,5 +88,5 @@ public sealed class AbandonedSuiteHookTests
         }
     }
 
-    private static Task OpenAsync(object? app, string url) => ((App)app!).OpenAsync(url);
+    private static Task OpenAsync(object? app, string url) => ((Screen)app!).NavigateAsync(url);
 }

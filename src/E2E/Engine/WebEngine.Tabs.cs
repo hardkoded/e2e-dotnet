@@ -26,6 +26,9 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.Targe
     /// <summary>When the tab was last shown, in the attempt's order; 0 for never.</summary>
     public long ShownAt { get; set; }
 
+    /// <summary>A navigation created this tab but has not yet succeeded (upstream's <c>needsNavigation</c>).</summary>
+    public bool NeedsNavigation { get; set; }
+
     /// <summary>The nodes located and observed on this tab, which a call on another tab never resolves.</summary>
     public RefRegistry Refs { get; } = new(ids);
 
@@ -121,7 +124,6 @@ public sealed partial class WebEngine
         /// </summary>
         internal TabTarget Target(string? screen)
         {
-            ThrowPending();
             if (screen is null)
             {
                 var shown = _page;
@@ -167,9 +169,10 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken = default
         )
         {
-            if (openPage && (screen is null || (screen == OperationContext.FirstScreen && !_tabs.AnyOpen)))
+            if (openPage && (screen is null || screen == OperationContext.FirstScreen))
             {
-                await EnsurePageAsync().ConfigureAwait(false);
+                await EnsurePageAsync(screen == OperationContext.FirstScreen, cancellationToken, needsNavigation: true)
+                    .ConfigureAwait(false);
             }
 
             var (target, ready) = Resolved(screen);
@@ -204,12 +207,12 @@ public sealed partial class WebEngine
             OperationContext operation,
             Func<Task<T>> work,
             bool openPage = false,
-            CancellationToken cancellationToken = default
+            CancellationToken cancellationToken = default,
+            bool requireOpenTab = false
         )
         {
-            ThrowPending();
             var outer = _request.Value;
-            _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout);
+            _request.Value = new ScopeRequest(operation.Screen, openPage, operation.Timeout, requireOpenTab);
             try
             {
                 return await work().ConfigureAwait(false);
@@ -227,6 +230,11 @@ public sealed partial class WebEngine
             CancellationToken cancellationToken
         )
         {
+            if (request.RequireOpenTab && !_tabs.AnyOpen)
+            {
+                throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
+            }
+
             var target = await ReadyTargetAsync(
                     request.Screen,
                     request.OpenPage,
@@ -259,7 +267,8 @@ public sealed partial class WebEngine
             OperationContext operation,
             Func<Task> work,
             bool openPage = false,
-            CancellationToken cancellationToken = default
+            CancellationToken cancellationToken = default,
+            bool requireOpenTab = false
         ) =>
             await OnTabAsync(
                     operation,
@@ -269,7 +278,8 @@ public sealed partial class WebEngine
                         return true;
                     },
                     openPage,
-                    cancellationToken
+                    cancellationToken,
+                    requireOpenTab
                 )
                 .ConfigureAwait(false);
 
@@ -321,24 +331,40 @@ public sealed partial class WebEngine
 
         /// <summary>
         /// Opens a blank tab in the background (<c>EngineScreens.open</c>): it is neither shown nor the first. With no tab open the attempt's
-        /// own page opens before it, so the new tab is never the one <c>screen</c> stays on (upstream's <c>openTab</c>).
+        /// own page is not opened for it, so no extra blank page ever serves as the first screen: <c>INVALID_STATE</c>, which a test sees as
+        /// <c>APP_NOT_OPEN</c> (upstream's <c>openTab</c>).
         /// </summary>
-        internal async Task<AttemptTab> OpenTabAsync()
+        internal async Task<AttemptTab> OpenTabAsync(CancellationToken cancellationToken = default)
         {
             if (_page is not { IsClosed: false })
             {
-                await EnsurePageAsync().ConfigureAwait(false);
+                throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
             }
 
-            var tab = Adopt(
-                await CreatePageAsync(RequireContext()).ConfigureAwait(false),
-                null,
-                null,
-                TabOrigin.Attempt
-            );
+            var generation = Token();
+            var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
+            AttemptTab tab;
+            try
+            {
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.Attempt);
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
             try
             {
                 await Readied(tab).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!IsOpen(tab))
+                {
+                    throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
+                }
             }
             catch
             {
@@ -367,7 +393,6 @@ public sealed partial class WebEngine
         /// <summary>The attempt's open tabs, in the order they opened (upstream's <c>tabs</c>).</summary>
         public IReadOnlyList<IAttemptTab> Tabs()
         {
-            ThrowPending();
             RequireContext();
             return [.. OpenTabs()];
         }
@@ -396,7 +421,7 @@ public sealed partial class WebEngine
 
         /// <summary>Opens a blank tab in the attempt's context and shows it (<c>browser.newTab</c>).</summary>
         public async Task<IAttemptTab> NewTabAsync(CancellationToken cancellationToken) =>
-            await GuardAsync("tab", cancellationToken, NewTabAsync).ConfigureAwait(false);
+            await GuardAsync("tab", cancellationToken, () => NewTabCoreAsync(cancellationToken)).ConfigureAwait(false);
 
         /// <summary>Closes one of the attempt's tabs (<c>BrowserTab.CloseAsync</c>); the tab shown next is shown before it resolves.</summary>
         public Task CloseTabAsync(IAttemptTab tab, CancellationToken cancellationToken) =>
@@ -600,13 +625,67 @@ public sealed partial class WebEngine
             );
         }
 
+        /// <summary>Reopens the first tab while other tabs are still in the context, and shows it (upstream's <c>openFirstTab</c>).</summary>
+        private async Task<AttemptTab> OpenFirstTabAsync(CancellationToken cancellationToken = default)
+        {
+            var generation = Token();
+            var page = await CreatePageAsync(RequireContext()).ConfigureAwait(false);
+            AttemptTab tab;
+            try
+            {
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.First);
+                tab.NeedsNavigation = true;
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
+            try
+            {
+                await InTurnAsync(() => ShowAsync(tab, cancellationToken), rethrow: true).ConfigureAwait(false);
+            }
+            catch
+            {
+                // An unpublished replacement must disappear even if the browser refuses to close it; a screen already moved to it moves back.
+                if (!ReferenceEquals(ShownTab(), tab))
+                {
+                    _tabs.Drop(tab);
+                }
+
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await TabsSettledAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            return tab;
+        }
+
         /// <summary>Opens a new tab in the attempt's context, as a test asks, and shows it.</summary>
-        private async Task<AttemptTab> NewTabAsync()
+        private async Task<AttemptTab> NewTabCoreAsync(CancellationToken cancellationToken = default)
         {
             var context = RequireContext();
             _ = Page;
+            var generation = Token();
             var page = await CreatePageAsync(context).ConfigureAwait(false);
-            var tab = Adopt(page, null, null, TabOrigin.Attempt);
+            AttemptTab tab;
+            try
+            {
+                // A page returned after close or timeout never joins the session's tabs (upstream's `createTab`).
+                Check(generation);
+                cancellationToken.ThrowIfCancellationRequested();
+                tab = Adopt(page, null, null, TabOrigin.Attempt);
+            }
+            catch
+            {
+                await page.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+
             try
             {
                 await InTurnAsync(() => ShowAsync(tab), rethrow: true).ConfigureAwait(false);
@@ -755,6 +834,7 @@ public sealed partial class WebEngine
             {
                 var page = await context.NewPageAsync().ConfigureAwait(false);
                 _ownPages.AddOrUpdate(page, new object());
+                _pageLogs.Hold(page);
                 return page;
             }
 
@@ -787,7 +867,7 @@ public sealed partial class WebEngine
             var tab = new AttemptTab(page, opener, target, _ids);
             page.SetDefaultTimeout(ActionMs);
             _tabs.Add(tab, origin);
-
+            _pageLogs.Assign(page, new PageScreen(_tabs.IdOf(tab), _tabs.IsFirst(tab)));
             WatchTab(tab);
             return tab;
         }
@@ -862,17 +942,43 @@ public sealed partial class WebEngine
                         return;
                     }
 
-                    if (target.OpenerId is null || !Unclaimed())
+                    if (_recovery is { IsCompleted: false } recovery)
                     {
+                        // A reconnect tells which pages another client opened while the connection was down, and this page's
+                        // opener may be one: it is told once the reconnect is done.
+                        await recovery.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        if (!Unclaimed() || _disposed)
+                        {
+                            return;
+                        }
+                    }
+
+                    if (target.OpenerId is null || _pageLogs.IsForeignTarget(target.OpenerId))
+                    {
+                        // A tab another client of a persistent browser opened, or one such a tab opened, which a reconnect finds again by its target.
+                        if (_persistent is not null)
+                        {
+                            _pageLogs.Ignore(page, target.TargetId);
+                        }
+                        else
+                        {
+                            _pageLogs.Release(page);
+                        }
+
                         return;
                     }
 
                     _claimed.AddOrUpdate(page, new object());
                     Join(page, null, target);
                 }
-                catch (Exception)
+#pragma warning disable CA1031 // A page that went away while it was read joins nothing: the orphan joins no tab.
+                catch (Exception cause)
+#pragma warning restore CA1031
                 {
-                    // A page that went away while it was read joins nothing.
+                    // A page that went away while it was read joins nothing; only its type is traced, since the message may quote the page.
+                    System.Diagnostics.Trace.TraceWarning(
+                        "e2e: an orphaned page could not be read: " + cause.GetType().Name
+                    );
                 }
             });
         }
@@ -899,6 +1005,8 @@ public sealed partial class WebEngine
 
             if (_context is null || _disposed || popup.IsClosed || known)
             {
+                // A page that joins no tab hands on what it held, with no screen, rather than holding it until it closes.
+                _pageLogs.Release(popup);
                 return;
             }
 
@@ -926,9 +1034,18 @@ public sealed partial class WebEngine
                 // A reconnect finds each tab by its target, a tab in the background too, so a tab joins with it.
                 _ = TargetIdentityAsync(popup)
                     .ContinueWith(
-                        read => Join(popup, opener, read.Result),
+                        read =>
+                        {
+                            if (read.IsFaulted || read.IsCanceled)
+                            {
+                                _pageLogs.Release(popup);
+                                return;
+                            }
+
+                            Join(popup, opener, read.Result);
+                        },
                         CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnRanToCompletion,
+                        TaskContinuationOptions.None,
                         TaskScheduler.Default
                     );
                 return;
@@ -1048,8 +1165,9 @@ public sealed partial class WebEngine
         /// Shows a tab once its page is set up as the attempt's own is: the viewport a test asked for, the media features, its target on a
         /// persistent browser. Then the recording moves to it (upstream's <c>show</c>).
         /// </summary>
-        private async Task ShowAsync(AttemptTab tab)
+        private async Task ShowAsync(AttemptTab tab, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var context = RequireContext();
             var page = tab.Page;
             if (ReferenceEquals(_page, page))
@@ -1058,6 +1176,7 @@ public sealed partial class WebEngine
             }
 
             await PrepareAsync(tab).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             lock (_tabsLock)
             {
@@ -1123,23 +1242,54 @@ public sealed partial class WebEngine
         /// </summary>
         private async Task RemapTabsAsync(IBrowserContext context)
         {
-            var byTarget = new Dictionary<string, IPage>(StringComparer.Ordinal);
+            var byTarget = new Dictionary<string, (IPage Page, string? OpenerId)>(StringComparer.Ordinal);
             foreach (var page in context.Pages)
             {
-                byTarget[(await TargetIdentityAsync(page).ConfigureAwait(false)).TargetId] = page;
+                var identity = await TargetIdentityAsync(page).ConfigureAwait(false);
+                byTarget[identity.TargetId] = (page, identity.OpenerId);
             }
 
+            var tabTargets = new HashSet<string>(StringComparer.Ordinal);
             // `Drop` removes from the live list, so walk a copy.
             foreach (var tab in _tabs.Open)
             {
-                if (tab.Target is null || !byTarget.TryGetValue(tab.Target.TargetId, out var page))
+                if (tab.Target is null || !byTarget.TryGetValue(tab.Target.TargetId, out var found))
                 {
                     _tabs.Drop(tab);
                     continue;
                 }
 
-                tab.Page = page;
+                tabTargets.Add(tab.Target.TargetId);
+                _pageLogs.Remap(tab.Page, found.Page);
+                tab.Page = found.Page;
                 WatchTab(tab);
+            }
+
+            // A page that is no tab, and that no tab of the attempt opened, is a tab another client of a persistent browser opened while the
+            // connection was down, or one such a tab opened. Chromium may list a popup before its opener, so each page's openers are followed up
+            // to one already known.
+            bool IsUnowned(string targetId)
+            {
+                if (_pageLogs.IsForeignTarget(targetId))
+                {
+                    return true;
+                }
+
+                if (
+                    tabTargets.Contains(targetId)
+                    || _pageLogs.IsEarlierTarget(targetId)
+                    || !byTarget.TryGetValue(targetId, out var located)
+                )
+                {
+                    return false;
+                }
+
+                return located.OpenerId is null || IsUnowned(located.OpenerId);
+            }
+
+            foreach (var (targetId, found) in byTarget)
+            {
+                _pageLogs.Reconnected(found.Page, targetId, _persistent is not null && IsUnowned(targetId));
             }
         }
 
@@ -1147,6 +1297,7 @@ public sealed partial class WebEngine
         private void ForgetTabs()
         {
             _tabs.DropAll();
+            _pendingErrorPages.Clear();
         }
 
         /// <summary>
@@ -1233,7 +1384,7 @@ public sealed partial class WebEngine
 public sealed partial class WebEngine
 {
     /// <summary>The tab an operation names, taken by the first guard it enters, which sets <see cref="Target"/> once it has resolved it.</summary>
-    private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout)
+    private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout, bool requireOpenTab = false)
     {
         private int _taken;
 
@@ -1242,6 +1393,8 @@ public sealed partial class WebEngine
         public bool OpenPage { get; } = openPage;
 
         public TimeSpan? Timeout { get; } = timeout;
+
+        public bool RequireOpenTab { get; } = requireOpenTab;
 
         public TabTarget? Target { get; set; }
 

@@ -23,11 +23,11 @@ internal static class TargetEngines
     )
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.EngineHandle is not null)
+        if (target.EngineHandle is not null || target.Engine is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{target.Name}\" holds an engine handle, which this builder does not drive (#2341); the runner, explore, e2e mcp, doctor, E2EFixture, and E2EHost.OpenAsync drive the handle as it is"
+                $"target \"{target.Name}\" holds an engine handle{(target.Engine is not null ? " or a v2 engine" : string.Empty)}, which this builder does not drive (#2341); the runner, explore, e2e mcp, doctor, E2EFixture, and E2EHost.OpenAsync drive it as it is"
             );
         }
 
@@ -67,25 +67,5 @@ internal static class TargetEngines
 
         TargetApps.CheckTargetApp(target, engine);
         return engine;
-    }
-
-    /// <summary>
-    /// Whether <c>App.OpenAsync</c> on the target launches a pinned app instead of opening a URL: the target has no app URL, and its
-    /// engine pins an app, as a device does. Explore and an MCP session launch it before their first observation, the way a test does.
-    /// Upstream's <c>launchesPinnedApp</c> in <c>config/targets.ts</c>; the port takes the engine too, because its config names a platform and holds no engine handle.
-    /// </summary>
-    public static bool LaunchesPinnedApp(TargetConfig target, EngineHandle engine)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(engine);
-        return string.IsNullOrWhiteSpace(target.App.Url) && engine.Session is { Restart: not null, Open: null };
-    }
-
-    /// <summary><see cref="LaunchesPinnedApp(TargetConfig, EngineHandle)"/> for an in-tree engine.</summary>
-    public static bool LaunchesPinnedApp(TargetConfig target, IEngine engine)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(engine);
-        return string.IsNullOrWhiteSpace(target.App.Url) && engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp);
     }
 }

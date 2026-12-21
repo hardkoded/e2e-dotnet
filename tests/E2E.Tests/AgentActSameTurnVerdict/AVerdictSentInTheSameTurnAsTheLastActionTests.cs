@@ -27,7 +27,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap Increment once");
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -62,7 +62,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/delayed");
+                await ctx.Screen.NavigateAsync("/delayed");
                 await ctx.Agent.ActAsync("tap the dead end button");
             },
             FixtureWorld(),
@@ -96,7 +96,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/delayed");
+                await ctx.Screen.NavigateAsync("/delayed");
                 await ctx.Agent.ActAsync("tap the dead end button, then tap Continue");
                 await Expect.That(ctx.Screen.GetByRole("heading", "Second view")).ToBeVisibleAsync();
             },
@@ -122,7 +122,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap Increment once");
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -148,7 +148,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap Increment once");
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -175,7 +175,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync("tap Increment once");
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("0");
             },

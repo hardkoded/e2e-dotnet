@@ -65,6 +65,10 @@ public static partial class DesktopEngine
         // Off macOS and Windows the label is never used: the run stops in `prepare`.
         var platform = DesktopOptionsResolver.HostPlatform(host.Description) ?? "macos";
         var surface = new DesktopSurface(resolved, platform, loadDriver);
+        // One init's disposal, memoized: a repeated dispose reports the original result, even after the driver shut down. Upstream's `disposal ??=`.
+        // The surface is kept and re-inited for the next host, so the memo lives for one init and is cleared when the next one starts.
+        var disposalGate = new object();
+        Task? disposal = null;
         var physical = resolved.PhysicalInput;
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
         DesktopOperation Operation(OperationContext context) =>
@@ -77,8 +81,6 @@ public static partial class DesktopEngine
                 Platform = platform,
                 // One worker per target: two would share one screen and one app.
                 Workers = 1,
-                // The desktop engine reads the object form of `app.launchArguments`, spelling it as Apple user defaults.
-                LaunchArgumentValues = true,
                 Validate = (app, options) => Validate(app, options, platform),
                 Prepare = info =>
                 {
@@ -105,6 +107,11 @@ public static partial class DesktopEngine
                 Init = info =>
                 {
                     ArgumentNullException.ThrowIfNull(info);
+                    lock (disposalGate)
+                    {
+                        disposal = null;
+                    }
+
                     DesktopOptionsResolver.RequireSupportedOS(host.Description);
                     return surface.InitAsync(
                         new DesktopInitInfo
@@ -112,7 +119,6 @@ public static partial class DesktopEngine
                             ProjectRoot = info.ProjectRoot ?? Directory.GetCurrentDirectory(),
                             App = info.App ?? new EngineAppInfo(),
                             Headed = info.Headed,
-                            LiveSession = info.LiveSession,
                             Env = info.Env,
                             Signal = info.Signal,
                             Log = info.Log,
@@ -122,6 +128,30 @@ public static partial class DesktopEngine
                 StartAttempt = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    try
+                    {
+                        // Desktop takes no launch settings: any override is refused (upstream's `rejectUnknownOptions('desktop launch', overrides, [])`).
+                        Internal.Options.RejectUnknownOptions("desktop launch", context.Overrides);
+                    }
+                    catch (TestException refused)
+                    {
+                        return Task.FromException(refused);
+                    }
+
+                    lock (disposalGate)
+                    {
+                        if (disposal is not null)
+                        {
+                            return Task.FromException(
+                                new EngineException(
+                                    "INVALID_STATE",
+                                    "cannot open a context on a disposed desktop runtime",
+                                    retryable: false
+                                )
+                            );
+                        }
+                    }
+
                     surface.StartAttempt(
                         new DesktopAttemptContext
                         {
@@ -141,7 +171,10 @@ public static partial class DesktopEngine
                 Dispose = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
-                    return surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
+                    lock (disposalGate)
+                    {
+                        return disposal ??= surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
+                    }
                 },
                 Observe = async (context, options) =>
                     ToSnapshot(await surface.ObserveAsync(Operation(context), options).ConfigureAwait(false)),
@@ -250,6 +283,16 @@ public static partial class DesktopEngine
             );
         }
 
+        var launchArguments = DesktopLaunchArguments.CheckLaunchArguments(
+            "app.launchArguments",
+            app.LaunchArguments,
+            app.LaunchArgumentValues?.ToDictionary(
+                pair => pair.Key,
+                pair => (LaunchArgumentValue?)pair.Value,
+                StringComparer.Ordinal
+            )
+        );
+
         if (app.BundleId is not null && app.BundleId.Length == 0)
         {
             throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
@@ -271,7 +314,7 @@ public static partial class DesktopEngine
             );
         }
 
-        if (platform == "windows" && app.LaunchArgumentValues is not null)
+        if (platform == "windows" && launchArguments?.Values is not null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",

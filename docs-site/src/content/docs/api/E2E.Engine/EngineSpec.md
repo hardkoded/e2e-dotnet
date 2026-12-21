@@ -105,6 +105,37 @@ Ends an attempt's isolation, within the cleanup budget.
 
 **Value:** [Func&lt;EngineCleanupContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_Errors_"></a>
+<a id="E2E_Engine_EngineSpec_Errors"></a>
+
+### Errors
+
+
+```csharp
+public bool? Errors { get; init; }
+```
+
+
+Whether the handle reports each error the app did not catch as a `pageError` event, which `app.Errors` reads.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineSpec_Extend_"></a>
+<a id="E2E_Engine_EngineSpec_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+```
+
+
+Platform-specific test APIs and agent tools built over this engine's attempt ([Extend](/api/E2E.Engine/EngineSessionHandle/#E2E_Engine_EngineSessionHandle_Extend)), temporary while
+[EngineHandle](/api/E2E.Engine/EngineHandle/) stands in for the contract-v2 handle: [EngineHandleBridge](/api/E2E.Engine/EngineHandleBridge/) forwards it. Core calls it once per attempt.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSpec_Finish_"></a>
 <a id="E2E_Engine_EngineSpec_Finish"></a>
 
@@ -135,24 +166,6 @@ Fixture factories, by name. A name is lower-camel and not one a universal fixtur
 `platform`, `request`, `services`, `session`).
 
 **Value:** [IReadOnlyDictionary&lt;string, Delegate&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
-<a id="E2E_Engine_EngineSpec_FullPageScreenshots_"></a>
-<a id="E2E_Engine_EngineSpec_FullPageScreenshots"></a>
-
-### FullPageScreenshots
-
-
-```csharp
-public bool? FullPageScreenshots { get; init; }
-```
-
-
-The engine captures the whole scrollable page: [Screenshot](/api/E2E.Engine/EngineArtifactsSpec/#E2E_Engine_EngineArtifactsSpec_Screenshot) honors [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) and
-`Observe` honors [FullPage](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_FullPage) beside [Pixels](/api/E2E.Engine/ObserveOptions/#E2E_Engine_ObserveOptions_Pixels). Requires `Artifacts`. A full-page
-capture masks every secure field on the page, not only those in the viewport. Without it the harness fails a full-page capture with
-`UNSUPPORTED_CAPABILITY` before it reaches the engine.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions_"></a>
 <a id="E2E_Engine_EngineSpec_GrantsAllPermissions"></a>
@@ -215,22 +228,6 @@ Input to the focused field; needs [Observe](#E2E_Engine_EngineSpec_Observe).
 
 **Value:** [EngineKeyboardSpec](/api/E2E.Engine/EngineKeyboardSpec/)
 
-<a id="E2E_Engine_EngineSpec_LaunchArgumentValues_"></a>
-<a id="E2E_Engine_EngineSpec_LaunchArgumentValues"></a>
-
-### LaunchArgumentValues
-
-
-```csharp
-public bool? LaunchArgumentValues { get; init; }
-```
-
-
-The engine reads the object form of `app.launchArguments` from `EngineAppInfo.LaunchArgumentValues`. Without it the harness
-refuses an object at config load.
-
-**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Engine_EngineSpec_Locate_"></a>
 <a id="E2E_Engine_EngineSpec_Locate"></a>
 
@@ -245,6 +242,21 @@ public Func<LocatorExpression, OperationContext, Task<IReadOnlyList<SemanticNode
 Resolves a query against the surface, returning the nodes it matches.
 
 **Value:** [Func&lt;LocatorExpression, OperationContext, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineSpec_Logs_"></a>
+<a id="E2E_Engine_EngineSpec_Logs"></a>
+
+### Logs
+
+
+```csharp
+public bool? Logs { get; init; }
+```
+
+
+Whether the handle reports the app's console as `console` events, which `app.Logs` reads.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 <a id="E2E_Engine_EngineSpec_Members_"></a>
 <a id="E2E_Engine_EngineSpec_Members"></a>
@@ -366,21 +378,21 @@ Prepares the engine for a run. Returns what prepare learned that the run must ho
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Engine_EngineSpec_ReadStyle_"></a>
-<a id="E2E_Engine_EngineSpec_ReadStyle"></a>
+<a id="E2E_Engine_EngineSpec_ReplayProfile_"></a>
+<a id="E2E_Engine_EngineSpec_ReplayProfile"></a>
 
-### ReadStyle
+### ReplayProfile
 
 
 ```csharp
-public Func<NodeRef, IReadOnlyList<string>, OperationContext, Task<IReadOnlyDictionary<string, string>>>? ReadStyle { get; init; }
+public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 ```
 
 
-Reads only the requested, allow-listed rendered properties of a node the engine minted, without changing app state; needs
-[Observe](#E2E_Engine_EngineSpec_Observe). Throw a retryable `NODE_STALE` if the node no longer binds. The harness redacts the values.
+Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
+`replayProfile`; the port has no per-launch overrides, so it takes none.
 
-**Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, OperationContext, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_EngineSpec_Screens_"></a>
 <a id="E2E_Engine_EngineSpec_Screens"></a>
@@ -531,9 +543,9 @@ public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>?
 ```
 
 
-Checks the app a target declares against what the engine can drive, at config load.
+Checks the app a target declares against what the engine can drive, at config load. May return the app's identity, or null as upstream's `void`.
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSpec_Version_"></a>
 <a id="E2E_Engine_EngineSpec_Version"></a>

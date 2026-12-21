@@ -8,7 +8,7 @@ using static E2E.Electron.Tests.IntegrationLaunch.LaunchTestHelpers;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
 
-/// <summary>Ported from <c>describe('quit')</c> in upstream's <c>packages/electron/tests/integration/launch.test.ts</c>.</summary>
+/// <summary>Ported from <c>describe('closing the app')</c> in upstream's <c>packages/electron/tests/integration/app-lifecycle.test.ts</c>.</summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
 public sealed class QuitTests : IAsyncDisposable
@@ -59,7 +59,8 @@ public sealed class QuitTests : IAsyncDisposable
             $$"""app.whenReady().then(() => { {{Loaded}}; new BrowserWindow({ show: false }).loadURL('data:text/html,<title>Guarded</title><script>onbeforeunload = (event) => event.preventDefault()</script>'); });"""
         );
         await app.LaunchAsync();
-        await PollValueAsync(() => app.Windows.Open().Count, 2);
+        // Launch can finish when the first window loads, before the second installs its guard.
+        await PollValueAsync(() => app.Windows.Open().Count(window => window.Page.HasLoaded), 2);
         var guarded = app
             .Windows.Open()
             .First(window => window.Page.Url().Contains("Guarded", StringComparison.Ordinal));
@@ -88,8 +89,16 @@ public sealed class QuitTests : IAsyncDisposable
         // Electron cancels the unload with no JavaScript dialog unless the app handles will-prevent-unload, so nothing accepts it.
         await guarded.Page.Mouse.ClickAsync(10, 10);
         await guarded.Page.EvaluateInPageAsync("() => { globalThis.marker = 1; }", null);
+        var operation = new OperationContext(OperationOrigin.Test)
+        {
+            Signal = CancellationToken.None,
+            Timeout = TimeSpan.FromSeconds(30),
+            RunId = "run",
+            AttemptId = "attempt",
+        };
+        using var budget = new E2E.Electron.Budget(operation, "window.reload");
         var reloaded = guarded
-            .Page.ReloadAsync()
+            .Page.ReloadAsync(budget, operation.Signal)
             .ContinueWith(task => task.IsCompletedSuccessfully ? "reloaded" : "closed", TaskScheduler.Default);
         var first = await Task.WhenAny(reloaded, Task.Delay(1500).ContinueWith(_ => "held", TaskScheduler.Default));
         Assert.Equal("held", await first);

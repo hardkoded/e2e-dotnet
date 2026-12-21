@@ -345,7 +345,7 @@ public sealed class ToHaveScreenshotTests
 
     /// <summary>
     /// Partial: the port has no test-file loader, so the config's <c>tests</c> globs (<c>tests/**/*.e2e.ts</c>, <c>*.e2e.ts</c>) do not find the two
-    /// files; each is an <see cref="InMemoryTest.File"/> run through <c>Runner.RunAsync</c>, with the caller files written on disk (tester-army/e2e-dotnet#3020).
+    /// files; each is an <see cref="InMemoryTest.File"/> run through <c>Runner.RunAsync</c>, with the caller files written on disk (e2e-inc/e2e-dotnet#3020).
     /// </summary>
     [Fact]
     public async Task Partial_Keeps_stored_screenshots_where_snapshotPathTemplate_puts_them_with_no_empty_segment_for_a_test_file_at_the_root_of_its_directory()

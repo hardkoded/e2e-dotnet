@@ -201,14 +201,84 @@ public sealed class ObservationTests
     }
 
     [Fact]
+    public async Task Names_the_pinned_app_by_the_declared_identity_in_the_location_and_any_other_app_by_its_own_id()
+    {
+        // The device reports the pinned app as `com.apple.Preferences`, the id a build flavor would change.
+        var h = Harness.Create(app: app => app with { BundleId = "Settings", Identity = "settings:app" });
+        var session = await OpenAttempt(h);
+
+        // Colon-free, so the location never parses as a URL.
+        Assert.Equal("settings app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Safari";
+            snapshot["appBundleId"] = "com.apple.mobilesafari";
+            return snapshot;
+        });
+        Assert.Equal("com.apple.mobilesafari / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        // A different app that reports the identity as its own id, as a store build would beside a flavor.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Store build";
+            snapshot["appBundleId"] = "settings app";
+            return snapshot;
+        });
+        Assert.Equal(
+            "settings app (another app) / General",
+            (await session.ObserveAsync(CancellationToken.None)).Route
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_the_declared_identity_on_the_pinned_build_when_another_build_takes_over_its_display_name()
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "Example", Identity = "stable" });
+        var session = await h.Boot();
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["appName"] = "Example",
+            ["appBundleId"] = "com.example.pr",
+        });
+        await session.RestartAsync(CancellationToken.None);
+
+        JsonObject Snapshot(string name, string id)
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = name;
+            snapshot["appBundleId"] = id;
+            return snapshot;
+        }
+
+        // An app whose bundle id is the target's display name is still another app.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Other", "Example"));
+        Assert.Equal("Example / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["appName"] = "Example",
+            ["appBundleId"] = "com.example.store",
+        });
+        await session.Surface.OpenAppAsync("com.example.store");
+
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.store"));
+        Assert.Equal("com.example.store / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.pr"));
+        Assert.Equal("stable / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+    }
+
+    [Fact]
     public async Task Retries_a_sparse_snapshot_device_side_before_returning_it()
     {
         var h = Harness.Create();
+        var session = await OpenAttempt(h);
         var calls = 0;
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             ++calls < 2 ? Sparse() : FakeDeviceClient.SettingsSnapshot()
         );
-        var session = await OpenAttempt(h);
         var snapshot = await session.ObserveAsync(CancellationToken.None);
         Assert.Equal(2, calls);
         Assert.Equal(11, Walk(snapshot.Roots[0]).Count());
@@ -463,6 +533,62 @@ public sealed class ObservationTests
     }
 
     [Fact]
+    public async Task Masks_a_secure_field_on_a_screenshot_that_came_back_turned_90_degrees_from_the_screen()
+    {
+        var h = Harness.Create();
+        // An iOS simulator in landscape can capture in portrait: a third of 390x844 for an 844x390 screen.
+        var png = PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200));
+        h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
+        {
+            File.WriteAllBytes(options!["path"]!.GetValue<string>(), png);
+            return new JsonObject { ["path"] = options["path"]!.GetValue<string>() };
+        });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.NodesOnly([
+                N("e1", index: 0, depth: 0, type: "application", label: "Bank", rect: R(0, 0, 844, 390)),
+                N(
+                    "e2",
+                    index: 1,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "SecureTextField",
+                    label: "Password",
+                    rect: R(100, 210, 300, 45)
+                ),
+            ]);
+            snapshot["viewport"] = new JsonObject { ["width"] = 844, ["height"] = 390 };
+            return snapshot;
+        });
+        var session = await OpenAttempt(h);
+
+        var capture = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(30),
+            CancellationToken.None
+        );
+        Assert.Equal(1, capture.Pixels!.MaskedRegionCount);
+        var shots = new[] { capture.Pixels.Png, (await session.ScreenshotAsync(CancellationToken.None)).Png };
+        foreach (var shot in shots)
+        {
+            var image = PngCodec.Decode(shot);
+            int[] At(int x, int y)
+            {
+                var at = (y * image.Width + x) * image.Channels;
+                return [image.Pixels[at], image.Pixels[at + 1], image.Pixels[at + 2]];
+            }
+
+            // The field turned clockwise, then counterclockwise: nothing says which way the image is turned.
+            Assert.Equal([0, 0, 0], At(50, 80));
+            Assert.Equal([0, 0, 0], At(75, 200));
+            Assert.Equal([200, 200, 200], At(50, 200));
+            Assert.Equal([200, 200, 200], At(75, 80));
+            // Where the field would sit on an upright image is left alone.
+            Assert.Equal([200, 200, 200], At(20, 77));
+        }
+    }
+
+    [Fact]
     public async Task Is_an_empty_screen_before_any_app_is_open_when_no_app_is_pinned_and_a_fault_when_one_is()
     {
         var free = Harness.Create(pinned: false);
@@ -480,13 +606,20 @@ public sealed class ObservationTests
             ["pixelDensity"] = 3,
         });
         var session = await OpenAttempt(free);
+        var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
+        Assert.Equal("INVALID_STATE", closed.Code);
+        free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+        await session.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
+        free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+            throw new AgentDeviceError("SESSION_NOT_FOUND", "No active app session")
+        );
         var empty = await session.ObserveAsync(CancellationToken.None);
         var root = Assert.Single(empty.Roots);
         Assert.Equal("root", root.Ref.Id);
         Assert.Equal("screen", root.Role);
         Assert.Equal(new BoundingBox(0, 0, 390, 844), root.Rect);
         Assert.Empty(root.Children ?? []);
-        Assert.Equal("", empty.Route);
+        Assert.Equal("com.apple.Preferences", empty.Route);
         Assert.False(empty.Truncated);
         await session.ObserveAsync(CancellationToken.None);
         Assert.Single(free.Fake.Methods(), method => method == "capture.screenshot");
@@ -496,6 +629,7 @@ public sealed class ObservationTests
         blind.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => new JsonObject { ["nodes"] = new JsonArray() });
         blind.Fake.Respond(DeviceMethods.CaptureScreenshot, _ => new JsonObject());
         var blindSession = await OpenAttempt(blind);
+        await blindSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         var unknown = await Assert.ThrowsAsync<EngineException>(() =>
             blindSession.ObserveAsync(CancellationToken.None)
         );
@@ -503,10 +637,10 @@ public sealed class ObservationTests
         Assert.Contains("viewport is unknown", unknown.Message, StringComparison.Ordinal);
 
         var pinned = Harness.Create();
+        var pinnedSession = await OpenAttempt(pinned);
         pinned.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             throw new AgentDeviceError("SESSION_NOT_FOUND", "No active app session")
         );
-        var pinnedSession = await OpenAttempt(pinned);
         var fault = await Assert.ThrowsAsync<EngineException>(() => pinnedSession.ObserveAsync(CancellationToken.None));
         Assert.Equal("INVALID_STATE", fault.Code);
     }
@@ -514,7 +648,7 @@ public sealed class ObservationTests
     // Every input entry runs under its budget; one that went out and timed out is possibly committed, so the runner never repeats it.
     [Theory]
     [InlineData("tap", DeviceMethods.InteractionsPress)]
-    [InlineData("screen swipe", DeviceMethods.InteractionsScroll)]
+    [InlineData("screen swipe", DeviceMethods.InteractionsPan)]
     [InlineData("tap at point", DeviceMethods.InteractionsPress)]
     [InlineData("type", DeviceMethods.InteractionsType)]
     [InlineData("press", DeviceMethods.CommandKeyboard)]
@@ -531,7 +665,7 @@ public sealed class ObservationTests
         // A budget runs out when the test spends it, like upstream's fake timers. A real 200 ms wait also cuts off the setup's own
         // observation when a loaded runner stretches it.
         h.Clock.ManualTimers = true;
-        var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(200));
+        var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromMilliseconds(2_000));
         // The launch's transition is over before the input: a budget shorter than the transition is refused, so the input is only sent once it is not in flight.
         h.Clock.Advance(TimeSpan.FromMilliseconds(600));
         var root = await Screens.RootOf(session);
@@ -552,7 +686,7 @@ public sealed class ObservationTests
             ),
             "screen swipe" => session.PerformAsync(
                 root,
-                new LocatorAction.Swipe(ScrollDirection.Down),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 OperationContext.Test,
                 CancellationToken.None
             ),
@@ -627,6 +761,7 @@ public sealed class ObservationTests
             session.PerformAsync(field, new LocatorAction.Press("a"), OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("ACTION_MAY_HAVE_COMMITTED", cut.Code);
+        Assert.Equal(EngineErrorCodes.OperationTimeout, Assert.IsType<EngineException>(cut.InnerException).Code);
         Assert.DoesNotContain(DeviceMethods.InteractionsType, h.Fake.Methods());
     }
 
@@ -688,8 +823,8 @@ public sealed class ObservationTests
     public async Task Cancels_a_snapshot_when_the_operation_aborts()
     {
         var h = Harness.Create();
-        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
         var session = await OpenAttempt(h);
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
         using var controller = new CancellationTokenSource();
         var pending = session.ObserveAsync(controller.Token);
         await controller.CancelAsync();

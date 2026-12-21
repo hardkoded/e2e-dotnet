@@ -9,7 +9,7 @@ namespace E2E.Cli.Tests.ReportList;
 
 public sealed partial class ExploreRunsTests
 {
-    /// <summary>Upstream: packages/e2e/tests/unit/report-list.test.ts, describe('a finding that arrives after its step ended'), nested in 'explore runs' (tester-army/e2e#2270).</summary>
+    /// <summary>Upstream: packages/e2e/tests/unit/report-list.test.ts, describe('a finding that arrives after its step ended'), nested in 'explore runs' (e2e-inc/e2e#2270).</summary>
     public sealed class AFindingThatArrivesAfterItsStepEnded
     {
         private const string LateLine = "⚑ high issue  Cart total shows $0.00 with two items (/cart) · step 1";

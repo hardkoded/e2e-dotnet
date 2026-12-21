@@ -20,7 +20,6 @@ public sealed class HandleTests
         Assert.Equal(3, handle.Workers);
         Assert.True(handle.SelectsDevice);
         Assert.True(handle.GrantsAllPermissions);
-        Assert.True(handle.LaunchArgumentValues);
         Assert.Equal(EngineIsolation.Worker, handle.Isolation);
         Assert.Contains(MobileEngine.FixtureName, handle.Fixtures!.Keys);
         Assert.Contains("tap", handle.Actions!);
@@ -163,10 +162,10 @@ public sealed class HandleTests
             var snapshot = await handle.Observe!(OperationContext.Test, null);
             await handle.Perform!(
                 snapshot.Root.Ref,
-                new LocatorAction.Swipe(ScrollDirection.Down),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 OperationContext.Test
             );
-            Assert.NotNull(harness.Fake.LastArgs("interactions.scroll"));
+            Assert.NotNull(harness.Fake.LastArgs("interactions.pan"));
         }
         finally
         {

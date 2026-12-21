@@ -86,7 +86,7 @@ public Task ToBeCloseToAsync(double expected, int digits = 2, CancellationToken 
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeCloseTo`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeCloseTo`.
 
 **Parameters**
 
@@ -109,7 +109,7 @@ public Task ToBeDefinedAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeDefined`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeDefined`.
 
 **Parameters**
 
@@ -130,7 +130,7 @@ public Task ToBeFalsyAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeFalsy`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeFalsy`.
 
 **Parameters**
 
@@ -151,7 +151,7 @@ public Task ToBeGreaterThanAsync(double expected, CancellationToken cancellation
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeGreaterThan`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThan`.
 
 **Parameters**
 
@@ -173,7 +173,7 @@ public Task ToBeGreaterThanOrEqualAsync(double expected, CancellationToken cance
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeGreaterThanOrEqual`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeGreaterThanOrEqual`.
 
 **Parameters**
 
@@ -195,7 +195,7 @@ public Task ToBeInstanceOfAsync(Type expected, CancellationToken cancellationTok
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeInstanceOf`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeInstanceOf`.
 
 **Parameters**
 
@@ -216,7 +216,7 @@ public Task ToBeInstanceOfAsync<TClass>(CancellationToken cancellationToken = de
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeInstanceOf`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeInstanceOf`.
 
 **Type parameters**
 
@@ -243,7 +243,7 @@ public Task ToBeLessThanAsync(double expected, CancellationToken cancellationTok
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeLessThan`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeLessThan`.
 
 **Parameters**
 
@@ -265,7 +265,7 @@ public Task ToBeLessThanOrEqualAsync(double expected, CancellationToken cancella
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeLessThanOrEqual`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeLessThanOrEqual`.
 
 **Parameters**
 
@@ -287,7 +287,7 @@ public Task ToBeNullAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeNull`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeNull`.
 
 **Parameters**
 
@@ -308,7 +308,7 @@ public Task ToBeOKAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeOK`, on a read that returns a [WebResponse](/api/E2E/WebResponse/).
+The matcher of the same name on `ValueExpectation<T>`: `toBeOK`, on a read that returns a [Response](/api/E2E/Response/) or a [WebResponse](/api/E2E/WebResponse/).
 
 **Parameters**
 
@@ -329,7 +329,7 @@ public Task ToBeTruthyAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeTruthy`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeTruthy`.
 
 **Parameters**
 
@@ -350,7 +350,7 @@ public Task ToBeUndefinedAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toBeUndefined`.
+The matcher of the same name on `ValueExpectation<T>`: `toBeUndefined`.
 
 **Parameters**
 
@@ -371,7 +371,7 @@ public Task ToContainAsync(object? expected, CancellationToken cancellationToken
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toContain`.
+The matcher of the same name on `ValueExpectation<T>`: `toContain`.
 
 **Parameters**
 
@@ -393,7 +393,7 @@ public Task ToContainEqualAsync(object? expected, CancellationToken cancellation
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toContainEqual`.
+The matcher of the same name on `ValueExpectation<T>`: `toContainEqual`.
 
 **Parameters**
 
@@ -415,7 +415,7 @@ public Task ToEqualAsync(object? expected, CancellationToken cancellationToken =
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toEqual`.
+The matcher of the same name on `ValueExpectation<T>`: `toEqual`.
 
 **Parameters**
 
@@ -437,7 +437,7 @@ public Task ToHaveLengthAsync(int expected, CancellationToken cancellationToken 
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveLength`.
+The matcher of the same name on `ValueExpectation<T>`: `toHaveLength`.
 
 **Parameters**
 
@@ -459,7 +459,7 @@ public Task ToHavePropertyAsync(IReadOnlyList<object> path, object? expected, Ca
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+The matcher of the same name on `ValueExpectation<T>`: `toHaveProperty`.
 
 **Parameters**
 
@@ -481,7 +481,7 @@ public Task ToHavePropertyAsync(IReadOnlyList<object> path, CancellationToken ca
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+The matcher of the same name on `ValueExpectation<T>`: `toHaveProperty`.
 
 **Parameters**
 
@@ -502,7 +502,7 @@ public Task ToHavePropertyAsync(string path, object? expected, CancellationToken
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+The matcher of the same name on `ValueExpectation<T>`: `toHaveProperty`.
 
 **Parameters**
 
@@ -524,7 +524,7 @@ public Task ToHavePropertyAsync(string path, CancellationToken cancellationToken
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toHaveProperty`.
+The matcher of the same name on `ValueExpectation<T>`: `toHaveProperty`.
 
 **Parameters**
 
@@ -546,7 +546,7 @@ public Task ToMatchAsync(string expected, CancellationToken cancellationToken = 
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatch`.
+The matcher of the same name on `ValueExpectation<T>`: `toMatch`.
 
 **Parameters**
 
@@ -567,7 +567,7 @@ public Task ToMatchAsync(Regex expected, CancellationToken cancellationToken = d
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatch`.
+The matcher of the same name on `ValueExpectation<T>`: `toMatch`.
 
 **Parameters**
 
@@ -589,7 +589,7 @@ public Task ToMatchObjectAsync(object expected, CancellationToken cancellationTo
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatchObject`.
+The matcher of the same name on `ValueExpectation<T>`: `toMatchObject`.
 
 **Parameters**
 
@@ -611,7 +611,7 @@ public Task<TOutput?> ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput> sche
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatchSchema`. Returns the schema's output of the read that held, or `null` when negated.
+The matcher of the same name on `ValueExpectation<T>`: `toMatchSchema`. Returns the schema's output of the read that held, or `null` when negated.
 
 **Type parameters**
 
@@ -623,7 +623,7 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toMatchSchema`. Re
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `schema` | `StandardSchemaV1<TOutput>` |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;TOutput&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
@@ -662,7 +662,7 @@ public Task ToStrictEqualAsync(object? expected, CancellationToken cancellationT
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toStrictEqual`.
+The matcher of the same name on `ValueExpectation<T>`: `toStrictEqual`.
 
 **Parameters**
 
@@ -684,7 +684,7 @@ public Task ToThrowAsync(AsymmetricMatcher expected, CancellationToken cancellat
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with an asymmetric matcher.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with an asymmetric matcher.
 
 **Parameters**
 
@@ -705,7 +705,7 @@ public Task ToThrowAsync(Exception expected, CancellationToken cancellationToken
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with an exception.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with an exception.
 
 **Parameters**
 
@@ -726,7 +726,7 @@ public Task ToThrowAsync(string expected, CancellationToken cancellationToken = 
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with a message.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with a message.
 
 **Parameters**
 
@@ -747,7 +747,7 @@ public Task ToThrowAsync(Regex expected, CancellationToken cancellationToken = d
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with a pattern.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with a pattern.
 
 **Parameters**
 
@@ -768,7 +768,7 @@ public Task ToThrowAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow`, on a read that returns a delegate.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow`, on a read that returns a delegate.
 
 **Parameters**
 
@@ -788,7 +788,7 @@ public Task ToThrowAsync(Type expected, CancellationToken cancellationToken = de
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with an exception type.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with an exception type.
 
 **Parameters**
 
@@ -809,7 +809,7 @@ public Task ToThrowAsync<TException>(CancellationToken cancellationToken = defau
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: `toThrow` with an exception type.
+The matcher of the same name on `ValueExpectation<T>`: `toThrow` with an exception type.
 
 **Type parameters**
 

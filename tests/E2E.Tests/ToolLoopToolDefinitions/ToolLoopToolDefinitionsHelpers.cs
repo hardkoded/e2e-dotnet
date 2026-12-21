@@ -103,7 +103,7 @@ internal static class ToolLoopToolDefinitionsHelpers
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/start");
+                await ctx.Screen.NavigateAsync("/start");
                 if (assert)
                 {
                     await ctx.Agent.AssertAsync("The record is shown", new AssertOptions { Explore = true });

@@ -9,12 +9,49 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>A box on the screen, in the device's logical points.</summary>
-public readonly record struct Rect(double X, double Y, double Width, double Height);
+public readonly record struct Rect(double X, double Y, double Width, double Height)
+{
+    /// <summary>This box with the pair of flags a scroll container carries, as <see cref="ScrollBox"/>.</summary>
+    public ScrollBox WithHidden(bool hiddenAbove, bool hiddenBelow) =>
+        new(X, Y, Width, Height, hiddenAbove, hiddenBelow);
+}
+
+/// <summary>
+/// A scroll container's box, and whether agent-device reports content hidden above or below it. Upstream's <c>ScrollBox</c>.
+/// </summary>
+public readonly record struct ScrollBox(
+    double X,
+    double Y,
+    double Width,
+    double Height,
+    bool HiddenAbove,
+    bool HiddenBelow
+)
+{
+    public Rect Rect => new(X, Y, Width, Height);
+}
+
+/// <summary>One finger drag in logical pixels for agent-device's <c>pan</c>, with a start point and travel delta. Upstream's <c>Drag</c>.</summary>
+public readonly record struct Drag(double X, double Y, double Dx, double Dy);
+
+/// <summary>Coordinate unit for device node bounds: iOS points, Android dp, or physical pixels under <c>coordinates: 'px'</c>. Upstream's <c>BoxUnit</c>.</summary>
+public enum BoxUnit
+{
+    Points,
+    Dp,
+    Px,
+}
 
 /// <summary>The logical size of the screen, in points.</summary>
 public readonly record struct ViewportSize(double Width, double Height);
 
-/// <summary>The screenshot fields a viewport probe reads off the device client's response.</summary>
+/// <summary>
+/// The unit agent-device labels a capture's geometry with on Android: <c>dp</c> with the display density it divided by, or <c>px</c> when it read
+/// none. Upstream's <c>coordinates</c> of <c>CaptureSnapshotResult</c> and <c>CaptureScreenshotResult</c>.
+/// </summary>
+public sealed record CoordinateLabel(string Unit, double? PixelDensity = null);
+
+/// <summary>The screenshot fields a viewport probe and masking read off the device client's response.</summary>
 public sealed record RawScreenshotResult
 {
     public string? Path { get; init; }
@@ -28,6 +65,9 @@ public sealed record RawScreenshotResult
     public double? LogicalHeight { get; init; }
 
     public double? PixelDensity { get; init; }
+
+    /// <summary>The unit of the capture's geometry, when agent-device labels it (Android under dp).</summary>
+    public CoordinateLabel? Coordinates { get; init; }
 }
 
 /// <summary>Shared helpers for the device engine: error constructors, filenames, PNG headers, gestures, the screen location and size.</summary>
@@ -78,34 +118,92 @@ public static partial class DeviceSupport
         return (ReadBigEndian(data[16..]), ReadBigEndian(data[20..]));
     }
 
+    /// <summary>Whether a point lies inside a rect, edges included. Upstream's <c>contains</c>.</summary>
+    public static bool Contains(Rect rect, Point point) =>
+        point.X >= rect.X && point.X <= rect.X + rect.Width && point.Y >= rect.Y && point.Y <= rect.Y + rect.Height;
+
+    /// <summary>Fraction of the box inset from the edge the content scrolls in from where a drag starts. Upstream's <c>DRAG_START</c>.</summary>
+    private const double DragStart = 0.25;
+
+    /// <summary>Maximum fraction of the box one drag covers, ending 10% before the far edge. Upstream's <c>MAX_SINGLE_DRAG</c>.</summary>
+    private const double MaxSingleDrag = 0.65;
+
     /// <summary>
-    /// The finger gesture that scrolls one rect's content in <paramref name="direction"/>. Scrolling
-    /// down reveals what is below, so the finger travels up; the travel is a share of the rect's extent
-    /// scaled by momentum, and never leaves the rect. The root scroll sends no share (the device
-    /// client's default); these are for a gesture inside one control, and deterministic tests step
-    /// through a list with <see cref="Momentum.Slow"/>, a quarter of the box, shorter than any row, so
-    /// every row lands fully on screen at some stop. At three quarters the mobile benchmark's scenario
-    /// list dragged rows past.
+    /// Minimum vertical distance for a centring drag, roughly 1.5x platform touch slop (11 to 12 pt on iOS, 8 dp or 21 to 28 px on
+    /// Android). Shorter drags register as taps or barely move the list while still paying a full pan. Upstream's <c>MIN_CENTRING_MOVE</c>.
     /// </summary>
-    public static (Point From, Point To) SwipeWithin(Rect rect, ScrollDirection direction, Momentum? momentum)
+    private static double MinCentringMove(BoxUnit unit) =>
+        unit switch
+        {
+            BoxUnit.Points => 16,
+            BoxUnit.Dp => 12,
+            _ => 32,
+        };
+
+    /// <summary>
+    /// Splits a scroll of <paramref name="distance"/> of <paramref name="box"/> in <paramref name="direction"/> into equal drags, each
+    /// covering at most 0.65 of the box. Upstream's <c>swipeDrags</c>.
+    /// </summary>
+    public static IReadOnlyList<Drag> SwipeDrags(Rect box, ScrollDirection direction, double distance)
     {
-        var ratio = momentum switch
+        var count = (int)Math.Ceiling(distance / MaxSingleDrag);
+        var drag = DragWithin(box, direction, distance / count);
+        return [.. Enumerable.Repeat(drag, count)];
+    }
+
+    /// <summary>
+    /// Builds one drag that scrolls <paramref name="box"/> in <paramref name="direction"/> by <paramref name="distance"/>, matching
+    /// Appium's WebDriverAgent. Scrolling down reveals content below, so the finger moves up. The drag starts a quarter in from that edge,
+    /// centred on the cross axis, to stay clear of footers and tab bars. Upstream's <c>dragWithin</c>.
+    /// </summary>
+    public static Drag DragWithin(Rect box, ScrollDirection direction, double distance)
+    {
+        var vertical = direction is ScrollDirection.Up or ScrollDirection.Down;
+        var extent = vertical ? box.Height : box.Width;
+        var sign = direction is ScrollDirection.Down or ScrollDirection.Right ? -1 : 1;
+        var start = (vertical ? box.Y : box.X) + (extent * (sign < 0 ? 1 - DragStart : DragStart));
+        var travel = sign * extent * distance;
+        return vertical
+            ? new Drag(box.X + (box.Width / 2), start, 0, travel)
+            : new Drag(start, box.Y + (box.Height / 2), travel, 0);
+    }
+
+    /// <summary>
+    /// Returns vertical drags to move <paramref name="rect"/> toward the middle of <paramref name="container"/>, or an empty list when the
+    /// node should stay put:
+    /// <list type="bullet">
+    /// <item>A node already inside its container within 1 pixel stays put. A pull-to-refresh list treats a drag on its first row as a refresh,
+    /// and row bounds can sit a fraction of a pixel past the top edge. A row flush with an edge that has hidden content past it still counts
+    /// as clipped because agent-device clips row bounds to the screen.</item>
+    /// <item>A node taller than its container moves only far enough to fill it, aligning whichever edge is closer.</item>
+    /// </list>
+    /// Drags are vertical only because rows in vertical lists are often off-center horizontally, and a sideways drag can trigger a row swipe
+    /// action. Moves shorter than the unit's touch slop are skipped, and no move exceeds the container's height. Upstream's
+    /// <c>centringDrags</c>.
+    /// </summary>
+    public static IReadOnlyList<Drag> CentringDrags(Rect rect, ScrollBox container, BoxUnit unit)
+    {
+        var top = container.Y;
+        var bottom = container.Y + container.Height;
+        var end = rect.Y + rect.Height;
+        var cutAbove = rect.Y < top - 1 || (container.HiddenAbove && rect.Y <= top);
+        var cutBelow = end > bottom + 1 || (container.HiddenBelow && end >= bottom);
+        if (!cutAbove && !cutBelow)
         {
-            Momentum.Fast => 0.8,
-            Momentum.Slow => 0.25,
-            _ => 0.5,
-        };
-        var centre = new Point(rect.X + (rect.Width / 2), rect.Y + (rect.Height / 2));
-        var dx = rect.Width * ratio / 2;
-        var dy = rect.Height * ratio / 2;
-        return direction switch
+            return [];
+        }
+
+        var offset =
+            rect.Height > container.Height
+                ? Math.Max(rect.Y - top, 0) + Math.Min(end - bottom, 0)
+                : rect.Y + (rect.Height / 2) - (top + (container.Height / 2));
+        var direction = offset > 0 ? ScrollDirection.Down : ScrollDirection.Up;
+        if (Math.Abs(offset) < MinCentringMove(unit))
         {
-            ScrollDirection.Down => (new Point(centre.X, centre.Y + dy), new Point(centre.X, centre.Y - dy)),
-            ScrollDirection.Up => (new Point(centre.X, centre.Y - dy), new Point(centre.X, centre.Y + dy)),
-            ScrollDirection.Right => (new Point(centre.X + dx, centre.Y), new Point(centre.X - dx, centre.Y)),
-            ScrollDirection.Left => (new Point(centre.X - dx, centre.Y), new Point(centre.X + dx, centre.Y)),
-            _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, null),
-        };
+            return [];
+        }
+
+        return SwipeDrags(container.Rect, direction, Math.Min(Math.Abs(offset) / container.Height, 1));
     }
 
     /// <summary>
@@ -153,7 +251,7 @@ public static partial class DeviceSupport
 /// <summary>
 /// One operation's budget, which the harness's token does not enforce: an input's <c>actionTimeout</c>, or the <c>timeout</c> a
 /// locate gets. Every device command the operation sends runs under it: the inputs through <see cref="SendAsync{T}"/>, the
-/// snapshots through <see cref="ReadAsync{T}"/>. Upstream's <c>InputBudget</c> in <c>support.ts</c>.
+/// snapshots through <see cref="ReadAsync{T}(Func{CancellationToken, Task{T}}, CancellationToken)"/>. Upstream's <c>InputBudget</c> in <c>support.ts</c>.
 /// </summary>
 /// <remarks>
 /// <paramref name="track"/> keeps the device command itself in flight, past a timeout that abandons it, until it settles. The
@@ -172,7 +270,8 @@ internal sealed class InputBudget(
     TimeProvider? time = null,
     CancellationToken signal = default,
     Action<string, double>? timing = null,
-    CancellationToken timeoutSignal = default
+    CancellationToken timeoutSignal = default,
+    Action? mutated = null
 )
 {
     /// <summary>The least time an input gets to answer once sent, however little budget was left: a tap that lands is then not reported as cut off.</summary>
@@ -203,28 +302,28 @@ internal sealed class InputBudget(
 
     /// <summary>
     /// Sends one input with what is left of the budget. With none left it sends nothing: <c>OPERATION_TIMEOUT</c>, or
-    /// <c>ACTION_MAY_HAVE_COMMITTED</c> once an earlier input of this operation went out. A gesture that holds
-    /// (<paramref name="hold"/>) at least as long as the budget left could only be cut off mid-gesture, so it is refused
+    /// <c>ACTION_MAY_HAVE_COMMITTED</c> once an earlier input of this operation went out. An input whose hold or typing
+    /// delays (<paramref name="minimum"/>) consume the remaining budget would be cut off mid-action, so it is refused
     /// unsent. An input that does not answer in time may have landed, so it is <c>ACTION_MAY_HAVE_COMMITTED</c> and the
     /// runner never repeats it.
     /// </summary>
     public Task<T> SendAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null
-    ) => SendCoreAsync(dispatch, cancellationToken, hold, "input");
+        TimeSpan? minimum = null
+    ) => SendCoreAsync(dispatch, cancellationToken, minimum, "input");
 
     /// <summary>One swipe command, including a timed pan or a batch of drags toward an edge. Upstream's <c>swipe</c>.</summary>
     public Task<T> SwipeAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold = null
-    ) => SendCoreAsync(dispatch, cancellationToken, hold, "swipe");
+        TimeSpan? minimum = null
+    ) => SendCoreAsync(dispatch, cancellationToken, minimum, "swipe");
 
     private async Task<T> SendCoreAsync<T>(
         Func<CancellationToken, Task<T>> dispatch,
         CancellationToken cancellationToken,
-        TimeSpan? hold,
+        TimeSpan? minimum,
         string kind
     )
     {
@@ -235,13 +334,22 @@ internal sealed class InputBudget(
             throw Spent();
         }
 
-        if (hold is { } held && held >= remaining)
+        if (minimum is { } held && held >= remaining)
         {
-            throw new EngineException(
-                EngineErrorCodes.NotActionable,
-                $"{label} holds for {(long)held.TotalMilliseconds} ms, but only {(long)remaining.TotalMilliseconds} ms of its timeout are left; raise the timeout or shorten the hold",
-                retryable: false
-            );
+            var left =
+                $"needs more than {(long)held.TotalMilliseconds} ms, but only {Math.Floor(remaining.TotalMilliseconds)} ms of its timeout are left";
+            throw _sent
+                ? new EngineException(
+                    EngineErrorCodes.ActionMayHaveCommitted,
+                    $"{label} sent partial input, and the next part {left}. Raise the timeout.",
+                    retryable: false,
+                    new EngineException(EngineErrorCodes.OperationTimeout, $"{label} {left}", retryable: false)
+                )
+                : new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    $"{label} {left}. Raise the timeout.",
+                    retryable: false
+                );
         }
 
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken);
@@ -250,6 +358,7 @@ internal sealed class InputBudget(
         var pending = dispatch(request.Token);
         track(pending);
         Observe(kind, pending);
+        mutated?.Invoke();
 
         // An input counts as sent only once its command was dispatched, so one that throws first is not.
         _sent = true;
@@ -324,7 +433,17 @@ internal sealed class InputBudget(
     /// <c>OPERATION_TIMEOUT</c>, or <c>ACTION_MAY_HAVE_COMMITTED</c> once an input of this operation went out, so the runner never
     /// repeats that input. Upstream's <c>read</c>.
     /// </summary>
-    public async Task<T> ReadAsync<T>(Func<Task<T>> dispatch, CancellationToken cancellationToken)
+    public Task<T> ReadAsync<T>(Func<Task<T>> dispatch, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dispatch);
+        return ReadAsync(_ => dispatch(), cancellationToken);
+    }
+
+    /// <summary>
+    /// <see cref="ReadAsync{T}(Func{Task{T}}, CancellationToken)"/> for a command that takes the request's token: it is cancelled with the
+    /// operation, and when this wait expires, so a stalled command is aborted rather than left to hold the session. Upstream's <c>read</c>.
+    /// </summary>
+    public async Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> dispatch, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dispatch);
         var remaining = Remaining;
@@ -333,7 +452,9 @@ internal sealed class InputBudget(
             throw Spent();
         }
 
-        var pending = dispatch();
+        using var deadline = new CancellationTokenSource();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken, deadline.Token);
+        var pending = dispatch(request.Token);
         track(pending);
         try
         {
@@ -363,6 +484,9 @@ internal sealed class InputBudget(
                 TaskContinuationOptions.OnlyOnFaulted,
                 TaskScheduler.Default
             );
+
+            // Aborted before it is let go of, so the stalled request ends (upstream's `deadline.abort()`).
+            await deadline.CancelAsync().ConfigureAwait(false);
             if (ex is TimeoutException)
             {
                 throw _sent
@@ -405,6 +529,7 @@ internal sealed class InputBudget(
         new(
             EngineErrorCodes.ActionMayHaveCommitted,
             $"{label} timed out before the device answered; its input may have been dispatched",
-            retryable: false
+            retryable: false,
+            new EngineException(EngineErrorCodes.OperationTimeout, $"{label} timed out", retryable: false)
         );
 }

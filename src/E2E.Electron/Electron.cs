@@ -145,7 +145,10 @@ public sealed class ElectronKeyboard
     public Task UpAsync(string key, CancellationToken cancellationToken = default) =>
         HoldAsync("up", key, cancellationToken);
 
-    /// <summary>Types plain text key by key, <paramref name="delay"/> apart. Upstream's <c>type</c>.</summary>
+    /// <summary>
+    /// Types plain text key by key, <paramref name="delay"/> apart; a positive delay runs on the test timeout instead of the action timeout.
+    /// Upstream's <c>type</c>.
+    /// </summary>
     public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
     {
         var pause = delay ?? TimeSpan.Zero;
@@ -159,24 +162,28 @@ public sealed class ElectronKeyboard
 
         var typed = PlainText(text, "type");
         var length = typed.EnumerateRunes().Count();
-        // One budget for the whole text: the action timeout, and the time its delays ask on top.
+        // A delay per character can outlast the action timeout: paced typing gets the test's, as upstream's `paced` decides.
+        var paced = pause > TimeSpan.Zero;
+        var timeout = paced
+            ? (
+                _electron.Context is { } context
+                    ? context.ResolvedBudget(EngineStepBudget.Test) ?? _electron.ActionTimeout
+                    : E2EDefaults.TestTimeout
+            )
+            : (TimeSpan?)null;
         return _electron.RunAsync(
             "keyboard.type",
             $"{length} chars",
-            null,
+            timeout,
             ElectronDefault.Action,
             cancellationToken,
             async operation =>
             {
-                var withDelays = operation with
-                {
-                    Timeout = (operation.Timeout ?? _electron.ActionTimeout) + (pause * length),
-                };
                 await _electron
                     .Surface.InputAsync(
                         "keyboard.type",
                         (window, budget) => Actions.TypeKeysAsync(window, typed, pause, budget),
-                        withDelays
+                        operation
                     )
                     .ConfigureAwait(false);
                 return true;
@@ -308,7 +315,7 @@ public sealed class ElectronMouse
     {
         Numbers("wheel(deltaX, deltaY)", deltaX, deltaY);
         return RunAsync("mouse.wheel", cancellationToken, (window, budget) =>
-            budget.SendAsync(() => window.Page.Mouse.WheelAsync(deltaX, deltaY))
+            Actions.SendWheelAsync(budget, window, deltaX, deltaY)
         );
     }
 
@@ -468,7 +475,7 @@ internal sealed class Electron
 
     /// <summary>
     /// The directory the app keeps its data in for this test, empty until the app writes to it. It exists before the app is launched, so a test
-    /// can put data in it first, or pass it on with <see cref="LaunchAsync"/>'s <c>Env</c>. Upstream's <c>userDataDir</c>.
+    /// can put data in it first, or pass it on with <see cref="ElectronAppOpenOptions.Env"/>. Upstream's <c>userDataDir</c>.
     /// </summary>
     public string UserDataDir => Surface.DataDirectory();
 
@@ -480,29 +487,6 @@ internal sealed class Electron
 
     /// <summary>The app's menu bar, on macOS.</summary>
     public ElectronMenu Menu { get; }
-
-    /// <summary>
-    /// Launches the app fresh, as <c>app.open()</c> does, with arguments and variables of this test's own added to the target's. They stay for
-    /// the rest of the test: <c>app.open()</c>, <c>app.restart()</c>, and <c>app.clearState()</c> launch with them too. Another launch replaces
-    /// them; it does not add to them. Upstream's <c>launch</c>.
-    /// </summary>
-    public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>
-        RunAsync("launch", "", options?.Timeout, ElectronDefault.Test, cancellationToken, async operation =>
-        {
-            var checkedOptions = ElectronOptionsResolver.CheckLaunchOptions(
-                options?.LaunchArguments,
-                options?.Env,
-                options?.Cwd,
-                Surface.Root
-            );
-            await Surface
-                .LaunchWithAsync(
-                    new LaunchExtra(checkedOptions.Args, checkedOptions.Env, checkedOptions.Cwd),
-                    operation
-                )
-                .ConfigureAwait(false);
-            return true;
-        });
 
     /// <summary>The active window, the one the <c>electron</c> fixture, <c>expect</c>, and the agent act on. Throws <c>INVALID_STATE</c> when the app has no open window. Upstream's <c>activeWindow()</c>.</summary>
     public ElectronWindow ActiveWindow() => Handle(Surface.ShownWindow());

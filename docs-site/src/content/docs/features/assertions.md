@@ -80,9 +80,9 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | Matcher | Description |
 | --- | --- |
 | `ToBe` | Compares as JavaScript's `Object.is` does: `NaN` equals `NaN`, `0` is not `-0`, an object must be the same instance |
-| `ToEqual` | Recursive structural equality, whatever the class: a record equals an object with its property names |
+| `ToEqual` | Recursive structural equality, whatever the class: a record equals an object with its property names; each dictionary (`Map`) entry or set (`Set`) item matches a distinct entry of the other collection, in any order |
 | `ToStrictEqual` | `ToEqual` that also compares classes (an anonymous type and a dictionary are the plain object) and tells a member that holds `Expect.Undefined` from a missing one |
-| `ToMatchObject` | Recursive subset match; an array matches element-wise with equal length |
+| `ToMatchObject` | Recursive subset match; an array matches element-wise with equal length; a `Regex` in the expected value matches only a `Regex` with the same pattern and options, so use `Expect.StringMatching(new Regex("^paid$"))` to test a string; a `Uri` in the expected value matches another `Uri` with the same address |
 | `ToBeTruthy`, `ToBeFalsy` | Truthy or falsy value |
 | `ToBeNull`, `ToBeUndefined`, `ToBeDefined` | `null`, `Expect.Undefined`, or anything but `Expect.Undefined` (`null` is defined) |
 | `ToHaveLength` | `Length` or `Count` equals the expected number; a negative expected is `INVALID_ARGUMENT`, negated too |
@@ -94,7 +94,7 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 | `ToMatch` | String substring or `Regex` match |
 | `ToBeGreaterThan`, `ToBeGreaterThanOrEqual`, `ToBeLessThan`, `ToBeLessThanOrEqual` | Numeric bound holds |
 | `ToBeCloseTo` | Within `10 ** -digits / 2` of the expected number; `digits` defaults to 2 |
-| `ToBeOK` | A `WebResponse` (from `request`, `WaitForResponseAsync`, or a route's `FetchAsync`) whose status is 2xx. The failure names the status and the URL's origin and path, never its credentials, query, or fragment, and the body is never read. Any other value fails with `toBeOK requires a response`, negated too |
+| `ToBeOK` | A `Response` (from `request`) or a `WebResponse` (from `WaitForResponseAsync` or a route's `FetchAsync`) whose status is 2xx. The failure names the status and the URL's origin and path, never its credentials, query, or fragment, and the body is never read. Any other value fails with `toBeOK requires a response`, negated too |
 
 `ToThrow` takes nothing (any throw), a `string` (its message contains the text), a `Regex` (its message matches), a type (`ToThrow<TException>()`, an `is` check), an `Exception` (the same message and the same `InnerException` chain, whatever the class), or an asymmetric matcher (asked about the thrown value). A value that is not a function fails as `ASSERTION_FAILED`. An async function does not throw, it returns a `Task`: `ToThrow` fails on it with a hint to use `Rejects`, and `Not.ToThrow()` passes on it.
 
@@ -102,20 +102,20 @@ Expect.That(payload).ToEqual(new { Id = Expect.StringMatching("^usr_"), CreatedA
 
 A matcher that cannot evaluate its value fails as `ASSERTION_FAILED`, like a mismatch, as `ToContain` on a number does. `Not` inverts a matcher. A negative expected of `ToHaveLength` or of locator `ToHaveCountAsync` is `INVALID_ARGUMENT`, negated too, and under `Expect.Poll` it ends the poll on the first read instead of retrying to the timeout; the ordering matchers and `ToBeCloseTo` take a `double` bound, so a non-number bound cannot be passed.
 
-`Expect.CloseTo(number, digits)` stands in for a number within `10 ** -digits / 2` of `number` (the rule of `ToBeCloseTo`; `digits` defaults to 2, a negative one is `INVALID_ARGUMENT`) and reads as `CloseTo 59.99 (2 digits)` in a failure. `Expect.Any(type)`, `Expect.Anything()`, `Expect.ObjectContaining(sample)`, `Expect.ArrayContaining(sample)`, `Expect.StringContaining(sample)`, and `Expect.StringMatching(sample)` stand in for a value inside `ToEqual`, `ToStrictEqual`, `ToMatchObject`, `ToContain`, `ToContainEqual`, `ToThrow`, and `ToHaveProperty`. `Expect.Soft(screen, value, message)` keeps a failure for the end of the test instead of throwing it.
+`Expect.CloseTo(number, digits)` stands in for a number within `10 ** -digits / 2` of `number` (the rule of `ToBeCloseTo`; `digits` defaults to 2, a negative one is `INVALID_ARGUMENT`) and reads as `CloseTo 59.99 (2 digits)` in a failure. `Expect.Any(type)`, `Expect.Anything()`, `Expect.ObjectContaining(sample)`, `Expect.ArrayContaining(sample)`, `Expect.StringContaining(sample)`, and `Expect.StringMatching(sample)` stand in for a value inside `ToEqual`, `ToStrictEqual`, `ToMatchObject`, `ToContain`, `ToContainEqual`, `ToThrow`, and `ToHaveProperty`. A `StringMatching` matcher can be reused across fields and `Expect.Poll` reads: every comparison searches from the beginning, so a negated poll keeps matching the same text until it changes. `Expect.Soft(screen, value, message)` keeps a failure for the end of the test instead of throwing it.
 
 `ToMatchSchema` takes a `StandardSchemaV1<TOutput>` delegate, since there is no Standard Schema in .NET: it returns the schema's output (defaults applied) when the value matches, lists every issue by its path when it does not, and negated returns `null`. A schema that validates asynchronously cannot be passed. `Expect.Soft(screen, value).ToMatchSchema(schema)` keeps a failure for the end of the test and returns `default` (`null` for a reference output, `0` for an int) instead of `undefined`. `Expect.Undefined` is `undefined`, which C# has no value for: `null` is only `null`. `ToEqual` ignores a member that holds `Expect.Undefined`, and `Expect.Anything()` matches neither `null` nor `Expect.Undefined`.
 
 ## Evidence screenshots
 
-`App.ScreenshotAsync(label)` saves a redacted screenshot under the attempt's `screenshots/` directory and returns the absolute path of the file it wrote (`<number>-<label>.png`); the report records the path relative to the artifact root. It captures the viewport, or with `new AppScreenshotOptions { FullPage = true, Clip = new ScreenshotClip(x, y, width, height) }` the whole page, a part of the viewport, or a part of the page (see [Whole page and clip](#whole-page-and-clip)). It masks secure fields only, after a `Secret` fill too, so a secret the app shows anywhere else is in the image. The screenshots a model sees (`Vision = On`, `Only`, the agent's own looks, `e2e mcp`, and `e2e explore` findings) work the same way: a generic secret filled into a plain input, or a value the app shows outside a secure field, reaches your model provider, so use test credentials. It fails with `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshot artifact, on `FullPage` with an engine that does not declare `FullPageScreenshots`, and on a `Clip` of the viewport with an engine that reports no viewport, and with `POLICY_DENIED` on iOS and Android when a secure field on screen has no bounds to mask. The web, mobile, and Windows engines keep screenshot artifacts. A secret spelled into the label is redacted before it names the file.
+`Screen.ScreenshotAsync(label)` saves a redacted screenshot under the attempt's `screenshots/` directory and returns the absolute path of the file it wrote (`<number>-<label>.png`); the report records the path relative to the artifact root. It captures the viewport, or with `new AppScreenshotOptions { FullPage = true, Clip = new ScreenshotClip(x, y, width, height) }` the whole page, a part of the viewport, or a part of the page (see [Whole page and clip](#whole-page-and-clip)). It masks secure fields only, after a `Secret` fill too, so a secret the app shows anywhere else is in the image. The screenshots a model sees (`Vision = On`, `Only`, the agent's own looks, `e2e mcp`, and `e2e explore` findings) work the same way: a generic secret filled into a plain input, or a value the app shows outside a secure field, reaches your model provider, so use test credentials. It fails with `UNSUPPORTED_CAPABILITY` on an engine that keeps no screenshot artifact, on `FullPage` with an engine that does not declare `FullPageScreenshots`, and on a `Clip` of the viewport with an engine that reports no viewport, and with `POLICY_DENIED` on iOS and Android when a secure field on screen has no bounds to mask. The web, mobile, and Windows engines keep screenshot artifacts. A secret spelled into the label is redacted before it names the file.
 
 
 ### Whole page and clip
 
 ```csharp
-var page = await App.ScreenshotAsync("receipt", new AppScreenshotOptions { FullPage = true });
-var header = await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 0, 1280, 80) });
+var page = await Screen.ScreenshotAsync("receipt", new AppScreenshotOptions { FullPage = true });
+var header = await Screen.ScreenshotAsync(new AppScreenshotOptions { Clip = new ScreenshotClip(0, 0, 1280, 80) });
 ```
 
 | Option | Type | Default |
@@ -124,6 +124,6 @@ var header = await App.ScreenshotAsync(new AppScreenshotOptions { Clip = new Scr
 | `Clip` | `ScreenshotClip(X, Y, Width, Height)` | none |
 
 - `FullPage` captures the whole scrollable page. The web and Electron engines capture it; the mobile, Windows, and macOS desktop engines refuse with `UNSUPPORTED_CAPABILITY`, which the engine itself throws. Every secure field on the page is masked, not only those in the viewport.
-- `Clip` keeps one rectangle in CSS pixels, measured from the viewport's top-left corner, or from the page's with `FullPage`. The part outside the screenshot is left out. A clip of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density, on any engine that reports its viewport and writes PNG screenshots.
+- `Clip` keeps one rectangle in the viewport's logical unit (CSS pixels on the web, points on iOS and macOS, dp on Android unless [`Coordinates = MobileCoordinates.Px`](/get-started/mobile/#coordinates) is set), measured from the viewport's top-left corner, or from the page's with `FullPage`. The part outside the screenshot is left out. A clip of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density, on any engine that reports its viewport and writes PNG screenshots.
 - A `Clip` that is not finite or has a width or height of 0 or less, one with nothing inside the viewport (or the page, with `FullPage`), and one that covers less than one pixel of the screenshot are `INVALID_ARGUMENT`.
 - The step is labeled with the label, then `full page` and the clip when it has them.

@@ -64,7 +64,7 @@ public sealed class AnInconclusiveJudgmentAfterASecretFillTests
                 ),
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var filled = await session.Agent.ActAsync(
             "sign in as the member",
             new ActOptions

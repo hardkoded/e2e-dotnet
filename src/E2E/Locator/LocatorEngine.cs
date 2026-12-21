@@ -4,6 +4,8 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -43,10 +45,16 @@ internal sealed class LocatorEngineOptions
     > Locate { get; init; }
 
     /// <summary>
-    /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when the
-    /// node was superseded since. Null when the engine's locate answers the nodes themselves, so there is nothing to go stale.
+    /// <see cref="Locate"/> as a diagnostic call (upstream's <c>session.locateNodes(expression, diagnosticCall(operation))</c>): a pending <c>error</c>
+    /// event stays for the next step or the settle. Null answers with <see cref="Locate"/> (.NET-only: the port's engines take the call as a function,
+    /// so the flag rides on a second one instead of a parameter every function takes).
     /// </summary>
-    public Func<SemanticNode, OperationContext, CancellationToken, Task<SemanticNode>>? Read { get; init; }
+    public Func<
+        LocatorExpression,
+        TimeSpan,
+        CancellationToken,
+        Task<IReadOnlyList<SemanticNode>>
+    >? LocateDiagnostic { get; init; }
 
     /// <summary>
     /// How much of a node is inside the viewport (upstream's <c>session.viewportIntersection</c>); null when the engine cannot measure
@@ -64,7 +72,7 @@ internal sealed class LocatorEngineOptions
 
     /// <summary>
     /// <see cref="LocatorAction.ScrollTo"/> on the screen: upstream's <c>session.perform(root, scrollTo)</c>, which the port's engines take as one call, after
-    /// <see cref="LocatorEngine"/> observed for the root inside the step's budget (upstream's <c>session.rootRef</c>) (as <see cref="IEngineSession.SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)"/>
+    /// <see cref="LocatorEngine"/> observed for the root inside the step's budget (upstream's <c>session.rootRef</c>) (as <see cref="IEngineSession.SwipeAsync(LocatorAction.Swipe, OperationContext, CancellationToken)"/>
     /// does for the viewport swipe). Null when the engine has no such action.
     /// </summary>
     public Func<ScrollEdge, OperationContext, CancellationToken, Task>? ScrollTo { get; init; }
@@ -85,10 +93,13 @@ internal sealed class LocatorEngineOptions
     public Func<OperationContext, CancellationToken, Task>? DismissKeyboard { get; init; }
 
     /// <summary>The viewport swipe (upstream's <c>session.swipe</c>); null when a screen is given its own at construction.</summary>
-    public Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe { get; init; }
+    public Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? Swipe { get; init; }
 
     /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
     public ISessionWindows? Windows { get; init; }
+
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>, which the engine holds), for the screen's own logs and errors; null for an engine built over bare functions.</summary>
+    public ITargetSession? Session { get; init; }
 
     /// <summary>
     /// These options with every call naming a screen (<see cref="OperationContext.Screen"/>): what <see cref="LocatorEngine.OnScreen(string)"/>
@@ -168,10 +179,13 @@ internal sealed class LocatorEngine
     internal string? Screen { get; }
 
     /// <summary>The viewport swipe of this engine's screen; null when the engine was given none.</summary>
-    internal Func<ScrollDirection, Momentum?, CancellationToken, Task>? Swipe => _options.Swipe;
+    internal Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? Swipe => _options.Swipe;
 
     /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
     internal ISessionWindows? Windows => _options.Windows;
+
+    /// <summary>The attempt's target session (upstream's <c>TargetSession</c>), for a window screen's <c>Logs</c> and <c>Errors</c>; null for an engine built over bare functions.</summary>
+    internal ITargetSession? Session => _options.Session;
 
     /// <summary>
     /// This engine over the same session, budget, and timeouts, with every operation naming <paramref name="screen"/> (<see cref="OperationContext.Screen"/>).
@@ -209,6 +223,12 @@ internal sealed class LocatorEngine
     /// bounds every prefix resolve, so a multi-step chain cannot cost more than one short budget; the real bound is the budget plus one read.
     /// </summary>
     private static readonly TimeSpan StepCountBudget = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>Quotes a suggested name as <c>JSON.stringify</c> does: non-ASCII text stays as written.</summary>
+    private static readonly JsonSerializerOptions QuoteOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>The end of the attempt's test timeout, which no read may outlast (upstream's <c>budget.deadline</c>); null outside a session or with no test timeout.</summary>
     internal Deadline? BudgetDeadline
@@ -271,6 +291,40 @@ internal sealed class LocatorEngine
     /// Denies reading a value, text, or attribute when any node is a secure field: the engine withholds them there, so what reads as
     /// missing is redacted, not empty or absent (upstream's <c>denySecureRead</c>).
     /// </summary>
+    /// <summary>
+    /// Reads one attribute of a node by name. Only the node's own entries count. The name is tried as written, then with its ASCII letters in lower case: a platform that reads attribute names in any case reports them in lower case, so <c>tabIndex</c> finds <c>tabindex</c>, while a name it reports in mixed case answers to that spelling only. Maps to <c>attributeOf</c>.
+    /// </summary>
+    internal static string? AttributeOf(SemanticNode node, string name)
+    {
+        var attributes = node.Attributes;
+        if (attributes is null)
+        {
+            return null;
+        }
+
+        if (attributes.TryGetValue(name, out var exact))
+        {
+            return exact;
+        }
+
+        var key = LowerAscii(name);
+        return attributes.TryGetValue(key, out var lower) ? lower : null;
+    }
+
+    private static string LowerAscii(string name)
+    {
+        var chars = name.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is >= 'A' and <= 'Z')
+            {
+                chars[i] = (char)(chars[i] + 32);
+            }
+        }
+
+        return new string(chars);
+    }
+
     internal static void DenySecureRead(IReadOnlyList<SemanticNode> nodes, string label)
     {
         if (nodes.Any(node => node.States?.Secure is true))
@@ -344,6 +398,12 @@ internal sealed class LocatorEngine
     internal static TestException LateAction(string kind, string target) =>
         new("ACTION_FAILED", "operation timed out before the " + kind + " was sent: " + target);
 
+    /// <summary>The failure of an action that was not sent: its phase was cancelled, or its deadline passed first (upstream's <c>lateAction</c> method).</summary>
+    private static TestException LateAction(string kind, string target, CancellationToken signal) =>
+        signal.IsCancellationRequested
+            ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
+            : LateAction(kind, target);
+
     /// <summary>The token an operation runs under: the caller's, ending with the running phase's too (upstream's <c>signal</c>).</summary>
     internal CancellationToken Token(CancellationToken cancellationToken) =>
         Time.Link(cancellationToken, _options.Cancellation());
@@ -399,16 +459,14 @@ internal sealed class LocatorEngine
     private async Task<IReadOnlyList<SemanticNode>> SessionLocateAsync(
         LocatorExpression expression,
         TimeSpan timeout,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool diagnostic = false
     )
     {
+        var locate = diagnostic ? _options.LocateDiagnostic ?? _options.Locate : _options.Locate;
         return await AppNotOpen
             .GuardAsync(() =>
-                _options.Locate(
-                    expression,
-                    timeout,
-                    cancellationToken == default ? _options.Cancellation() : cancellationToken
-                )
+                locate(expression, timeout, cancellationToken == default ? _options.Cancellation() : cancellationToken)
             )
             .ConfigureAwait(false);
     }
@@ -566,14 +624,14 @@ internal sealed class LocatorEngine
         {
             if (action is LocatorAction.SetInputFilePayloads)
             {
-                throw new EngineException(
+                throw new ConfigurationException(
                     EngineErrorCodes.UnsupportedCapability,
                     "in-memory files for setInputFiles are not available on this target; update its engine"
                         + (declared.Contains("setInputFiles") ? " or pass a file path" : string.Empty)
                 );
             }
 
-            throw new EngineException(
+            throw new ConfigurationException(
                 EngineErrorCodes.UnsupportedCapability,
                 $"the \"{kind}\" action is not available on this target: its engine declares {(declared.Count == 0 ? "no actions" : string.Join(", ", declared))}"
             );
@@ -613,7 +671,8 @@ internal sealed class LocatorEngine
         CancellationToken token,
         bool includeHidden = false,
         ReadWindow? reads = null,
-        MissingFrame missingFrame = MissingFrame.Wait
+        MissingFrame missingFrame = MissingFrame.Wait,
+        bool diagnostic = false
     )
     {
         reads ??= Reads(new Deadline(ActionTimeout, Clock));
@@ -625,7 +684,7 @@ internal sealed class LocatorEngine
             try
             {
                 var nodes = await reads
-                    .ReadAsync(budget => SessionLocateAsync(query, budget, token))
+                    .ReadAsync(budget => SessionLocateAsync(query, budget, token, diagnostic))
                     .ConfigureAwait(false);
 
                 // An engine answers `visible` inside scopes, filters, and indices, where only it can. A direct query is held to the same
@@ -653,7 +712,10 @@ internal sealed class LocatorEngine
                 var now = Clock.GetUtcNow();
                 var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
                 var left = reads.Deadline.Remaining(now);
-                await Task.Delay(left < pause ? left : pause, Clock, token).ConfigureAwait(false);
+                var capped = left < pause ? left : pause;
+                // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+                await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                    .ConfigureAwait(false);
             }
             catch (EngineException ex) when (!token.IsCancellationRequested)
             {
@@ -669,24 +731,15 @@ internal sealed class LocatorEngine
     }
 
     /// <summary>
-    /// Resolves every current match at once, without waiting for one. A frame the engine reports missing is zero matches, since nothing
-    /// under it is in the document. A stale resolve is still retried within the deadline, as every resolve does.
-    /// </summary>
-    internal Task<IReadOnlyList<SemanticNode>> ResolveNowAsync(
-        LocatorExpression expression,
-        CancellationToken token,
-        ReadWindow? reads = null
-    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty);
-
-    /// <summary>
-    /// Reads every current match at once, in document order: a missing frame reads as no matches. A locate answers the nodes themselves,
-    /// so there is no separate read to go stale between a resolve and a read (upstream's <c>session.read</c>).
+    /// Reads every current match in order. Retries stale resolutions and treats a missing frame as empty: nothing under it is in the
+    /// document. A locate answers the nodes themselves under the refs it minted, so nothing is read back (upstream's <c>readAllNow</c>).
     /// </summary>
     internal Task<IReadOnlyList<SemanticNode>> ReadAllNowAsync(
         LocatorExpression expression,
         CancellationToken token,
-        ReadWindow? reads = null
-    ) => ResolveNowAsync(expression, token, reads);
+        ReadWindow? reads = null,
+        bool diagnostic = false
+    ) => ResolveOnceAsync(expression, token, reads: reads, missingFrame: MissingFrame.Empty, diagnostic: diagnostic);
 
     /// <summary>One sample of <see cref="ReadViewportAsync"/>: the one match, how many there were, and what was measured of it.</summary>
     internal sealed record ViewportRead(SemanticNode? Node, int Count, bool Stale, ViewportIntersection? Intersection);
@@ -702,7 +755,7 @@ internal sealed class LocatorEngine
     /// <summary>
     /// Reads the one current match and measures how much of it is inside the viewport, for <c>ToBeInViewportAsync</c>: one resolve and one
     /// measure of the node it answered, all inside <paramref name="reads"/>, never a second observation. Zero matches or a missing frame read
-    /// as no node. A node that went stale before it was measured is <see cref="ViewportRead.Stale"/>, so the poll samples again instead of
+    /// as no node. A node the engine reports stale, and retryable, at the measure is <see cref="ViewportRead.Stale"/>, so the poll samples again instead of
     /// reading the node as gone. An engine that cannot measure is refused before the resolve, so a missing match never hides it. Upstream's
     /// <c>readViewport</c>.
     /// </summary>
@@ -720,11 +773,10 @@ internal sealed class LocatorEngine
             );
         }
 
-        var (node, count, stale) = await TryReadAsync(expression, token, reads, MissingFrame.Empty)
-            .ConfigureAwait(false);
+        var (node, count) = await TryReadAsync(expression, token, reads, MissingFrame.Empty).ConfigureAwait(false);
         if (node is null)
         {
-            return new ViewportRead(null, count, stale, null);
+            return new ViewportRead(null, count, false, null);
         }
 
         try
@@ -738,7 +790,7 @@ internal sealed class LocatorEngine
                 .ConfigureAwait(false);
             return new ViewportRead(node, 1, false, intersection);
         }
-        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+        catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
         {
             return new ViewportRead(node, 1, true, null);
         }
@@ -755,86 +807,29 @@ internal sealed class LocatorEngine
     }
 
     /// <summary>
-    /// Reads the one current match at once, for <c>isVisible</c> and <c>isHidden</c>: null for zero matches, a missing frame, or a node that
-    /// went stale; two matches are <c>LOCATOR_AMBIGUOUS</c>.
+    /// Reads the one current match at once, for <c>isVisible</c> and <c>isHidden</c>: null for zero matches or a missing frame; two matches
+    /// are <c>LOCATOR_AMBIGUOUS</c>.
     /// </summary>
     internal async Task<SemanticNode?> ReadNowAsync(LocatorExpression expression, CancellationToken token)
     {
-        var (node, _, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
+        var (node, _) = await TryReadAsync(expression, token, null, MissingFrame.Empty).ConfigureAwait(false);
         return node;
     }
 
     /// <summary>
     /// Reads one node for polling surfaces; no node while zero matches. A poll that waits for absence passes <see cref="MissingFrame.Empty"/>:
-    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame. A node
-    /// superseded between the resolve and the read is one match with no node and <c>stale</c> set: a poll samples again, and
-    /// <see cref="ReadNowAsync"/> reads it as gone. Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
+    /// nothing under a frame that is not in the document is attached, so the sample is zero matches rather than a wait for the frame.
+    /// Upstream's <c>tryRead</c> (and its private <c>readOne</c>).
     /// </summary>
-    internal async Task<(SemanticNode? Node, int Count, bool Stale)> TryReadAsync(
+    internal async Task<(SemanticNode? Node, int Count)> TryReadAsync(
         LocatorExpression expression,
         CancellationToken token,
         ReadWindow? reads = null,
         MissingFrame missingFrame = MissingFrame.Wait
     )
     {
-        var located = await ResolveSingleAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
-        if (located is null)
-        {
-            return (null, 0, false);
-        }
-
-        var (node, stale) = await ReadLocatedAsync(located, token, reads).ConfigureAwait(false);
-        return (node, 1, stale);
-    }
-
-    /// <summary>
-    /// Reads the matches of a poll's resolve from the resolution that minted them: the one match is read again, and a match superseded
-    /// since is <c>stale</c>, which says nothing about the node. Zero or several matches are answered as they are, as is any match of an engine
-    /// whose locate answers the nodes themselves.
-    /// </summary>
-    internal async Task<(IReadOnlyList<SemanticNode> Matches, bool Stale)> ReadMatchesAsync(
-        IReadOnlyList<SemanticNode> matches,
-        CancellationToken token,
-        ReadWindow reads
-    )
-    {
-        if (matches.Count != 1)
-        {
-            return (matches, false);
-        }
-
-        var (node, stale) = await ReadLocatedAsync(matches[0], token, reads).ConfigureAwait(false);
-        return (stale || node is null ? matches : [node], stale);
-    }
-
-    private async Task<(SemanticNode? Node, bool Stale)> ReadLocatedAsync(
-        SemanticNode located,
-        CancellationToken token,
-        ReadWindow? reads,
-        bool throwStale = false
-    )
-    {
-        if (_options.Read is not { } read)
-        {
-            return (located, false);
-        }
-
-        reads ??= Reads(new Deadline(ActionTimeout, Clock));
-        try
-        {
-            var node = await reads
-                .ReadAsync(budget =>
-                    AppNotOpen.GuardAsync(() =>
-                        read(located, ReadOperation(budget), token == default ? _options.Cancellation() : token)
-                    )
-                )
-                .ConfigureAwait(false);
-            return (node, false);
-        }
-        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale && !throwStale)
-        {
-            return (null, true);
-        }
+        var node = await ResolveSingleAsync(expression, token, reads, missingFrame).ConfigureAwait(false);
+        return (node, node is null ? 0 : 1);
     }
 
     /// <summary>
@@ -876,30 +871,7 @@ internal sealed class LocatorEngine
             sampled = true;
             if (node is not null)
             {
-                try
-                {
-                    var (read, _) = await ReadLocatedAsync(node, token, reads, throwStale: true).ConfigureAwait(false);
-                    return read ?? node;
-                }
-                catch (EngineException ex)
-                    when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true }
-                        && !token.IsCancellationRequested
-                        && !reads.Deadline.Expired(Clock.GetUtcNow())
-                    )
-                {
-                    // A concurrent locator superseded the ref between resolve and read: look again, within the deadline.
-                    continue;
-                }
-                catch (EngineException ex) when (!token.IsCancellationRequested)
-                {
-                    var translated = TranslateLocatorError(ex, expression);
-                    if (ReferenceEquals(translated, ex))
-                    {
-                        throw;
-                    }
-
-                    throw translated;
-                }
+                return node;
             }
 
             if (Clock.GetUtcNow() >= deadline)
@@ -907,7 +879,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -940,7 +918,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -1002,8 +986,9 @@ internal sealed class LocatorEngine
                 var action = await build(window, token).ConfigureAwait(false);
                 if (window.Expired(Clock.GetUtcNow()))
                 {
-                    var late = LateAction(KindOf(action), expression.Describe());
-                    RecordAction(node, action, startedAt, stamp, waitedMs, stale, StepEventStatus.Failed, late.Code);
+                    var late = LateAction(KindOf(action), expression.Describe(), token);
+                    var status = token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed;
+                    RecordAction(node, action, startedAt, stamp, waitedMs, stale, status, late.Code);
                     throw late;
                 }
 
@@ -1054,7 +1039,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetUtcNow() - started, token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -1190,7 +1181,13 @@ internal sealed class LocatorEngine
                 throw await NotFoundAsync(expression, Clock.GetElapsedTime(started), token).ConfigureAwait(false);
             }
 
-            await Task.Delay(Time.PollDelay(Clock.GetElapsedTime(pollStarted)), Clock, token).ConfigureAwait(false);
+            var now = Clock.GetUtcNow();
+            var pause = Time.PollDelay(Clock.GetElapsedTime(pollStarted));
+            var left = reads.Deadline.Remaining(now);
+            var capped = left < pause ? left : pause;
+            // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the deadline.
+            await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(capped.TotalMilliseconds)), Clock, token)
+                .ConfigureAwait(false);
         }
     }
 
@@ -1301,34 +1298,71 @@ internal sealed class LocatorEngine
             }
         }
 
-        if (deadline.Expired(Clock.GetUtcNow()))
+        for (; ; )
         {
-            var late = LateAction("scrollTo", "the screen");
-            Record(StepEventStatus.Failed, late.Code);
-            throw late;
-        }
-
-        try
-        {
-            await AppNotOpen
-                .GuardAsync(() =>
-                    scroll(action.Edge, OperationWithin(deadline), token == default ? _options.Cancellation() : token)
-                )
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
-            Record(
-                token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
-                ErrorSerializer.Classify(failure).Code
-            );
-            if (ReferenceEquals(failure, ex))
+            if (deadline.Expired(Clock.GetUtcNow()))
             {
-                throw;
+                var late = LateAction("scrollTo", "the screen", token);
+                Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
+                throw late;
             }
 
-            throw failure;
+            try
+            {
+                await AppNotOpen
+                    .GuardAsync(() =>
+                        scroll(
+                            action.Edge,
+                            OperationWithin(deadline),
+                            token == default ? _options.Cancellation() : token
+                        )
+                    )
+                    .ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex)
+            {
+                // A remembered root that went stale, as after a navigation, a reload, or a reconnect, is observed again to name the
+                // current one; any other failure, or one after the deadline, fails as before.
+                if (
+                    ex is not EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true }
+                    || token.IsCancellationRequested
+                    || deadline.Expired(Clock.GetUtcNow())
+                )
+                {
+                    var failure = token.IsCancellationRequested ? ex : notReached(ex) ?? TranslateLocatorError(ex);
+                    Record(
+                        token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                        ErrorSerializer.Classify(failure).Code
+                    );
+                    if (ReferenceEquals(failure, ex))
+                    {
+                        throw;
+                    }
+
+                    throw failure;
+                }
+            }
+
+            // The remembered root no longer binds, as after a navigation, a reload, or a reconnect: observe to name the current one.
+            try
+            {
+                await ObserveAsync(OperationWithin(deadline).Timeout!.Value, token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                var failure = token.IsCancellationRequested ? ex : TranslateLocatorError(ex);
+                Record(
+                    token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed,
+                    ErrorSerializer.Classify(failure).Code
+                );
+                if (ReferenceEquals(failure, ex))
+                {
+                    throw;
+                }
+
+                throw failure;
+            }
         }
 
         Record(StepEventStatus.Passed, null);
@@ -1476,8 +1510,8 @@ internal sealed class LocatorEngine
 
         if (deadline.Expired(Clock.GetUtcNow()))
         {
-            var late = LateAction(kind, at);
-            Record(StepEventStatus.Failed, late.Code);
+            var late = LateAction(kind, at, token);
+            Record(token.IsCancellationRequested ? StepEventStatus.Cancelled : StepEventStatus.Failed, late.Code);
             throw late;
         }
 
@@ -1573,7 +1607,7 @@ internal sealed class LocatorEngine
     /// </summary>
     internal async Task<TestException> AmbiguousAsync(LocatorExpression expression, int count, CancellationToken token)
     {
-        var lines = await CandidateCountsAsync(expression, token).ConfigureAwait(false);
+        var lines = await CandidateCountsAsync(expression, missing: false, token).ConfigureAwait(false);
         return new(
             "LOCATOR_AMBIGUOUS",
             expression.Describe() + " matched " + count.ToString(CultureInfo.InvariantCulture) + " nodes." + lines
@@ -1597,7 +1631,7 @@ internal sealed class LocatorEngine
         var message = TextRules.WithHint(
             expression.Describe()
                 + " matched 0 nodes."
-                + await CandidateCountsAsync(expression, token).ConfigureAwait(false),
+                + await CandidateCountsAsync(expression, missing: true, token).ConfigureAwait(false),
             await MissHintAsync(token).ConfigureAwait(false)
         );
         var details = LocatorDetails(expression, waited);
@@ -1613,13 +1647,19 @@ internal sealed class LocatorEngine
     /// nothing when a read failed outright. The counts are read after the failure, so a page that changed since can disagree with the failing
     /// attempt, and the message says so.
     /// </summary>
-    private async Task<string> CandidateCountsAsync(LocatorExpression expression, CancellationToken token)
+    private async Task<string> CandidateCountsAsync(LocatorExpression expression, bool missing, CancellationToken token)
     {
         var spine = expression.FilterSpine();
-        if (spine.Count == 0)
+        var baseExpression = spine.Count > 0 ? spine[0] : expression;
+        var named = missing && baseExpression is { Kind: "role", Value.Text: not null } ? baseExpression : null;
+        if (named is null && spine.Count == 0)
         {
             return "";
         }
+
+        var baseMissing = spine.Count == 0;
+        IReadOnlyList<SemanticNode> previous = [];
+        var hint = "";
 
         var deadline = Deadline.Min(
             new Deadline(StepCountBudget, Clock),
@@ -1636,20 +1676,50 @@ internal sealed class LocatorEngine
                     break;
                 }
 
-                var nodes = await ResolveNowAsync(prefix, token, reads).ConfigureAwait(false);
+                // Diagnostic: a failure an engine reported stays for the step's next read or the settle, not swallowed with a count.
+                var nodes = await ReadAllNowAsync(prefix, token, reads, diagnostic: true).ConfigureAwait(false);
+                if (prefix == baseExpression)
+                {
+                    baseMissing = nodes.Count == 0;
+                }
+
                 lines.Add(prefix.Describe() + ": " + nodes.Count.ToString(CultureInfo.InvariantCulture));
+                var droppedAll = previous.Count > 0 && nodes.Count == 0;
+                if (
+                    missing
+                    && droppedAll
+                    && prefix
+                        is { Kind: "filter", HasText.Text: { } hasText, HasNotText: null, Has: null, HasNot: null }
+                )
+                {
+                    // A combined filter's count can't tell us which predicate rejected the candidates.
+                    hint = NearMisses(previous, hasText);
+                }
+
+                previous = nodes;
+            }
+
+            // A plain role query has no filter spine. Relax only its name, keeping scope and state.
+            if (named is not null && baseMissing && !deadline.Expired(Clock.GetUtcNow()))
+            {
+                var relaxed = await ReadAllNowAsync(named with { Value = null }, token, reads, diagnostic: true)
+                    .ConfigureAwait(false);
+                hint = NearMisses(relaxed, named.Value!.Text!);
             }
         }
         catch (Exception)
         {
             // A diagnostic read failure must not fail the failure: partial counts must not read as a completed walk, so return nothing.
             token.ThrowIfCancellationRequested();
-            return "";
+            if (lines.Count != spine.Count)
+            {
+                return "";
+            }
         }
 
         if (lines.Count == 0)
         {
-            return "";
+            return hint;
         }
 
         var stopped =
@@ -1663,6 +1733,49 @@ internal sealed class LocatorEngine
         return "\ncandidates left after each filter step"
             + stopped
             + ", counted after the failure:\n"
-            + string.Join('\n', lines);
+            + string.Join('\n', lines)
+            + hint;
+    }
+
+    /// <summary>Up to three names close to <paramref name="requested"/>, as a message tail (upstream's <c>nearMisses</c>). Compares only safe names, before shortening them for the error.</summary>
+    private string NearMisses(IReadOnlyList<SemanticNode> nodes, string requested)
+    {
+        var wanted = TextRules.Collapse(requested);
+        var needle = wanted.ToLowerInvariant();
+        if (needle.Length == 0)
+        {
+            return "";
+        }
+
+        string RedactDiagnostic(string text) => ErrorRedaction.Redact(Redact(text));
+        HashSet<string> names = [];
+        foreach (var node in nodes)
+        {
+            if (node.States?.Secure == true || string.IsNullOrEmpty(node.Name))
+            {
+                continue;
+            }
+
+            var name = RedactDiagnostic(TextRules.Collapse(RedactDiagnostic(node.Name)));
+            if (
+                name.Length == 0
+                || name == wanted
+                || (
+                    !name.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                    && (needle.Length > 80 || !Suggestions.IsTypoOf(needle, name))
+                )
+            )
+            {
+                continue;
+            }
+
+            names.Add(JsonSerializer.Serialize(TextRules.Bound(name, 60), QuoteOptions));
+            if (names.Count == 3)
+            {
+                break;
+            }
+        }
+
+        return names.Count == 0 ? "" : "; did you mean " + string.Join(", ", names) + "?";
     }
 }

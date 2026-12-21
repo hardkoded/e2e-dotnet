@@ -16,7 +16,7 @@ internal sealed record AgentCacheStrict(string Advice, string RecordAdvice);
 
 /// <summary>
 /// Upstream's <c>AgentCacheContext</c> (<c>cache/context.ts</c>), as far as the port has it: the resolved store, whether the attempt
-/// may replay, and, for a context a program created (<see cref="CoreAgents"/>), the <c>claimKey</c> that names its recordings and the
+/// may replay, and, for a context a program created, the <c>claimKey</c> that names its recordings and the
 /// <c>staged</c> acts it settles. A test's attempt keeps both on <c>AttemptScope</c>, which builds its context per act.
 /// </summary>
 internal sealed record AgentCacheContext(
@@ -45,14 +45,14 @@ internal sealed record AgentCacheContext(
 internal sealed record ClaimedTraceKey(string Key, int CallIndex, TraceKeyContext Context);
 
 /// <summary>How an attempt ended, as the settlement of its staged entries reads it. Upstream's <c>AttemptSettlement</c> (<c>cache/context.ts</c>).</summary>
-/// <param name="LastVerifiedStepIndex">Entries staged before this step index were verified, and are confirmed.</param>
+/// <param name="LastVerifiedStepIndex">The latest boundary a passing check reached. Only steps completed before it qualify.</param>
 /// <param name="ImplicatesUnconfirmed">
 /// Whether the attempt implicates the entries it did not confirm. False when its failure is that no model answered, a verdict on the provider and
 /// never on the app: unconfirmed entries are then left exactly as they are, neither written nor evicted.
 /// </param>
 /// <param name="Survived">
 /// Failures the attempt went on after, which only a program without a test around it does: each settles the entries it found unconfirmed as that
-/// failure does, whatever passed later. Entries staged after it are judged by the checks that follow them.
+/// failure does, whatever passed later. Steps completed after it are judged by the checks that follow them.
 /// </param>
 internal sealed record AttemptSettlement(
     int LastVerifiedStepIndex,
@@ -61,10 +61,31 @@ internal sealed record AttemptSettlement(
 );
 
 /// <summary>One failed step an attempt went on after, and the staged entries it found unconfirmed. Upstream's <c>SurvivedFailure</c> (<c>cache/context.ts</c>).</summary>
-/// <param name="From">The first step index no verification had confirmed when the step failed.</param>
-/// <param name="Through">The failed step's index, the last the failure covers.</param>
+/// <param name="LastVerifiedStepIndex">The latest verification boundary when the step failed.</param>
+/// <param name="CompletedAgents">Number of agent steps that had passed when the failure landed.</param>
+/// <param name="FailedStepIndex">The failed step's own recording is also subject to its failure.</param>
 /// <param name="Implicates">Whether the failure implicates those entries; see <see cref="AttemptSettlement.ImplicatesUnconfirmed"/>.</param>
-internal sealed record SurvivedFailure(int From, int Through, bool Implicates);
+internal sealed record SurvivedFailure(
+    int LastVerifiedStepIndex,
+    int CompletedAgents,
+    int FailedStepIndex,
+    bool Implicates
+);
+
+/// <summary>
+/// A step a staged recording outlives, shared with the recorder until the step passes. Upstream's <c>TraceStep</c> (<c>cache/context.ts</c>).
+/// </summary>
+internal sealed class TraceStep
+{
+    /// <summary>Report index assigned when the step starts.</summary>
+    public required int Index { get; init; }
+
+    /// <summary>Next report index when the step passes, or <see cref="int.MaxValue"/> (upstream's <c>Infinity</c>) until then.</summary>
+    public int FirstCheck { get; set; } = int.MaxValue;
+
+    /// <summary>Order among completed agent steps, or <see cref="int.MaxValue"/> until the step passes.</summary>
+    public int CompletionOrder { get; set; } = int.MaxValue;
+}
 
 /// <summary>Upstream's <c>cache/context.ts</c>: the per-attempt cache context. .NET-only name: <c>Context</c> would collide with <c>E2ESession.Context</c>.</summary>
 internal static class CacheContexts
@@ -92,7 +113,7 @@ internal static class CacheContexts
         }
 
         var strict = cache.Strict;
-        var mode = strict ? CacheMode.ReadOnly : cache.Mode;
+        var mode = strict ? CacheMode.ReadOnly : cache.Mode ?? CacheMode.ReadWrite;
         var store = cache.Store
             ?? new FileStepCache(cache.Directory, FileStepCache.MaxCacheWireBytes, mode == CacheMode.ReadWrite);
         return new AgentCacheContext(
@@ -212,12 +233,13 @@ internal static class CacheContexts
         var covers = new Dictionary<PendingAct, SurvivedFailure?>();
         foreach (var act in acts)
         {
-            var stands = Stands(act);
-            var failure = stands is { } index
-                ? settlement.Survived.FirstOrDefault(survived => index >= survived.From && index <= survived.Through)
-                : null;
+            var failure = act.Completion is { } step ? RecordingFailure(step, settlement.Survived) : null;
             covers[act] = failure;
-            act.Verified = failure is null && stands is { } at && at < settlement.LastVerifiedStepIndex;
+            act.Verified =
+                failure is null
+                && act.Completion is { } completed
+                && Stands(act) is not null
+                && completed.FirstCheck <= settlement.LastVerifiedStepIndex;
         }
 
         var writes = E2ESession.Flush(context.Store, acts, act =>
@@ -238,6 +260,30 @@ internal static class CacheContexts
         }
 
         return placedWrites;
+    }
+
+    /// <summary>Upstream's <c>recordingFailure</c>: an outage withholds writes, but any failure implicating this recording still evicts it.</summary>
+    private static SurvivedFailure? RecordingFailure(TraceStep step, IReadOnlyList<SurvivedFailure> failures)
+    {
+        SurvivedFailure? outage = null;
+        foreach (var failure in failures)
+        {
+            var unconfirmed =
+                step.CompletionOrder <= failure.CompletedAgents && step.FirstCheck > failure.LastVerifiedStepIndex;
+            if (step.Index != failure.FailedStepIndex && !unconfirmed)
+            {
+                continue;
+            }
+
+            if (failure.Implicates)
+            {
+                return failure;
+            }
+
+            outage = failure;
+        }
+
+        return outage;
     }
 
     /// <summary>

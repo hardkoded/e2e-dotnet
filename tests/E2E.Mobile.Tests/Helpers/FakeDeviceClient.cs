@@ -66,6 +66,13 @@ internal sealed class FakeDeviceClient : IDeviceClient
 
     public List<RecordedCall> Calls { get; } = [];
 
+    /// <summary>
+    /// .NET-only: answers each call without yielding first, so a synchronous responder settles inside the call. A test that must see a call
+    /// finished before it acts, as upstream's single-threaded event loop lets its test see, sets this. Default false: a call yields once, so
+    /// a test can cancel it while it waits for an answer.
+    /// </summary>
+    public bool Immediate { get; set; }
+
     /// <summary>Registers or replaces the responder for one <c>namespace.method</c>.</summary>
     public void Respond(string method, Func<JsonObject?, JsonNode?> responder) =>
         _responders[method] = (options, _) => Task.FromResult(responder(options));
@@ -83,7 +90,11 @@ internal sealed class FakeDeviceClient : IDeviceClient
     public async Task<JsonNode?> CallAsync(string method, JsonObject? options, CancellationToken cancellationToken)
     {
         Calls.Add(new RecordedCall(method, (JsonObject?)options?.DeepClone(), cancellationToken));
-        await Task.Yield();
+        if (!Immediate)
+        {
+            await Task.Yield();
+        }
+
         return _responders.TryGetValue(method, out var responder)
             ? await responder(options, cancellationToken).ConfigureAwait(false)
             : new JsonObject();

@@ -27,7 +27,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-core-tools-tests-").FullName;
 
-    private readonly List<Host> _hosts = [];
+    private readonly List<Context> _hosts = [];
 
     private readonly List<Exception> _cleanupErrors = [];
 
@@ -111,20 +111,21 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             _ => ModelResponses.Call(turn.Tool!, turn.Input!),
         };
 
-    private async Task<Host> HostOf(
+    private async Task<Context> HostOf(
         DocumentWorld? world,
-        IReadOnlyDictionary<string, string>? secrets = null,
-        IEngine? engine = null
+        IReadOnlyDictionary<string, string?>? secrets = null,
+        IEngine? engine = null,
+        LaunchOptions? options = null
     )
     {
         var opened = await Launch.LaunchAsync(
             engine ?? new DocumentEngineAdapter(world!),
-            new LaunchOptions
+            (options ?? new LaunchOptions()) with
             {
                 App = FakeApp,
                 Cwd = _dir,
                 Env = new Dictionary<string, string?>(),
-                Secrets = secrets,
+                Secrets = secrets ?? options?.Secrets,
             }
         );
         _hosts.Add(opened);
@@ -144,13 +145,13 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
         public required string Instruction { get; init; }
 
-        public required Func<Session, Task> Done { get; init; }
+        public required Func<Context, Task> Done { get; init; }
 
         public int Rounds { get; init; } = 2;
 
         public Action<int>? Before { get; init; }
 
-        public Func<int, IReadOnlyDictionary<string, string>?>? Secrets { get; init; }
+        public Func<int, IReadOnlyDictionary<string, string?>?>? Secrets { get; init; }
 
         public int? StrictFrom { get; init; }
 
@@ -179,34 +180,38 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         for (var round = 1; round <= options.Rounds; round++)
         {
             options.Before?.Invoke(round);
+            var strict = options.StrictFrom is { } from && round >= from;
             var opened = await HostOf(
                 options.World?.Invoke(),
                 options.Secrets?.Invoke(round),
-                options.Engine?.Invoke()
-            );
-            var session = await opened.NewSessionAsync();
-            await session.App.OpenAsync("/");
-            var strict = options.StrictFrom is { } from && round >= from;
-            var agent = CoreAgents.CreateAgent(
-                session,
-                new CreateAgentOptions
+                options.Engine?.Invoke(),
+                new LaunchOptions
                 {
-                    Model = options.Model,
-                    Tools = options.Tools(round),
-                    MaxSteps = options.MaxSteps ?? E2EDefaults.MaxSteps,
-                    Cache = options.Cache ? new AgentCacheOptions { Dir = cacheDir, Strict = strict } : null,
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            Model = options.Model,
+                            Tools = options.Tools(round),
+                            MaxSteps = options.MaxSteps,
+                        },
+                    },
+                    Cache = options.Cache
+                        ? new CacheConfig
+                        {
+                            Mode = CacheMode.ReadWrite,
+                            Directory = cacheDir,
+                            Strict = strict,
+                        }
+                        : null,
                 }
             );
-            var parameters = options.Params?.Invoke(round);
+            var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
+            await session.Screen.NavigateAsync("/");
             results.Add(
-                await agent.ActAsync(
+                await session.Agent.ActAsync(
                     options.Instruction,
-                    new CachingActOptions
-                    {
-                        CacheKey = options.Cache ? "step" : null,
-                        Params = parameters,
-                        OnBeforeAction = options.OnBeforeAction,
-                    }
+                    new ActOptions { Params = options.Params?.Invoke(round), OnBeforeAction = options.OnBeforeAction }
                 )
             );
             await options.Done(session);
@@ -230,7 +235,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 .Select(File.ReadAllText)
         );
 
-    private static Task Paid(Session session) => session.Screen.GetByRole("status", "Paid").WaitForAsync();
+    private static Task Paid(Context session) => session.Screen.GetByRole("status", "Paid").WaitForAsync();
 
     private sealed record Checked(List<ActResult> Results, List<string> Prompts, List<string> Stored);
 
@@ -246,7 +251,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         bool cache = true,
         int? maxSteps = null,
         Func<int, IReadOnlyDictionary<string, object?>>? parameters = null,
-        Func<int, IReadOnlyDictionary<string, string>?>? secrets = null
+        Func<int, IReadOnlyDictionary<string, string?>?>? secrets = null
     )
     {
         var prompts = new List<string>();
@@ -284,7 +289,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await RoundsAsync(
             new RoundsOptions
             {
-                World = CreateAgentTests.Shop,
+                World = ContextAgentTests.Shop,
                 Model = model.Model,
                 Tools = tools,
                 Instruction = "check out",
@@ -421,41 +426,34 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         AssertCache(played.Results[1], "self-finalized", replayed: 4, total: 4);
     }
 
-    [Fact]
-    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_a_tool_that_rewrites_its_result_for_the_model_and_keeps_the_entry_as_it_is()
+    // The row of upstream's "a tool whose JSON schema has no runtime validator" is not ported: the port checks a recorded input with the JSON schema, which is its validator.
+    public static TheoryData<string> LaterCheckoutsHandedOff =>
+        new()
+        {
+            "a tool that decides per call whether to ask for approval",
+            "a tool that rewrites its result for the model",
+        };
+
+    [Theory]
+    [MemberData(nameof(LaterCheckoutsHandedOff))]
+    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_and_keeps_the_entry_as_it_is(string label)
     {
-        var tool = new AgentTool(
-            "looks an item up",
-            ItemSchema(),
-            false,
-            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
-            toModelOutput: (_, _) => new AgentToolModelOutput.Text("in stock")
-        );
-
-        var played = await CheckoutAsync(
-            _ => [Turn.Add, LookupBook, Turn.Pay],
-            _ => Tools(("lookup_item", tool)),
-            rounds: 3
-        );
-
-        AssertCache(played.Results[0], "missed");
-        AssertCache(played.Results[1], reason: "gap", replayed: 1, total: 2);
-        AssertCache(played.Results[2], reason: "gap", replayed: 1, total: 2);
-        Assert.True(played.Results[1].ModelCalls > 0);
-        Assert.Equal(played.Stored[0], played.Stored[1]);
-        Assert.Equal(played.Stored[0], played.Stored[2]);
-    }
-
-    [Fact]
-    public async Task Hands_every_later_checkout_to_the_model_at_a_call_to_a_tool_that_decides_per_call_whether_to_ask_for_approval_and_keeps_the_entry_as_it_is()
-    {
-        var tool = new AgentTool(
-            "looks an item up",
-            ItemSchema(),
-            false,
-            (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
-            needsApproval: (_, _) => Task.FromResult(false)
-        );
+        var tool =
+            label == "a tool that rewrites its result for the model"
+                ? new AgentTool(
+                    "looks an item up",
+                    ItemSchema(),
+                    false,
+                    (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
+                    toModelOutput: (_, _) => new AgentToolModelOutput.Text("in stock")
+                )
+                : new AgentTool(
+                    "looks an item up",
+                    ItemSchema(),
+                    false,
+                    (_, _, _) => Task.FromResult<JsonNode?>(new JsonObject { ["stock"] = 3 }),
+                    needsApproval: (_, _) => Task.FromResult(false)
+                );
 
         var played = await CheckoutAsync(
             _ => [Turn.Add, LookupBook, Turn.Pay],
@@ -566,11 +564,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Secrets))]
-    public async Task Never_stores_a_tool_call_whose_input_or_output_holds_a_secret_and_hands_off_there(
-        string label,
-        string secret,
-        string where
-    )
+    public async Task Never_stores_a_tool_call_whose_and_hands_off_there(string label, string secret, string where)
     {
         Assert.True(label.Length > 0);
         var tool =
@@ -595,7 +589,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await CheckoutAsync(
             _ => [Turn.Add, turn, Turn.Pay],
             _ => Tools(("lookup", tool)),
-            secrets: _ => new Dictionary<string, string> { ["tok"] = secret }
+            secrets: _ => new Dictionary<string, string?> { ["tok"] = secret }
         );
 
         AssertCache(played.Results[1], reason: "gap", replayed: 1, total: 2);
@@ -625,7 +619,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(OnACachedRun))]
-    public async Task Checks_out_on_later_runs_when_a_read_only_tool_misbehaves_on_a_cached_run(string label)
+    public async Task Checks_out_on_later_runs_when_a_read_only_tool_on_a_cached_run(string label)
     {
         // The model's turns by run, what the tool does on a run's input, the three runs' cache results, the runs each call of the tool came in,
         // and whether the second run kept the recording of the first.
@@ -734,7 +728,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             rounds: 3,
             secrets: _ =>
                 label.StartsWith("returns what no cache", StringComparison.Ordinal)
-                    ? new Dictionary<string, string> { ["tok"] = "tok-secret-481920" }
+                    ? new Dictionary<string, string?> { ["tok"] = "tok-secret-481920" }
                     : null
         );
 
@@ -873,14 +867,14 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         await RoundsAsync(
             new RoundsOptions
             {
-                World = CreateAgentTests.Shop,
+                World = ContextAgentTests.Shop,
                 Model = model.Model,
                 Tools = _ => Tools(("read_pin", readPin)),
                 Instruction = "read the PIN",
                 Done = _ => Task.CompletedTask,
                 Rounds = 1,
                 Cache = false,
-                Secrets = _ => new Dictionary<string, string> { ["pin"] = "482910" },
+                Secrets = _ => new Dictionary<string, string?> { ["pin"] = "482910" },
             }
         );
 
@@ -907,22 +901,21 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
         inboxDown = true;
         var model = new FakeLoopModel(_ => ModelResponses.Done("failed", "no code arrived"));
-        var opened = await HostOf(CreateAgentTests.Shop());
-        var session = await opened.NewSessionAsync();
-        await session.App.OpenAsync("/");
-        var agent = CoreAgents.CreateAgent(
-            session,
-            new CreateAgentOptions
+        var opened = await HostOf(
+            ContextAgentTests.Shop(),
+            options: new LaunchOptions
             {
-                Model = model.Model,
-                Tools = Tools(("read_code", readCode)),
-                Cache = new AgentCacheOptions { Dir = cacheDir },
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions { Model = model.Model, Tools = Tools(("read_code", readCode)) },
+                },
+                Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
             }
         );
+        var session = await opened.CreateAsync(new ContextOptions { Name = "step" });
+        await session.Screen.NavigateAsync("/");
 
-        var failed = await Assert.ThrowsAsync<AgentException>(() =>
-            agent.ActAsync("check out", new CachingActOptions { CacheKey = "step" })
-        );
+        var failed = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("check out"));
 
         Assert.Equal("ACTION_FAILED", failed.Code);
         Assert.Contains("no code arrived", failed.Message, StringComparison.Ordinal);
@@ -1001,7 +994,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Changed))]
-    public async Task Re_records_the_checkout_when_the_recorded_tool_no_longer_runs_as_recorded(string label)
+    public async Task Re_records_the_checkout_when(string label)
     {
         var (tools, turns) = ChangedTools(label);
 
@@ -1013,9 +1006,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(Changed))]
-    public async Task Fails_the_checkout_as_stale_under_cache_strict_when_the_recorded_tool_no_longer_runs_as_recorded(
-        string label
-    )
+    public async Task Fails_the_checkout_as_stale_under_cache_strict_when(string label)
     {
         var (tools, turns) = ChangedTools(label);
 
@@ -1235,7 +1226,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await RoundsAsync(
             new RoundsOptions
             {
-                World = () => CreateAgentTests.Shop(() => tapped.TrySetResult()),
+                World = () => ContextAgentTests.Shop(() => tapped.TrySetResult()),
                 Model = model.Model,
                 Tools = _ => Tools(("lookup_item", lookup), ("check_stock", lookup), ("seed_cart", seed)),
                 Instruction = "buy the book",
@@ -1299,7 +1290,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await RoundsAsync(
             new RoundsOptions
             {
-                World = CreateAgentTests.Shop,
+                World = ContextAgentTests.Shop,
                 Model = model.Model,
                 // The first call ends last, so its place comes from when it started.
                 Tools = _ => Tools(("lookup_item", lookupItem), ("check_stock", checkStock)),
@@ -1355,7 +1346,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             seen.Add(item);
             return new JsonObject { ["stock"] = 3 };
         });
-        var (brain, calls) = CreateAgentTests.Scripted();
+        var (brain, calls) = ContextAgentTests.Scripted();
         var executor = new TestExecutor("custom", async (context, token) =>
         {
             IReadOnlyDictionary<string, AgentTool> offer =
@@ -1366,30 +1357,27 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             return await brain.RunStepAsync(context, token);
         }) { Tools = true };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(CreateAgentTests.Shop());
+        var opened = await HostOf(
+            ContextAgentTests.Shop(),
+            options: new LaunchOptions
+            {
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions { Executor = executor },
+                },
+                Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
+            }
+        );
         var results = new List<ActResult>();
         for (var round = 1; round <= 2; round++)
         {
-            var session = await opened.NewSessionAsync();
-            await session.App.OpenAsync("/");
+            var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
+            await session.Screen.NavigateAsync("/");
             results.Add(
-                await CoreAgents
-                    .CreateAgent(
-                        session,
-                        new CreateAgentOptions
-                        {
-                            Executor = executor,
-                            Cache = new AgentCacheOptions { Dir = cacheDir },
-                        }
-                    )
-                    .ActAsync(
-                        "buy the book",
-                        new CachingActOptions
-                        {
-                            CacheKey = "custom",
-                            Tools = new Dictionary<string, AgentTool?> { ["lookup_item"] = stepLookup },
-                        }
-                    )
+                await session.Agent.ActAsync(
+                    "buy the book",
+                    new ActOptions { Tools = new Dictionary<string, AgentTool?> { ["lookup_item"] = stepLookup } }
+                )
             );
             await Paid(session);
             await session.CloseAsync();
@@ -1407,7 +1395,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     [Fact]
     public async Task Hands_the_next_run_to_a_custom_executor_that_passed_before_a_read_only_check_it_started_had_ended()
     {
-        var (brain, _) = CreateAgentTests.Scripted();
+        var (brain, _) = ContextAgentTests.Scripted();
         var hanging = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var slowCheck = Empty(async _ =>
         {
@@ -1431,36 +1419,36 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             return Passed("paid and checked");
         }) { Tools = true };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(CreateAgentTests.Shop());
+        var opened = await HostOf(
+            ContextAgentTests.Shop(),
+            options: new LaunchOptions
+            {
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new AgentOptions { Executor = executor },
+                },
+                Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = cacheDir },
+            }
+        );
         var results = new List<ActResult>();
         try
         {
             for (var round = 1; round <= 2; round++)
             {
-                var session = await opened.NewSessionAsync();
-                await session.App.OpenAsync("/");
+                var session = await opened.CreateAsync(new ContextOptions { Name = "custom" });
+                await session.Screen.NavigateAsync("/");
                 results.Add(
-                    await CoreAgents
-                        .CreateAgent(
-                            session,
-                            new CreateAgentOptions
+                    await session.Agent.ActAsync(
+                        "buy the book and check it",
+                        new ActOptions
+                        {
+                            Tools = new Dictionary<string, AgentTool?>
                             {
-                                Executor = executor,
-                                Cache = new AgentCacheOptions { Dir = cacheDir },
-                            }
-                        )
-                        .ActAsync(
-                            "buy the book and check it",
-                            new CachingActOptions
-                            {
-                                CacheKey = "custom",
-                                Tools = new Dictionary<string, AgentTool?>
-                                {
-                                    ["slow_check"] = slowCheck,
-                                    ["fast_check"] = fastCheck,
-                                },
-                            }
-                        )
+                                ["slow_check"] = slowCheck,
+                                ["fast_check"] = fastCheck,
+                            },
+                        }
+                    )
                 );
                 await Paid(session);
                 await session.CloseAsync();
@@ -1488,7 +1476,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 });
             });
 
-    private static Task Saved(Session session) => session.Screen.GetByText("Saved").WaitForAsync();
+    private static Task Saved(Context session) => session.Screen.GetByText("Saved").WaitForAsync();
 
     [Theory]
     [InlineData("whole", "account", "acct-7731")]

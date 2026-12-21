@@ -35,7 +35,7 @@ public sealed class RunnerLifecycleTests
         await AssertSkip(conditional["skip"]!, "fixme: flaky on webkit");
         await Assert
             .That(conditional["attempts"]![0]!["steps"]!.AsArray().Select(step => (string)step!["api"]!).ToArray())
-            .IsEquivalentTo(["app.open"]);
+            .IsEquivalentTo(["screen.navigate"]);
         await Assert
             .That((string?)ByTitle(report, nameof(FixmeFixture.Condition_false_runs_on))["status"])
             .IsEqualTo("passed");

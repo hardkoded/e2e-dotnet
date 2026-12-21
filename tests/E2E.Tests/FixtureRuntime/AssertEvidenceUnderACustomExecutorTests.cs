@@ -28,7 +28,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
             ScreenshotEngine.Png()
         );
         await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.AssertAsync("the screen holds");
         session.Complete();
@@ -48,7 +48,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         var root = TempRoot();
         var engine = new HungScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")));
         await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
         await session.Agent.AssertAsync("the screen holds", new AssertOptions { Timeout = TimeSpan.FromSeconds(20) });

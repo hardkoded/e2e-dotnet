@@ -31,7 +31,7 @@ public sealed class ConsoleTextTests
     public void Prints_an_object_and_an_array_from_their_previews_and_an_error_as_its_description()
     {
         var obj = Remote(
-            """{"type":"object","description":"Object","preview":{"type":"object","overflow":false,"properties":[{"name":"a","type":"number","value":"1"},{"name":"b","type":"object","value":"Object"}]}}"""
+            """{"type":"object","className":"Object","description":"Object","preview":{"type":"object","overflow":false,"properties":[{"name":"a","type":"number","value":"1"},{"name":"b","type":"object","value":"Object"}]}}"""
         );
         var array = Remote(
             """{"type":"object","subtype":"array","description":"Array(3)","preview":{"type":"object","subtype":"array","overflow":true,"properties":[{"name":"0","type":"number","value":"1"},{"name":"1","type":"number","value":"2"}]}}"""
@@ -44,5 +44,43 @@ public sealed class ConsoleTextTests
             "function run() {}",
             ConsoleTexts.ConsoleText([Remote("""{"type":"function","description":"function run() {}"}""")])
         );
+    }
+
+    [Fact]
+    public void Prints_a_date_a_map_a_set_a_regular_expression_and_a_typed_array_as_their_description_not_their_internals()
+    {
+        static JsonElement Subtyped(string subtype, string description, string properties = "") =>
+            Remote(
+                $$$"""{"type":"object","subtype":"{{{subtype}}}","description":"{{{description}}}","preview":{"type":"object","subtype":"{{{subtype}}}","overflow":false,"properties":[{{{properties}}}]}}"""
+            );
+
+        Assert.Equal(
+            "Invalid Date Map(2) Set(3) /a+b/gi Uint8Array(3) body",
+            ConsoleTexts.ConsoleText([
+                Subtyped("date", "Invalid Date"),
+                Subtyped("map", "Map(2)", """{"name":"size","type":"number","value":"2"}"""),
+                Subtyped("set", "Set(3)", """{"name":"size","type":"number","value":"3"}"""),
+                Subtyped("regexp", "/a+b/gi", """{"name":"lastIndex","type":"number","value":"0"}"""),
+                Subtyped("typedarray", "Uint8Array(3)", """{"name":"0","type":"number","value":"1"}"""),
+                Subtyped("node", "body", """{"name":"text","type":"string","value":""}"""),
+            ])
+        );
+    }
+
+    [Fact]
+    public void Prints_a_preview_value_V8_shortened_as_so_no_part_of_a_secret_in_it_reaches_the_log()
+    {
+        var token = "tok_" + string.Concat(Enumerable.Repeat("a1b2c3d4e5", 14));
+        var shortened = $"{token[..50]}…{token[^49..]}";
+        var described = new string('x', 99) + "…";
+        var note = new string('n', 50) + "…";
+        var obj = Remote(
+            $$$"""{"type":"object","className":"Object","description":"Object","preview":{"type":"object","overflow":false,"properties":[{"name":"token","type":"string","value":"{{{shortened}}}"},{"name":"view","type":"object","value":"{{{described}}}"},{"name":"note","type":"string","value":"{{{note}}}"}]}}"""
+        );
+        var array = Remote(
+            $$$"""{"type":"object","subtype":"array","description":"Array(1)","preview":{"type":"object","subtype":"array","overflow":false,"properties":[{"name":"0","type":"string","value":"{{{shortened}}}"}]}}"""
+        );
+        Assert.Equal($"{{token: …, view: …, note: {note}}} […]", ConsoleTexts.ConsoleText([obj, array]));
+        Assert.Equal(token, ConsoleTexts.ConsoleText([Remote($$$"""{"type":"string","value":"{{{token}}}"}""")]));
     }
 }

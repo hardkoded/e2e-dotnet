@@ -7,7 +7,7 @@ using static E2E.Tests.CoreTests;
 
 namespace E2E.Tests.ToolLoopOverflow;
 
-/// <summary>The <c>it</c> outside any <c>describe</c> of upstream's <c>tool-loop-overflow.test.ts</c> that tester-army/e2e#1568 added.</summary>
+/// <summary>The <c>it</c> outside any <c>describe</c> of upstream's <c>tool-loop-overflow.test.ts</c> that e2e-inc/e2e#1568 added.</summary>
 public sealed class ToolLoopOverflowTests
 {
     [Fact]
@@ -39,7 +39,7 @@ public sealed class ToolLoopOverflowTests
         var attempt = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/big");
+                await ctx.Screen.NavigateAsync("/big");
                 await ctx.Agent.AssertAsync("inspect the evidence");
             },
             world,

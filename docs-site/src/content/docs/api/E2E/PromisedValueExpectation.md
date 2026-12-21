@@ -19,7 +19,7 @@ public sealed class PromisedValueExpectation
 ```
 
 
-Every value matcher of `ValueExpectation&lt;T&gt;`, run on what a [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) settles with: `Resolves`
+Every value matcher of `ValueExpectation<T>`, run on what a [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) settles with: `Resolves`
 hands the matcher the result, `Rejects` the exception. Upstream's `PromisedValueExpectation`, from
 `.resolves` and `.rejects`. Each matcher returns a [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task) to await. Inside a test the call is tracked like a poll: a
 phase that returns without awaiting it fails with `STEP_NOT_AWAITED`, and the matcher is cancelled with the phase.
@@ -61,7 +61,7 @@ public Task ToBeAsync(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -82,7 +82,7 @@ public Task ToBeCloseToAsync(double expected, int digits = 2)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -104,7 +104,7 @@ public Task ToBeDefinedAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -119,7 +119,7 @@ public Task ToBeFalsyAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -134,7 +134,7 @@ public Task ToBeGreaterThanAsync(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -155,7 +155,7 @@ public Task ToBeGreaterThanOrEqualAsync(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -176,7 +176,7 @@ public Task ToBeInstanceOfAsync(Type expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -196,7 +196,7 @@ public Task ToBeInstanceOfAsync<TClass>()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Type parameters**
 
@@ -217,7 +217,7 @@ public Task ToBeLessThanAsync(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -238,7 +238,7 @@ public Task ToBeLessThanOrEqualAsync(double expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -259,7 +259,7 @@ public Task ToBeNullAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -274,7 +274,7 @@ public Task ToBeOKAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -289,7 +289,7 @@ public Task ToBeTruthyAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -304,7 +304,7 @@ public Task ToBeUndefinedAsync()
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -319,7 +319,7 @@ public Task ToContainAsync(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -340,7 +340,7 @@ public Task ToContainEqualAsync(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -361,7 +361,7 @@ public Task ToEqualAsync(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -382,7 +382,7 @@ public Task ToHaveLengthAsync(int expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -403,7 +403,7 @@ public Task ToHavePropertyAsync(IReadOnlyList<object> path)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -423,7 +423,7 @@ public Task ToHavePropertyAsync(IReadOnlyList<object> path, object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -444,7 +444,7 @@ public Task ToHavePropertyAsync(string path)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -464,7 +464,7 @@ public Task ToHavePropertyAsync(string path, object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -486,7 +486,7 @@ public Task ToMatchAsync(string expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -506,7 +506,7 @@ public Task ToMatchAsync(Regex expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -527,7 +527,7 @@ public Task ToMatchObjectAsync(object expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 
@@ -548,7 +548,7 @@ public Task<TOutput?> ToMatchSchemaAsync<TOutput>(StandardSchemaV1<TOutput> sche
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`: returns the schema's output, or `default(TOutput)` (`null` for a reference type, `0` for an int) after a kept failure or when negated.
+The matcher of the same name on `ValueExpectation<T>`: returns the schema's output, or `default(TOutput)` (`null` for a reference type, `0` for an int) after a kept failure or when negated.
 
 **Type parameters**
 
@@ -560,7 +560,7 @@ The matcher of the same name on `ValueExpectation&lt;T&gt;`: returns the schema'
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `schema` | `StandardSchemaV1&lt;TOutput&gt;` |  |
+| `schema` | `StandardSchemaV1<TOutput>` |  |
 
 **Returns:** [Task&lt;TOutput&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
@@ -575,7 +575,7 @@ public Task ToStrictEqualAsync(object? expected)
 ```
 
 
-The matcher of the same name on `ValueExpectation&lt;T&gt;`.
+The matcher of the same name on `ValueExpectation<T>`.
 
 **Parameters**
 

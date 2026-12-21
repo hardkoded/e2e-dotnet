@@ -33,7 +33,7 @@ public sealed class RunnerLifecycleTests : IDisposable
         Assert.Equal("skipped", (string?)conditional["status"]);
         AssertSkip(conditional["skip"]!, "fixme: flaky on webkit");
         Assert.Equal(
-            ["app.open"],
+            ["screen.navigate"],
             conditional["attempts"]![0]!["steps"]!.AsArray().Select(step => (string?)step!["api"]).ToArray()
         );
         Assert.Equal("passed", (string?)ByTitle(report, nameof(FixmeFixture.Condition_false_runs_on))["status"]);
@@ -77,6 +77,18 @@ public sealed class RunnerLifecycleTests : IDisposable
         Assert.Equal("failed", (string?)member["status"]);
         AssertSkip(member["attempts"]![0]!["skip"]!, "fixme: not ready");
         Assert.Equal("failed", (string?)member["attempts"]![0]!["status"]);
+    }
+
+    [Fact]
+    public async Task Fails_a_test_when_its_body_met_an_uncaught_app_error_and_FailOnAppError_is_on()
+    {
+        RunnerLifecycleResults.Prepare();
+        var (results, _) = await NestedSessionRun.RunAsync(typeof(FailOnAppErrorFixture));
+        Assert.Equal("Fail", results[nameof(FailOnAppErrorFixture.Throws)].Result);
+        var report = JsonNode.Parse(File.ReadAllText(RunnerLifecycleResults.ReportOf(typeof(FailOnAppErrorFixture))))!;
+        var error = ByTitle(report, nameof(FailOnAppErrorFixture.Throws))["attempts"]![0]!["error"]!;
+        Assert.Equal("APP_ERROR", (string?)error["code"]);
+        Assert.Contains("failed /boom", (string?)error["message"]);
     }
 
     private static void AssertSkip(JsonNode skip, string reason)

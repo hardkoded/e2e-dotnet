@@ -41,7 +41,7 @@ public static Ask<DrawnFieldAnswer> DrawnField { get; }
 The drawn field to fill next and the exact string to enter, in one ask: the field as a short visual description the point questions
 locate, the text as [TextAsk](#E2E_Decision_Text_TextAsk) takes it from the goal (upstream's `DRAWN_FIELD`).
 
-**Value:** `Ask&lt;DrawnFieldAnswer&gt;`
+**Value:** `Ask<DrawnFieldAnswer>`
 
 <a id="E2E_Decision_Text_Paths_"></a>
 <a id="E2E_Decision_Text_Paths"></a>
@@ -56,7 +56,7 @@ public static Ask<PathsAnswer> Paths { get; }
 
 The project-relative paths to attach to a file input; empty when the goal supplies none (upstream's `PATHS`).
 
-**Value:** `Ask&lt;PathsAnswer&gt;`
+**Value:** `Ask<PathsAnswer>`
 
 <a id="E2E_Decision_Text_Target_"></a>
 <a id="E2E_Decision_Text_Target"></a>
@@ -72,7 +72,7 @@ public static Ask<TargetAnswer> Target { get; }
 The drawn control to tap next, as a short visual description the point questions then locate (upstream's `TARGET`). A decision
 model picks among offered choices; which key of a drawn keypad comes next is the text model's call.
 
-**Value:** `Ask&lt;TargetAnswer&gt;`
+**Value:** `Ask<TargetAnswer>`
 
 <a id="E2E_Decision_Text_TextAsk_"></a>
 <a id="E2E_Decision_Text_TextAsk"></a>
@@ -87,7 +87,7 @@ public static Ask<TextAnswer> TextAsk { get; }
 
 The exact string to enter in a field; empty or null when the goal supplies none (upstream's `TEXT`).
 
-**Value:** `Ask&lt;TextAnswer&gt;`
+**Value:** `Ask<TextAnswer>`
 
 ## Methods
 
@@ -117,7 +117,7 @@ codes. Never called for password fields; the harness still authorizes every path
 | --- | --- | --- |
 | `ctx` | [StepExecutorContext](/api/E2E/StepExecutorContext/) |  |
 | `model` | [IAgentModel](/api/E2E/IAgentModel/) |  |
-| `spec` | `Ask&lt;T&gt;` |  |
+| `spec` | `Ask<T>` |  |
 | `input` | [FieldInput](/api/E2E.Decision/FieldInput/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 

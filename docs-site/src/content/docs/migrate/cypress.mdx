@@ -3,7 +3,7 @@ title: From Cypress
 description: "Migrate a Cypress suite to e2e: replace command chains with async C# tests, keep your data-cy attributes, and move one spec at a time."
 ---
 
-This guide ports upstream's `docs/migrate/cypress.mdx` (tester-army/e2e at `7b1b8b27`, tester-army/e2e#1441). Cypress runs in Node and the port runs in .NET, so a Cypress project gets a new .NET test project beside it. Cypress component testing has no e2e equivalent: leave those specs in Cypress.
+This guide ports upstream's `docs/migrate/cypress.mdx` (e2e-inc/e2e at `7b1b8b27`, e2e-inc/e2e#1441). Cypress runs in Node and the port runs in .NET, so a Cypress project gets a new .NET test project beside it. Cypress component testing has no e2e equivalent: leave those specs in Cypress.
 
 e2e replaces Cypress command chains with async C# tests that run with `dotnet test`. Both suites can stay in the repository while you move one spec at a time.
 
@@ -19,7 +19,7 @@ Migrate this project's Cypress tests to e2e, one spec at a time. Docs: the "From
 5. Port cypress.config.* into e2e.config.json: baseUrl and the dev server command become the target's app, and if the specs select by data-cy, set WebEngineOptions.TestIdAttribute = "data-cy" so Screen.GetByTestId reads it. Keep Cypress installed while both suites run.
 6. List the Cypress end-to-end specs and ask me which one to move first. Suggest one that breaks often or waits with cy.wait(ms). Component tests have no e2e equivalent; leave them in Cypress.
 7. Rewrite that spec as a test class that derives from E2ETest with the guide's tables, one awaited call per line. Before you port a test, check "What e2e doesn't have yet": use the "Use today" workaround, or leave the test in Cypress and say why. Where cy.contains matched a fragment, pass exact: false. Replace each cy.wait(ms) with an assertion on the state the test waits for.
-8. Keep navigation and the final assertions deterministic, with App.OpenAsync and Expect.That. Where a run of scripted interactions breaks often, propose an Agent.ActAsync goal for it instead.
+8. Keep navigation and the final assertions deterministic, with Screen.NavigateAsync and Expect.That. Where a run of scripted interactions breaks often, propose an Agent.ActAsync goal for it instead.
 9. Run the new class with `dotnet test --filter` and fix it until it passes. Keep the Cypress spec until I confirm it can go.
 10. Summarize which tests moved, which stayed in Cypress, and why.
 ```
@@ -85,7 +85,7 @@ public sealed class TodoTests : E2ETest
     [Category("RealModel")]
     public async Task Completes_one()
     {
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Agent.ActAsync("add todos \"Buy milk\" and \"Walk the dog\"");
         await Expect.That(Screen.GetByTestId("todo")).ToHaveCountAsync(2);
         await Agent.ActAsync("complete \"Buy milk\"");
@@ -100,7 +100,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 
 | Cypress | e2e |
 | --- | --- |
-| `cy.visit(path)`, `cy.reload()`, `cy.viewport(w, h)`, `cy.setCookie()` | `App.OpenAsync(path)`, `WebContext.ReloadAsync()`, `WebContext.SetViewportAsync(...)`, `WebContext.SetCookiesAsync(...)` |
+| `cy.visit(path)`, `cy.reload()`, `cy.viewport(w, h)`, `cy.setCookie()` | `Screen.NavigateAsync(path)`, `WebContext.ReloadAsync()`, `WebContext.SetViewportAsync(...)`, `WebContext.SetCookiesAsync(...)` |
 | `cy.get('[data-cy=x]')`, `.find('[data-cy=x]')` | `Screen.GetByTestId("x")`, `row.GetByTestId("x")` |
 | `cy.get('css')` | `screen.Locator("css")`, web only; prefer a role or label |
 | `.find('css')` | `screen.Locator("css", new BrowserLocatorOptions { Within = subject })`, where `subject` is a locator |
@@ -120,7 +120,8 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `cy.intercept('POST', '/api/users', body)` | `WebContext.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/users" }, route => route.FulfillAsync(new RouteFulfillResponse { Json = body }))` |
 | `cy.on('window:confirm')`, `cy.on('window:alert')` | `await WebContext.OnDialogAsync(DialogHandler.Accept)` before the action, `DialogHandler.Dismiss` to cancel |
 | `cy.session` | `[E2ESetup]` and `[E2ESession]` |
-| `cy.task`, `cy.exec`, `cy.request`, `cy.fixture` | .NET code: `HttpClient`, `File`, your database client, a file read such as `File.ReadAllTextAsync` |
+| `cy.task`, `cy.exec`, `cy.fixture` | .NET code: `File`, your database client, a file read such as `File.ReadAllTextAsync` |
+| `cy.request(method, url, body)` | `Request.FetchAsync(url, new APIRequestFetchOptions { Method = method, Json = body })`, or a `StringContent` in `Body` for a string. `cy.request` fails on a status outside 2xx and 3xx and `Request` does not, so check `response.Status` or `Expect.That(response).ToBeOK()`. See [`request`](/reference/request) |
 | `Cypress.Commands.add` | A method on the test class or a base class |
 | `cypress open` | `E2E_HEADLESS=0 dotnet test`, plus `E2E_DEBUG=1` for the step table |
 
@@ -138,12 +139,12 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 | `.trigger()` | `HoverAsync()`, `DragToAsync()`; for other synthetic events use `WebContext.EvaluateAsync<T>` |
 | `cy.intercept({ headers })` and other header matchers | Check `route.Request.Headers` in the handler, otherwise call `route.FallbackAsync()` |
 | `cy.wait('@alias')`, `.its('request.body')`, `@alias.all` | Start `WebContext.WaitForResponseAsync` or `WebContext.WaitForRequestAsync` before the action with a pattern or predicate, then parse the raw `PostData` string on `response.Request` or the returned `WebRequest`. For `@alias.all`, record each request in a `WebContext.RouteAsync` handler |
-| `Cypress.on('uncaught:exception')` | An app error doesn't fail a test. To fail on one, collect `window.onerror` in `WebContext.AddInitScriptAsync`, then assert the list is empty with `WebContext.EvaluateAsync<T>` |
+| `Cypress.on('uncaught:exception')` | An app error doesn't fail a test by default. Set `failOnAppError` to `true` in `e2e.config.json` to fail like Cypress, and `[FailOnAppError(false)]` on a test whose handler returned `false`. See [`failOnAppError`](/reference/config/#failing-on-app-errors) and [`App.Errors`](/reference/context/#app-logs-and-errors) |
 | `--browser chrome`, `edge`, `electron`, `before:browser:launch` | `BrowserName.Chromium`, or attach to your own Chrome with `WebEngineOptions.Connect` |
 | `cypress open`, time-travel snapshots | `E2E_HEADLESS=0 dotnet test` with `E2E_DEBUG=1`. The port has no trace page, `--watch`, or `--step` |
 | `before()` and `after()` that drive the app, `describe.only` | UI setup in `[SetUp]` (NUnit) or `InitializeAsync` (xUnit), cleanup in `[TearDown]` or `DisposeAsync`; sign-in in an `[E2ESetup]` that saves a session; `[Explicit]` or a `--filter` on the test |
 | `cy.clock(now)`, `cy.tick(ms)` | `WebContext.Clock.InstallAsync(new BrowserClockInstallOptions { Time = ... })`, then `WebContext.Clock.PauseAtAsync()` a later time, which stops timers; `WebContext.Clock.RunForAsync(ms)` |
-| `cy.request()` with the browser's cookies | Send the cookies from `WebContext.CookiesAsync(url)` with `HttpClient` |
+| `cy.request()` with the browser's cookies | Send the cookies from `WebContext.CookiesAsync(url)` in the `cookie` header of a `Request` call, see [Signed-in requests](/api-testing/#signed-in-requests) |
 
 ### Not yet
 
@@ -151,7 +152,7 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 | --- | --- |
 | `supportFile`, `blockHosts` | A base class that every test class derives from; abort hosts there with `WebContext.RouteAsync` |
 | `cypress run --record --parallel`, Cypress Cloud | The framework's parallelism and its CI test logger; the port has no `--shard` |
-| `cy.visit()` failing on a 4xx or 5xx page | `App.OpenAsync` ignores the status. Assert on the page content |
+| `cy.visit()` failing on a 4xx or 5xx page | `Screen.NavigateAsync` ignores the status. Assert on the page content |
 | `cy.stub()`, `cy.spy()`, `cy.clearLocalStorage()` | Wrap the function in `WebContext.AddInitScriptAsync`; read calls or clear storage with `WebContext.EvaluateAsync<T>` |
 | `.selectFile(file, { action: 'drag-drop' })` | `.SetInputFilesAsync(path)`, or the in-memory form, on the dropzone's file input or on the control that opens the file chooser. This skips the drop handlers: to test the drop itself, or a dropzone with neither, leave the test in Cypress |
 

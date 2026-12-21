@@ -5,13 +5,16 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Engine;
 using E2E.NUnit.Tests.EngineContract;
+using E2E.NUnit.Tests.FailOnAppError;
+using static E2E.NUnit.Tests.Helpers;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
-/// <c>describe('open_session {test}')</c> &gt; <c>describe('over e2e mcp')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315).
+/// <c>describe('open_session {test}')</c> &gt; <c>describe('over e2e mcp')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#1315).
 /// "opens a failing test with its code, line, code frame, and nearest nodes, on the screen it failed on" runs through <see cref="SessionHost"/> and checks the opening text, the code frame, the nearest nodes, and the session going on from the failure. The other ported <c>it</c>s are <c>Partial_</c>: seven run <see cref="NUnitSessionTestRunner"/>, the seam <c>e2e mcp</c> uses, and the eighth loads the assembly through <c>SessionTests.Load</c>; none runs the MCP server
 /// (the server path was checked by hand; <c>McpSessionTest/SessionTestsTests</c> covers the loading and the refusals, and
 /// <c>McpTestOutcome/TestOutcomeTests</c> the opening text). "tells the engine a session that runs a test first is a test run, not a live session"
@@ -50,9 +53,9 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Opens_the_browser_page);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     "^Test \""
                         + Regex.Escape(name)
@@ -61,7 +64,10 @@ public sealed class OpenSessionTestOverE2eMcpTests
                         + "Session "
                 )
             );
-            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\..*\z"));
+            Assert.That(
+                opened.Text,
+                Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\..*\z")
+            );
             // The screen is the test's last, not the app URL opened afresh.
             Assert.That(await ObserveAsync(sessions, opened), Does.Contain("Loads"));
         }
@@ -89,35 +95,35 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Fails_on_the_browser_page);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
-            var lines = opened.Split('\n');
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
+            var lines = opened.Text.Split('\n');
             Assert.That(
                 lines[0],
                 Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$")
             );
             Assert.That(lines[1], Does.Match("^LOCATOR_NOT_FOUND: .*Go to abut, soon"));
             Assert.That(lines[2], Does.Match(@"^At .*OpenSessionTestOverE2eMcpTests\.cs:\d+:\d+$"));
-            Assert.That(opened, Does.Match(@"\n  \s*\d+\|"));
-            Assert.That(opened, Does.Contain(".TapAsync(new ActionOptions"));
+            Assert.That(opened.Text, Does.Match(@"\n  \s*\d+\|"));
+            Assert.That(opened.Text, Does.Contain(".TapAsync(new ActionOptions"));
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     @"\nOn screen, closest to what the locator asked for:\n {2}#[a-z]\d+ button ""Go to about, soon"".*\n"
                 )
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     @"\n  \d+\. ✗ locator\.tap .*LOCATOR_NOT_FOUND \(.*OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"
                 )
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Contain(
                     "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
                 )
             );
-            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
+            Assert.That(opened.Text, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
 
             // The session goes on as a session from the failure.
             var id = SessionId(opened);
@@ -178,8 +184,8 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(InitFactsFixture).FullName + "." + nameof(InitFactsFixture.Taps_a_node);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
-            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing after "));
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing after "));
             await sessions.CloseAllAsync("done");
 
             List<EngineInitInfo> seen;
@@ -189,9 +195,6 @@ public sealed class OpenSessionTestOverE2eMcpTests
             }
 
             Assert.That(seen, Has.Count.EqualTo(1));
-            // The test must not reach what only a live session may, such as an app the user already runs: upstream's
-            // `fake.inits[0].liveSession` is undefined here, and the port's bool reads false for a test run.
-            Assert.That(seen[0].LiveSession, Is.False);
         }
         finally
         {
@@ -260,22 +263,22 @@ public sealed class OpenSessionTestOverE2eMcpTests
             try
             {
                 var expected = await first.OpenAsync(
-                    new E2E.Cli.Mcp.OpenSessionOptions
+                    new E2E.Cli.Session.OpenSessionOptions
                     {
                         Test = typeof(ExpectedFailureFixture).FullName + ".Counter_gap",
                     }
                 );
                 Assert.That(
-                    expected,
+                    expected.Text,
                     Does.StartWith(
                         "Test \"" + typeof(ExpectedFailureFixture).FullName + ".Counter_gap\" failed as expected after "
                     )
                 );
                 Assert.That(
-                    expected,
+                    expected.Text,
                     Does.Contain("\nExpected to fail: the counter starts at one\nASSERTION_FAILED: ")
                 );
-                Assert.That(expected, Does.Contain("\nSteps:"));
+                Assert.That(expected.Text, Does.Contain("\nSteps:"));
             }
             finally
             {
@@ -287,14 +290,17 @@ public sealed class OpenSessionTestOverE2eMcpTests
             try
             {
                 var fixedGap = await second.OpenAsync(
-                    new E2E.Cli.Mcp.OpenSessionOptions { Test = typeof(ExpectedFailureFixture).FullName + ".Fixed_gap" }
+                    new E2E.Cli.Session.OpenSessionOptions
+                    {
+                        Test = typeof(ExpectedFailureFixture).FullName + ".Fixed_gap",
+                    }
                 );
                 Assert.That(
-                    fixedGap,
+                    fixedGap.Text,
                     Does.StartWith("Test \"" + typeof(ExpectedFailureFixture).FullName + ".Fixed_gap\" failed after ")
                 );
                 Assert.That(
-                    fixedGap,
+                    fixedGap.Text,
                     Does.Contain(
                         "\nExpected to fail: the home page is broken\nUNEXPECTED_PASS: test is marked test.fail (\"the home page is broken\") but passed"
                     )
@@ -313,6 +319,53 @@ public sealed class OpenSessionTestOverE2eMcpTests
     }
 
     [Test]
+    public async Task Reports_what_the_app_threw_at_close_session_for_a_passing_test_with_no_teardown_hooks()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-fail-on-app-error-no-hooks-").FullName;
+        var sessions = AppErrorsHost(dir);
+        var name = typeof(FailOnAppErrorNoTeardownSessionFixture).FullName + ".Leaves_a_client_open";
+        try
+        {
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing"));
+            Assert.That(
+                (await sessions.CloseAsync("done")).Text,
+                Does.Contain(
+                    "Cleanup (afterEach): APP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: thrown as it closed\"."
+                )
+            );
+        }
+        finally
+        {
+            await sessions.CloseAllAsync("done");
+            sessions.Dispose();
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static SessionHost AppErrorsHost(string dir, EngineHandle? engine = null)
+    {
+        var config =
+            """{ "testAssembly": """
+            + JsonSerializer.Serialize(typeof(SessionsSideBySideTests).Assembly.Location)
+            + """, "targets": [{ "name": "throwing", "platform": "web", "app": { "url": """
+            + JsonSerializer.Serialize(E2E.Playground.Testbed.Url)
+            + """ } }] }""";
+        return new SessionHost(
+            new SessionHostOptions
+            {
+                LocateConfig = _ => Path.Combine(dir, "e2e.config.json"),
+                LoadConfig = _ =>
+                {
+                    var loaded = E2EConfig.Parse(config, dir, _ => null);
+                    return Task.FromResult(engine is null ? loaded : loaded.WithTarget("throwing", engine));
+                },
+                Log = (_, _) => { },
+            }
+        );
+    }
+
+    [Test]
     public async Task Partial_Does_not_cover_a_beforeAll_failure_with_test_fail()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-expected-failure-").FullName;
@@ -320,17 +373,17 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(
-                new E2E.Cli.Mcp.OpenSessionOptions
+                new E2E.Cli.Session.OpenSessionOptions
                 {
                     Test = typeof(MarkedHooksFixture).FullName + ".Needs_the_database",
                 }
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.StartWith("Test \"" + typeof(MarkedHooksFixture).FullName + ".Needs_the_database\" failed after ")
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Contain(" 0 steps ran.\nExpected to fail: the database gap\nHOOK_FAILED in beforeAll: ")
             );
         }
@@ -556,8 +609,8 @@ public sealed class OpenSessionTestOverE2eMcpTests
         using var sessions = SessionsSideBySideTests.Host(dir);
         try
         {
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
-            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing"));
             var id = SessionId(opened);
             var screen = Text(await sessions.CallAsync(id, "observe", null, CancellationToken.None));
             Assert.That(screen, Does.Contain("Count"));
@@ -591,15 +644,15 @@ public sealed class OpenSessionTestOverE2eMcpTests
                 )
             );
             Assert.That(drafted, Does.Contain(name));
-            Assert.That(continuation, Does.Contain("Use these lines to continue the existing test"));
-            Assert.That(continuation, Does.Not.Match("(?i)split the draft into tests"));
+            Assert.That(continuation.Text, Does.Contain("Use these lines to continue the existing test"));
+            Assert.That(continuation.Text, Does.Not.Match("(?i)split the draft into tests"));
 
-            var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions()));
+            var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
             var draftTool = sessions.Catalog(recording, "test_lines");
             var freshDraft = Text(await sessions.CallAsync(recording, "test_lines", null, CancellationToken.None));
             await sessions.CloseAsync("done", recording);
-            Assert.That(draftTool, Does.Contain("Split the draft into tests, one behavior each"));
-            Assert.That(draftTool, Does.Not.Contain("continue the existing test"));
+            Assert.That(draftTool.Text, Does.Contain("Split the draft into tests, one behavior each"));
+            Assert.That(draftTool.Text, Does.Not.Contain("continue the existing test"));
             Assert.That(freshDraft, Does.Contain("Split these lines into tests, one behavior each"));
             Assert.That(freshDraft, Does.Not.Contain("Agent.ActAsync"));
         }
@@ -766,7 +819,7 @@ public sealed class SessionFixture : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [Test]
-    public async Task Opens_the_browser_page() => await App.OpenAsync("/browser");
+    public async Task Opens_the_browser_page() => await Screen.NavigateAsync("/browser");
 
     [Test]
     [E2ESession("member")]
@@ -775,7 +828,7 @@ public sealed class SessionFixture : E2ETest
     [Test]
     public async Task Fails_on_the_browser_page()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         // The button is there under another name, so the failure lists it among the nodes nearest what the locator asked for.
         await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();
         await Screen
@@ -807,9 +860,9 @@ public sealed class TimedOutSessionFixture : E2ETest
     [Test]
     public async Task Outlives_its_timeout()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Task.Delay(TimeSpan.FromSeconds(6));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 }
 
@@ -832,10 +885,10 @@ public sealed class LoweredTimeoutSessionFixture : E2ETest
     [Test]
     public async Task Lowers_its_timeout()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         SetTimeout(TimeSpan.FromSeconds(10));
         await Task.Delay(TimeSpan.FromSeconds(12));
-        await App.OpenAsync("/about");
+        await Screen.NavigateAsync("/about");
     }
 }
 
@@ -860,7 +913,7 @@ public sealed class RaisedTimeoutSessionFixture : E2ETest
     {
         SetTimeout(TimeSpan.FromSeconds(60));
         await Task.Delay(TimeSpan.FromSeconds(11));
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -888,7 +941,7 @@ public sealed class ScreenshotSessionFixture : E2ETest
     [Test]
     public async Task Matches_its_screenshot()
     {
-        await App.OpenAsync("/swatches");
+        await Screen.NavigateAsync("/swatches");
         await Expect.That(Screen.GetByTestId("far")).ToHaveScreenshotAsync("far.png");
     }
 }
@@ -919,7 +972,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Forgets_an_await()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = SeedAsync();
         await Task.Delay(100);
         await Expect.That(Screen.GetByLabel("Loads")).ToBeVisibleAsync();
@@ -940,7 +993,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Leaves_a_promise_behind()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = Task.Run(async () =>
         {
             await LeftRelease.Task;
@@ -952,7 +1005,7 @@ public sealed class SloppySessionFixture : E2ETest
     [Test]
     public async Task Leaves_a_promise_for_after_the_close()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         _ = Task.Run(async () =>
         {
             await EarlyRelease.Task;
@@ -982,7 +1035,7 @@ public sealed class HooksSessionFixture : E2ETest
     public void BeforeAll() => throw new InvalidOperationException("database is down");
 
     [Test]
-    public async Task Needs_the_database() => await App.OpenAsync("/browser");
+    public async Task Needs_the_database() => await Screen.NavigateAsync("/browser");
 }
 
 /// <summary>The tests <see cref="OpenSessionTestOverE2eMcpTests"/> runs for <c>test.fail</c>: one fails as its mark expects, one passes though marked.</summary>
@@ -1006,7 +1059,7 @@ public sealed class ExpectedFailureFixture : E2ETest
     [Property("E2E.Fail", "the counter starts at one")]
     public async Task Counter_gap()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         // The label is waited for on the default budget, so the 200 ms below judges the text and not how fast a loaded runner drew the page.
         await Screen.GetByLabel("Loads").WaitForAsync();
         await Expect
@@ -1022,7 +1075,7 @@ public sealed class ExpectedFailureFixture : E2ETest
             "E2E.Fail",
             "the home page is broken"
         );
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
     }
 }
 
@@ -1048,10 +1101,42 @@ public sealed class MarkedHooksFixture : E2ETest
 
     [Test]
     [Property("E2E.Fail", "the database gap")]
-    public async Task Needs_the_database() => await App.OpenAsync("/");
+    public async Task Needs_the_database() => await Screen.NavigateAsync("/");
 }
 
-/// <summary>The test <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
+/// <summary>The passing test that leaves a client open and has no <c>[TearDown]</c>, so only the close checks its app errors.</summary>
+[Explicit("Run by OpenSessionTestOverE2eMcpTests")]
+public sealed class FailOnAppErrorNoTeardownSessionFixture : E2ETest
+{
+    private static readonly E2EConfig FixtureConfig = E2EConfig.Parse(
+        """
+        {
+          "cache": { "mode": "off" },
+          "failOnAppError": true,
+          "targets": [{ "name": "throwing", "platform": "web", "app": { "url": "https://counter.test" } }]
+        }
+        """,
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
+    protected override E2EConfig Config => FixtureConfig;
+
+    protected override string? BaseUrl => E2E.Playground.Testbed.Url;
+
+    protected override EngineHandle? CreateEngineHandle() =>
+        SessionHandover.HostTarget?.EngineHandle ?? FailOnAppErrorEngine.Create();
+
+    [Test]
+    public async Task Leaves_a_client_open()
+    {
+        await Screen.NavigateAsync("/quiet");
+        var made = await Context.Context!.CreateAsync(new ContextOptions { Name = "left-open" });
+        await made.Screen.NavigateAsync("/throws-on-close");
+    }
+}
+
+/// <summary>The tests <see cref="OpenSessionTestOverE2eMcpTests"/> resumes: it stops on a screen with an Increment button.</summary>
 [Explicit("Run by OpenSessionTestOverE2eMcpTests")]
 public sealed class ResumedCounterFixture : E2ETest
 {
@@ -1066,5 +1151,5 @@ public sealed class ResumedCounterFixture : E2ETest
     protected override string? BaseUrl => E2E.Playground.Testbed.Url;
 
     [Test]
-    public async Task Counts() => await App.OpenAsync("/speed");
+    public async Task Counts() => await Screen.NavigateAsync("/speed");
 }

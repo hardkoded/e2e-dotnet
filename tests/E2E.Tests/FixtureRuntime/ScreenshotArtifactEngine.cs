@@ -14,7 +14,7 @@ internal sealed class ScreenshotArtifactEngine
 {
     private int _screenshots;
 
-    /// <summary>How many times an <c>app.screenshot</c> asked the engine for a capture.</summary>
+    /// <summary>How many times an <c>screen.screenshot</c> asked the engine for a capture.</summary>
     public int Screenshots => Volatile.Read(ref _screenshots);
 
     /// <summary>Forgets the captures counted so far.</summary>

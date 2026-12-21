@@ -8,7 +8,7 @@ using Microsoft.Playwright;
 namespace E2E.Tests.FileAppFrames;
 
 /// <summary>
-/// Upstream's <c>describe('frames of a file app')</c> (<c>packages/web/tests/integration/file-app-frames.test.ts</c>, tester-army/e2e at
+/// Upstream's <c>describe('frames of a file app')</c> (<c>packages/web/tests/integration/file-app-frames.test.ts</c>, e2e-inc/e2e at
 /// <c>9dbe1d5</c>): a file app's observation admits a child frame only while its document is blank, <c>srcdoc</c>, or the app's page again
 /// (written by it), and holds that bound for the document the reader walked, not the URL the frame showed before the read.
 /// </summary>

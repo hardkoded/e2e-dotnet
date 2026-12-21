@@ -187,7 +187,7 @@ internal static class Secrecy
     /// assembly (a plugin in its own load context), and a host of one copy must still reach the sessions of the other. Plain framework
     /// data, so two copies, even two versions, agree on its shape. Upstream's <c>SharedSecrets</c>. The tuple is, in order: every value
     /// shared now, by name and value, with its counts (<c>[owners, permanent]</c>), and the counters (<c>[revision, hosts]</c>), where
-    /// <c>hosts</c> is the hosts open now (<see cref="ShareStaticSecrets"/>). A session's learned values are visible beside it only while
+    /// <c>hosts</c> is the hosts open now (<see cref="ShareLaunchSecrets(IReadOnlyList{Secret})"/>). A session's learned values are visible beside it only while
     /// one is: upstream runs one test at a time in a worker, so the sessions beside a test's are the ones it opened, where a .NET test
     /// framework runs tests side by side in one process and one test must not redact another's values. Its dictionary is the lock.
     /// </summary>
@@ -454,14 +454,23 @@ internal static class Secrecy
     }
 
     /// <summary>
-    /// Shares the static values of <paramref name="secrets"/> until the returned action is called: what a <c>launch()</c> host does while it is
-    /// open, so a session beside it redacts them before the host opens a session of its own, and between two. Upstream's <c>shareStaticSecrets</c>.
+    /// Shares static values up front and values learned by any context until the returned action is called, which the last context of a launch
+    /// does as it closes. The app can still show a code a closed sibling filled. Only the values need to outlive the session that learned them.
+    /// Upstream's <c>shareLaunchSecrets</c>.
     /// </summary>
-    public static Action ShareStaticSecrets(IEnumerable<Secret> secrets)
+    public static Action ShareLaunchSecrets(IReadOnlyList<Secret> secrets) => ShareLaunchSecrets(secrets, out _);
+
+    /// <summary>
+    /// <see cref="ShareLaunchSecrets(IReadOnlyList{Secret})"/>, also handing out the share the launch's sessions learn through (upstream finds it by the
+    /// secrets map in <c>sessionLedger</c>). Only the launch withdraws it. .NET-only: the port passes it to each session in
+    /// <c>E2ESessionOptions.LaunchSharing</c> instead of a lookup.
+    /// </summary>
+    public static Action ShareLaunchSecrets(IReadOnlyList<Secret> secrets, out Sharing sharing)
     {
-        var list = secrets.ToList();
-        OpenSession.SeedProcess(list);
-        var sharing = Share(list.Select(secret => (secret.Name, secret.Value)));
+        OpenSession.SeedProcess(secrets);
+        var owner = Share(secrets.Select(secret => (secret.Name, secret.Value)));
+        // Only the launch can withdraw: a session that shares through it never does. A late provider still sees the withdrawn owner after teardown.
+        sharing = owner;
         var state = Shared();
         lock (state.Item1)
         {
@@ -479,7 +488,7 @@ internal static class Secrecy
                 return;
             }
 
-            sharing.Withdraw();
+            owner.Withdraw();
             lock (state.Item1)
             {
                 if (--state.Item2[Hosts] == 0)
@@ -574,12 +583,14 @@ internal static class Secrecy
     {
         private readonly HashSet<(string Name, string Value)> _mine = [];
         private readonly SharedSecrets _state = Shared();
+        private bool _withdrawn;
 
         public void Add(string name, string value)
         {
             lock (_state.Item1)
             {
-                if (!_mine.Add((name, value)))
+                // Withdrawal is terminal: a secret provider that resolves after close must not repopulate shared secrets.
+                if (_withdrawn || !_mine.Add((name, value)))
                 {
                     return;
                 }
@@ -607,6 +618,7 @@ internal static class Secrecy
         {
             lock (_state.Item1)
             {
+                _withdrawn = true;
                 foreach (var key in _mine)
                 {
                     if (!_state.Item1.TryGetValue(key, out var held))

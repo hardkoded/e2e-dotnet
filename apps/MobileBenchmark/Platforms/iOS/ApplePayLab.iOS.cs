@@ -30,7 +30,7 @@ internal static partial class ApplePayLab
         };
         if (requireBillingAddress)
         {
-            request.RequiredBillingContactFields = new NSSet<NSString>(PKContactFields.PostalAddress);
+            request.RequiredBillingContactFields = PKContactFields.PostalAddress;
         }
 
         var sheet = new Sheet(request);

@@ -29,6 +29,27 @@ answer within the action timeout fails with `ACTION_MAY_HAVE_COMMITTED`: the inp
 ## Methods
 
 <a id="E2E_BrowserKeyboard_DownAsync_"></a>
+<a id="E2E_BrowserKeyboard_DownAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### DownAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task DownAsync(Secret secret, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `PressAsync` does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_BrowserKeyboard_DownAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### DownAsync(string, CancellationToken)
@@ -51,6 +72,27 @@ Holds one key until `UpAsync`; a repeated down sends a repeat event.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_BrowserKeyboard_PressAsync_"></a>
+<a id="E2E_BrowserKeyboard_PressAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### PressAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task PressAsync(Secret secret, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`: a secret is filled into a field, never typed. Upstream's `guardKeyboard`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_BrowserKeyboard_PressAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### PressAsync(string, CancellationToken)
@@ -73,6 +115,27 @@ Sends one key, such as `Enter` or `Control+A`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_BrowserKeyboard_TypeAsync_"></a>
+<a id="E2E_BrowserKeyboard_TypeAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### TypeAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task TypeAsync(Secret secret, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `PressAsync` does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_BrowserKeyboard_TypeAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### TypeAsync(string, CancellationToken)
@@ -95,6 +158,27 @@ Types plain text.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_BrowserKeyboard_UpAsync_"></a>
+<a id="E2E_BrowserKeyboard_UpAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
+
+### UpAsync(Secret, CancellationToken)
+
+
+```csharp
+public Task UpAsync(Secret secret, CancellationToken cancellationToken = default)
+```
+
+
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `PressAsync` does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_BrowserKeyboard_UpAsync_System_String_System_Threading_CancellationToken_"></a>
 
 ### UpAsync(string, CancellationToken)

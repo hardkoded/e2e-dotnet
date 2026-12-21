@@ -93,7 +93,7 @@ public sealed class TheExecutorContextAttemptAndMemoryTests : IAsyncLifetime
                 TestTitle = title,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         foreach (var step in steps)
         {
             await session.Agent.ActAsync(step);

@@ -535,77 +535,6 @@ The open screens of the session, the first one at the front ([List](/api/E2E.Eng
 
 **Returns:** [Task&lt;IReadOnlyList&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_"></a>
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, CancellationToken cancellationToken)
-```
-
-
-Captures a redacted screenshot into the attempt's artifact directory and returns its artifact-relative path, `screenshots/NNN-label.png`.
-Every secure field is covered before the file is written. Upstream's `session.artifacts.screenshot`; an engine that keeps none
-fails with `UNSUPPORTED_CAPABILITY`, as upstream's guard does.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, OperationContext, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` with `context`: upstream's `artifacts.screenshot`. The default passes the timeout on as the context's timeout (.NET-only).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Desktop_DesktopSession_ScreenshotArtifactAsync_System_String_System_TimeSpan_System_Threading_CancellationToken_"></a>
-
-### ScreenshotArtifactAsync(string?, TimeSpan, CancellationToken)
-
-
-```csharp
-public Task<string> ScreenshotArtifactAsync(string? label, TimeSpan timeout, CancellationToken cancellationToken)
-```
-
-
-`ScreenshotArtifactAsync` within `timeout`, the operation budget its snapshot
-and capture share (upstream's `artifacts.screenshot`). The default passes it on as the call's timeout (.NET-only, as
-`ObserveAsync`).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `timeout` | [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Desktop_DesktopSession_ScreenshotAsync_"></a>
 <a id="E2E_Desktop_DesktopSession_ScreenshotAsync_System_Threading_CancellationToken_"></a>
 
@@ -674,14 +603,39 @@ public Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToke
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_"></a>
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
 
 
 ```csharp
-public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, CancellationToken cancellationToken)
+public Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Desktop_DesktopSession_SwipeAsync_"></a>
+<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### SwipeAsync(Swipe, OperationContext, CancellationToken)
+
+
+```csharp
+public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -691,54 +645,30 @@ The window's swipe: upstream swipes the screen root through `perform(root, swipe
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
+<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, CancellationToken)
+### SwipeAsync(Swipe, CancellationToken)
 
 
 ```csharp
-public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken)
+public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
 ```
 
 
-`SwipeAsync` with the stride of the gesture: upstream's `swipe(direction,
-momentum)`. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
+Scrolls the viewport, or the scroll container under it: upstream's `session.swipe(action, operation)`, whose action is the
+distance and duration of the gesture. Engines that declare [Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Desktop_DesktopSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Threading_CancellationToken_"></a>
-
-### SwipeAsync(ScrollDirection, CancellationToken)
-
-
-```csharp
-public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
-```
-
-
-Scrolls the viewport about three quarters of a screen. Engines that declare
-[Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

@@ -75,9 +75,6 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
         | EngineCapabilities.Screenshot
         | EngineCapabilities.PinnedApp;
 
-    /// <summary>The desktop engine reads the object form of <c>app.launchArguments</c>, spelling it as Apple user defaults.</summary>
-    bool IEngine.LaunchArgumentValues => true;
-
     /// <summary>Every window of the app is a screen: listed, activated, and closed through the session, never opened (only the app opens a window). Upstream's <c>screens</c>.</summary>
     bool IEngine.AddressesScreens => true;
 
@@ -126,6 +123,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
+        Internal.Options.RejectUnknownOptions("desktop launch", options.Overrides);
         DesktopOptionsResolver.RequireSupportedOS(Host.Description);
         var surface = NewSurface();
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
@@ -144,7 +142,6 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
                             LaunchArgumentValues = options.LaunchArgumentValues,
                         },
                         Headed = options.Headed,
-                        LiveSession = options.LiveSession,
                         Env = options.Env ?? EnvironmentVariables(),
                         Signal = cancellationToken,
                         Log = options.Log ?? (static _ => { }),
@@ -201,7 +198,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     Func<ContextInit, Context>? IEngine.ContextFactory => DesktopContext.Create;
 
     /// <summary>The fixtures of a session on this engine: nothing of its own. A session no desktop engine started is a <c>WORKER_PROTOCOL</c> failure.</summary>
-    public DesktopFixtures CreateFixtures(IEngineSession session, Session controls) =>
+    public DesktopFixtures CreateFixtures(IEngineSession session, Context context) =>
         session is DesktopSession
             ? new DesktopFixtures()
             : throw new EngineException(

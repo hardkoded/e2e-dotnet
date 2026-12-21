@@ -169,7 +169,7 @@ internal static class TwoTapCounter
 
     public static async Task<ActResult> RunAsync(E2ESession session)
     {
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         var result = await session.Agent.ActAsync(Instruction);
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
         return result;

@@ -38,6 +38,21 @@ Actions = 2
 
 **Value:** [EngineCapabilities](./)
 
+<a id="E2E_Engine_EngineCapabilities_CloseApp"></a>
+
+### CloseApp
+
+
+```csharp
+CloseApp = 1048576
+```
+
+
+`CloseAppAsync`, which `app.close()` needs: the engine closes
+the app and keeps the context. Upstream's optional `engine.closeApp`.
+
+**Value:** [EngineCapabilities](./)
+
 <a id="E2E_Engine_EngineCapabilities_CloseTab"></a>
 
 ### CloseTab
@@ -54,18 +69,18 @@ CloseTab = 16384
 
 **Value:** [EngineCapabilities](./)
 
-<a id="E2E_Engine_EngineCapabilities_ComputedStyle"></a>
+<a id="E2E_Engine_EngineCapabilities_Errors"></a>
 
-### ComputedStyle
+### Errors
 
 
 ```csharp
-ComputedStyle = 32768
+Errors = 524288
 ```
 
 
-`ReadStyleAsync`: the engine reads allow-listed
-rendered properties of an observed node. Upstream's `computed-style` capability (named `computed-style` in `requires`).
+The engine reports each error the app did not catch as an [EngineEvent.PageError](/api/E2E.Engine/EngineEvent.PageError/) event with its `Error` parts, for
+[Errors](/api/E2E/App/#E2E_App_Errors) and [Errors](/api/E2E/WindowScreen/#E2E_WindowScreen_Errors). Without it those fail with `UNSUPPORTED_CAPABILITY`. Upstream's `errors` on the handle.
 
 **Value:** [EngineCapabilities](./)
 
@@ -104,6 +119,22 @@ Keyboard = 8
 Location = 4
 ```
 
+
+**Value:** [EngineCapabilities](./)
+
+<a id="E2E_Engine_EngineCapabilities_Logs"></a>
+
+### Logs
+
+
+```csharp
+Logs = 262144
+```
+
+
+The engine reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, each with its `ScreenId` (and
+`FirstScreen`) where the engine has screens, for [Logs](/api/E2E/App/#E2E_App_Logs) and [Logs](/api/E2E/WindowScreen/#E2E_WindowScreen_Logs). Without it those fail with
+`UNSUPPORTED_CAPABILITY`. Upstream's `logs` on the handle.
 
 **Value:** [EngineCapabilities](./)
 

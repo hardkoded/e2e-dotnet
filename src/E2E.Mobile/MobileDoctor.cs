@@ -30,7 +30,8 @@ internal sealed partial class MobileRuntime
     /// <summary>
     /// Runs agent-device's doctor once per device the target names (once with no device, for the booted one a run picks) and checks the
     /// build <c>AppPath</c> names. A provider's devices are not on this machine, and the provider reads <c>AppPath</c> its own way, so
-    /// neither is checked for one.
+    /// neither is checked for one. When the target attaches to an open session (<c>AGENT_DEVICE_SESSION</c>, or a <c>session</c> that is
+    /// open), the session is checked instead, agent-device's doctor runs on its device, and the daemon that holds it is left alone.
     /// </summary>
     public async Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(
         EngineDoctorInfo info,
@@ -52,16 +53,71 @@ internal sealed partial class MobileRuntime
 
         IReadOnlyList<string?> devices = Options.Devices is { } pool ? [.. pool] : [Options.Device];
         var targetApp = info.App.AppPath is null ? info.App.BundleId : null;
-        var session = Options.Session ?? "e2e-doctor";
-        var client = CreateClient(session, null);
-        var build = await BuildCheckAsync(devices, client, info, cancellationToken).ConfigureAwait(false);
-        var checks = new List<EngineDoctorCheck>(build);
+        AttachedSession? found;
+        try
+        {
+            found = await MobileAttach.AttachTargetAsync(this, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+        {
+            var failed = await BuildCheckAsync(
+                    devices,
+                    info,
+                    () => Task.FromResult(IosTargetKind.Unknown),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return [new EngineDoctorCheck("attach-session", EngineDoctorStatus.Fail, cause.Message), .. failed];
+        }
+
+        // The daemon that holds an attached session is the user's: the check reaches it only when it runs, and never starts one.
+        var client = found is not null
+            ? CreateClient("e2e-doctor", new DeviceConnection { AttachOnly = true, ReadEnvironment = ReadEnvironment })
+            : CreateClient(Options.Session ?? "e2e-doctor", null);
+        var checks = new List<EngineDoctorCheck>();
+        if (found is not null)
+        {
+            checks.Add(
+                new EngineDoctorCheck(
+                    "attach-session",
+                    EngineDoctorStatus.Pass,
+                    $"agent-device session \"{found.Requested}\" is open on {found.DeviceName}"
+                )
+            );
+        }
+
+        checks.AddRange(
+            await BuildCheckAsync(
+                    devices,
+                    info,
+                    found is null
+                        ? () => ClassifyIosTargetAsync(devices, client, cancellationToken)
+                        : () =>
+                            Task.FromResult(
+                                found.Kind switch
+                                {
+                                    "simulator" => IosTargetKind.Simulator,
+                                    "device" => IosTargetKind.Device,
+                                    _ => IosTargetKind.Unknown,
+                                }
+                            ),
+                    cancellationToken
+                )
+                .ConfigureAwait(false)
+        );
+        IReadOnlyList<(string? Name, SlotBinding? Binding)> targets = found is null
+            ?
+            [
+                .. (await DoctorBindingsAsync(devices, client, cancellationToken).ConfigureAwait(false)).Select(
+                    (binding, index) => (devices[index], binding)
+                ),
+            ]
+            : [(found.DeviceName, new SlotBinding { DeviceId = found.DeviceId })];
         var reported = new HashSet<string>(StringComparer.Ordinal);
-        var bindings = await DoctorBindingsAsync(devices, client, cancellationToken).ConfigureAwait(false);
-        foreach (var (name, index) in devices.Select((name, index) => (name, index)))
+        foreach (var (name, binding) in targets)
         {
             info.Log(name is null ? "agent-device doctor" : $"agent-device doctor for \"{name}\"");
-            var where = DevicePool.DeviceSelectionFor(Options.Platform, bindings[index]);
+            var where = DevicePool.DeviceSelectionFor(Options.Platform, binding);
             var result = await DeviceErrors
                 .RunCommandAsync(
                     "doctor",
@@ -74,11 +130,11 @@ internal sealed partial class MobileRuntime
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            foreach (var found in (result?["checks"] as JsonArray) ?? [])
+            foreach (var reportedCheck in (result?["checks"] as JsonArray) ?? [])
             {
-                var id = Text(found?["id"]);
-                var status = StatusOf(Text(found?["status"]));
-                var summary = Text(found?["summary"]);
+                var id = Text(reportedCheck?["id"]);
+                var status = StatusOf(Text(reportedCheck?["status"]));
+                var summary = Text(reportedCheck?["summary"]);
                 if (
                     id is null
                     || summary is null
@@ -96,7 +152,7 @@ internal sealed partial class MobileRuntime
                     continue;
                 }
 
-                var hint = Text(found?["hint"]);
+                var hint = Text(reportedCheck?["hint"]);
                 var message = status == EngineDoctorStatus.Pass || hint is null ? summary : $"{summary} {hint}";
                 checks.Add(
                     new EngineDoctorCheck(
@@ -272,12 +328,13 @@ internal sealed partial class MobileRuntime
 
     /// <summary>
     /// Whether the build <c>AppPath</c> names is on disk, and for an iOS <c>.app</c> bundle whether its <c>Info.plist</c> is a simulator
-    /// build matching the app's <c>BundleId</c>. Upstream's <c>buildCheck</c>.
+    /// build matching the app's <c>BundleId</c>; <c>classify</c> tells whether the target drives simulators, read only for a device build.
+    /// Upstream's <c>buildCheck</c>.
     /// </summary>
     private async Task<EngineDoctorCheck[]> BuildCheckAsync(
         IReadOnlyList<string?> devices,
-        IDeviceClient client,
         EngineDoctorInfo info,
+        Func<Task<IosTargetKind>> classify,
         CancellationToken cancellationToken
     )
     {
@@ -333,7 +390,7 @@ internal sealed partial class MobileRuntime
             && !platforms.Any(platform => platform.EndsWith("Simulator", StringComparison.Ordinal))
         )
         {
-            var targetKind = await ClassifyIosTargetAsync(devices, client, cancellationToken).ConfigureAwait(false);
+            var targetKind = await classify().ConfigureAwait(false);
             if (targetKind == IosTargetKind.Simulator)
             {
                 var sdk = platforms

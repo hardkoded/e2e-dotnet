@@ -89,6 +89,22 @@ The bundle id or package of an installed app a device launches.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_LaunchApp_Environment_"></a>
+<a id="E2E_LaunchApp_Environment"></a>
+
+### Environment
+
+
+```csharp
+public string? Environment { get; init; }
+```
+
+
+Separates replay recordings and sessions for the same app: `test`, `staging`, or `production`. Defaults to `test` for loopback,
+`.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. See [Environment](/api/E2E/AppConfig/#E2E_AppConfig_Environment).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_LaunchApp_Identity_"></a>
 <a id="E2E_LaunchApp_Identity"></a>
 
@@ -145,7 +161,7 @@ public string? LinkBase { get; init; }
 ```
 
 
-The base `App.OpenAsync(path)` joins a path to on a device; see [LinkBase](/api/E2E/AppConfig/#E2E_AppConfig_LinkBase). The engine must open links, as the device engine does.
+The base `Screen.NavigateAsync(path)` joins a path to on a device; see [LinkBase](/api/E2E/AppConfig/#E2E_AppConfig_LinkBase). The engine must open links, as the device engine does.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

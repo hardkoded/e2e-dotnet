@@ -149,23 +149,12 @@ internal sealed partial class ActContext : StepExecutorContext
                 {
                     throw;
                 }
-            })
-            .ConfigureAwait(false);
-    }
-
-    public override async Task<ExecutorReadResult> ReadAsync(
-        ExecutorTarget target,
-        ExecutorReadOptions options,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(options);
-        return await _budget
-            .Queue.RunAsync(async () =>
-            {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(_budget.Token, cancellationToken);
-                return await _feed.ReadAsync(target, options, linked.Token).ConfigureAwait(false);
+                catch (EngineException cause)
+                {
+                    // As an action's failure (ActionDispatcher.RunNowAsync): the executor reads the translated
+                    // engine error, never the engine's own.
+                    throw ErrorSerializer.TranslateEngineError(cause);
+                }
             })
             .ConfigureAwait(false);
     }

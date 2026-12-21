@@ -400,7 +400,7 @@ public EngineHandle? EngineHandle { get; init; }
 
 
 The engine handle the session drives (upstream's `engine` of a target when it is an `EngineHandle`), served as it is: every call crosses the
-handle's own hooks. Set this or `Engine`.
+handle's own hooks. Set this, `Engine` or `Definition`.
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
@@ -494,6 +494,21 @@ public TimeSpan LaunchTimeout { get; init; }
 How long the engine may take to start. Upstream `launchTimeout`.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
+
+<a id="E2E_E2ESessionOptions_LinkBase_"></a>
+<a id="E2E_E2ESessionOptions_LinkBase"></a>
+
+### LinkBase
+
+
+```csharp
+public string? LinkBase { get; init; }
+```
+
+
+The target's `app.linkBase`, handed to the engine as [LinkBase](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_LinkBase).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_E2ESessionOptions_MaxContextBytes_"></a>
 <a id="E2E_E2ESessionOptions_MaxContextBytes"></a>
@@ -601,6 +616,21 @@ on the session until [CloseSoftFailures()](/api/E2E/E2ESession/#E2E_E2ESession_C
 
 **Value:** [Action&lt;TestException&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_E2ESessionOptions_Overrides_"></a>
+<a id="E2E_E2ESessionOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this session opens, as upstream's `SessionOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_E2ESessionOptions_Permissions_"></a>
 <a id="E2E_E2ESessionOptions_Permissions"></a>
 
@@ -645,6 +675,22 @@ public IReadOnlyDictionary<string, JsonElement>? ProviderOptions { get; init; }
 The default agent's provider options, keyed by provider. See [ProviderOptions](/api/E2E/ModelRequest/#E2E_ModelRequest_ProviderOptions).
 
 **Value:** [IReadOnlyDictionary&lt;string, JsonElement&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
+<a id="E2E_E2ESessionOptions_ReplayAppIdentity_"></a>
+<a id="E2E_E2ESessionOptions_ReplayAppIdentity"></a>
+
+### ReplayAppIdentity
+
+
+```csharp
+public string? ReplayAppIdentity { get; init; }
+```
+
+
+[AppIdentity](#E2E_E2ESessionOptions_AppIdentity) with the engine's replay profile folded in, which the replay cache keys on (upstream's `replayIdentity`).
+Saved storage keys on [AppIdentity](#E2E_E2ESessionOptions_AppIdentity). Unset, entries key on [AppIdentity](#E2E_E2ESessionOptions_AppIdentity).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_E2ESessionOptions_ReplayTimeout_"></a>
 <a id="E2E_E2ESessionOptions_ReplayTimeout"></a>

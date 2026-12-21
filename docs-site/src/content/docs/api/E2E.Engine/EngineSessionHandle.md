@@ -78,6 +78,21 @@ Navigates back once in the surface's history.
 
 **Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionHandle_CloseApp_"></a>
+<a id="E2E_Engine_EngineSessionHandle_CloseApp"></a>
+
+### CloseApp
+
+
+```csharp
+public Func<EngineCall, Task>? CloseApp { get; init; }
+```
+
+
+Closes every tab and keeps the context, its storage, routes, and scripts with it: the next navigation opens a fresh first tab (upstream's `closeApp`).
+
+**Value:** [Func&lt;EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineSessionHandle_Dispose_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Dispose"></a>
 
@@ -92,6 +107,41 @@ public Func<EngineDisposeOptions, Task>? Dispose { get; init; }
 Releases what the handle holds. Required: a handle without it can never be closed. Upstream's `dispose`.
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineSessionHandle_Errors_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Errors"></a>
+
+### Errors
+
+
+```csharp
+public bool? Errors { get; init; }
+```
+
+
+The handle reports each error the app did not catch as an [EngineEvent.PageError](/api/E2E.Engine/EngineEvent.PageError/) event with its `Error` parts, for
+[Errors](/api/E2E/App/#E2E_App_Errors) and [Errors](/api/E2E/WindowScreen/#E2E_WindowScreen_Errors). Without it those fail with `UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineSessionHandle_Extend_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Extend"></a>
+
+### Extend
+
+
+```csharp
+public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
+```
+
+
+Platform-specific test APIs (`Context`, `Metadata`, `Screen`, `Aliases`) and agent tools (`AgentTools`), built
+over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
+serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) is bound
+to that call's step recorder and budgets. The [Screen](/api/E2E/Screen/) is the focused screen, whichever it is when a call runs, as the
+context's members act on: build a locator over it with `CustomLocator`.
+
+**Value:** [Func&lt;EngineStepFactory, Screen, EngineExtension&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSessionHandle_Flush_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Flush"></a>
@@ -155,6 +205,23 @@ strictness, and staleness.
 
 **Value:** [Func&lt;LocatorExpression, EngineCall, Task&lt;IReadOnlyList&lt;SemanticNode&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineSessionHandle_Logs_"></a>
+<a id="E2E_Engine_EngineSessionHandle_Logs"></a>
+
+### Logs
+
+
+```csharp
+public bool? Logs { get; init; }
+```
+
+
+The handle reports what the app writes to its console as [EngineEvent.Console](/api/E2E.Engine/EngineEvent.Console/) events, each with its `ScreenId` (and
+`FirstScreen`) where the handle has screens, for [Logs](/api/E2E/App/#E2E_App_Logs) and [Logs](/api/E2E/WindowScreen/#E2E_WindowScreen_Logs). Without it those fail with
+`UNSUPPORTED_CAPABILITY`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSessionHandle_MeasureViewportIntersection_"></a>
 <a id="E2E_Engine_EngineSessionHandle_MeasureViewportIntersection"></a>
 
@@ -199,6 +266,22 @@ public Func<ObserveOptions?, EngineCall, Task<EngineSnapshot>>? Observe { get; i
 One fresh semantic snapshot of the surface.
 
 **Value:** [Func&lt;ObserveOptions, EngineCall, Task&lt;EngineSnapshot&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
+<a id="E2E_Engine_EngineSessionHandle_OpenApp_"></a>
+<a id="E2E_Engine_EngineSessionHandle_OpenApp"></a>
+
+### OpenApp
+
+
+```csharp
+public Func<object?, EngineCall, Task>? OpenApp { get; init; }
+```
+
+
+Launches or foregrounds the app the handle drives, a pinned app or a browser's page, for `App.OpenAsync(options)`. The options
+object is the engine-specific options of `App.OpenAsync(options)`, as upstream's `openApp(options, call)` takes.
+
+**Value:** [Func&lt;object, EngineCall, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
 <a id="E2E_Engine_EngineSessionHandle_Perform_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Perform"></a>
@@ -245,21 +328,6 @@ public EnginePointerActions? PointerActions { get; init; }
 What [PerformAt](#E2E_Engine_EngineSessionHandle_PerformAt) honors. Required with it.
 
 **Value:** [EnginePointerActions](/api/E2E.Engine/EnginePointerActions/)
-
-<a id="E2E_Engine_EngineSessionHandle_ReadStyle_"></a>
-<a id="E2E_Engine_EngineSessionHandle_ReadStyle"></a>
-
-### ReadStyle
-
-
-```csharp
-public Func<NodeRef, IReadOnlyList<string>, EngineCall, Task<IReadOnlyDictionary<string, string>>>? ReadStyle { get; init; }
-```
-
-
-Requires [Observe](#E2E_Engine_EngineSessionHandle_Observe). Reads only requested, allow-listed rendered properties of a node this engine minted, without changing app state.
-
-**Value:** [Func&lt;NodeRef, IReadOnlyList&lt;string&gt;, EngineCall, Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-4)
 
 <a id="E2E_Engine_EngineSessionHandle_Reset_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Reset"></a>

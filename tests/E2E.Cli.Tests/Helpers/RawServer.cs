@@ -124,6 +124,16 @@ internal sealed class RawServer : IDisposable
     /// <summary>Closes the client's end of stdin, as a client that goes away does.</summary>
     public void CloseStdin() => _process.StandardInput.Close();
 
+    /// <summary>Sends the server SIGINT, as a terminal's Ctrl-C does. Unix only: Windows ends the process without running its handler.</summary>
+    public void Interrupt()
+    {
+        var info = new ProcessStartInfo("kill") { RedirectStandardError = true };
+        info.ArgumentList.Add("-INT");
+        info.ArgumentList.Add(_process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var kill = Process.Start(info)!;
+        kill.WaitForExit();
+    }
+
     /// <summary>Closes stdin and abandons stdout and stderr, as a killed client takes every pipe with it.</summary>
     public void Abandon()
     {

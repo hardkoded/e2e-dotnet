@@ -41,6 +41,21 @@ The input was dispatched before the failure, so the action may have taken effect
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_EngineErrorCodes_AppUnreachable"></a>
+
+### AppUnreachable
+
+
+```csharp
+public const string AppUnreachable = "APP_UNREACHABLE"
+```
+
+
+Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its
+`app.url` / `app.command` recovery hint to it, so an engine does not word that hint itself.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_EngineErrorCodes_Cancelled"></a>
 
 ### Cancelled
@@ -156,43 +171,3 @@ public const string UnsupportedCapability = "UNSUPPORTED_CAPABILITY"
 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-## Properties
-
-<a id="E2E_EngineErrorCodes_All_"></a>
-<a id="E2E_EngineErrorCodes_All"></a>
-
-### All
-
-
-```csharp
-public static IReadOnlyList<string> All { get; }
-```
-
-
-Every engine error code, in the contract's order. Upstream's `ENGINE_ERROR_CODES`.
-
-**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
-
-## Methods
-
-<a id="E2E_EngineErrorCodes_IsRetryable_"></a>
-<a id="E2E_EngineErrorCodes_IsRetryable_System_String_"></a>
-
-### IsRetryable(string?)
-
-
-```csharp
-public static bool IsRetryable(string? code)
-```
-
-
-Whether `code` describes a repeatable read and may be retried.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `code` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

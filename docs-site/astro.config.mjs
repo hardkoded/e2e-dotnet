@@ -71,7 +71,6 @@ export default defineConfig({
                         { label: "Windows", slug: "get-started/windows" },
                         { label: "macOS", slug: "get-started/macos" },
                         { label: "Electron", slug: "get-started/electron" },
-                        { label: "WebDriver BiDi", slug: "get-started/bidi" },
                     ],
                 },
                 {
@@ -91,6 +90,7 @@ export default defineConfig({
                     label: "Features",
                     items: [
                         { label: "Authentication", slug: "features/signing-in" },
+                        { label: "API testing", slug: "api-testing" },
                         { label: "Caching & self-healing", slug: "features/caching" },
                         { label: "Observation limits", slug: "features/agent-budgets" },
                         { label: "Test filters", slug: "docs/test-filters" },
@@ -129,6 +129,7 @@ export default defineConfig({
                         { label: "Selenium .NET", slug: "migrate/selenium" },
                         { label: "Appium", slug: "migrate/appium" },
                         { label: "Detox", slug: "migrate/detox" },
+                        { label: "Espresso", slug: "migrate/espresso" },
                         { label: "Maestro", slug: "migrate/maestro" },
                         { label: "TesterArmy", slug: "migrate/testerarmy" },
                     ],
@@ -140,6 +141,7 @@ export default defineConfig({
                         {
                             label: "Browsers and devices",
                             items: [
+                                { label: "Argent Cloud", slug: "integrations/argent" },
                                 { label: "Limrun", slug: "integrations/limrun" },
                                 { label: "BrowserStack", slug: "integrations/browserstack" },
                                 { label: "Revyl", slug: "integrations/revyl" },
@@ -178,7 +180,9 @@ export default defineConfig({
                         { label: "Security rules", slug: "reference/security" },
                         { label: "Errors", slug: "reference/errors" },
                         { label: "Context and screens", slug: "reference/context" },
+                        { label: "Launch and contexts", slug: "reference/core" },
                         { label: "Browser", slug: "reference/web" },
+                        { label: "request", slug: "reference/request" },
                         { label: "Desktop", slug: "reference/desktop" },
                         { label: "Electron", slug: "reference/electron" },
                         { label: "MCP server", slug: "reference/mcp" },
@@ -198,6 +202,7 @@ export default defineConfig({
                             label: "Releases",
                             items: [
                                 { label: "Overview", slug: "releases" },
+                                { label: "v0.13.0", slug: "releases/v0-13-0" },
                                 { label: "v0.12.0", slug: "releases/v0-12-0" },
                                 { label: "v0.11.0", slug: "releases/v0-11-0" },
                                 { label: "v0.10.0", slug: "releases/v0-10-0" },

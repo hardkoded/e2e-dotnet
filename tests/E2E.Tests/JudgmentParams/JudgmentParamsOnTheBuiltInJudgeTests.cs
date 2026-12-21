@@ -25,7 +25,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
     {
         var judge = Judge();
         await using var session = await StartAsync(judge);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.AssertAsync(
             "the table shows company {name} on the {plan} plan",
             new AssertOptions
@@ -46,7 +46,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
     {
         var judge = Judge();
         await using var session = await StartAsync(judge);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.WaitForAsync(
             "the table shows company {name}",
             new WaitForOptions
@@ -68,7 +68,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
     {
         var judge = Judge();
         await using var session = await StartAsync(judge);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.AssertAsync(
             "the password field holds {password}",
             new AssertOptions
@@ -94,7 +94,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
         var judge = Judge();
         await using var session = await StartAsync(judge);
         session.Register("quoted.password", QuotedSecret);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.AssertAsync(
             "the note reads {note}",
             new AssertOptions { Params = new Dictionary<string, object?> { ["note"] = QuotedSecret } }
@@ -118,7 +118,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
     public async Task Partial_Rejects_invalid_params_naming_the_method_that_took_them()
     {
         await using var session = await StartAsync(Judge());
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var assertError = await Assert.ThrowsAsync<TestException>(() =>
             session.Agent.AssertAsync(
@@ -157,6 +157,7 @@ public sealed partial class JudgmentParamsOnTheBuiltInJudgeTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
                 TestTitle = "judgment params",

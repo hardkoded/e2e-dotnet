@@ -59,7 +59,7 @@ public sealed class SessionRecorderRetryTests : IDisposable
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = handle,
+                Engine = EngineHandleBridge.ToSessionHandle(handle),
                 TargetName = "t",
                 ArtifactsDir = attemptDir,
             }

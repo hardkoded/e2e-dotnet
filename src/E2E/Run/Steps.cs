@@ -204,12 +204,15 @@ public enum AppLogSource
     System,
 }
 
-/// <summary>How bad a line the app logged was.</summary>
+/// <summary>How bad a line the app logged was (upstream's <c>LogLevel</c>).</summary>
 public enum AppLogLevel
 {
     Info,
     Warning,
     Error,
+
+    /// <summary>Reaches <see cref="App.Logs"/> only: the trace page leaves it out.</summary>
+    Debug,
 }
 
 /// <summary>One line the app logged during an attempt, redacted and bounded, with the index of the step that was running (upstream's <c>AppLogRecord</c>).</summary>
@@ -278,8 +281,8 @@ internal sealed class StepRecord
     public required string Label { get; init; }
 
     /// <summary>
-    /// The session the step ran on, when it is not the test's own: one the test drives beside it through <see cref="Launch"/>,
-    /// named in the order they joined it (<c>launch-1</c>), which is when the test opened one, or first used one opened outside it. Null for a step of the test's own session.
+    /// The context the step ran on, when it is not the test's own: one the test made beside it with <see cref="Context.CreateAsync"/>, by its name.
+    /// Null for a step of the test's own session.
     /// </summary>
     public string? Actor { get; init; }
 
@@ -429,6 +432,32 @@ internal sealed record StepProgress
     public bool Active { get; init; }
 }
 
+/// <summary>What a wait at a hold is: a step about to run, or a <c>screen.pause()</c> (upstream's <c>StepHoldRequest.kind</c>).</summary>
+internal enum StepHoldKind
+{
+    Step,
+    Pause,
+}
+
+/// <summary>
+/// A step or pause about to wait at a hold: what the person stepping through the test is shown (upstream's
+/// <c>StepHoldRequest</c>). The label is already redacted.
+/// </summary>
+internal sealed record StepHoldRequest(
+    StepHoldKind Kind,
+    int Number,
+    string Api,
+    string Label,
+    SourceLocation? Source = null
+);
+
+/// <summary>
+/// Options for holding an attempt at steps and pauses (upstream's <c>RecorderHold</c>): <see cref="Ask"/> waits at each
+/// <c>screen.pause()</c> call, and before each step when <see cref="Steps"/> is set. If it resolves, the attempt continues;
+/// if it throws, the attempt fails. The token is aborted if the wait is abandoned.
+/// </summary>
+internal sealed record RecorderHold(Func<StepHoldRequest, CancellationToken, Task> Ask, bool Steps);
+
 /// <summary>Per-step options for <see cref="StepRecorder.RunAsync{T}"/>.</summary>
 internal sealed record StepRunOptions
 {
@@ -444,9 +473,25 @@ internal sealed record StepRunOptions
     public string? Agent { get; init; }
 }
 
+/// <summary>Where steps are counted: a recorder, or a test's recorder that counts the steps of the sessions it mirrors. Upstream's <c>report</c> of a <c>StepRecorder</c>.</summary>
+internal interface IStepReport
+{
+    /// <summary>Steps opened so far: the next step's index.</summary>
+    int Opened { get; }
+
+    /// <summary>Agent steps that have passed.</summary>
+    int CompletedAgentSteps { get; }
+
+    /// <summary>Counts one more passed agent step, and returns how many have passed.</summary>
+    int CompleteAgentStep();
+}
+
 /// <summary>Options for a <see cref="StepRecorder"/>.</summary>
 internal sealed record StepRecorderOptions
 {
+    /// <summary>The report that counts this recorder's steps, for the recorder of a session whose steps a test's recorder mirrors. Null when the recorder is its own report.</summary>
+    public IStepReport? Report { get; init; }
+
     /// <summary>The report-owning attempt; serial members share their group's attempt identity.</summary>
     public (string Id, int Index)? Attempt { get; init; }
 
@@ -464,6 +509,9 @@ internal sealed record StepRecorderOptions
 
     /// <summary>Replaces secret values in a step's label, and in its error's message, before the record keeps them.</summary>
     public Func<string, string>? Redact { get; init; }
+
+    /// <summary><see cref="Redact"/> for text cut at a length limit (<see cref="Redactor.RedactCut"/>), such as an app log field; <see cref="Redact"/> without it. Upstream's <c>redactCut</c>.</summary>
+    public Func<string, string>? RedactCut { get; init; }
 
     /// <summary>Cuts every running step when it fires: the step fails with <c>CANCELLED</c> and its body is abandoned.</summary>
     public CancellationToken Cancellation { get; init; }
@@ -483,8 +531,10 @@ internal sealed record StepRecorderOptions
     /// </summary>
     public bool CancelsOnTestTimeout { get; init; }
 
-    /// <summary>The attempt's AI trace attribution; each step narrows it to its own api and label. Null when the attempt is not traced.</summary>
-    public AiTraceScope? AiTrace { get; init; }
+    /// <summary>
+    /// The attempt's AI trace scope for the agent a step runs as; null when the attempt is not traced. Each step narrows it to its own api and label.
+    /// </summary>
+    public Func<string?, AiTraceActiveScope?>? AiTrace { get; init; }
 
     /// <summary>
     /// Throws a failed step's error classified and redacted, as its record keeps it: a program with no report around it reads the thrown
@@ -498,6 +548,17 @@ internal sealed record StepRecorderOptions
     /// report and may take millions of steps. Step indexes go on counting. Null keeps every step. Upstream's <c>retainSteps</c>.
     /// </summary>
     public int? RetainSteps { get; init; }
+
+    /// <summary>
+    /// Set to wait at held steps and pauses. Without it, a pause returns right away. Upstream's <c>hold</c>.
+    /// </summary>
+    public RecorderHold? Hold { get; init; }
+
+    /// <summary>
+    /// Whether the test has already failed (<see cref="AttemptScope.TestFailed"/>): verification stops there, so a check passing in teardown proves
+    /// nothing a failed test recorded. .NET-only bridge for a framework that fails the test outside the session's own steps.
+    /// </summary>
+    public Func<bool>? TestFailed { get; init; }
 }
 
 /// <summary>A step's events, safe to append to while another thread reads: a read sees the events as of that moment.</summary>

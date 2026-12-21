@@ -60,7 +60,7 @@ public sealed class SettingsTests : WinAppTest
 ```
 
 - A `windows` target takes `app.appPath` and `app.bundleId`, not `app.url`. `appPath` is the executable to launch, relative to the folder of `e2e.config.json`. `bundleId` is the app's process name: with `appPath` it is the name the agent's `open_app` tool knows the app by; alone, the engine attaches to the running app of that name and never ends it. `app.launchArguments` (an array of strings) are the arguments of every fresh launch; a Windows app has no `app.permissions`. `app.identity` and `app.environment` key the replay cache (topic `setup`).
-- `WinAppTest` launches the app fresh before each test and ends it after when the target names `app.appPath`; a target with `app.bundleId` alone attaches to the running app and leaves it running, so tests share its state, gives the agent `WinAppTools`, and sets the step timeout to 90 seconds. A desktop app has no URL, so `App.OpenAsync()` takes no path: it relaunches the app, and `WinAppTest` already does that before each test. `App.RestartAsync()` and `App.ClearStateAsync()` relaunch it too; the engine does not know where the app keeps its data, so a test that needs clean data removes it before the launch.
+- `WinAppTest` launches the app fresh before each test and ends it after when the target names `app.appPath`; a target with `app.bundleId` alone attaches to the running app and leaves it running, so tests share its state, gives the agent `WinAppTools`, and sets the step timeout to 90 seconds. A desktop app has no URL, so `App.OpenAsync()` takes no path: it relaunches the app, and `WinAppTest` already does that before each test. `App.RestartAsync()` relaunches it too; the engine does not know where the app keeps its data, so a test that needs clean data removes it before the launch.
 - To set a value in code, override `AppId` or `AppPath`. Override `CreateWinAppOptions()` to change the `WinAppOptions`: `LaunchArguments`, `LaunchTimeout`, `Settle` (the wait after an injected input, 150 ms by default; `Settle = false` skips it), and `PhysicalInput` (the real pointer and keyboard, off by default; see the actions below).
 - `Window` is the window fixture of the test's session: open and close the app, resize and maximize its window, answer a dialog.
 - `E2E_WINAPP_APP_PATH` names the executable over the config, so one config serves a build in another place.
@@ -174,8 +174,8 @@ On another host a `windows` target is `INVALID_CONFIG` before any session opens.
 
 ## Known limits
 
-- `App.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
-- `App.ClearStateAsync` relaunches the app and removes nothing.
+- `Screen.BackAsync` is `UNSUPPORTED_CAPABILITY`: a desktop app has no history the engine can see. Tap the app's own back button.
+- `Context.Storage.ClearAsync` is `UNSUPPORTED_CAPABILITY`: the engine does not know where the app keeps its data.
 - No video: `video` on a `windows` target fails the attempt with `UNSUPPORTED_CAPABILITY`.
 - No tap modifiers: a pattern invoke holds no keys.
 - A screenshot is the main window only. A flyout, menu, or combo box list that WinUI opens in its own popup window is in the observation, not in the image. Secure fields in the main window are covered; a secure field without a box withholds the image.

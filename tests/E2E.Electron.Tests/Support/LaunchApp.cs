@@ -10,7 +10,7 @@ using AppWindows = E2E.Electron.Windows;
 namespace E2E.Electron.Tests;
 
 /// <summary>
-/// The helpers at the top of upstream's <c>tests/integration/launch.test.ts</c>: <c>appWith</c>, <c>processesOf</c>, <c>gone</c>, the
+/// The helpers at the top of upstream's <c>packages/electron/tests/integration/global-setup.ts</c>: <c>appWith</c>, <c>processesOf</c>, <c>gone</c>, the
 /// <c>LOADED</c>, <c>SHOWN</c> and <c>SHOWN_MS</c> constants, and the <c>afterEach</c> that quits every app and removes every directory. A test class
 /// holds one <see cref="LaunchApp"/> and disposes it, which is what xunit does with an <see cref="IDisposable"/> test class.
 /// </summary>
@@ -36,7 +36,7 @@ internal sealed class LaunchApp : IAsyncDisposable
     /// An app whose main script runs <paramref name="body"/> once Electron is ready, with <c>electron</c>'s exports in scope. Upstream's
     /// <c>appWith</c>.
     /// </summary>
-    public Launched AppWith(string body, IReadOnlyList<string>? launchArguments = null)
+    public Launched AppWith(string body, IReadOnlyList<string>? launchArguments = null, ElectronOptions? options = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-electron-launch-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -50,10 +50,19 @@ internal sealed class LaunchApp : IAsyncDisposable
             JsonSerializer.Serialize(new { name = "launch-test", main = "main.js" })
         );
         var windows = new AppWindows();
-        var dialogs = new DialogRouter();
-        var app = new AppProcess(ElectronOptionsResolver.Resolve(null), windows, dialogs);
+        List<Exception> dialogErrors = [];
+        var dialogs = new DialogRouter(error =>
+        {
+            lock (dialogErrors)
+            {
+                dialogErrors.Add(error);
+            }
+        });
+        var resolved = ElectronOptionsResolver.Resolve(options);
+        var app = new AppProcess(resolved, windows, dialogs);
         _apps.Add(app);
         var logs = new List<string>();
+        var entries = new List<AppLogEntry>();
         var attempt = new EngineAttemptContext
         {
             AttemptId = "attempt",
@@ -64,6 +73,7 @@ internal sealed class LaunchApp : IAsyncDisposable
                 lock (logs)
                 {
                     logs.Add(entry.Text);
+                    entries.Add(entry);
                 }
             },
             Navigation = _ => { },
@@ -83,7 +93,7 @@ internal sealed class LaunchApp : IAsyncDisposable
             Path.Combine(directory, "data"),
             attempt
         );
-        return new Launched(app, windows, dialogs, logs, directory, setup);
+        return new Launched(app, windows, dialogs, dialogErrors, logs, entries, directory, setup);
     }
 
     /// <summary>The processes started from an app's directory that are still alive. Upstream's <c>processesOf</c>.</summary>
@@ -194,7 +204,9 @@ internal sealed class LaunchApp : IAsyncDisposable
             AppProcess app,
             AppWindows windows,
             DialogRouter dialogs,
+            List<Exception> dialogErrors,
             List<string> logs,
+            List<AppLogEntry> entries,
             string directory,
             LaunchSetup setup
         )
@@ -202,7 +214,9 @@ internal sealed class LaunchApp : IAsyncDisposable
             App = app;
             Windows = windows;
             Dialogs = dialogs;
+            DialogErrors = dialogErrors;
             Logs = logs;
+            Entries = entries;
             Directory = directory;
             _setup = setup;
         }
@@ -213,7 +227,13 @@ internal sealed class LaunchApp : IAsyncDisposable
 
         public DialogRouter Dialogs { get; }
 
+        /// <summary>What the dialogs left failed, as the handle's <c>onError</c> takes it. Upstream's <c>dialogErrors</c>.</summary>
+        public List<Exception> DialogErrors { get; }
+
         public List<string> Logs { get; }
+
+        /// <summary>Every log entry whole, as the handle received it. Guarded by <see cref="Logs"/>. Upstream's <c>entries</c>.</summary>
+        public List<AppLogEntry> Entries { get; }
 
         public string Directory { get; }
 

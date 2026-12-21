@@ -11,18 +11,32 @@ using CdpSession = E2E.Electron.Cdp.Session;
 
 namespace E2E.Electron;
 
+/// <summary>Where touchscreen emulation failed: the window's own session, or a frame of another site. Upstream's <c>'window' | 'frame'</c>.</summary>
+public enum TouchEmulationScope
+{
+    /// <summary>The window's own session. Upstream's <c>'window'</c>.</summary>
+    Window,
+
+    /// <summary>A frame of another site. Upstream's <c>'frame'</c>.</summary>
+    Frame,
+}
+
 /// <summary>The projection one read asks of the reader: its mode and limits. The <c>mode</c> of upstream's <c>PageReadOptions</c>.</summary>
 /// <param name="Kind"><c>tree</c> is the observation for a model; <c>all</c> is every element as a locator reads it.</param>
 /// <param name="MaxNodes">The most nodes the read lists.</param>
 /// <param name="IdSeed">The number the first id the read stamps is made from, reserved with <see cref="PageTarget.ReserveIds"/>.</param>
 /// <param name="NameLimit">The most a name is cut to; a <c>tree</c> read only.</param>
 /// <param name="TextLimit">The most a text is cut to; a <c>tree</c> read only.</param>
+/// <param name="Filter">Restricts the nodes an <c>all</c> read lists to candidates for one locator query when set.</param>
+/// <param name="CountSkipped">Counts eligible elements skipped by the filter toward <paramref name="MaxNodes"/> as well as emitted nodes.</param>
 internal sealed record ReadModeOptions(
     string Kind,
     int MaxNodes,
     long IdSeed,
     int? NameLimit = null,
-    int? TextLimit = null
+    int? TextLimit = null,
+    AllCandidateFilter? Filter = null,
+    bool? CountSkipped = null
 );
 
 /// <summary>What one read of a document asks of the reader. Upstream's <c>PageReadOptions</c>.</summary>
@@ -87,6 +101,134 @@ internal sealed class PageRead : PageNodes
 /// </summary>
 internal class DevTools
 {
+    /// <summary>
+    /// Makes a page or frame read as one on a touchscreen (<c>navigator.maxTouchPoints</c>, touch event handlers). Mouse input stays mouse
+    /// input: no touch is made from a click. Upstream's <c>emulateTouch</c>.
+    /// </summary>
+    public static async Task EmulateTouchAsync(CdpSession session) =>
+        await session
+            .SendAsync("Emulation.setTouchEmulationEnabled", new { enabled = true, maxTouchPoints = 1 })
+            .ConfigureAwait(false);
+
+    /// <summary>Failure surfaced when a live window or cross-origin frame rejects touchscreen emulation. Upstream's <c>touchEmulationError</c>.</summary>
+    public static EngineException TouchEmulationError(TouchEmulationScope scope, Exception cause)
+    {
+        ArgumentNullException.ThrowIfNull(cause);
+        var target = scope == TouchEmulationScope.Window ? "this window" : "a cross-origin frame";
+        return new EngineException(
+            EngineErrorCodes.EngineFailure,
+            $"touchscreen emulation failed on {target}: {cause.Message}",
+            retryable: false,
+            cause
+        );
+    }
+
+    /// <summary>
+    /// Counts the navigations of the page's frames that run in renderers of their own (a frame of another site), which the page's session
+    /// never reports: each such frame is attached on a session of its own as it appears, and so are the frames of other sites inside it. With
+    /// <paramref name="touchscreen"/>, each new frame is held before its first document runs a script until it emulates a touchscreen, as its
+    /// page does, and let go even when that fails. A failure other than the frame going away, to emulate, to let the frame go, or to follow
+    /// the frames inside it, goes to <paramref name="touchFailed"/>. Upstream's <c>followOtherRenderers</c>.
+    /// </summary>
+    public static void FollowOtherRenderers(
+        PageTarget page,
+        CdpSession parent,
+        Connection browser,
+        bool touchscreen,
+        Action<Exception, TouchEmulationScope> touchFailed,
+        bool isPage = true
+    )
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(browser);
+        ArgumentNullException.ThrowIfNull(touchFailed);
+        _ = parent.On("Target.attachedToTarget", @event =>
+        {
+            if (@event.GetProperty("targetInfo").GetProperty("type").GetString() != "iframe")
+            {
+                return;
+            }
+
+            var frame = browser.Session(@event.GetProperty("sessionId").GetString()!);
+            _ = frame.On("Page.frameNavigated", _ => page.NavigatedInChildFrame());
+            _ = frame.On("Page.navigatedWithinDocument", _ => page.NavigatedInChildFrame());
+            FollowOtherRenderers(page, frame, browser, touchscreen, touchFailed, false);
+            Ignore(frame.SendAsync("Page.enable"));
+            if (touchscreen)
+            {
+                _ = EmulateFrameAsync(frame, touchFailed);
+            }
+        });
+        Ignore(
+            parent
+                .SendAsync(
+                    "Target.setAutoAttach",
+                    new
+                    {
+                        autoAttach = true,
+                        waitForDebuggerOnStart = touchscreen,
+                        flatten = true,
+                        filter = new[] { new { type = "iframe" } },
+                    }
+                )
+                .ContinueWith(
+                    task =>
+                    {
+                        if (task.IsFaulted && touchscreen)
+                        {
+                            var cause = task.Exception?.GetBaseException()
+                                ?? new InvalidOperationException("setAutoAttach failed");
+                            if (!ElectronErrors.ClosedWindow(cause))
+                            {
+                                touchFailed(cause, isPage ? TouchEmulationScope.Window : TouchEmulationScope.Frame);
+                            }
+                        }
+
+                        return default(JsonElement);
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                )
+        );
+    }
+
+    [SlopwatchSuppress(
+        "SW003",
+        "A cross-origin frame that went away has nothing to report, as upstream catches and ignores"
+    )]
+    private static async Task EmulateFrameAsync(CdpSession frame, Action<Exception, TouchEmulationScope> touchFailed)
+    {
+        try
+        {
+            await EmulateTouchAsync(frame).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream reports any failure the frame's closing does not explain.
+        catch (Exception cause) when (!ElectronErrors.ClosedWindow(cause))
+#pragma warning restore CA1031
+        {
+            touchFailed(cause, TouchEmulationScope.Frame);
+        }
+        finally
+        {
+            try
+            {
+                await frame.SendAsync("Runtime.runIfWaitingForDebugger").ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Upstream reports any failure the frame's closing does not explain.
+            catch (Exception cause) when (!ElectronErrors.ClosedWindow(cause))
+#pragma warning restore CA1031
+            {
+                touchFailed(cause, TouchEmulationScope.Frame);
+            }
+            catch (Exception)
+            {
+                // The frame went away: nothing to report.
+            }
+        }
+    }
+
     private static readonly JsonSerializerOptions s_wire = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -127,6 +269,9 @@ internal class DevTools
         }
         """;
 
+    /// <summary>The function itself is the receiver. Its arguments cross the protocol as data. Upstream's <c>CALL</c>.</summary>
+    private const string Call = "function (...args) { return this(...args); }";
+
     private static int s_objectGroups;
 
     /// <summary>.NET-only: what a test runs as a window's document is read. Upstream's tests replace <c>devtools.read</c> on an instance.</summary>
@@ -137,8 +282,12 @@ internal class DevTools
     /// JSON result: <c>default</c> (kind <see cref="JsonValueKind.Undefined"/>) when it answers nothing. The node is resolved fresh from its
     /// backend id, so a node the document dropped fails as stale. Upstream's <c>callOn</c>.
     /// </summary>
-    public Task<JsonElement> CallOnAsync(PageTarget page, int backendNodeId, string name, params object?[] args) =>
-        InWorldAsync(page, async (session, executionContextId, objectGroup) =>
+    public virtual Task<JsonElement> CallOnAsync(
+        PageTarget page,
+        int backendNodeId,
+        string name,
+        params object?[] args
+    ) => InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             var objectId = await ResolveAsync(session, backendNodeId, executionContextId, objectGroup)
                 .ConfigureAwait(false);
@@ -147,8 +296,9 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[] { new { objectId }, new { value = name }, new { value = args } },
                         returnByValue = true,
                         awaitPromise = true,
@@ -166,11 +316,128 @@ internal class DevTools
         return value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? default : value.Deserialize<T>();
     }
 
+    /// <summary>Resolves <paramref name="backendNodeId"/> in the isolated world and calls a cached page script on it, returning its JSON result. Upstream's <c>callScript</c>.</summary>
+    protected async Task<T?> CallScriptAsync<T>(
+        PageTarget page,
+        int backendNodeId,
+        string source,
+        params object?[] args
+    ) =>
+        await InWorldAsync(page, async (session, executionContextId, objectGroup) =>
+            {
+                var objectId = await ResolveAsync(session, backendNodeId, executionContextId, objectGroup)
+                    .ConfigureAwait(false);
+                var callArguments = new List<object> { new { objectId } };
+                callArguments.AddRange(args.Select(arg => (object)new { value = arg }));
+                var response = await session
+                    .SendAsync(
+                        "Runtime.callFunctionOn",
+                        new
+                        {
+                            objectId = await page.ScriptAsync(source, executionContextId).ConfigureAwait(false),
+                            functionDeclaration = Call,
+                            objectGroup,
+                            arguments = callArguments,
+                            returnByValue = true,
+                            awaitPromise = true,
+                        }
+                    )
+                    .ConfigureAwait(false);
+                ThrowIfException(response);
+                return
+                    response.GetProperty("result").TryGetProperty("value", out var value)
+                    && value.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                    ? value.Deserialize<T>()
+                    : default;
+            })
+            .ConfigureAwait(false);
+
+    /// <summary>Measures how much of a node's box is visible inside the window and its clipping ancestors, in the Chromium of <paramref name="chromiumMajor"/>. Upstream's <c>viewportIntersection</c>.</summary>
+    public virtual async Task<ViewportIntersection> ViewportIntersectionAsync(
+        PageTarget page,
+        int backendNodeId,
+        int? chromiumMajor = null
+    )
+    {
+        var result = await CallScriptAsync<InViewResult>(page, backendNodeId, InView.Function, chromiumMajor)
+            .ConfigureAwait(false);
+        if (result?.Shown is not { } shown)
+        {
+            return new ViewportIntersection(false, 0);
+        }
+
+        var area = shown.Width * shown.Height;
+        var total = result.Box.Width * result.Box.Height;
+        return new ViewportIntersection(true, Math.Min(1, area / total));
+    }
+
+    /// <summary>
+    /// The part of a node's box, or for one with no box of its own (<c>display: contents</c>) of the box around what it holds, that its clipping
+    /// ancestors and the window leave in view; null when none of it is. Upstream's <c>visibleBox</c>.
+    /// </summary>
+    public virtual async Task<Box?> VisibleBoxAsync(PageTarget page, int backendNodeId)
+    {
+        var result = await CallScriptAsync<InViewResult>(page, backendNodeId, InView.Function, null, true)
+            .ConfigureAwait(false);
+        return result?.Shown is { } shown ? new Box(shown.X, shown.Y, shown.Width, shown.Height) : null;
+    }
+
+    /// <summary>
+    /// Tears down the in-page checked-state watch <paramref name="id"/> keeps in the map at <c>Symbol.for(<paramref name="watches"/>)</c> when
+    /// its document is still open, best-effort. Upstream's <c>unwatchChecked</c>.
+    /// </summary>
+    public virtual void UnwatchChecked(PageTarget page, string watches, string id, int generation)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (page.IsClosed() || page.Generation != generation)
+        {
+            return;
+        }
+
+        var world = page.CurrentWorld();
+        if (world is null)
+        {
+            return;
+        }
+
+        _ = UnwatchAsync(page, world, watches, id, generation);
+    }
+
+    [SlopwatchSuppress("SW003", "Best-effort watch teardown: the document may already be gone, as upstream ignores")]
+    private static async Task UnwatchAsync(PageTarget page, Task<int> world, string watches, string id, int generation)
+    {
+        try
+        {
+            var contextId = await world.ConfigureAwait(false);
+            if (page.IsClosed() || page.Generation != generation)
+            {
+                return;
+            }
+
+            await page
+                .Session.SendAsync(
+                    "Runtime.evaluate",
+                    new
+                    {
+                        expression = $"globalThis[Symbol.for({JsonSerializer.Serialize(watches)})]?.get({JsonSerializer.Serialize(id)})?.()",
+                        contextId,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's .catch(() => undefined): the document may be gone.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            // Best effort: the document is gone or the watch ended on its own.
+        }
+    }
+
     /// <summary>
     /// The backend id of the element a field action on the node works on: the node's own, or, for the text of a label, the control the
     /// label names (<see cref="NodeOps.FollowLabel"/>). Upstream's <c>followLabel</c>.
     /// </summary>
-    public Task<int> FollowLabelAsync(PageTarget page, int backendNodeId) =>
+    public virtual Task<int> FollowLabelAsync(PageTarget page, int backendNodeId) =>
         InWorldAsync(page, async (session, executionContextId, objectGroup) =>
         {
             var objectId = await ResolveAsync(session, backendNodeId, executionContextId, objectGroup)
@@ -180,15 +447,15 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[]
                         {
                             new { objectId },
                             new { value = NodeOps.FollowLabel },
                             new { value = Array.Empty<object>() },
                         },
-                        objectGroup,
                     }
                 )
                 .ConfigureAwait(false);
@@ -302,8 +569,9 @@ internal class DevTools
                     "Runtime.callFunctionOn",
                     new
                     {
-                        objectId = active,
-                        functionDeclaration = NodeOps.NodeOp,
+                        objectId = await page.ScriptAsync(NodeOps.NodeOp, executionContextId).ConfigureAwait(false),
+                        functionDeclaration = Call,
+                        objectGroup,
                         arguments = new object[]
                         {
                             new { objectId = active },
@@ -374,10 +642,22 @@ internal class DevTools
         var wire = options with { Screen = null };
         var evaluated = await page
             .Session.SendAsync(
-                "Runtime.evaluate",
+                "Runtime.callFunctionOn",
                 new
                 {
-                    expression = $"({s_pageRead})({JsonSerializer.Serialize(wire, s_wire)}, {JsonSerializer.Serialize(selectors)}, {(options.Screen is { } screen ? JsonSerializer.Serialize(screen, s_wire) : "null")})",
+                    objectId = await page.ScriptAsync(s_pageRead).ConfigureAwait(false),
+                    functionDeclaration = Call,
+                    arguments = new object[]
+                    {
+                        new { value = JsonSerializer.SerializeToElement(wire, s_wire) },
+                        new { value = selectors },
+                        new
+                        {
+                            value = options.Screen is { } screen
+                                ? JsonSerializer.SerializeToElement(screen, s_wire)
+                                : (JsonElement?)null,
+                        },
+                    },
                     returnByValue = true,
                 }
             )
@@ -396,7 +676,7 @@ internal class DevTools
     /// The backend id of the element a read listed under <paramref name="id"/>, which every node call addresses it by. A node the document
     /// dropped, or one of a document the window no longer shows, fails as stale. Upstream's <c>backendNodeOf</c>.
     /// </summary>
-    public async Task<int> BackendNodeOfAsync(PageTarget page, string id)
+    public virtual async Task<int> BackendNodeOfAsync(PageTarget page, string id)
     {
         ArgumentNullException.ThrowIfNull(page);
         var session = page.Session;
@@ -509,19 +789,7 @@ internal class DevTools
         }
         finally
         {
-            try
-            {
-                await session
-                    .SendAsync("Runtime.releaseObjectGroup", new { objectGroup = group })
-                    .ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Upstream's .catch(() => undefined): the call's own result stands.
-            catch (Exception cause)
-#pragma warning restore CA1031
-            {
-                // Nothing to restore: the session may be gone already.
-                System.Diagnostics.Debug.WriteLine($"releasing a DevTools object group: {cause.Message}");
-            }
+            Ignore(session.SendAsync("Runtime.releaseObjectGroup", new { objectGroup = group }));
         }
     }
 }

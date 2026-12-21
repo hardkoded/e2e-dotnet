@@ -35,8 +35,8 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                         {
                             var context = session.Context.Context!;
                             var reviewer = await context.CreateAsync(new ContextOptions { Name = "Reviewer" });
-                            await session.App.OpenAsync("/");
-                            await reviewer.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
+                            await reviewer.Screen.NavigateAsync("/");
                             var options = new ScreenScreenshotOptions { Timeout = TimeSpan.FromSeconds(1) };
                             await Expect.That(session.Screen).ToHaveScreenshotAsync(options);
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync(options);
@@ -44,7 +44,7 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync("reviewer-home.png", options);
                             await reviewer.CloseAsync();
                             var again = await context.CreateAsync(new ContextOptions { Name = "reviewer" });
-                            await again.App.OpenAsync("/");
+                            await again.Screen.NavigateAsync("/");
                             await Expect.That(again.Screen).ToHaveScreenshotAsync(options);
                         })],
                     EngineHandle = engine.Handle,

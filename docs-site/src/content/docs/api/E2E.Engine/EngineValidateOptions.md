@@ -19,7 +19,7 @@ public sealed record EngineValidateOptions : IEquatable<EngineValidateOptions>
 ```
 
 
-Handed to [Validate](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_) beside the declaration. Upstream's `EngineValidateOptions`.
+Handed to `Validate` beside the declaration. Upstream's `EngineValidateOptions`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -46,3 +46,18 @@ it read, and leave out a child document unless both the document read and the br
 taken before the read decides nothing. Upstream's `EngineValidateOptions.fileApp`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_Engine_EngineValidateOptions_Overrides_"></a>
+<a id="E2E_Engine_EngineValidateOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client being validated, as upstream's `EngineValidateOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)

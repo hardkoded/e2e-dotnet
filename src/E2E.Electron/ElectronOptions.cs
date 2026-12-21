@@ -39,6 +39,14 @@ public sealed record ElectronOptions
 
     /// <summary>False skips the wait (upstream's <c>settle: false</c>). .NET-only split of the <c>number | false</c> union.</summary>
     public bool Settle { get; init; } = true;
+
+    /// <summary>
+    /// Emulates a touchscreen in every window. <c>tap()</c>, <c>doubleTap()</c>, <c>check()</c>, <c>uncheck()</c>, <c>longPress()</c>,
+    /// <c>dragTo()</c>, <c>swipe()</c>, and the taps at a point send touch events; <c>click()</c>, <c>dblclick()</c>, <c>hover()</c>,
+    /// <c>secondaryTap()</c>, <c>screen.mouse</c>, and every other pointer action stay mouse input. Default <c>false</c>. Upstream's
+    /// <c>touchscreen</c>.
+    /// </summary>
+    public bool? Touchscreen { get; init; }
 }
 
 /// <summary>The options with defaults applied, checked once at config load. Port of upstream's <c>ResolvedElectronOptions</c>.</summary>
@@ -47,15 +55,14 @@ public sealed record ResolvedElectronOptions(
     IReadOnlyDictionary<string, string> Env,
     string? Cwd,
     string TestIdAttribute,
-    int SettleMs
+    int SettleMs,
+    bool Touchscreen = false
 );
 
-/// <summary>What <c>context.launch()</c> was given, checked. Upstream's return shape of <c>checkLaunchOptions</c>.</summary>
-public sealed record CheckedLaunchOptions(
-    IReadOnlyList<string> Args,
-    IReadOnlyDictionary<string, string> Env,
-    string? Cwd
-);
+/// <summary>What <c>app.open()</c> was given, checked. Upstream's return shape of <c>checkLaunchOptions</c>.</summary>
+/// <param name="Restart">Whether the app is launched again when it runs.</param>
+/// <param name="Extra">The arguments, variables, and directory of the test's own, or null when it gave none.</param>
+public sealed record CheckedLaunchOptions(bool Restart, LaunchExtra? Extra = null);
 
 /// <summary>.NET-only holder name (C# has no free functions): the functions and constants of upstream's <c>options.ts</c>.</summary>
 public static partial class ElectronOptionsResolver
@@ -89,6 +96,26 @@ public static partial class ElectronOptionsResolver
     /// <summary>Checks the target's <c>app.launchArguments</c>: the app's own switches and Chromium's, none of the engine's. Upstream's <c>checkLaunchArguments</c>.</summary>
     public static void CheckLaunchArguments(IReadOnlyList<string>? launchArguments)
     {
+        // .NET-only: the list-content check core used to run for every engine (upstream moved it into its desktop and mobile engines).
+        for (var index = 0; launchArguments is not null && index < launchArguments.Count; index++)
+        {
+            if (launchArguments[index] is null)
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"app.launchArguments must be an array of strings; item {index} is null"
+                );
+            }
+
+            if (launchArguments[index].Contains('\0', StringComparison.Ordinal))
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"app.launchArguments item {index} holds a NUL character"
+                );
+            }
+        }
+
         var owned = launchArguments?.Select(argument => OwnedArgument(argument)).FirstOrDefault(r => r is not null);
         if (owned is not null)
         {
@@ -131,7 +158,8 @@ public static partial class ElectronOptionsResolver
             bag.Env ?? new Dictionary<string, string>(),
             bag.Cwd,
             bag.TestIdAttribute ?? "data-testid",
-            bag.Settle ? bag.SettleMilliseconds ?? DefaultSettleMs : 0
+            bag.Settle ? bag.SettleMilliseconds ?? DefaultSettleMs : 0,
+            bag.Touchscreen ?? false
         );
     }
 
@@ -151,30 +179,49 @@ public static partial class ElectronOptionsResolver
     }
 
     /// <summary>
-    /// What <c>context.launch()</c> was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
+    /// What <c>app.open()</c> was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
     /// <c>checkLaunchOptions</c>; the unknown-key and wrong-type checks of its untyped bag are the C# type's.
     /// </summary>
-    public static CheckedLaunchOptions CheckLaunchOptions(
-        IReadOnlyList<string>? launchArguments,
-        IReadOnlyDictionary<string, string>? env,
-        string? cwd,
-        string projectRoot
-    )
+    public static CheckedLaunchOptions CheckLaunchOptions(ElectronAppOpenOptions? options, string projectRoot)
     {
+        if (options is null)
+        {
+            return new CheckedLaunchOptions(false);
+        }
+
+        if (FixtureArguments.HoldsSecret(options.LaunchArguments) || FixtureArguments.HoldsSecret(options.Env))
+        {
+            throw new ConfigurationException(
+                "POLICY_DENIED",
+                "app.open() cannot take a secret in its arguments or variables"
+            );
+        }
+
+        var (launchArguments, env, cwd) = (options.LaunchArguments, options.Env, options.Cwd);
+        if (launchArguments is null && env is null && cwd is null)
+        {
+            return new CheckedLaunchOptions(options.Restart);
+        }
+
         var args = launchArguments ?? [];
+        // The type says string; a null gets past it with `null!` or a binder, as upstream's `typeof argument !== 'string'` refuses.
+        if (args.Any(argument => argument is null))
+        {
+            throw Refusal(true, "app.open({ launchArguments }) must be a list of strings");
+        }
+
         var owned = args.Select(argument => OwnedArgument(argument)).FirstOrDefault(reason => reason is not null);
         if (owned is not null)
         {
-            throw Refusal(true, $"context.launch({{ launchArguments }}) {owned}");
+            throw Refusal(true, $"app.open({{ launchArguments }}) {owned}");
         }
 
-        CheckEnv("context.launch({ env })", env, true);
-        CheckCwdShape("context.launch({ cwd })", cwd, true);
-        CheckCwd("context.launch({ cwd })", projectRoot, cwd, true);
+        CheckEnv("app.open({ env })", env, true);
+        CheckCwdShape("app.open({ cwd })", cwd, true);
+        CheckCwd("app.open({ cwd })", projectRoot, cwd, true);
         return new CheckedLaunchOptions(
-            [.. args],
-            new Dictionary<string, string>(env ?? new Dictionary<string, string>()),
-            cwd
+            options.Restart,
+            new LaunchExtra([.. args], new Dictionary<string, string>(env ?? new Dictionary<string, string>()), cwd)
         );
     }
 

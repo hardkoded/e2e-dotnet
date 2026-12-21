@@ -26,6 +26,24 @@ What an engine's fixture gets from the attempt, once per attempt. Upstream's `En
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
+## Properties
+
+<a id="E2E_Engine_EngineFixtureContext_AttemptId_"></a>
+<a id="E2E_Engine_EngineFixtureContext_AttemptId"></a>
+
+### AttemptId
+
+
+```csharp
+public string? AttemptId { get; }
+```
+
+
+The id of the attempt this context was made for, or null for a bare fixture. .NET-only: an engine's members are built on first read, so an
+engine that binds them to the attempt's handle (upstream's `extend` does, when the handle is made) checks a context kept past its attempt against it.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 ## Methods
 
 <a id="E2E_Engine_EngineFixtureContext_ExpressionOf_"></a>

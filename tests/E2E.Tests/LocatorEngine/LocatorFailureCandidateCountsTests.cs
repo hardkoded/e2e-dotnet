@@ -8,7 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 namespace E2E.Tests.LocatorEngine;
 
 /// <summary>
-/// Upstream's <c>locator failure candidate counts</c> (tester-army/e2e#1416, <c>79e2e13d3365</c>). The engine answers per expression, keyed by
+/// Upstream's <c>locator failure candidate counts</c> (e2e-inc/e2e#1416, <c>79e2e13d3365</c>). The engine answers per expression, keyed by
 /// the locator as it is described, so a test pins which expressions a failure resolves and how much budget each resolve was given.
 /// </summary>
 public sealed class LocatorFailureCandidateCountsTests
@@ -61,6 +61,22 @@ public sealed class LocatorFailureCandidateCountsTests
         Assert.All(diagnostic, timeout =>
             Assert.InRange(timeout, TimeSpan.FromTicks(1), TimeSpan.FromMilliseconds(500))
         );
+    }
+
+    [Fact]
+    public async Task Counts_on_diagnostic_reads_so_a_failure_the_engine_reported_stays_for_the_step_or_the_settle()
+    {
+        var counting = Counting(Answers((_chain, Nodes(2)), (_base, Nodes(2)), (_texted, Nodes(2))));
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            counting.Engine.ReadAsync(_chain, CancellationToken.None)
+        );
+
+        Assert.Equal("LOCATOR_AMBIGUOUS", failure.Code);
+        Assert.Contains("counted after the failure", failure.Message, StringComparison.Ordinal);
+
+        // The locator's own resolve is a step; the walk's three are diagnostic.
+        Assert.Equal([false, true, true, true], counting.Diagnostics);
     }
 
     [Fact]
@@ -216,6 +232,53 @@ public sealed class LocatorFailureCandidateCountsTests
         Assert.Equal([_base.Describe(), _texted.Describe()], counting.Resolved.Where(key => key != _chain.Describe()));
     }
 
+    [Fact]
+    public async Task Suggests_only_nearby_safe_names_on_a_role_or_text_miss()
+    {
+        SemanticNode[] nodes =
+        [
+            Named("0", "link", "Smooth Collie details"),
+            Named("1", "textbox", "Smooth Collie password", new SemanticNodeStates(Secure: true)),
+            Named("2", "textbox", "Border Terrier"),
+            Named("3", "textbox", "Ajouter « Smooth Collie »"),
+            Named("4", "textbox", "Smooth Collie private-token"),
+            Named("5", "textbox", "Smooth Collie " + new string('x', 60)),
+            Named("6", "textbox", "Smooth Collie owner"),
+        ];
+        var engine = Engine(
+            (expression, _, _) => Task.FromResult(LocatorResolver.ResolveExpression(expression, nodes, custom: null)),
+            () => CancellationToken.None,
+            TimeProvider.System
+        );
+        engine.Redact = text => text.Replace("private-token", "<secret:key>", StringComparison.Ordinal);
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(_screen.GetByRole("textbox", "Smooth Collie").Query, CancellationToken.None)
+        );
+        Assert.Contains(
+            "\"Ajouter « Smooth Collie »\", \"Smooth Collie <secret:key>\", \"Smooth Collie ",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("…", failure.Message, StringComparison.Ordinal);
+        Assert.DoesNotMatch("password|private-token|details|owner|Border", failure.Message);
+
+        var textboxes = _screen.GetByRole("textbox");
+        var filtered = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(textboxes.Filter("Border Terirer").Query, CancellationToken.None)
+        );
+        Assert.Contains("\"Border Terrier\"", filtered.Message, StringComparison.Ordinal);
+
+        var excluded = await Assert.ThrowsAsync<TestException>(() =>
+            engine.ReadAsync(textboxes.Filter(hasText: "Border", hasNotText: "Terrier").Query, CancellationToken.None)
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", excluded.Code);
+        Assert.DoesNotContain("Border Terrier", excluded.Message, StringComparison.Ordinal);
+    }
+
+    private static SemanticNode Named(string id, string role, string name, SemanticNodeStates? states = null) =>
+        new(new NodeRef(id, "rev-1"), Role: role, Name: name, States: states);
+
     private static IReadOnlyList<SemanticNode> Nodes(int count) => [.. Enumerable.Repeat(Ref, count)];
 
     private static Dictionary<string, object> Answers(params (LocatorExpression Expression, object Answer)[] entries) =>
@@ -224,13 +287,15 @@ public sealed class LocatorFailureCandidateCountsTests
     private static E2E.LocatorEngine Engine(
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>> locate,
         Func<CancellationToken> cancellation,
-        TimeProvider clock
+        TimeProvider clock,
+        Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locateDiagnostic = null
     ) =>
         new(
             new LocatorEngineOptions
             {
                 Observe = _ => Task.FromResult(new Observation { Route = "/", Roots = [] }),
                 Locate = locate,
+                LocateDiagnostic = locateDiagnostic,
                 Perform = (_, _, _, _) => throw new InvalidOperationException("unexpected perform"),
                 Cancellation = cancellation,
                 ActionTimeout = TimeSpan.FromMilliseconds(20),
@@ -244,23 +309,33 @@ public sealed class LocatorFailureCandidateCountsTests
     {
         List<string> resolved = [];
         List<TimeSpan> timeouts = [];
+        List<bool> diagnostics = [];
+        Task<IReadOnlyList<SemanticNode>> Answer(LocatorExpression expression, TimeSpan budget, bool diagnostic)
+        {
+            var key = expression.Describe();
+            resolved.Add(key);
+            timeouts.Add(budget);
+            diagnostics.Add(diagnostic);
+            return answers.TryGetValue(key, out var answer)
+                ? answer is Exception failure
+                    ? Task.FromException<IReadOnlyList<SemanticNode>>(failure)
+                    : Task.FromResult((IReadOnlyList<SemanticNode>)answer)
+                : throw new InvalidOperationException("unexpected locate: " + key);
+        }
+
         var engine = Engine(
-            (expression, budget, _) =>
-            {
-                var key = expression.Describe();
-                resolved.Add(key);
-                timeouts.Add(budget);
-                return answers.TryGetValue(key, out var answer)
-                    ? answer is Exception failure
-                        ? Task.FromException<IReadOnlyList<SemanticNode>>(failure)
-                        : Task.FromResult((IReadOnlyList<SemanticNode>)answer)
-                    : throw new InvalidOperationException("unexpected locate: " + key);
-            },
+            (expression, budget, _) => Answer(expression, budget, false),
             () => CancellationToken.None,
-            TimeProvider.System
+            TimeProvider.System,
+            (expression, budget, _) => Answer(expression, budget, true)
         );
-        return new CountingEngine(engine, resolved, timeouts);
+        return new CountingEngine(engine, resolved, timeouts, diagnostics);
     }
 
-    private sealed record CountingEngine(E2E.LocatorEngine Engine, List<string> Resolved, List<TimeSpan> Timeouts);
+    private sealed record CountingEngine(
+        E2E.LocatorEngine Engine,
+        List<string> Resolved,
+        List<TimeSpan> Timeouts,
+        List<bool> Diagnostics
+    );
 }

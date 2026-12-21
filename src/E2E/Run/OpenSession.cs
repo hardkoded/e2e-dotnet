@@ -83,7 +83,9 @@ public sealed class E2EHost : IAsyncDisposable
     private readonly TargetConfig _target;
     private readonly IEngine? _engine;
     private readonly EngineHandle? _handle;
+    private readonly Engine<object>? _definition;
     private readonly IAppProcesses _apps;
+    private readonly ServiceValues _services;
     private readonly Action _release;
     private readonly TimeProvider _clock;
     private readonly Lazy<Task<IReadOnlyList<Exception>>> _closing;
@@ -95,7 +97,9 @@ public sealed class E2EHost : IAsyncDisposable
         TargetConfig target,
         IEngine? engine,
         EngineHandle? handle,
+        Engine<object>? definition,
         IAppProcesses apps,
+        ServiceValues services,
         Action release,
         TimeProvider clock
     )
@@ -107,7 +111,9 @@ public sealed class E2EHost : IAsyncDisposable
         _target = target;
         _engine = engine;
         _handle = handle;
+        _definition = definition;
         _apps = apps;
+        _services = services;
         _release = release;
         _closing = new Lazy<Task<IReadOnlyList<Exception>>>(CloseOnceAsync);
     }
@@ -139,31 +145,36 @@ public sealed class E2EHost : IAsyncDisposable
             var cwd = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
             var config = OpenSession.LoadHostConfig(cwd, options.Config, options.ConfigPath, options.Env);
             // Not shared with other sessions: upstream shares a run's config for the life of its worker, which runs one test at a time, and a
-            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchAsync).
+            // .NET process runs hosts side by side. A test's own launch host shares its secrets (Launch.LaunchHostAsync).
             OpenSession.SeedProcess(config.AllSecrets);
             var declared = SelectTarget.Select(config.Targets, options.Target, "pass `Target` to E2EHost.OpenAsync");
             // A target that declares an engine handle runs it as it is (upstream's target.engine is always a handle).
-            if (options.EngineFactory is not null && declared.EngineHandle is not null)
+            if (options.EngineFactory is not null && (declared.EngineHandle ?? (object?)declared.Engine) is not null)
             {
                 throw new ConfigurationException(
                     "INVALID_CONFIG",
-                    $"target \"{declared.Name}\" declares an engine handle, so OpenHostOptions.EngineFactory cannot replace it: set one"
+                    $"target \"{declared.Name}\" declares an engine, so OpenHostOptions.EngineFactory cannot replace it: set one"
                 );
             }
 
             var handle = declared.EngineHandle;
-            var engine = handle is null
-                ? options.EngineFactory?.Invoke(declared)
-                    ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
-                : null;
+            var definition = declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var engine =
+                handle is null && definition is null
+                    ? options.EngineFactory?.Invoke(declared)
+                        ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
+                    : null;
             var where = $"target \"{declared.Name}\" app";
-            if (handle is not null)
+            if (definition is not null)
+            {
+                TargetApps.CheckTargetApp(declared, definition);
+            }
+            else if (handle is not null)
             {
                 TargetApps.CheckTargetApp(declared, handle);
             }
             else
             {
-                TargetApps.CheckLaunchArgumentsFor(declared.App, engine!, where);
                 TargetApps.CheckAllPermissions(declared.App.AllPermissions, engine!, where);
             }
 
@@ -172,9 +183,10 @@ public sealed class E2EHost : IAsyncDisposable
                 : null;
 
             // The target's app command starts before the host opens, and the URL is on the port it was started on.
-            var (target, processes) = await RunApps
+            var acquisition = await RunApps
                 .AcquireAsync(config, declared, notice, cancellationToken)
                 .ConfigureAwait(false);
+            var (target, processes) = acquisition;
             apps = processes;
             var host = await Standalone
                 .OpenWorkerAsync(
@@ -182,13 +194,15 @@ public sealed class E2EHost : IAsyncDisposable
                     {
                         Engine = engine,
                         EngineHandle = handle,
+                        Definition = definition,
                         Headed = options.Headed,
                         LaunchTimeout = config.LaunchTimeout,
-                        App = handle is null
-                            ? null
-                            : TargetApps.EngineAppInfoOf(
-                                TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
-                            ),
+                        App =
+                            handle is null && definition is null
+                                ? null
+                                : TargetApps.EngineAppInfoOf(
+                                    TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+                                ),
                         TargetName = target.Name,
                         ProjectRoot = config.ProjectRoot,
                         Env = options.Env,
@@ -201,7 +215,19 @@ public sealed class E2EHost : IAsyncDisposable
                     }
                 )
                 .ConfigureAwait(false);
-            return new E2EHost(host, config, declared, target, engine, handle, apps, release, options.Clock);
+            return new E2EHost(
+                host,
+                config,
+                declared,
+                target,
+                engine,
+                handle,
+                definition,
+                apps,
+                acquisition.Services,
+                release,
+                options.Clock
+            );
         }
         catch
         {
@@ -282,23 +308,6 @@ public sealed class E2EHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// The <see cref="Session"/> the engine's fixtures of a typed host are built over: its <c>Screen</c>, <c>App</c>, and <c>Browser</c> are the hosted
-    /// session's own. It is never closed by itself: the hosted session closes the attempt.
-    /// </summary>
-    internal Session ControlsOf(StandaloneAttempt attempt, IEngine engine)
-    {
-        var failures = new FailureWatch();
-        failures.Watch(attempt.Session.Recorder);
-        return new(
-            attempt,
-            new StateIdentity(engine.Name, _declared.Platform, ""),
-            new SessionInternals(attempt, _config.ProjectRoot, failures),
-            () => { },
-            SessionGuests.SessionGuest()
-        );
-    }
-
-    /// <summary>
     /// Cancels or ends a pending or active session, then disposes the worker and releases resources, once. A second call returns what the first did.
     /// Upstream's <c>close</c>, which returns <c>SerializedError[]</c>: see <see cref="E2ESession.CloseAsync"/>.
     /// </summary>
@@ -374,10 +383,11 @@ public sealed class E2EHost : IAsyncDisposable
     private E2ESessionOptions SessionOptions(OpenSessionOptions options, TimeSpan timeout)
     {
         var agent = _config.Agent;
-        var cacheMode = _config.Cache.Mode;
+        var cacheMode = _config.Cache.Mode ?? CacheMode.ReadWrite;
         var effectiveApp = _declared.App.WithUrl(_target.App.Url ?? _declared.App.Url);
-        var appIdentity = _handle is null
-            ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)
+        var appIdentity =
+            _definition is not null ? TargetApps.ValidateIdentity(_declared.Name, _definition, effectiveApp)
+            : _handle is null ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)
             : TargetApps.ValidateIdentity(_declared.Name, _handle, effectiveApp);
         var resolvedApp = TargetApps.ResolveTargetApp(
             _target.Name,
@@ -386,19 +396,29 @@ public sealed class E2EHost : IAsyncDisposable
             appIdentity: appIdentity
         );
         var identity = (
-            _handle is null
-                ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
-                : Sessions.TargetIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
+            _definition is not null
+                ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
+            : _handle is null ? Sessions.TargetIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
+            : Sessions.TargetIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
+        ).AppIdentity;
+        var replayIdentity = (
+            _definition is not null
+                ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _definition, resolvedApp)
+            : _handle is null ? Sessions.ReplayIdentity(_target.Name, _declared.Platform, _engine!, resolvedApp)
+            : Sessions.ReplayIdentity(_target.Name, _declared.Platform, _handle, resolvedApp)
         ).AppIdentity;
         return new E2ESessionOptions
         {
             Engine = _engine,
             EngineHandle = _handle,
-            Services = RunApps.ServicesOf(_config),
+            Definition = _definition,
+            WorkerData = _host.WorkerData,
+            Services = _services,
             SnapshotPathTemplate = _config.SnapshotPathTemplate,
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),
             AppIdentity = identity,
+            ReplayAppIdentity = replayIdentity,
             Model = agent.CreateModel(),
             Judge = agent.CreateJudge(),
             AgentExecutor = agent.Executor,
@@ -422,7 +442,7 @@ public sealed class E2EHost : IAsyncDisposable
             BundleId = _target.App.BundleId,
             AppPath = _target.App.AppPath,
             LaunchArguments = _target.App.LaunchArguments,
-            LaunchArgumentValues = LaunchArgumentRules.WithoutNulls(_target.App.LaunchArgumentValues),
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(_target.App.LaunchArgumentValues),
             ProjectRoot = _config.ProjectRoot,
             IgnoreSnapshots = _config.IgnoreSnapshots,
             ResultsDirectory = OutputLayout.Of(_config.Output).Results,
@@ -537,7 +557,14 @@ public sealed class E2EHost<TFixtures> : IAsyncDisposable
     ) =>
         _host.OpenAsync(options, cancellationToken, attempt => new E2ESession<TFixtures>(
             attempt.Session,
-            _engine.CreateFixtures(EngineSession.Unwrap(attempt.Session.Engine), _host.ControlsOf(attempt, _engine))
+            _engine.CreateFixtures(
+                EngineSession.Unwrap(attempt.Session.Engine),
+                attempt.Session.Context.Context
+                    ?? throw new EngineException(
+                        "WORKER_PROTOCOL",
+                        "the session has no context to build the engine's fixtures from"
+                    )
+            )
         ));
 
     /// <inheritdoc cref="E2EHost.CloseAsync"/>
@@ -668,6 +695,15 @@ internal static class OpenSession
         catch (Exception)
 #pragma warning restore CA1031
         { }
+    }
+
+    /// <summary>The values the process ledger holds: the static values a config gave, and the values sessions learned.</summary>
+    internal static IReadOnlyList<(string Name, string Value)> Entries()
+    {
+        lock (Gate)
+        {
+            return [.. Secrets];
+        }
     }
 
     /// <summary>Replaces the process's known secret values in <paramref name="text"/>. Upstream's <c>processSecrets.redact</c> (<c>run/secrecy.ts</c>).</summary>

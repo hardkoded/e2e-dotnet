@@ -77,7 +77,7 @@ public sealed class SupportHelpersTests
         );
         Assert.Equal("NOT_ACTIONABLE", hold.Code);
         Assert.StartsWith(
-            "longPress holds for 3000 ms, but only 2000 ms of its timeout are left",
+            "longPress needs more than 3000 ms, but only 2000 ms of its timeout are left",
             hold.Message,
             StringComparison.Ordinal
         );
@@ -135,13 +135,18 @@ public sealed class SupportHelpersTests
     public async Task Preserves_the_acknowledgement_allowance_for_command_at_the_SDK_boundary(string command)
     {
         var delivered = 0;
+        var time = new FakeTimeProvider();
+        var answering = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fake = new FakeDeviceClient();
         fake.RespondAsync(
             command == "press" ? DeviceMethods.InteractionsPress : DeviceMethods.InteractionsType,
             async (_, token) =>
             {
                 Interlocked.Increment(ref delivered);
-                await Task.Delay(TimeSpan.FromMilliseconds(180), token);
+                // The 180 ms answer runs on the fake clock, so a busy machine cannot push it past the 250 ms allowance.
+                var answer = Task.Delay(TimeSpan.FromMilliseconds(180), time, token);
+                answering.TrySetResult();
+                await answer;
                 return command == "type"
                     ? throw new AgentDeviceError("UNSUPPORTED_OPERATION", "Typing is unavailable")
                     : new JsonObject();
@@ -151,22 +156,25 @@ public sealed class SupportHelpersTests
             command,
             TimeSpan.FromMilliseconds(100),
             static _ => { },
-            new FrozenStartTimeProvider(),
+            time,
             CancellationToken.None
         );
         if (command == "press")
         {
-            Assert.NotNull(await budget.PressAsync(fake, new JsonObject { ["x"] = 20, ["y"] = 20 }));
+            var pressing = budget.PressAsync(fake, new JsonObject { ["x"] = 20, ["y"] = 20 });
+            await answering.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            time.Advance(TimeSpan.FromMilliseconds(180));
+            Assert.NotNull(await pressing.WaitAsync(TimeSpan.FromSeconds(30)));
         }
         else
         {
-            var typing = await Assert.ThrowsAsync<AgentDeviceError>(() =>
-                budget.SendAsync(
-                    token =>
-                        fake.CallAsync(DeviceMethods.InteractionsType, new JsonObject { ["text"] = "hello" }, token),
-                    CancellationToken.None
-                )
+            var sending = budget.SendAsync(
+                token => fake.CallAsync(DeviceMethods.InteractionsType, new JsonObject { ["text"] = "hello" }, token),
+                CancellationToken.None
             );
+            await answering.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            time.Advance(TimeSpan.FromMilliseconds(180));
+            var typing = await Assert.ThrowsAsync<AgentDeviceError>(() => sending.WaitAsync(TimeSpan.FromSeconds(30)));
             Assert.Equal("UNSUPPORTED_OPERATION", typing.Code);
             Assert.Equal("Typing is unavailable", typing.Message);
         }
@@ -261,24 +269,107 @@ public sealed class SupportHelpersTests
     }
 
     [Fact]
-    public void Swipes_against_the_scroll_direction_inside_the_rect()
+    public void Starts_each_swipe_drag_a_quarter_in_from_the_edge_the_content_comes_from_centred_on_the_other_axis()
     {
-        var rect = new Rect(0, 100, 200, 400);
+        var box = new Rect(0, 100, 200, 400);
+        Assert.Equal([new Drag(100, 400, 0, -200)], DeviceSupport.SwipeDrags(box, ScrollDirection.Down, 0.5));
+        Assert.Equal([new Drag(100, 200, 0, 200)], DeviceSupport.SwipeDrags(box, ScrollDirection.Up, 0.5));
+        Assert.Equal([new Drag(150, 300, -100, 0)], DeviceSupport.SwipeDrags(box, ScrollDirection.Right, 0.5));
+        Assert.Equal([new Drag(50, 300, 100, 0)], DeviceSupport.SwipeDrags(box, ScrollDirection.Left, 0.5));
+    }
+
+    [Fact]
+    public void Drags_0_65_of_the_box_at_most_ending_a_tenth_from_the_far_edge_and_splits_a_longer_distance_into_equal_drags()
+    {
+        var box = new Rect(0, 100, 200, 400);
+        Assert.Equal([new Drag(100, 400, 0, -260)], DeviceSupport.SwipeDrags(box, ScrollDirection.Down, 0.65));
         Assert.Equal(
-            (new Point(100, 400), new Point(100, 200)),
-            DeviceSupport.SwipeWithin(rect, ScrollDirection.Down, null)
+            [new Drag(100, 400, 0, -200), new Drag(100, 400, 0, -200)],
+            DeviceSupport.SwipeDrags(box, ScrollDirection.Down, 1)
+        );
+    }
+
+    private static readonly ScrollBox List = new(0, 100, 200, 400, HiddenAbove: true, HiddenBelow: true);
+
+    [Fact]
+    public void Leaves_a_node_inside_its_container_where_it_is_however_far_from_the_middle()
+    {
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 120, 200, 40), List, BoxUnit.Points));
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 280, 200, 40), List, BoxUnit.Points));
+    }
+
+    [Fact]
+    public void Drags_a_node_cut_off_at_an_edge_to_the_middle()
+    {
+        Assert.Equal(
+            [new Drag(100, 400, 0, -200)],
+            DeviceSupport.CentringDrags(new Rect(0, 480, 200, 40), List, BoxUnit.Points)
         );
         Assert.Equal(
-            (new Point(100, 140), new Point(100, 460)),
-            DeviceSupport.SwipeWithin(rect, ScrollDirection.Up, Momentum.Fast)
+            [new Drag(100, 200, 0, 200)],
+            DeviceSupport.CentringDrags(new Rect(0, 80, 200, 40), List, BoxUnit.Points)
+        );
+    }
+
+    [Fact]
+    public void Counts_a_row_flush_with_an_edge_that_has_content_past_it_as_cut_off_and_one_at_a_list_end_as_inside()
+    {
+        Assert.Single(DeviceSupport.CentringDrags(new Rect(0, 460, 200, 40), List, BoxUnit.Points));
+        Assert.Empty(
+            DeviceSupport.CentringDrags(new Rect(0, 460, 200, 40), List with { HiddenBelow = false }, BoxUnit.Points)
+        );
+    }
+
+    [Fact]
+    public void Leaves_a_row_a_fraction_of_a_pixel_past_the_top_of_a_list_at_its_top_where_it_is()
+    {
+        var atTop = List with { HiddenAbove = false };
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 99.99, 200, 40), atTop, BoxUnit.Points));
+        Assert.Empty(
+            DeviceSupport.CentringDrags(new Rect(0, 460.01, 200, 40), List with { HiddenBelow = false }, BoxUnit.Points)
+        );
+    }
+
+    [Fact]
+    public void Moves_a_node_taller_than_its_container_only_to_fill_the_container_the_shorter_way()
+    {
+        Assert.Equal(
+            [new Drag(100, 400, 0, -200)],
+            DeviceSupport.CentringDrags(new Rect(0, 300, 200, 900), List, BoxUnit.Points)
         );
         Assert.Equal(
-            (new Point(125, 300), new Point(75, 300)),
-            DeviceSupport.SwipeWithin(rect, ScrollDirection.Right, Momentum.Slow)
+            [new Drag(100, 200, 0, 100)],
+            DeviceSupport.CentringDrags(new Rect(0, -500, 200, 900), List, BoxUnit.Points)
         );
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 0, 200, 900), List, BoxUnit.Points));
+    }
+
+    [Fact]
+    public void Never_scrolls_more_than_the_container_in_one_move()
+    {
         Assert.Equal(
-            (new Point(50, 300), new Point(150, 300)),
-            DeviceSupport.SwipeWithin(rect, ScrollDirection.Left, null)
+            [new Drag(100, 400, 0, -200), new Drag(100, 400, 0, -200)],
+            DeviceSupport.CentringDrags(new Rect(0, 1400, 200, 40), List, BoxUnit.Points)
+        );
+    }
+
+    [Fact]
+    public void Sends_nothing_for_a_move_shorter_than_the_touch_slop_in_iOS_points_Android_dp_or_Android_pixels()
+    {
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 115, 200, 420), List, BoxUnit.Points));
+        Assert.Equal(
+            [new Drag(100, 400, 0, -16)],
+            DeviceSupport.CentringDrags(new Rect(0, 116, 200, 420), List, BoxUnit.Points)
+        );
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 111, 200, 420), List, BoxUnit.Dp));
+        Assert.Equal(
+            [new Drag(100, 400, 0, -12)],
+            DeviceSupport.CentringDrags(new Rect(0, 112, 200, 420), List, BoxUnit.Dp)
+        );
+        Assert.Empty(DeviceSupport.CentringDrags(new Rect(0, 131, 200, 420), List, BoxUnit.Px));
+        Assert.Equal(
+            [new Drag(100, 400, 0, -32)],
+            DeviceSupport.CentringDrags(new Rect(0, 132, 200, 420), List, BoxUnit.Px)
         );
     }
 
@@ -289,13 +380,4 @@ public sealed class SupportHelpersTests
         Assert.Equal("artifact", DeviceSupport.SanitizeFilename(""));
         Assert.Equal(64, DeviceSupport.SanitizeFilename(new string('x', 100)).Length);
     }
-}
-
-/// <summary>
-/// .NET-only: real timers with a clock that never advances for <c>InputBudget.Remaining</c>. Upstream's test runs in one JS turn, so the 100 ms budget cannot
-/// lapse between building it and sending; on a slow .NET runner the gap before the first send can exceed it, which would refuse the press unsent.
-/// </summary>
-internal sealed class FrozenStartTimeProvider : TimeProvider
-{
-    public override long GetTimestamp() => 0;
 }

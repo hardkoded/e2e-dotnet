@@ -19,10 +19,10 @@ public sealed class ElectronKeyboardPressNativeTrueTests : TestbedTest
         return ((JsonElement)state!).GetProperty("menuCounts").GetInt32();
     }
 
-    /// <summary>Launches the app with its windows shown or hidden, as upstream's <c>context.launch({ env })</c> does.</summary>
+    /// <summary>Launches the app with its windows shown or hidden, as upstream's <c>app.open({ env })</c> does.</summary>
     private Task LaunchAsync(string hidden) =>
-        ElectronContext.LaunchAsync(
-            new ElectronLaunchOptions { Env = new Dictionary<string, string> { ["E2E_ELECTRON_HIDDEN"] = hidden } }
+        App.OpenAsync(
+            new ElectronAppOpenOptions { Env = new Dictionary<string, string> { ["E2E_ELECTRON_HIDDEN"] = hidden } }
         );
 
     [FactSkipOffMacOS]

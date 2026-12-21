@@ -3,7 +3,7 @@ title: Errors
 description: "Reference for the e2e error codes in .NET: each code's class, its exit code, and the cause and fix of the common ones."
 ---
 
-This page ports upstream's `docs/reference/errors.mdx` (tester-army/e2e#1582, `f185ca8`), listing the codes the .NET port raises. Every runner error carries a class and a code. The class sets the exit code, and the code names the cause. A model never selects either. In the port the class and the code are the `E2EException` subclass and its `Code`: `AgentException` for an agent step, `TestException` for a locator or an expectation, `ConfigurationException` for a bad setup, and `EngineException` for an engine fault.
+This page ports upstream's `docs/reference/errors.mdx` (e2e-inc/e2e#1582, `f185ca8`), listing the codes the .NET port raises. Every runner error carries a class and a code. The class sets the exit code, and the code names the cause. A model never selects either. In the port the class and the code are the `E2EException` subclass and its `Code`: `AgentException` for an agent step, `TestException` for a locator or an expectation, `ConfigurationException` for a bad setup, and `EngineException` for an engine fault.
 
 ```csharp
 try
@@ -17,6 +17,8 @@ catch (AgentException error) when (error.Code == "STEP_TIMEOUT")
     throw;
 }
 ```
+
+An engine failure inside an agent step reaches you as an `AgentException` with the engine's own error as its `InnerException`: a stale node is `LOCATOR_NOT_FOUND`, a node that cannot take the action is `ACTION_FAILED`, and an unsupported capability is `POLICY_DENIED`. Read the cause for the engine code (`NODE_STALE`, `NOT_ACTIONABLE`).
 
 For the usual cause and fix of a code, see [Common errors](#common-errors); [Debugging a run](/features/debugging/) says how to read the trace page that names it.
 
@@ -39,6 +41,7 @@ For the usual cause and fix of a code, see [Common errors](#common-errors); [Deb
 | Codes | Description |
 | --- | --- |
 | [Agent codes](#agent-codes) | The `Code` of the exception a step raises. The Class column is the code's class, not the .NET type |
+| [Session gateway codes](#session-gateway-codes) | Live sessions over MCP and the CLI daemon |
 | [Session codes](#session-codes) | Saved sessions |
 | [Engine codes](#engine-codes) | Engine faults, in the engine contract |
 | [Not in the port](#not-in-the-port) | Upstream codes the port does not raise |
@@ -51,10 +54,10 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | --- | --- | --- | ---: |
 | `AUTH_CREDENTIAL_UNAVAILABLE` | A `Secret` or `Credentials.User(name)` names a credential the config does not declare, or `E2E_USER_<NAME>_USERNAME` or `_PASSWORD` is not set, or the password's provider returned no string of at least 6 characters (code points) | configuration | 2 |
 | `AUTH_CREDENTIAL_INVALID` | The application rejected a configured credential (blocked: credentials) | configuration | 2 |
-| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, `Host.Secret(name)` names a secret that was not passed to `Launch.LaunchAsync`, or the secret's provider returned no string of at least 6 characters (code points) | configuration | 2 |
+| `SECRET_UNAVAILABLE` | A `Secret` or `Secrets.Get` names a secret the config does not declare, the secret's provider returned no string of at least 6 characters (code points), or a `Secret` handle used in a context `Launch.LaunchAsync` opened names a secret not passed to `LaunchOptions.Secrets` | configuration | 2 |
 | `ENVIRONMENT_UNAVAILABLE` | The environment under test is down or unreachable beyond the app itself (blocked: environment) | infrastructure | 3 |
 | `SEED_DATA_MISSING` | Data the step depends on does not exist in the environment (blocked: seed_data) | configuration | 2 |
-| `TEST_SETUP_FAILED` | Test prerequisites outside the product failed to arrange (blocked: test_setup) | configuration | 2 |
+| `TEST_SETUP_FAILED` | Test prerequisites outside the product failed to arrange (blocked: test_setup). On a device target, also `App.OpenAsync()`, `App.RestartAsync()`, `Context.Storage.ClearAsync()`, `Screen.NavigateAsync()`, or `MobileContext.SetPermissionAsync()` into a named or pinned app that agent-device reports as not installed. A launch of a missing dotted iOS bundle id on a simulator with no permission to set or on a physical iPhone without `Restart = true`, and an Android deep link opened through `Screen.NavigateAsync` bound to a missing package, are still `ENGINE_FAILURE`: agent-device starts them without an install check | configuration | 2 |
 | `AUTOMATION_UNSUPPORTED` | The step needs an interaction the available toolset cannot perform, such as a right-click on a device (blocked: automation) | test | 1 |
 | `MODEL_UNAVAILABLE` | No model configured, or GitHub Copilot does not serve the configured model to this account (`model_not_supported`). `e2e explore` checks before anything starts: the built-in agent needs a model, and a custom executor it keeps (one whose `Extend` returns an executor) needs `Answers`, a `Judge`, or a `Model` to plan the steps with. A custom executor without a model runs its `act` and `assert` steps, and `WaitForAsync` or `ExtractAsync` fails with this code on its first call unless the entry or the executor holds a `Judge` or `Model`, or the executor answers them itself Also a call to a hosted model (`ModelProviders.OpenAi`, `Anthropic`, `Google`, `OpenRouter`, `Xai`, `Gateway`, `AzureOpenAi`, or the same `provider` in the config) with no key configured: the message names the variable, such as `AI_GATEWAY_API_KEY is not set`, and no request is sent. That one does not stop the run and is not repeated: only the steps that call the model fail, so an `ActAsync` step that replays a recording and a test with no agent call still run. A key variable that is set but empty counts as set: the request is sent and the provider refuses it (`MODEL_PROVIDER_FAILED`). | configuration | 2 |
 | `POLICY_DENIED` | The security policy refused an operation: a denied destination, a link with a `file:`, `data:`, `javascript:`, `view-source:`, `blob:`, or `filesystem:` scheme given to `App.OpenAsync` on a device with `app.linkBase`, a forbidden fill, a read from a secure field, an action that changes the screen during an assertion, or a tool's input schema or an `ExtractAsync` schema nested too deep to mask its descriptions. An unknown tool or an undeclared field on a built-in tool that declares fields goes back to the model as the call's result, never as this code | configuration | 2 |
@@ -62,17 +65,19 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `SERVICE_START_FAILED` | A [service's](/docs/services/) iterator threw before it yielded, finished without yielding, or did not yield within its `startupTimeout`. Any services already started are stopped | infrastructure | 3 |
 | `SERVICE_STOP_FAILED` | A [service's](/docs/services/) code after the yield threw, yielded a second time, or did not finish within the service's `shutdownTimeout`. Recorded as a cleanup error | infrastructure | 3 |
 | `INVALID_SERVICE_VALUE` | A [service](/docs/services/) yielded `null` | configuration | 2 |
-| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a host or session the test opened with `Launch.LaunchAsync` did not close in that time | infrastructure | 3 |
+| `STEP_NOT_AWAITED` | The test body settled while a step it started was still running: a step call without `await`. A `context.CreateAsync()` still opening when the body returned fails the attempt the same way, and the opening is cancelled; one that failed and whose error the test caught does not. A launch (`Launch.LaunchAsync`) is not part of the test: its context is the caller's to close | test | 1 |
+| `CLEANUP_TIMEOUT` | Attempt end exceeded `CleanupTimeout`, or a context the test made with `CreateAsync` did not close in that time | infrastructure | 3 |
+| `WORKER_PROTOCOL` | A worker reported the wrong unit or an attempt overlapped a live attempt. In a launch, `context.CreateAsync()` after a context's cleanup failed and retired its worker | infrastructure | 3 |
 | `APP_ALREADY_RUNNING` | The ready URL answered before the target's app command was spawned | infrastructure | 3 |
 | `BROWSER_INSTALL_FAILED` | Browser provisioning failed: the first-launch Playwright install exited non-zero. The message names the exit code | infrastructure | 3 |
 | `MODEL_PROVIDER_FAILED` | Provider transport failure (network error, 5xx, rate limit, or no response within 120 s) after the adapter's transport retries | infrastructure | 3 |
-| `CANCELLED` | The runner cancelled the operation without a process signal. In a core `Host`, an operation a token aborted, or one on a closed session. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
+| `CANCELLED` | The runner cancelled the operation without a process signal: an `e2e mcp` `open_session` or `e2e session open`/`call` cut short by a client cancel, a closed connection, or the server or daemon shutting down, after it stopped what it had started. In a context `Launch.LaunchAsync` opened, an operation a token aborted, or one on a disposed context. Also a step cut as its phase deadline arrives, including one over a rebuilt failed model call, whose inner exception is the rebuilt failure. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
 | `CANCELLED` (test) | A `Step(...)`, or a call on `Screen`, `Browser`, or `Agent`, cut short while it ran, as at the test timeout. Also a `Step(...)` called from work its phase left running, such as a body or hook past its timeout | test | 1 |
 | `MODEL_OUTPUT_INVALID` | Structured output still failed validation after the repair budget was spent | test | 1 |
 | `APP_NOT_OPEN` | An operation needed an open app: `App.OpenAsync()` had not run, or the engine reported invalid state | test | 1 |
 | `LOCATOR_NOT_FOUND` | No matching node within the deadline, or an agent action refers to a node that is no longer available | test | 1 |
 | `LOCATOR_AMBIGUOUS` | More than one match for a single-node operation. Fails at once, with no polling | test | 1 |
-| `ACTION_FAILED` | Actionability failure, operation timeout, or an action that may already have committed | test | 1 |
+| `ACTION_FAILED` | Actionability failure, operation timeout, or an action that may already have committed. Also a [failed request](/reference/request#telling-failures-apart) due to a network error, refused redirect, timeout or cancel | test | 1 |
 | `STEP_BUDGET_EXHAUSTED` | The model-call or action-step budget ran out before a conclusion | test | 1 |
 | `STEP_TIMEOUT` | The invocation deadline expired. Carries the last judgment where one exists | test | 1 |
 | `CONTEXT_OVERFLOW` | A request exceeded the model's context window. Reported as blocked: automation | test | 1 |
@@ -84,15 +89,36 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `REPLAY_STALE` | Under `cache.strict`, the step's recording exists but no longer replays, so the step fails with no model call instead of handing off to the agent. See [Caching](/features/caching/) | configuration | 2 |
 | `REPLAY_MISSING` | Under `cache.strict`, the step has no recording that replays whole, so the step fails with no model call instead of running live. `Cache.Reason` is `no-entry` (never recorded, or the cache directory could not be listed to tell), `invalid-entry` when the store's read failed, or `gap` or `truncated` for a recording that never replays whole. A step on an executor that declares `ExecutorCache.Off` fails with it too. A `gap` at a read-only [project tool](/features/project-tools/#cached-runs) names the tool and whether its output changed, it threw, or its output holds a secret or can't be cached: return the same JSON without secrets on every run, re-record if the change is permanent, or exclude the test from the strict run. See [Caching](/features/caching/) | configuration | 2 |
 
+### Session gateway codes
+
+These come from the live sessions of `e2e mcp` and `e2e session` (see [the CLI reference](/reference/cli/#e2e-session)).
+
+| Code | When it happens | Class | Exit |
+| --- | --- | --- | ---: |
+| `TARGET_REQUIRED` | `e2e mcp` or `e2e session`: the config declares several targets and none was named | configuration | 2 |
+| `UNKNOWN_TARGET` | `e2e mcp` or `e2e session`: `target` or `--target` names a target the config does not declare | configuration | 2 |
+| `NO_SESSION` | `e2e mcp`: `call` or `tools` before `open_session` or after the session ended (the message names why), or `call`, `tools`, or `close_session` naming a `session` id that is not open or is closing. `e2e session`: the same for `tools`, `call`, and `close --session <id>`, or no session daemon running for the project. `e2e session close` and `close --all` with no daemon running exit 0 (`closed: false` with `--json`) | configuration | 2 |
+| `SESSION_REQUIRED` | `e2e mcp`: `call`, `tools`, or `close_session` without a `session` while several sessions are open. `e2e session`: `tools`, `call`, or `close` without `--session` while several are open. The message lists them | configuration | 2 |
+| `SESSION_OPEN` | `e2e mcp` and `e2e session`: opening a session while every session slot (`max-sessions`, default 4) holds an open, opening, or closing session, or while the server or session daemon shuts down. Close one first | configuration | 2 |
+| `CONFIG_IN_USE` | `e2e mcp` or `e2e session`: opening on a config other than the one the open sessions use, or on a config while sessions opened with `engine` are open. Credentials and secrets resolve process-wide, so open on that config or close those sessions first | configuration | 2 |
+| `ENGINE_IN_USE` | `e2e mcp` or `e2e session`: opening a session on a target whose engine instance another open session drives | configuration | 2 |
+| `UNKNOWN_TOOL` | `e2e mcp` or `e2e session`: `call` or `tools` named a tool the session's catalog does not have. The message lists the catalog. An action verb the engine does not declare is `UNSUPPORTED_CAPABILITY` instead | configuration | 2 |
+| `SESSION_TEST_UNSUPPORTED`, `TEST_AMBIGUOUS`, `NO_TESTS` | `open_session {test}` or `e2e session open --test`: the named test starts from a saved session, several tests match, or none matches | configuration | 2 |
+| `SESSION_DAEMON_MISMATCH` | `e2e session`: the running session daemon is another e2e version than the CLI, or speaks another protocol. Another version still answers `list` and `close`: run `e2e session close --all`, then open again. Another protocol is refused before any command, `close` too: run the CLI version that started the daemon, or stop the daemon by the pid the message names | configuration | 2 |
+| `RUNNER_BUSY` | Another run is already active in this process, or an `e2e session` daemon holds (or left behind) the directory lock. Await the active run, stop the session daemon, or remove the lock file named in the message | configuration | 2 |
+| `SESSION_DAEMON_FAILED` | `e2e session`: the background session daemon exited or timed out before it listened (the message quotes its log), did not accept or finish a request in time (the message names its pid), sent an invalid reply, or closed the connection before it answered | infrastructure | 3 |
+| `ARTIFACT_WRITE_FAILED` | `e2e session call`: a screenshot the tool returned could not be saved, to `--out` or the session's output directory. The message names the path and the system's error | infrastructure | 3 |
+| `INTERRUPTED` | A user or CI signal aborted an `e2e session` command or an `e2e` run. A test cut short by `--max-failures` or the time limit also ends with this code, and its message names the limit; that run exits 1, not 130 | interrupted | 130 |
+
 ### Session codes
 
 These come from the saved sessions of `SaveSessionAsync` and `[E2ESession]` (see [Authentication](/features/signing-in/)).
 
 | Code | When it happens | Class | Exit |
 | --- | --- | --- | ---: |
-| `SESSION_MISMATCH` | A stored session, or a `SessionState` given to `Host.NewSessionAsync`, does not match the current run, target, engine, platform, or app identity | configuration | 2 |
-| `SESSION_EXPIRED` | A stored session, or an imported or restored `SessionState`, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
-| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a `SessionState.ImportAsync` document is not `session-state-2` or failed authentication under the key | configuration | 2 |
+| `SESSION_MISMATCH` | A stored session does not match the current run, target, engine, platform, or app identity, or a storage `Blob` this process read on another engine, engine version, or app is restored with `Storage.SetAsync`, `CreateAsync(new ContextOptions { Storage = ... })`, or `LaunchOptions.Storage` | configuration | 2 |
+| `SESSION_EXPIRED` | A stored session, or a storage `Blob` this process read, is past its expiry at restore time (configuration, exit 2), or a setup test saved state whose expiry is not after its creation (test, exit 1) | configuration or test | 2 or 1 |
+| `SESSION_INVALID` | A stored session failed authentication, or its file is corrupt; or a storage `Blob` that holds no storage the engine wrote is given to `Storage.SetAsync`, `LaunchOptions.Storage`, or `CreateAsync` | configuration | 2 |
 | `SESSION_UNAVAILABLE` | A test requires a session no selected setup test produced | configuration | 2 |
 | `SESSION_CONTRACT` | A setup test saved a session twice, saved an undeclared name, or finished without saving a declared one | test | 1 |
 
@@ -108,13 +134,7 @@ Engine faults (`ENGINE_FAILURE`, infrastructure, exit 3; `UNSUPPORTED_CAPABILITY
 
 ### Not in the port
 
-A user cannot hit these upstream codes in the port. It has no suite runner.
-
-| Code | Upstream | Why the port has none |
-| --- | --- | --- |
-| `RUNNER_BUSY` | A suite overlapped another suite, an opening or open host, or a live attempt (configuration, exit 2) | The port has no suite runner, and `e2e mcp` has no tool that runs tests (upstream removed `run_tests`). The iOS device layer has a code with the same name, for an automation runner still finishing a command; it is a device code, not this one |
-
-The runner codes upstream lists besides these (`CONFIG_*`, `WORKER_*`, `TEST_TIMEOUT`, the `e2e mcp` session codes, and so on) belong to features the port does not have, or that NUnit and xUnit own. [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md) lists them.
+The suite runner codes upstream lists (`CONFIG_*`, `WORKER_*`, `TEST_TIMEOUT`, and the other runner codes) belong to features the port does not have, or that NUnit and xUnit own. [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md) lists them.
 
 ## Common errors
 
@@ -122,13 +142,14 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 
 | Code | Usual cause | Fix |
 | --- | --- | --- |
-| `LOCATOR_NOT_FOUND` | Wrong role or name, inexact text, element off screen, inside an iframe (a plain query never enters one), page not open, or a `WaitForAsync` state that never held | Read the accessible name on the screen at failure; `exact: false` or a `Regex`; `screen.FrameLocator` for an iframe (one from another site is left out of the agent's tree: pixels too); `App.OpenAsync` first. A filtered locator's message counts the nodes each filter step left |
+| `LOCATOR_NOT_FOUND` | Wrong role or name, inexact text, element off screen, inside an iframe (a plain query never enters one), page not open, or a `WaitForAsync` state that never held | Read the accessible name on the screen at failure; `exact: false` or a `Regex`; `screen.FrameLocator` for an iframe (one from another site is left out of the agent's tree: pixels too); `App.OpenAsync` first. A filtered locator's message counts the nodes each filter step left; for a string role name or a `Filter("text")` it can also suggest up to three similar accessible names |
 | `LOCATOR_AMBIGUOUS` | Two matches (hidden duplicate, repeated label) | A name, a container scope, `Filter(...)`, `First()`, or `Nth(i)`. In a filtered locator's message, change the step where the count jumps or drops to 0 |
 | `APP_NOT_OPEN` | A `Screen` call before `App.OpenAsync()` | Open the app first |
 | `ASSERTION_FAILED` | Wrong expectation, or the state settles later than 5 s; for `AssertAsync`, a false judgment | Compare with the actual text in the message; `timeout` on the matcher; rewrite the statement. Do not loosen it to pass |
 | `ASSERTION_INCONCLUSIVE` | The judge could not decide from what the screen shows | Reach the right screen first; make the statement concrete and visible. When the answer is in pixels (a chart, a canvas), pass `Vision = VisionMode.On` |
 | `MODEL_OUTPUT_INVALID` | An `ExtractAsync` or `AssertAsync` answer failed after one repair round | Simplify the type or question; pick a stronger model |
 | `ACTION_FAILED` | A locator action could not be done; read `InnerException` for `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, or `OPERATION_TIMEOUT` | `Expect` the condition right before the action; close the overlay the message names |
+| `ACTION_FAILED` | `selectOption found no option` on web: the select still lacks a matching option at timeout. The message names the missing label, value, or index and keeps Playwright's call log | Check the requested label, value, or zero-based index against the loaded options. A string matches the label |
 | `NODE_STALE` | The element left the page, or a locator now matches a second element, before any input was sent. The step looks again | Usually nothing; if it repeats, make the locator match one element |
 | `OPERATION_TIMEOUT` | A navigation or page read did not finish within `actionTimeout`; a page stuck in a script fails here. It is not retried | Look for a script that never ends or a request that never answers; raise `actionTimeout` only for a slow UI |
 | `ACTION_MAY_HAVE_COMMITTED` | An action timed out after its input may have reached the page. Never repeated | Check the page state before you retry by hand |
@@ -147,9 +168,10 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 | `REPLAY_STALE` | `cache.strict` is on and a committed recording no longer replays, or the cache holds the step's recording under another key (the message names the file and what changed) | Re-run once in `read-write` mode without `cache.strict` to re-record, commit the changed entry, delete the old file once nothing replays it |
 | `AUTOMATION_UNSUPPORTED` | The step needs an action the agent's tools lack (a right-click on a device); blocked, exit 1 | Reach the result another way (a long press, a menu button), or run on a target that supports it |
 | `BROWSER_INSTALL_FAILED`, `ENVIRONMENT_UNAVAILABLE` ("is not installed for Playwright") | The first-run browser download failed (exit 3), or the launch found no executable | Allow network for the first run, or `e2e install <names>` (`--with-deps` on bare Linux); unset `E2E_SKIP_BROWSER_INSTALL` |
-| `INVALID_APP_URL`, `APP_UNREACHABLE` | `app.url` has userinfo, a query, a fragment, a non-http(s) scheme, or plain HTTP on a non-loopback host; or nothing answered at the URL | Use `https://` or a loopback host; start the app, point `targets[].app.url` at it, or give the target an `app.command` |
+| `INVALID_APP_URL`, `APP_UNREACHABLE` | `app.url` has userinfo, a query, a fragment, a non-http(s) scheme, or plain HTTP on a non-loopback host; or nothing answered at the URL | Use `https://` or a loopback host; start the app, point `targets[].app.url` at it, or give the target an `app.command`. The unreachable hint follows the target's `app.command`: without `reuseExisting` check its output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` the process serving `app.url` still needs to run |
 | `POLICY_DENIED` | A non-http(s) URL (`file:`, `view-source:`, `data:`), a read of a secure field's text, value, or attributes, or `ToHaveScreenshotAsync` when the engine cannot prove every secure field was masked | http(s) or `about:blank` only; assert the outcome, not the value; for a screenshot use an engine that reports its masked regions |
-| `UNSUPPORTED_CAPABILITY` | A `Browser` member on the document engine, or an action the engine lacks; a `video` mode set on a target whose engine cannot record | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine |
+| `APP_ERROR` | With `failOnAppError` on, the app threw an error nothing caught and the test passed otherwise (test, exit 1) | Read the quoted errors with `App.Errors.SnapshotAsync()`; fix the app, or turn `failOnAppError` off in the config or on the test with `[FailOnAppError(false)]` when it expects them |
+| `UNSUPPORTED_CAPABILITY` | A `Browser` member on the document engine, an action the engine lacks (including `Storage.GetAsync` and `SetAsync` on an engine with no storage, such as the mobile engine), a `video` mode set on a target whose engine cannot record, `WebEngineOptions.Touchscreen = true` on Firefox or WebKit, or `failOnAppError` on for a test whose session or created context reports no errors | Use `WebEngine` or drop the call; set `video` at the config root or in `E2E_VIDEO`, which skip such an engine; turn `failOnAppError` off or run on a target whose engine reports errors |
 
 A failed fill of a `Secret` never shows the value: the message reads
 `[redacted]` and the Playwright error is dropped.

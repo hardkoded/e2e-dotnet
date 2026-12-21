@@ -29,6 +29,14 @@ internal static partial class Runner
                 continue;
             }
 
+            if (
+                InMemoryRegistration.TargetsOptionOf(test) is { } declaredTargets
+                && !declaredTargets.Contains(target.Name, StringComparer.Ordinal)
+            )
+            {
+                continue;
+            }
+
             var file = test.File ?? options.Tests.File;
             var serialId = "serial::" + Ids.TestId(file, Registry.GroupTitles(root));
             if (!units.TryGetValue(serialId, out var members))
@@ -45,7 +53,8 @@ internal static partial class Runner
                 ["default"],
                 null,
                 true,
-                Retries: config.Retries
+                Retries: config.Retries,
+                FailOnAppError: InMemoryRegistration.FailOnAppErrorOptionOf(options.Tests.Tests[index])
             );
             members.Add(
                 new TestTargetPair
@@ -81,12 +90,14 @@ internal static partial class Runner
         E2EConfig config,
         RunOptions options,
         PreparedEngines prepared,
+        HostReservations reservations,
         ResolvedTarget target,
         RealmManager realms,
         WorkerFixturePool workers,
         BuiltInTarget workerTarget,
         string resultsRoot,
         CancellationToken interrupt,
+        CancellationToken signal,
         Action<ReportResult> emit,
         Action<ReportSerialGroup> emitGroup,
         Action<Report1Document?, ResolvedConfig?, Exception?, IReadOnlyList<Exception>> memberDone
@@ -124,7 +135,7 @@ internal static partial class Runner
             CancellationToken signal
         )
         {
-            var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, GroupSession)
+            var fixture = new InMemoryFixture(config, options, options.Tests.File, prepared, reservations, GroupSession)
             {
                 InGroup = true,
                 Launcher = true,
@@ -182,10 +193,11 @@ internal static partial class Runner
         )
         {
             var test = options.Tests.Tests[pair.Test.DeclarationIndex];
-            var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, test)
+            var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, reservations, test)
             {
                 InGroup = true,
                 SharedSession = context.Shared,
+                MemberId = context.MemberId,
                 // The member's sessions keep or drop their videos by the rule of the group's own video (upstream's `video` of `recordings`, which the shared session carries).
                 PlannedVideo = _launched.TryGetValue(context.Shared.Session, out var group)
                     ? group.Fixture.PlannedVideo
@@ -201,7 +213,7 @@ internal static partial class Runner
                     ),
                     workers,
                     workerTarget,
-                    interrupt
+                    signal
                 )
                 .ConfigureAwait(false);
             memberDone(document, resolved, error, cleanup);

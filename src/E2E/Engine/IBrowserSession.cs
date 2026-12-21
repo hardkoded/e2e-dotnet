@@ -77,7 +77,7 @@ public interface IBrowserSession : IEngineSession
     /// <summary>
     /// Adds a network route for the rest of the attempt, every context it opens
     /// included. The route registered last runs first. When <paramref name="handler"/>
-    /// throws, the session keeps the error, fails its next operation with it, and
+    /// throws, the session reports the error as an <c>error</c> event (<see cref="EngineEvent.Failure"/>), which core throws from the next step, and
     /// aborts the request if the handler took no decision. A session that does not
     /// override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
@@ -226,8 +226,7 @@ public interface IBrowserSession : IEngineSession
         );
 
     /// <summary>
-    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): an error latched on an unawaited path
-    /// is raised first, and every call inside shares the operation's budget. A session with no guard runs the work as it is.
+    /// Runs <paramref name="work"/> as one guarded operation (upstream's <c>surface.guard</c>): every call inside shares the operation's budget. A session with no guard runs the work as it is.
     /// </summary>
     Task GuardAsync(string label, CancellationToken cancellationToken, Func<Task> work) => work();
 
@@ -248,6 +247,15 @@ public interface IBrowserSession : IEngineSession
     Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken) =>
         Task.FromException(
             new EngineException("UNSUPPORTED_CAPABILITY", "context.emulateMedia is not supported by this engine.")
+        );
+
+    /// <summary>
+    /// Takes the attempt's browser offline or back online, for the rest of the attempt: every tab, every tab opened after,
+    /// and the page's service workers. A session that does not override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    Task SetOfflineAsync(bool offline, CancellationToken cancellationToken) =>
+        Task.FromException(
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.setNetwork is not supported by this engine.")
         );
 
     Task KeyboardTypeAsync(string text, CancellationToken cancellationToken);
@@ -271,6 +279,16 @@ public interface IBrowserSession : IEngineSession
     Task MouseDownAsync(CancellationToken cancellationToken);
 
     Task MouseUpAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>The network state <c>context.setNetwork</c> puts the browser in: online, or offline with requests that reach the network failing as with no connection (upstream's <c>'online' | 'offline'</c>).</summary>
+public enum WebNetworkState
+{
+    /// <summary>Online: every request reaches the network.</summary>
+    Online,
+
+    /// <summary>Offline: a request that reaches the network fails, and <c>navigator.onLine</c> is <c>false</c>.</summary>
+    Offline,
 }
 
 /// <summary>
@@ -317,15 +335,12 @@ public sealed record CookieFilter
 
 /// <summary>
 /// A download the browser saved: the test's own file, kept until the test's context closes (upstream's <c>waitForDownload</c> result,
-/// <c>{ path, absolutePath, suggestedFilename }</c>). The report keeps a redacted copy as a <c>download</c> artifact.
+/// <c>{ path, suggestedFilename }</c>). The report keeps a redacted copy as a <c>download</c> artifact.
 /// </summary>
 public sealed record BrowserDownload
 {
-    /// <summary>The saved file's absolute path, the same as <see cref="AbsolutePath"/>.</summary>
+    /// <summary>The saved file's absolute path, where the file is on this machine.</summary>
     public required string Path { get; init; }
-
-    /// <summary>Where the file is on this machine.</summary>
-    public required string AbsolutePath { get; init; }
 
     /// <summary>The filename the page or the server suggested, as the browser saw it.</summary>
     public required string SuggestedFilename { get; init; }
@@ -337,6 +352,9 @@ public sealed record BrowserResponse
     public required string Url { get; init; }
 
     public required int Status { get; init; }
+
+    /// <summary>The status text the server sent, or an empty string if it sent none.</summary>
+    public string StatusText { get; init; } = "";
 
     /// <summary>The request this response answers. Set on a response <see cref="IBrowserSession.WaitForResponseAsync"/> reports.</summary>
     public WebRequest? Request { get; init; }

@@ -1,6 +1,6 @@
 # e2e-dotnet
 
-This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e). See CONTRIBUTING.md and COMPATIBILITY.md.
+This repo is a .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). See CONTRIBUTING.md and COMPATIBILITY.md.
 
 ## Porting an upstream change
 
@@ -20,7 +20,7 @@ This repo is a .NET port of [tester-army/e2e](https://github.com/tester-army/e2e
 - The sample tests under `samples/` (the TodoMvc and Ledger samples) have no upstream `it`. They are required. Do not remove them.
 - A ported test checks everything its upstream `it` checks. If a part needs a feature the port does not have, name it in the PR report. Do not keep an upstream name on a test that checks only part of it.
 - A port follows upstream's structure and names. Every new type, method, field, constant, or file in `src/` must map to an upstream function, class, or constant (in C# casing). It lives in the equivalent file, with the same owner, and keeps upstream's split of responsibilities.
-  - Before you add a symbol, find its upstream counterpart. Read tester-army/e2e with `gh api`. Reuse its name and place.
+  - Before you add a symbol, find its upstream counterpart. Read e2e-inc/e2e with `gh api`. Reuse its name and place.
   - A name upstream does not have is allowed only for a .NET-only concern (dependency injection, nullable handling, test fixtures, and the .NET-only code listed above, such as model providers and the SigV4 signer). An `Async` suffix is fine. The PR report names each such symbol and the reason.
   - Example: PR #249 first added `PerformTargetedAsync`. Upstream has `commitTargeted` calling a private `targeted` in `agent/action-dispatcher.ts`, and `feed.relocate` on the observation feed. The port uses those.
 - Extract each upstream function that upstream's tests call directly (for example `replayTrace` and `ReplayHost`). Put it in the equivalent file, so those tests port as written.
@@ -40,9 +40,25 @@ This port does not use JUnit and does not write `junit.xml` of its own. Upstream
 
 This port has no `--shard`, no `e2e merge-reports`, and no `run.shard`, `run.merge`, or `skip.otherShard` in a report. A test framework splits and merges a run itself (COMPATIBILITY.md, "Not ported"; issues #2818 and #2878). When an upstream commit adds or changes shard code, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
 
+## No build-time compaction of the in-page scripts
+
+This port has no `scripts/compact-in-page.ts`, no `scripts/compact-in-page.test.ts`, and no `.github/filters.yml` or `scripts/ci-plan` entry for it: the port's in-page scripts are C# string constants (in the `src/E2E/Engine/*.cs` and `src/E2E.Electron/InPage/*.cs` files), not TypeScript output, so there is no `dist/in-page/*.js` to compact (e2e-inc/e2e#3041, commit `d825b97`). When an upstream commit adds or changes compaction of the in-page scripts, skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it.
+
 ## No telemetry
 
 This port sends no usage telemetry, and no code, docs, or tests may add it. Upstream's `telemetry/*`, `e2e telemetry`, `e2e feedback`, and the telemetry of the public `run()` and `explore()` are deliberately not ported (COMPATIBILITY.md, "Telemetry"; issue #2520). When an upstream commit adds or changes telemetry (an event, a property, a `telemetry.mdx` row, an `E2E_TELEMETRY_*` variable), skip that part, port the rest of the commit, and name the skipped part in the PR report. Do not open a follow-up issue for it. Do not add an analytics client, a "phone home" request, or a notice either. The AI SDK decision callbacks in `E2E.Decision` and the local `--ai-trace` file are not telemetry and stay.
+
+## No run_code
+
+This port has no `run_code` tool. Upstream's `run_code` (`session-tools/code-parse.ts`, `code-surface.ts`, `run-code.ts`) parses and runs TypeScript test statements with a surface that matches the test API; C# cannot be evaluated without a compiler or scripting host, so the tool, its `LEFT_OUT` reasons, the code surface, and the `mcp-code-parse` tests are deliberately not ported (COMPATIBILITY.md, "MCP server"; issues #749 and #4087, closed as not planned, and #4146) When an upstream commit adds or changes `run_code` or a test that needs it (for example `mcp-session-host.test.ts` "cancels an in-flight run_code call on its signal without breaking later calls or double-counting failures", `cli-session.test.ts` "cancels a wait run_code started before its first await, so close finds no call left running" and "reports the daemon pid when a wedged run_code blocks follow-up commands", and `mcp-step-attachment.test.ts` "queues attached run_code until a cancelled project tool finishes"), skip that part, port the rest, name each skipped test in the PR report, and do not open a follow-up issue. Do not add a `run_code` tool, a parser, or a scripting host.
+
+## No stepped execution or held-test attach
+
+This port has no `e2e run` command or runner, no step hold, no step socket, and no `open_session {attach}` (COMPATIBILITY.md, "Not ported": stepped execution; issues #2330, #2404 and #2612). A test that needs a held test, a step socket, `--step`, or `--attach` — the `cli-step`, `step-hold`, `step-socket` and `mcp-step-attachment` tests — is skipped: for example `mcp-step-attachment.test.ts` "drives a held test through e2e session with CLI wording and the standalone tools --json shape" and "propagates worker telemetryEnabled from a held test config to attached sessions (positive and negative)". Name each skipped test in the PR report, and do not open a follow-up issue. Do not add a step hold, a step socket, or an attach path. (The recorder-level hold machinery and `Screen.PauseAsync` of #3682 stay; no runner sets a hold.)
+
+## No code configs
+
+Config files are `e2e.config.json`, the same keys as JSON. The CLI, `e2e mcp` and the `e2e session` daemon do not load `e2e.config.ts` or run code from a config file: there is no config-defined engine, no code project tool, and no config that prints, schedules timers, or throws from a timer (COMPATIBILITY.md, "Package map" and "MCP server"). A test that needs config code is skipped or ported in part through a .NET test seam that exercises the same behavior, named `Partial_`, with what it omits in the PR report; for example `cli-session.test.ts` "waits for a retiring daemon before opening on a fresh one" (needs an engine with a slow dispose) and "keeps redacted crash logs intact without leaking late secret writes after an uncaught daemon error" (needs a tool that schedules late console writes and an uncaught timer error). Do not open a follow-up issue; do not add a code-config loader.
 
 ## Before you push
 

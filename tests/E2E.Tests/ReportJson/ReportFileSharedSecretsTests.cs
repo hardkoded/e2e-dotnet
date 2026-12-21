@@ -59,7 +59,7 @@ public sealed class ReportFileSharedSecretsTests : IDisposable
         );
 
         learned = true;
-        var withdraw = Secrecy.ShareStaticSecrets([Secret.Create("password", "hunter2")]);
+        var withdraw = Secrecy.ShareLaunchSecrets([Secret.Create("password", "hunter2")]);
         try
         {
             await ReportFile.WriteAsync(DocumentOf(runId, new string('b', 64), "other"), _output, results, Redact);

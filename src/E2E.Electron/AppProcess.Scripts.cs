@@ -53,6 +53,16 @@ internal sealed partial class AppProcess
         "PROGRAMFILES(X86)",
     };
 
+    /// <summary>Runs in the main process: whether the <c>BrowserWindow</c> that shows a DevTools target is visible and not minimized. Upstream's function in <c>windowVisible</c>.</summary>
+    private const string WindowVisibleScript = """
+        ({ BrowserWindow, webContents }, targetId) => {
+          const contents = webContents.fromDevToolsTargetId(targetId);
+          if (contents === undefined) return false;
+          const window = BrowserWindow.fromWebContents(contents);
+          return window !== null && window.isVisible() && !window.isMinimized();
+        }
+        """;
+
     /// <summary>Runs in the main process: the title of the <c>BrowserWindow</c> that shows a DevTools target, undefined for a view. Upstream's <c>osWindowTitle</c>.</summary>
     private const string OsWindowTitle = """
         ({ BrowserWindow, webContents }, targetId) => {
@@ -89,6 +99,39 @@ internal sealed partial class AppProcess
     private const string PreventUnloadGuards = """
         ({ webContents }) => {
           for (const contents of webContents.getAllWebContents()) contents.on('will-prevent-unload', (event) => event.preventDefault());
+        }
+        """;
+
+    /// <summary>Tracks a quit until exit, or until the app or one of its windows vetoes it. Upstream's <c>watchQuit</c>.</summary>
+    private const string WatchQuit = """
+        ({ app, BrowserWindow }, binding) => {
+          const quitting = Symbol.for('e2e.quitting');
+          const state = globalThis;
+          const report = Reflect.get(globalThis, binding);
+          const set = (value) => {
+            if (state[quitting] === value) return;
+            state[quitting] = value;
+            if (report) report(String(value));
+          };
+          state[quitting] = false;
+          const veto = (event) => {
+            // Later listeners can prevent the same event.
+            queueMicrotask(() => { if (event.defaultPrevented) set(false); });
+          };
+          app.prependListener('before-quit', (event) => {
+            set(true);
+            veto(event);
+          });
+          app.on('will-quit', veto);
+          const watch = (window) => {
+            window.on('close', veto);
+            window.webContents.on('will-prevent-unload', (event) => {
+              // For beforeunload, preventing the event lets the window close.
+              queueMicrotask(() => { if (!event.defaultPrevented) set(false); });
+            });
+          };
+          for (const window of BrowserWindow.getAllWindows()) watch(window);
+          app.on('browser-window-created', (_event, window) => watch(window));
         }
         """;
 

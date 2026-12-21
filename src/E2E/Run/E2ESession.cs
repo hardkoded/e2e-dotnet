@@ -32,9 +32,19 @@ public sealed class E2ESession : IAsyncDisposable
     private int _disposed;
     private ExecuteVideo? _video;
     private EngineSessions _engineSessions = null!;
+    private EngineSessions? _ownedWorker;
     private LaunchedSession _launched = null!;
     private bool _sharesLaunch;
     private TraceOutput? _trace;
+
+    // The route this session's own app log goes to, which a serial group's shared session turns off between members.
+    private AppLogRoute? _appLog;
+
+    // The route a serial group's member took from the session that launched it, which it lets go of when its entries end.
+    private AppLogRoute? _sharedAppLog;
+
+    // Goes before the names of the app log files, as before a context's video: a serial group's members share one artifact directory.
+    private string _filePrefix = "";
     private AttemptSessions? _sessions;
     private int _evidenceTried;
     private FailureEvidence? _evidence;
@@ -43,6 +53,9 @@ public sealed class E2ESession : IAsyncDisposable
     private AttemptTimeout? _attemptTimeout;
     private Func<AttemptTimeout>? _newAttemptTimeout;
     private CancellationToken _openToken;
+
+    /// <summary>The wall clock the session's deadline reads (<see cref="E2ESessionOptions.Clock"/>); storage expiry reads the same one.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
     // What the teardown threw (a required video that did not finalize, the engine session's close): upstream's secondaryErrors of phase cleanup.
     private readonly List<Exception> _cleanupErrors = [];
@@ -70,11 +83,20 @@ public sealed class E2ESession : IAsyncDisposable
     private SessionEvents? _events;
     private AttemptGuestSessions? _guests;
 
+    // Takes the release of the session's shared secrets, for an attempt that keeps them shared until its own end. Upstream's `holdSecrets`.
+    private Action<Action>? _holdSecrets;
+
     /// <summary>The replay caches of the contexts the test made (upstream's <c>ContextRecordings</c>); null when the attempt's cache is off or it offers no contexts.</summary>
     private ContextRecordings? _contextRecordings;
     private IDisposable? _published;
     private PublishedAttempt? _publishedAttempt;
     private int _bodyEnded;
+
+    /// <summary>What a task nobody observed faulted with while this attempt was in flight, in the order it landed (upstream's <c>strayFailure</c>).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<Exception> _strays = new();
+    private readonly Lock _strayGate = new();
+    private TaskCompletionSource? _strayLanded;
+    private IDisposable? _strayAttempt;
 
     private E2ESession(
         AttemptScope scope,
@@ -130,8 +152,8 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal ITargetSession TargetSession => _launched.Target;
 
-    /// <summary>The handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
-    internal EngineHandle TargetHandle => _launched.Handle;
+    /// <summary>The session handle the attempt's target session runs: what declares the engine's pointer actions and keyboard dismissal.</summary>
+    internal EngineSessionHandle TargetHandle => _launched.Handle;
 
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
     public string AttemptId => _scope.AttemptId;
@@ -148,6 +170,9 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     public TestContext Fixtures => Context;
 
+    /// <summary>The <c>request</c> fixture of this attempt, the same as <c>Context.Request</c> (upstream's <c>request</c> fixture).</summary>
+    public APIRequest Request => Context.Request;
+
     /// <summary>The records of the artifacts the attempt kept, settled once the session has closed. .NET-only: upstream reads them from the report.</summary>
     internal IReadOnlyList<Reports.ArtifactRecord> Artifacts => _scope.Attached;
 
@@ -162,6 +187,15 @@ public sealed class E2ESession : IAsyncDisposable
 
     /// <summary>The attempt's step timeline as the report tells it. Upstream's <c>steps()</c>, which returns <c>StepRecord[]</c>.</summary>
     public IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
+
+    /// <summary>The attempt's body polls belong to this scope; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
+    internal PollScope? BodyPolls => _publishedAttempt?.Polls;
+
+    /// <summary>The body attempt a deferred teardown republishes so a <c>Step</c> in a hook records into the test's report.</summary>
+    internal PublishedAttempt? BodyAttempt => _publishedAttempt;
+
+    /// <summary>How long a hook or cleanup step may take (upstream's <c>cleanupTimeout</c>).</summary>
+    internal TimeSpan CleanupTimeout => _scope.CleanupTimeout;
 
     /// <summary>The attempt's step timeline, which a program's agent reads the verified steps off (upstream's <c>attempt.steps</c>).</summary>
     internal StepRecorder Recorder => _scope.Steps;
@@ -179,6 +213,8 @@ public sealed class E2ESession : IAsyncDisposable
         set
         {
             _scope.Steps.Phase = value;
+            // A pause may wait in beforeEach and the body, never in teardown (upstream's `holdable`).
+            _scope.Steps.Holdable = value != StepPhase.AfterEach;
             _scope.Steps.Owner = value switch
             {
                 StepPhase.BeforeEach => "the beforeEach hook",
@@ -349,41 +385,31 @@ public sealed class E2ESession : IAsyncDisposable
         if (baseUrl is not null)
         {
             // A file URL reaches the engine as it does for a configured target: its own validate says whether it can read the disk.
-            if (options.EngineHandle is not null)
+            var declaration = new EngineAppDeclaration
             {
-                TargetApps.CheckFileAppUrl(
-                    new EngineAppDeclaration
-                    {
-                        Url = baseUrl,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                    },
-                    options.EngineHandle!,
-                    string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName
-                );
+                Url = baseUrl,
+                BundleId = options.BundleId,
+                AppPath = options.AppPath,
+                LinkBase = options.LinkBase,
+                LaunchArguments = options.LaunchArguments,
+                LaunchArgumentValues = options.LaunchArgumentValues,
+                Permissions = options.Permissions,
+                AllPermissions = options.AllPermissions,
+            };
+            var declaredTarget = string.IsNullOrWhiteSpace(options.TargetName)
+                ? options.EnginePlatform
+                : options.TargetName;
+            if (options.Definition is { } definition)
+            {
+                TargetApps.CheckFileAppUrl(declaration, definition, declaredTarget, options.Overrides);
+            }
+            else if (options.EngineHandle is { } declared)
+            {
+                TargetApps.CheckFileAppUrl(declaration, declared, declaredTarget, options.Overrides);
             }
             else
             {
-                TargetApps.CheckFileAppUrl(
-                    new EngineAppDeclaration
-                    {
-                        Url = baseUrl,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                    },
-                    options.Engine!,
-                    string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName
-                );
+                TargetApps.CheckFileAppUrl(declaration, options.Engine!, declaredTarget, options.Overrides);
             }
         }
 
@@ -397,13 +423,18 @@ public sealed class E2ESession : IAsyncDisposable
         );
         // The attempt's id is minted here, before the engine starts, so the start options and every call's context name the one id.
         var attemptId = Guid.CreateVersion7().ToString();
+        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var attemptDir = Path.Combine([
             Path.GetFullPath(options.ResultsDirectory ?? Path.Combine(projectRoot, ".e2e", "results")),
             .. options.Shared?.ArtifactSegments
                 ?? options.ArtifactSegments?.Invoke(attemptId)
                 ?? ArtifactPaths.AttemptSegments(
                     options.RerunDir,
-                    AttemptReport.ResultSegmentOf(options.TestFile, options.TestTitle),
+                    AttemptReport.ResultSegmentOf(
+                        options.TestFile,
+                        options.TestTitle,
+                        options.TargetScopedResults ? targetName : null
+                    ),
                     options.Attempt - 1
                 ),
         ]);
@@ -459,6 +490,7 @@ public sealed class E2ESession : IAsyncDisposable
         var environment = new EnvironmentFacts();
         var appLog = new AppLogRoute();
         var unsettled = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
+        var pending = new PendingErrors();
         // A download reported before the scope exists waits here; one that cannot be kept fails the attempt when it settles.
         var downloads = new DownloadRoute(cause =>
         {
@@ -471,63 +503,77 @@ public sealed class E2ESession : IAsyncDisposable
         var ledger = new List<(string Name, string Value)>();
         // What a program hears of the app: redacted by the session's ledger once it exists, and by the process's before.
         var hearing = new AttemptScope?[1];
+        Action<SessionEvent>? tell = null;
+        // Every secret the session knows by now replaced (upstream's `redacted`): a host may set a provider key after the session opened, and the
+        // app may print it before any step reads the environment.
+        string RedactNow(string text)
+        {
+            Secrecy.RegisterProviderKeys();
+            return Volatile.Read(ref hearing[0]) is { } own
+                ? own.Redactor.Redact(OpenSession.Redact(text))
+                : RedactWithStartupLedger(ledger, text);
+        }
+
+        // An entry redacted before it can wait for a step recorder: a session beside this one takes its secrets back when it closes, so a secret
+        // that session shared is known now, and may no longer be once a recorder takes the entry.
+        void PushRedacted(AppLogEntry entry) => appLog.Push(AppLogRoute.RedactEntry(entry, RedactNow));
+
         if (options.OnEvent is { } hear)
         {
+            tell = heard => hear(HeardEvents.Redacted(heard, RedactNow));
             appLog.Heard = appEvent =>
             {
                 if (HeardEvents.Of(appEvent) is { } heard)
                 {
-                    hear(
-                        HeardEvents.Redacted(heard, text =>
-                            Volatile.Read(ref hearing[0]) is { } own
-                                ? own.Redactor.Redact(OpenSession.Redact(text))
-                                : RedactWithStartupLedger(ledger, text)
-                        )
-                    );
+                    tell(heard);
                 }
             };
         }
 
-        var targetName = string.IsNullOrWhiteSpace(options.TargetName) ? options.EnginePlatform : options.TargetName;
         var events = SessionEvents.For(options, targetName);
 
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
+        var attemptStart = new EngineStartOptions
+        {
+            BaseUrl = baseUrl,
+            TargetName = options.TargetName,
+            HostId = options.HostId,
+            Headed = options.Headed,
+            Log = options.OnNotice,
+            RunId = AttemptReport.RunId,
+            Permissions = options.Permissions,
+            AllPermissions = options.AllPermissions,
+            BasicAuth = options.BasicAuth,
+            Overrides = options.Overrides,
+            BundleId = options.BundleId,
+            AppPath = options.AppPath,
+            LinkBase = options.LinkBase,
+            LaunchArguments = options.LaunchArguments,
+            LaunchArgumentValues = options.LaunchArgumentValues,
+            ActionTimeout = options.ActionTimeout,
+            ProjectRoot = projectRoot,
+            Env = env,
+        };
+
         var engineSessions = workerEngineSessions
             ?? new EngineSessions(
                 new EngineSessionsOptions
                 {
                     Engine = options.Engine,
                     Handle = options.EngineHandle,
+                    Definition = options.Definition,
+                    WorkerData = options.WorkerData,
                     TargetName = targetName,
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
-                    LiveSession = options.LiveSession,
+                    Overrides = options.Overrides,
                     OnNotice = options.OnNotice,
-                    Start = new EngineStartOptions
-                    {
-                        BaseUrl = baseUrl,
-                        TargetName = options.TargetName,
-                        HostId = options.HostId,
-                        Headed = options.Headed,
-                        LiveSession = options.LiveSession,
-                        Log = options.OnNotice,
-                        RunId = AttemptReport.RunId,
-                        Permissions = options.Permissions,
-                        AllPermissions = options.AllPermissions,
-                        BasicAuth = options.BasicAuth,
-                        BundleId = options.BundleId,
-                        AppPath = options.AppPath,
-                        LinkBase = options.LinkBase,
-                        LaunchArguments = options.LaunchArguments,
-                        LaunchArgumentValues = options.LaunchArgumentValues,
-                        ActionTimeout = options.ActionTimeout,
-                        ProjectRoot = projectRoot,
-                        Env = env,
-                    },
+                    Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
+                    ReserveHost = options.ReserveHost,
                 }
             );
         LaunchedSession launched;
@@ -545,16 +591,31 @@ public sealed class E2ESession : IAsyncDisposable
                                 Identity = options.Sessions?.Identity,
                                 Video = recording,
                                 Traced = screens.Traced,
+                                Start = attemptStart,
+                                Overrides = options.Overrides,
                             },
                             attemptId,
                             attemptDir,
                             new EngineAttemptSinks
                             {
-                                AppLog = appLog.Push,
+                                AppLog = PushRedacted,
                                 Navigation = appLog.Navigated,
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
+                                // A notice after the engine started, and a failure no call awaited, which the next step or the settle fails with.
+                                Notice = tell is null ? null : message => tell(new SessionEvent.Notice(message)),
+                                Failure = tell is null ? null : cause => tell(new SessionEvent.Failure(cause)),
+                                UnkeptDownload = cause =>
+                                {
+                                    if (unsettled.Count < MaxUnsettled)
+                                    {
+                                        unsettled.Enqueue(cause);
+                                    }
+
+                                    tell?.Invoke(new SessionEvent.Failure(cause));
+                                },
+                                Pending = pending,
                                 Ledger = ledger,
                             },
                             timeout.Token,
@@ -564,12 +625,25 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
+            }
+
             budget.Dispose();
             timeout.Dispose();
             WriteDebug(debug, options.DebugOutput);
             throw;
         }
 
+        // A group's members take the session's app log in turn: the session that launched it holds the route.
+        var sharedAppLog = options.Shared is not null ? launched.AppLog : null;
+        launched.AppLog ??= appLog;
+        // A v2 engine declares what it can do on the handle it opened, so the capabilities are read from it now.
+        var engineCapabilities = options.Definition is not null
+            ? launched.Handle.CapabilitiesOfMembers()
+            : options.EngineCapabilities;
         AttemptScope? created = null;
         try
         {
@@ -612,11 +686,16 @@ public sealed class E2ESession : IAsyncDisposable
             var scope = new AttemptScope
             {
                 SharesSecrets = true,
+                LaunchSharing = options.LaunchSharing,
+                Models = options.Models ?? new WorkerModels(),
                 AttemptId = attemptId,
+                ArtifactsAttemptId = options.MemberId,
+                StoreAttemptId = options.Shared?.AttemptId,
                 ArtifactsDir = attemptDir,
                 RerunDir = options.RerunDir,
                 OnProgress = events is null ? options.OnProgress : events.Progress(options.OnProgress),
                 Mirror = options.Mirror,
+                Report = options.Report,
                 OnScreenshot = options.OnScreenshot,
                 OnRecording = options.OnRecording,
                 OnRecordingLink = options.OnRecordingLink,
@@ -660,6 +739,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Actor = options.ContextOwner?.Key,
                 AgentCache = options.AgentCache,
                 AppIdentity = options.AppIdentity!,
+                ReplayAppIdentity = options.ReplayAppIdentity!,
                 CacheWrite = cache?.Mode == CacheMode.ReadWrite,
                 ReplayEligible = cache?.ReplayEligible ?? false,
                 CacheStrict = options.CacheStrict,
@@ -679,7 +759,8 @@ public sealed class E2ESession : IAsyncDisposable
                 EnginePlatform = options.EnginePlatform,
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
-                EngineCapabilities = options.EngineCapabilities,
+                TargetScopedResults = options.TargetScopedResults,
+                EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
                 ActionTimeout = options.ActionTimeout,
@@ -735,26 +816,60 @@ public sealed class E2ESession : IAsyncDisposable
                 )
             );
 
-            // What the app did on its own while the engine launched waits here, and goes under the step it happened in.
-            appLog.Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            // What the app did on its own while the engine launched waits here, and goes under the step it happened in. A serial group's
+            // launcher has no attempt of its own, so what the app logs waits for its first member.
+            if (!options.LaunchesSerialGroup)
+            {
+                (sharedAppLog ?? appLog).Route((appEvent, at) => scope.Steps.RecordAppEvent(appEvent, at));
+            }
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
-            var app = new App(
-                target,
-                baseUrl,
-                () => budget.Token,
-                scope.Steps,
-                (options.EngineCapabilities & EngineCapabilities.PinnedApp) != 0,
-                scope.TargetName
-            )
+            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command (upstream's unreachableHint).
+            string? unreachableHint = null;
+            if (options.Config is { } config)
             {
-                ArtifactsDir = attemptDir,
-                Redact = text => scope.Redactor.Redact(text),
-                Attach = scope.AttachArtifact,
-                Recordings = recordings,
-                SinkOf = () => scope.Artifacts?.Sink,
-            };
+                var targetConfig = config.Targets.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, scope.TargetName, StringComparison.Ordinal)
+                );
+                if (targetConfig?.App.Command is { } command)
+                {
+                    unreachableHint = TargetApps.UnreachableHint(command);
+                }
+            }
+
+            var pinnedApp = (engineCapabilities & EngineCapabilities.PinnedApp) != 0;
+            var hasAppIdentity = options.BundleId is not null || options.AppPath is not null;
+            // A web target is one WebApp (upstream's `WebApp extends App`, which adds only `baseUrl`), the app of both the `app` fixture and
+            // `context.app`; any other target gets a plain App.
+            var app =
+                options.EnginePlatform == "web" && baseUrl is not null
+                    ? new WebApp(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    )
+                    : new App(
+                        target,
+                        baseUrl,
+                        () => budget.Token,
+                        scope.Steps,
+                        pinnedApp,
+                        scope.TargetName,
+                        hasAppIdentity
+                    );
+            app.ArtifactsDir = attemptDir;
+            app.LinkBase = options.LinkBase;
+            app.EngineName = scope.EngineName;
+            app.Redact = text => scope.Redactor.Redact(text);
+            app.Attach = scope.AttachArtifact;
+            app.Recordings = recordings;
+            app.SinkOf = () => scope.Artifacts?.Sink;
+            app.UnreachableHint = unreachableHint;
             var agent = new Agent(scope);
             // The calls of one engine over the attempt's session: `screen` is the screen they name, null for the active one (`OperationContext.Screen`).
             LocatorEngineOptions OptionsFor(string? screenId) =>
@@ -769,7 +884,12 @@ public sealed class E2ESession : IAsyncDisposable
                                 .LocateAsync(target, expression, timeout, token, screenId)
                                 .ConfigureAwait(false)
                         ).ToArray(),
-                    Read = (node, operation, token) => TargetLocatorCalls.ReadAsync(target, node, operation, token),
+                    LocateDiagnostic = async (expression, timeout, token) =>
+                        (
+                            await TargetLocatorCalls
+                                .LocateAsync(target, expression, timeout, token, screenId, diagnostic: true)
+                                .ConfigureAwait(false)
+                        ).ToArray(),
                     ViewportIntersection = target.MeasuresViewport
                         ? (node, operation, token) =>
                             TargetLocatorCalls.ViewportIntersectionAsync(target, node, operation, token)
@@ -789,9 +909,10 @@ public sealed class E2ESession : IAsyncDisposable
                     DismissKeyboard = target.Verbs.Contains("dismissKeyboard")
                         ? (operation, token) => TargetLocatorCalls.DismissKeyboardAsync(target, operation, token)
                         : null,
-                    Swipe = (direction, momentum, token) =>
-                        TargetLocatorCalls.SwipeAsync(target, direction, momentum, token, screenId),
+                    Swipe = (swipe, operation, token) =>
+                        TargetLocatorCalls.SwipeAsync(target, swipe, operation, token, screenId),
                     Windows = target.Windows,
+                    Session = target,
                     ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,
                     ActionTimeout = options.ActionTimeout,
@@ -805,6 +926,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ? new WindowScreen(pinnedEngine, scope.MarkVerified, softFailures, pinnedEngine.Swipe)
                 : new Screen(locatorEngine, scope.MarkVerified, softFailures, locatorEngine.Swipe);
             app.PinnedScreen = addressable ? OperationContext.FirstScreen : null;
+            screen.Lifecycle = app;
             // What an engine fixture reads goes to the active screen: a screen of the attempt over the engine that names none.
             var unpinnedScreen = addressable ? new Screen(screen, locatorEngine) : screen;
             var fixtureContext = new EngineFixtureContext(
@@ -822,20 +944,87 @@ public sealed class E2ESession : IAsyncDisposable
                         ),
                     scope.AttemptId
                 );
-            var memberSpec = launched.Starter.Members;
-            EngineMembers? ScreenMembersOf(WindowScreen windowScreen, string id) =>
-                memberSpec?.Screen is { } declared
-                    ? new EngineMembers("each screen", declared, () => MembersContext(windowScreen, id))
-                    : null;
-            if (addressable && ScreenMembersOf((WindowScreen)screen, OperationContext.FirstScreen) is { } firstMembers)
+            var memberSpec = launched.Starter?.Members;
+            // What the engine adds over the session (`Engine.extend`), built on first read with its steps in this attempt, over the screen the
+            // context's members act on (the focused one). Upstream's `extension` of `createFixtures`.
+            var lifecycleFallback = Bounded(options.TestTimeout) ? options.TestTimeout : E2EDefaults.TestTimeout;
+            var extensionGate = new object();
+            EngineExtension? extended = null;
+            Exception? extensionFailure = null;
+            var extensionRead = false;
+            EngineExtension? Extension()
             {
-                ((WindowScreen)screen).EngineMembers = firstMembers;
+                lock (extensionGate)
+                {
+                    if (!extensionRead)
+                    {
+                        // Read once: a failure is kept, so every reader sees the first one and the engine's `Extend` never runs twice.
+                        extensionRead = true;
+                        try
+                        {
+                            extended = target.Extend(
+                                EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
+                                unpinnedScreen
+                            );
+                        }
+#pragma warning disable CA1031 // Kept and rethrown below, as the reader that asked sees it.
+                        catch (Exception cause)
+#pragma warning restore CA1031
+                        {
+                            extensionFailure = cause;
+                        }
+                    }
+
+                    if (extensionFailure is not null)
+                    {
+                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(extensionFailure).Throw();
+                    }
+
+                    return extended;
+                }
             }
+
+            scope.EngineAgentTools = () => Extension()?.AgentTools;
+            // What the engine adds to the app (`extension()?.app`, upstream's `createApp`).
+            app.EngineMembers = EngineMembers.Extended("the app", () => Extension()?.App);
+            // The screen's keyboard from core's (`extension.keyboard`, upstream's `engineScreenExtender`): built over the screen's own steps, once.
+            Func<Keyboard, Keyboard> KeyboardHookOf(LocatorEngine over, EngineScreen info) =>
+                core =>
+                    Extension()?.Keyboard is { } build
+                        ? build(core, info, EngineSteps.Factory(scope.Steps, over, lifecycleFallback))
+                            ?? throw new ConfigurationException(
+                                "INVALID_CONFIG",
+                                $"engine {options.EngineName}: Extend().Keyboard must return a keyboard"
+                            )
+                        : core;
+            // `Engine.members` (the port's in-tree engines) first, then what `extend` adds.
+            EngineMembers ContextMembers() =>
+                memberSpec?.Context is { } declaredContext
+                    ? new EngineMembers("the context", declaredContext, () => MembersContext(unpinnedScreen, null))
+                    : EngineMembers.Extended("the context", () => Extension()?.Context);
+            EngineMembers? ScreenMembersOf(Screen own, EngineScreen info) =>
+                memberSpec?.Screen is { } declared
+                    ? new EngineMembers("each screen", declared, () => MembersContext(own, info.Id))
+                    {
+                        KeyboardHook = KeyboardHookOf(own.Engine, info),
+                    }
+                    : EngineMembers.Extended(
+                        "each screen",
+                        () =>
+                            Extension()?.Screen is { } build
+                                ? build(own, info, EngineSteps.Factory(scope.Steps, own.Engine, lifecycleFallback))
+                                : null,
+                        KeyboardHookOf(own.Engine, info)
+                    );
+            screen.EngineMembers = ScreenMembersOf(
+                screen,
+                new EngineScreen(OperationContext.FirstScreen, "", false, true)
+            );
 
             // The target's fixtures, served from its handle: the browser surface the Browser fixture runs over, and the fixture an engine builds from the
             // attempt's context (upstream's engine `fixtures` factories, run/fixtures.ts).
             IBrowserSession? browserSurface = null;
-            foreach (var (fixtureName, factory) in launched.Starter.Fixtures ?? new Dictionary<string, Delegate>())
+            foreach (var (fixtureName, factory) in launched.Starter?.Fixtures ?? new Dictionary<string, Delegate>())
             {
                 object? served;
                 try
@@ -868,6 +1057,7 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 Steps = scope.Steps,
+                Pending = launched.Pending,
             };
             softFailures.Redact = text => scope.Redactor.Redact(text);
             browser.Redact = text => scope.Redactor.Redact(text);
@@ -882,7 +1072,7 @@ public sealed class E2ESession : IAsyncDisposable
             browser.Attach = scope.AttachArtifact;
             browser.Context = fixtureContext;
             screen.Steps = scope.Steps;
-            screen.Capabilities = options.EngineCapabilities;
+            screen.Capabilities = engineCapabilities;
             screen.ActionKinds = target.Actions;
             screen.PointerActionKinds = target.PointerActions;
             screen.BudgetDeadline = budgetDeadline;
@@ -910,25 +1100,31 @@ public sealed class E2ESession : IAsyncDisposable
                 Context = options.ContextOwner?.Key,
                 ResultsDirectory = attemptDir,
                 Update = options.UpdateSnapshots,
-                Tolerance = options.Config?.ToHaveScreenshot ?? ScreenshotTolerance.Default,
+                Tolerance = options.Config?.ToHaveScreenshot?.Tolerance ?? ScreenshotTolerance.Default.Tolerance,
+                Scale = options.Config?.ToHaveScreenshot?.Scale ?? ScreenshotScale.Css,
                 Ignore = options.IgnoreSnapshots,
                 Ci = options.Ci ?? E2EConfig.IsCi(),
                 // A handle's swipe does not scroll a node into view: only the declared action does.
-                ScrollsIntoView = options.EngineHandle is null
-                    ? (options.EngineCapabilities & EngineCapabilities.Scroll) != 0
-                    : target.Actions.Contains("scrollIntoView"),
+                ScrollsIntoView =
+                    options.EngineHandle is null && options.Definition is null
+                        ? (engineCapabilities & EngineCapabilities.Scroll) != 0
+                        : target.Actions.Contains("scrollIntoView"),
                 TestFileOf = options.SnapshotTestFileOf,
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),
                 ObserveScreen = (named, observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
+            var request = new RequestFixture(
+                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout, scope.Ended.Token)
+            );
             var context = new TestContext
             {
                 App = app,
                 Platform = options.EnginePlatform,
                 Agent = agent,
                 Screen = screen,
+                Request = request,
                 Context = (
                     addressable
                         ? (
@@ -943,11 +1139,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     locatorEngine,
                                     () => agent,
                                     browser,
-                                    memberSpec?.Context is { } declaredWeb
-                                        ? new EngineMembers("the context", declaredWeb, () =>
-                                            MembersContext(unpinnedScreen, null)
-                                        )
-                                        : null,
+                                    ContextMembers(),
                                     ScreenMembersOf
                                 )
                                 : (
@@ -973,11 +1165,7 @@ public sealed class E2ESession : IAsyncDisposable
                                         app,
                                         screen,
                                         () => agent,
-                                        memberSpec?.Context is { } declaredContext
-                                            ? new EngineMembers("the context", declaredContext, () =>
-                                                MembersContext(unpinnedScreen, null)
-                                            )
-                                            : null,
+                                        ContextMembers(),
                                         locatorEngine,
                                         ScreenMembersOf
                                     )
@@ -1004,17 +1192,14 @@ public sealed class E2ESession : IAsyncDisposable
                                 app,
                                 screen,
                                 () => agent,
-                                memberSpec?.Context is { } declaredPlain
-                                    ? new EngineMembers("the context", declaredPlain, () =>
-                                        MembersContext(unpinnedScreen, null)
-                                    )
-                                    : null
+                                ContextMembers()
                             )
                         )
                 ).WithPlatform(options.EnginePlatform),
                 Services = options.Services,
                 CancellationToken = budget.Token,
             };
+            context.Context.ExtensionMetadata = () => Extension()?.Metadata;
             // A context another one made is owned by what made it; the test's own gets its owner once the attempt's guests exist.
             if (options.ContextOwner is { } owned)
             {
@@ -1048,24 +1233,49 @@ public sealed class E2ESession : IAsyncDisposable
                     options.DebugOutput
                 )
                 {
+                    Clock = options.Clock,
                     _cancelsOnClose = options.CancelsOnClose,
                     _video = video,
                     _engineSessions = engineSessions,
+                    _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
                     _launched = launched,
                     _sharesLaunch = options.Shared is not null,
                     _trace = trace,
+                    _appLog = appLog,
+                    _filePrefix = options.Shared is null ? "" : attemptId + "-",
+                    _sharedAppLog = sharedAppLog,
                     _sessions = options.Sessions,
                     _credentials = hold,
+                    _holdSecrets = options.HoldSecrets,
                     _config = options.Config,
                     _events = events,
                     _testTimeout = options.TestTimeout,
                     _attemptTimeout = attemptTimeout,
                     _newAttemptTimeout = NewAttemptTimeout,
                     _openToken = cancellationToken,
+                    _failOnAppError = options.FailOnAppError,
+                    _failOnAppErrorFromTest = options.FailOnAppErrorFromTest,
                 };
+                // The test's own context carries storage too (upstream's ContextBase.storage); a launched context's is set again when it opens.
+                context.Context!.SetStorage(
+                    new ContextStorage(
+                        session,
+                        Sessions.StorageIdentity(
+                            new SessionIdentity(
+                                scope.TargetName,
+                                scope.EngineName,
+                                scope.EngineVersion,
+                                scope.EnginePlatform,
+                                scope.AppIdentity
+                            )
+                        ),
+                        scope.TargetName,
+                        scope.EngineName
+                    )
+                );
                 if (options.OffersGuests || options.PublishesAttempt)
                 {
-                    // The hosts and sessions the test opens beside its own: their steps are recorded with its own, and the attempt ends them.
+                    // The contexts the test makes beside its own: their steps are recorded with its own, and the attempt ends them.
                     AttemptGuestSessions? guests = null;
                     if (options.OffersGuests)
                     {
@@ -1076,7 +1286,8 @@ public sealed class E2ESession : IAsyncDisposable
                             {
                                 Keep = recording?.Keep,
                                 // A serial member's sessions share one directory with the other members', so each names its files with its own attempt.
-                                VideoPrefix = options.Shared is null ? "" : attemptId + "-",
+                                Trace = trace.Keep,
+                                FilePrefix = options.Shared is null ? "" : attemptId + "-",
                                 CleanupTimeout = Bounded(options.CleanupTimeout)
                                     ? options.CleanupTimeout
                                     : Timeout.InfiniteTimeSpan,
@@ -1097,7 +1308,7 @@ public sealed class E2ESession : IAsyncDisposable
                                         scope.TargetName,
                                         scope.EnginePlatform,
                                         scope.EngineName,
-                                        scope.AppIdentity
+                                        scope.ReplayAppIdentity
                                     )
                                 )
                             );
@@ -1112,8 +1323,13 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.Sessions?.Listed ?? [],
                                     engineSessions,
                                     env,
-                                    (key, placed) => session._contextRecordings?.Cache(key, placed)
-                                )
+                                    (key, placed, destination) =>
+                                        session._contextRecordings?.Cache(key, placed, destination?.CacheTarget),
+                                    options.ResolveTarget,
+                                    options.ReserveHost,
+                                    options.RunEnvironment ?? env
+                                ),
+                                () => session._failOnAppError
                             )
                         );
                     }
@@ -1121,7 +1337,6 @@ public sealed class E2ESession : IAsyncDisposable
                     session._publishedAttempt = new PublishedAttempt
                     {
                         AttemptId = scope.AttemptId,
-                        Guests = guests?.Offer,
                         SetTimeout = options.OffersGuests ? session.SetTimeoutOf(attemptTimeout) : null,
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
@@ -1138,6 +1353,12 @@ public sealed class E2ESession : IAsyncDisposable
                 }
 
                 events?.Started();
+                if (options.OffersGuests)
+                {
+                    // Last, so nothing after it can throw and leave the attempt registered with no session to end it.
+                    session._strayAttempt = StrayRejections.Attempt(scope.TestTitle, scope.AttemptId, session.OnStray);
+                }
+
                 return session;
             }
             catch
@@ -1165,6 +1386,12 @@ public sealed class E2ESession : IAsyncDisposable
                 onCleanupFailure?.Invoke(EngineSessions.CleanupError(cleanupFailure));
             }
 
+            // The worker this launch started for itself goes with it; one the host supplied, or the host's prepared engines own, is not this launch's.
+            if (OwnsWorker(options, workerEngineSessions))
+            {
+                await engineSessions.DisposeAsync(onFailure: onCleanupFailure).ConfigureAwait(false);
+            }
+
             budget.Dispose();
             timeout.Dispose();
             throw;
@@ -1186,7 +1413,22 @@ public sealed class E2ESession : IAsyncDisposable
         );
 
     /// <summary>A later member of a serial group began executing on this shared session (<c>test-started</c>, with the group's <c>SerialId</c>).</summary>
-    internal void StartSerialMember(string title, string? method) => _events?.MemberStarted(title, method);
+    internal void StartSerialMember(string title, string? method, bool? failOnAppError = null, bool fromTest = false)
+    {
+        // Each member of a serial group is checked on its own uncaught errors (upstream's per-member app log store) and opens its own guests.
+        if (failOnAppError is { } option)
+        {
+            _failOnAppError = option;
+            _failOnAppErrorFromTest = fromTest;
+        }
+
+        // A member's app.logs and app.errors start empty; what the app logged since the member before waits as the trace's alone.
+        _scope.Steps.AppLogs.Reset();
+        _appLog?.Route((appEvent, at) => _scope.Steps.RecordAppEvent(appEvent, at));
+        _guests?.BeginSerialMember();
+        AppErrorAtBody = false;
+        _events?.MemberStarted(title, method);
+    }
 
     /// <summary>
     /// Names this session's attempt in the flow of the caller, for a later test of a serial group that shares the session: its setup does not start
@@ -1252,14 +1494,20 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
+        using var timeout = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
         if (Bounded(_scope.ActionTimeout))
         {
-            linked.CancelAfter(_scope.ActionTimeout);
+            timeout.CancelAfter(_scope.ActionTimeout);
         }
 
         var state = await _scope
-            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token, TimeoutSignal = timeout.Token })
             .ConfigureAwait(false);
         staging.Stage(name, state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
@@ -1290,17 +1538,96 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
+        // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
+        using var timeout = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            _scope.Token(),
+            timeout.Token
+        );
+        if (Bounded(_scope.ActionTimeout))
+        {
+            timeout.CancelAfter(_scope.ActionTimeout);
+        }
+
+        var state = await _scope
+            .Target.CaptureState!(
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                    TimeoutSignal = timeout.Token,
+                }
+            )
+            .ConfigureAwait(false);
+        return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
+    }
+
+    /// <summary>Whether this session's engine can capture and restore its storage, which <c>context.storage</c> needs.</summary>
+    internal bool HasStorageCapability =>
+        _scope.Target.CaptureState is not null && _scope.Target.RestoreState is not null;
+
+    /// <summary>
+    /// Replaces this session's current state with <paramref name="saved"/>, adopting the secrets it carries into this
+    /// session's ledger before the engine has it, as the restored app can echo a value this context never configured.
+    /// What <c>context.storage.set()</c> reads. Fails with <c>UNSUPPORTED_CAPABILITY</c> on a session with no storage hooks.
+    /// </summary>
+    internal async Task RestoreStateAsync(SavedSession saved, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        if (_scope.Target.RestoreState is not { } restore)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                $"engine {_scope.EngineName} has no storage capability, so a session on it cannot restore storage"
+            );
+        }
+
+        Secrecy.AdoptSecrets(_scope, saved.Secrets);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
         if (Bounded(_scope.ActionTimeout))
         {
             linked.CancelAfter(_scope.ActionTimeout);
         }
 
-        var state = await _scope
-            .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token })
+        await restore(
+                saved.State,
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                }
+            )
             .ConfigureAwait(false);
-        return new SavedSession(state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
+
+    /// <summary>Discards this session's cookies, storage, and history, without reopening the app. What <c>context.storage.clear()</c> reads.</summary>
+    internal async Task ResetStorageAsync(CancellationToken cancellationToken = default)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _scope.Token());
+        if (Bounded(_scope.ActionTimeout))
+        {
+            linked.CancelAfter(_scope.ActionTimeout);
+        }
+
+        await _scope
+            .Target.App.ResetAsync(
+                OperationContext.Test with
+                {
+                    Screen = OperationContext.FirstScreen,
+                    Signal = linked.Token,
+                }
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Runs one <c>context.storage.*</c> call as a recorded step of this session, as upstream's <c>steps.run('app', …)</c> does.</summary>
+    internal Task<T> RunStorageStepAsync<T>(string api, Func<Task<T>> body) =>
+        _scope.Steps.RunAsync(StepKind.App, api, "", body);
+
+    /// <summary>As <see cref="RunStorageStepAsync{T}"/>, for a call that returns nothing.</summary>
+    internal Task RunStorageStepAsync(string api, Func<Task> body) =>
+        _scope.Steps.RunAsync(StepKind.App, api, "", body);
 
     /// <summary>
     /// Ends a setup test's attempt: when it passed, fails with <c>SESSION_CONTRACT</c> if it left a declared session unsaved, and otherwise
@@ -1339,6 +1666,59 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
 
+    /// <summary>Every secret value this session's ledger knows, the configured ones included: what a storage Blob remembers beside its bytes.</summary>
+    internal IReadOnlyList<(string Name, string Value)> LedgerEntries() => _scope.Entries();
+
+    /// <summary>Whether this session's budget signal has aborted, which ends its settlement when it closes. A disposed budget reads as aborted, as its token refuses to be read.</summary>
+    internal bool BudgetCancelled
+    {
+        get
+        {
+            try
+            {
+                return _scope.Token().IsCancellationRequested;
+            }
+#pragma warning disable CA1031 // A disposed budget is an aborted one; its token throws the close's own error instead of answering.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+                return true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Completes when a task nobody observed faults while this attempt is in flight: a running body is cut with it, as a timeout cuts it
+    /// (upstream's <c>cutBody</c> of <c>strayFailure</c>).
+    /// </summary>
+    internal Task StrayLanded
+    {
+        get
+        {
+            lock (_strayGate)
+            {
+                return _strays.IsEmpty
+                    ? (
+                        _strayLanded ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)
+                    ).Task
+                    : Task.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
+    internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
+
+    private void OnStray(Exception cause)
+    {
+        lock (_strayGate)
+        {
+            _strays.Enqueue(cause);
+            _strayLanded?.TrySetResult();
+            _strayLanded = null;
+        }
+    }
+
     /// <summary>The error a body the test's own timeout cut short fails with (upstream's <c>TestTimeoutError</c>).</summary>
     internal TestException TestTimeoutError() => TimeoutFailure(_testTimeout, null, IsHosted);
 
@@ -1349,6 +1729,68 @@ public sealed class E2ESession : IAsyncDisposable
     /// </summary>
     internal Task QuiesceGuestsAsync() => _guests?.QuiesceAsync() ?? Task.CompletedTask;
 
+    /// <summary>Stored at launch for <see cref="RequireFailOnAppError"/>, which runs once the session exists and its handle reports errors.</summary>
+    private bool _failOnAppError;
+
+    private bool _failOnAppErrorFromTest;
+
+    /// <summary>Whether this session's target session reports the app's uncaught errors, for an adapter that checks a serial member's own option.</summary>
+    internal bool ReportsErrors => _launched.Target.ReportsErrors;
+
+    /// <summary>
+    /// Refuses an attempt that fails on the app's uncaught errors when its session reports none, once the handle opened; a test would otherwise
+    /// pass whatever the app threw (upstream's <c>requireAppErrors</c>).
+    /// </summary>
+    internal void RequireFailOnAppError() =>
+        AppErrors.RequireAppErrors(
+            _scope.TargetName,
+            _scope.EngineName,
+            _failOnAppError,
+            _failOnAppErrorFromTest,
+            TestTitle,
+            TestFile,
+            ReportsErrors
+        );
+
+    /// <summary>The name of the engine this session's target runs.</summary>
+    internal string EngineName => _scope.EngineName;
+
+    /// <summary>The test's title, as the session reports it.</summary>
+    internal string TestTitle => _scope.TestTitle;
+
+    /// <summary>The file the test is reported in, or null.</summary>
+    internal string? TestFile => _scope.TestFile;
+
+    /// <summary>Whether an uncaught app error was found when this attempt's body ended; its final app error reports the phase <c>body</c>.</summary>
+    internal bool AppErrorAtBody { get; private set; }
+
+    /// <summary>
+    /// Notes that an uncaught app error was found when this attempt's body ended: the app error implicates the unconfirmed recordings, and
+    /// passing checks later (in teardown) confirm nothing (upstream's <c>verifiedAtAppError</c> and <c>implicatesUnconfirmed</c>).
+    /// </summary>
+    internal void NoteAppErrorAtBody()
+    {
+        AppErrorAtBody = true;
+        _scope.NoteAppError();
+        _scope.Implicate();
+        _scope.Steps.FreezeLastVerified();
+    }
+
+    /// <summary>The failure of a test <c>failOnAppError</c> fails, over the test's own app log and every context it made (upstream's <c>uncaughtAppErrorFailure</c>).</summary>
+    internal TestException? UncaughtAppErrorFailure()
+    {
+        var stores = new List<AppLogStore> { _scope.Steps.AppLogs };
+        if (_guests is { } guests)
+        {
+            stores.AddRange(guests.AppLogStores());
+        }
+
+        return AppErrors.UncaughtAppErrorFailure(stores);
+    }
+
+    /// <summary>Closes the contexts the test made and left open, before the final <c>failOnAppError</c> check, so an error one reports as it closes counts.</summary>
+    internal Task CloseGuestsAsync() => _guests?.CloseAllAsync() ?? Task.CompletedTask;
+
     /// <summary>
     /// Collects a failure the engine holds from a path no step awaited (a route or dialog handler), within the cleanup budget, and
     /// throws it as it was so its code is kept. An adapter calls it when the test body has settled, then again after the teardown, before
@@ -1357,14 +1799,30 @@ public sealed class E2ESession : IAsyncDisposable
     public async Task SettleAttemptAsync(CancellationToken cancellationToken = default)
     {
         // The first call is the body's end: what it left running on the sessions it opened fails the test, and is cut before teardown starts.
-        if (_guests is { } guests && Interlocked.Exchange(ref _bodyEnded, 1) == 0)
+        var bodyEnd = _guests is not null && Interlocked.Exchange(ref _bodyEnded, 1) == 0;
+        if (bodyEnd && _guests is { } guests)
         {
             // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
             var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+            // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
+            List<Exception> landed = [];
+            while (TakeStray() is { } stray)
+            {
+                landed.Add(stray);
+            }
+
             var abandoned = await guests.AbandonRunningAsync().ConfigureAwait(false);
             if (pollsNotAwaited is not null)
             {
                 abandoned = [.. abandoned, pollsNotAwaited];
+            }
+
+            // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
+            StrayRejections.CollectFor(AttemptId);
+            abandoned = [.. landed, .. abandoned];
+            while (TakeStray() is { } after)
+            {
+                abandoned = [.. abandoned, after];
             }
 
             if (abandoned.Count > 0)
@@ -1386,6 +1844,16 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
+
+        // A later settle (after the teardown): a task that faulted during a hook fails the test too.
+        if (!bodyEnd && _strayAttempt is not null)
+        {
+            StrayRejections.CollectFor(AttemptId);
+            if (TakeStray() is { } late)
+            {
+                throw late;
+            }
+        }
     }
 
     /// <summary>
@@ -1432,7 +1900,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>The phase the attempt's verdict failed in, when a hook failed it (upstream's <c>failurePhase</c>): <c>afterEach</c>. Null leaves the error without a phase.</summary>
+    /// <summary>The phase the attempt's verdict failed in (upstream's <c>failurePhase</c>): <c>beforeEach</c>, <c>body</c>, or <c>afterEach</c>. Null leaves the error without a phase.</summary>
     internal string? FailurePhase { get; set; }
 
     /// <summary>Records a hook that failed after the body (a failed <c>[TearDown]</c>), which the report tells as an <c>afterEach</c> secondary error beside the body's error.</summary>
@@ -1454,6 +1922,10 @@ public sealed class E2ESession : IAsyncDisposable
         var index = _serialMembers.Count;
         var startedAt = _memberStartedAt ?? _scope.StartedAt;
         var now = DateTimeOffset.UtcNow;
+        // What a shared session's app logs from here waits for the next member, as the trace's alone: this member's app.logs is done, and the next
+        // member's starts empty.
+        _appLog?.Route(null, traceOnly: true);
+        _scope.Steps.AppLogs.Close();
         var verdict = predecessorFailed ? null : VerdictOf(error, cancellationToken);
         var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
         var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
@@ -1476,10 +1948,9 @@ public sealed class E2ESession : IAsyncDisposable
                 )
                 : new ReportSkip(
                     Skip.RuntimeSkipCause(RuntimeSkip?.Cause),
-                    TextRules.TruncateUtf8(
-                        TextRules.SanitizeRecordedText(
-                            _scope.Redactor.Redact(RuntimeSkip?.Reason ?? error?.Message ?? "skipped")
-                        ),
+                    TextRules.RecordedText(
+                        RuntimeSkip?.Reason ?? error?.Message ?? "skipped",
+                        _scope.Redactor.Redact,
                         TextRules.MaxSkipReasonBytes
                     )
                 );
@@ -1692,7 +2163,7 @@ public sealed class E2ESession : IAsyncDisposable
         TestException? abandoned = null;
 
         // Read before the close cancels the test's own signal. .NET timers can fire a few milliseconds ahead of the clock the attempt's timeout reads, so the timer having fired is the deadline having passed.
-        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested;
+        var timerFired = _timeout.IsCancellationRequested && !_openToken.IsCancellationRequested && !_budget.Aborted;
         try
         {
             soft = CloseSoftFailures();
@@ -1800,6 +2271,13 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(cause);
         }
 
+        // A failure a handler reported that no step or settle threw: it is what went wrong, so it comes before a download that could not be kept.
+        if (_launched.Pending.Drain() is { } reported)
+        {
+            unkept = reported;
+            errors.Add(reported);
+        }
+
         while (_scope.UnsettledDownloads.TryDequeue(out var failed))
         {
             unkept ??= failed;
@@ -1821,6 +2299,11 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(cause);
             CleanupFailed = true;
         }
+
+        // The engine closed, so what it reported while closing is kept (upstream's closeOpened); nothing it reports from here belongs to an attempt.
+        _appLog?.Route(null, traceOnly: true);
+        _sharedAppLog?.Route(null, traceOnly: true);
+        _scope.Steps.AppLogs.Close();
 
         return errors;
     }
@@ -1874,6 +2357,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "The commit failure is the one to report, so a release failure after it is dropped")]
     private async ValueTask DisposeCoreAsync()
     {
         Exception? commitFailure = null;
@@ -1914,6 +2398,11 @@ public sealed class E2ESession : IAsyncDisposable
         {
             // The commit failure is the one to report.
         }
+        finally
+        {
+            // End app-log subscriptions after the engine has finished reporting this attempt's entries.
+            _scope.Steps.AppLogs.Close();
+        }
 
         if (commitFailure is not null)
         {
@@ -1930,6 +2419,7 @@ public sealed class E2ESession : IAsyncDisposable
 
         // The video is finalized before the engine goes, and a required one that cannot be is reported once the engine is released.
         Exception? videoFailure = null;
+        Exception? logFailure = null;
         try
         {
             // A failure that first landed in the teardown has had no look yet.
@@ -1940,66 +2430,99 @@ public sealed class E2ESession : IAsyncDisposable
 
             // The recording the test left running and the attempt's own video are collected, and the engine goes, in EngineSessions.CloseSessionAsync.
             // What the test opened and left open ends before the engine goes, its videos among the attempt's own.
-            await _scope
-                .Debug.Time("session.close", async () =>
-                {
-                    var record = new ClosingRecord { Status = _status };
-                    try
+            try
+            {
+                await _scope
+                    .Debug.Time("session.close", async () =>
                     {
-                        if (_sharesLaunch)
+                        var record = new ClosingRecord { Status = _status };
+                        try
                         {
-                            // The group's host closes the session the members shared; what this member opened beside it ends with the member.
-                            if (_guests is { } own)
+                            if (_sharesLaunch)
                             {
-                                foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
+                                // The group's host closes the session the members shared; what this member opened beside it ends with the member.
+                                if (_guests is { } own)
                                 {
-                                    _cleanupErrors.Add(cause);
-                                    CleanupFailed = true;
-                                }
-                            }
-
-                            return;
-                        }
-
-                        videoFailure = await _engineSessions
-                            .CloseSessionAsync(
-                                _launched,
-                                new SessionClose(_scope.AttemptId, _video),
-                                record,
-                                _scope.Artifacts?.Sink,
-                                _cleanupErrors,
-                                async () =>
-                                {
-                                    if (_guests is { } guests)
+                                    foreach (var cause in await own.SettleAsync(_status).ConfigureAwait(false))
                                     {
-                                        foreach (var cause in await guests.SettleAsync(_status).ConfigureAwait(false))
-                                        {
-                                            _cleanupErrors.Add(cause);
-                                            CleanupFailed = true;
-                                        }
+                                        _cleanupErrors.Add(cause);
+                                        CleanupFailed = true;
                                     }
                                 }
-                            )
-                            .ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        CleanupFailed |= record.CleanupFailed;
-                        if (_video is not null)
-                        {
-                            Videos = _video.Kept;
+
+                                return;
+                            }
+
+                            videoFailure = await _engineSessions
+                                .CloseSessionAsync(
+                                    _launched,
+                                    new SessionClose(_scope.AttemptId, _video),
+                                    record,
+                                    _scope.Artifacts?.Sink,
+                                    _cleanupErrors,
+                                    async () =>
+                                    {
+                                        if (_guests is { } guests)
+                                        {
+                                            foreach (
+                                                var cause in await guests.SettleAsync(_status).ConfigureAwait(false)
+                                            )
+                                            {
+                                                _cleanupErrors.Add(cause);
+                                                CleanupFailed = true;
+                                            }
+                                        }
+                                    }
+                                )
+                                .ConfigureAwait(false);
                         }
-                    }
-                })
-                .ConfigureAwait(false);
+                        finally
+                        {
+                            CleanupFailed |= record.CleanupFailed;
+                            if (_video is not null)
+                            {
+                                Videos = _video.Kept;
+                            }
+                        }
+                    })
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                // Read with the ledger as the attempt ends, before the contexts stop sharing their secrets with it, after theirs are written, and
+                // also when the engine could not close: the failure of the close stays the one that surfaces.
+                logFailure = await WriteAppLogFileAsync().ConfigureAwait(false);
+            }
         }
         finally
         {
+            // The worker this session started for itself ends with its attempt.
+            if (_ownedWorker is { } ownedWorker)
+            {
+                await ownedWorker
+                    .DisposeAsync(onFailure: failure =>
+                    {
+                        _cleanupErrors.Add(EngineSessions.CleanupError(failure));
+                        CleanupFailed = true;
+                    })
+                    .ConfigureAwait(false);
+            }
+
             _errorRedaction.Dispose();
             _credentials?.Dispose();
-            _scope.ReleaseSessionLedger();
+            // The session's secrets are its own again from here, unless the attempt that made it holds them until its own end.
+            if (_holdSecrets is { } holdSecrets)
+            {
+                holdSecrets(_scope.ReleaseSessionLedger);
+            }
+            else
+            {
+                _scope.ReleaseSessionLedger();
+            }
+
             _scope.Ended.Dispose();
             _budget.Dispose();
+            _scope.SettleAiTrace(AiTraceVerdict());
             WriteDebug(_scope.Debug, _debugOutput, _scope.Steps.All());
             WriteAiTrace(_scope);
             try
@@ -2013,15 +2536,24 @@ public sealed class E2ESession : IAsyncDisposable
             }
         }
 
-        if (videoFailure is not null)
+        // An app log file that could not be written fails the run's cleanup as a video that could not be finalized does.
+        if ((videoFailure ?? logFailure) is { } releaseFailure)
         {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(videoFailure);
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(releaseFailure);
         }
     }
+
+    // .NET-only: a session started without a host owns the worker it starts when the engine has an Init to undo (its start may open a browser).
+    // A handle with nothing to start is disposed by the prepared engines' finish, as is every handle a host prepared.
+    private static bool OwnsWorker(E2ESessionOptions options, EngineSessions? supplied) =>
+        supplied is null
+        && options.Shared is null
+        && (options.EngineHandle?.Init is not null || options.Definition is not null);
 
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
     {
+        _strayAttempt?.Dispose();
         _published?.Dispose();
         try
         {
@@ -2158,6 +2690,33 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
+    // The attempt's AI trace verdict: upstream's withAiTraceScope takes the settled attempt's status and error. The session owns the
+    // attempt's scope and sets its verdict when it settles, here on release.
+    private AiTraceVerdict AiTraceVerdict()
+    {
+        string? code = null;
+        string? message = null;
+        if (_error is { } error)
+        {
+            var classified = ErrorSerializer.Classify(error);
+            code = classified.Code;
+            message = classified.Message;
+        }
+
+        return new AiTraceVerdict(
+            _status switch
+            {
+                AttemptStatus.Passed => "passed",
+                AttemptStatus.Skipped => "skipped",
+                AttemptStatus.TimedOut => "timed-out",
+                AttemptStatus.Interrupted => "interrupted",
+                _ => "failed",
+            },
+            code,
+            message
+        );
+    }
+
     // The trace is a courtesy as well: a file that cannot be written must not hide the test's own result.
     private static void WriteAiTrace(AttemptScope scope)
     {
@@ -2204,9 +2763,12 @@ public sealed class E2ESession : IAsyncDisposable
                 .CaptureAsync(
                     new FailureEvidenceOptions
                     {
-                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token),
+                        Observe = token => TargetLocatorCalls.ObserveAsync(_scope.Target, token, diagnostic: true),
                         Screenshot = token =>
-                            _scope.Target.Artifacts.ScreenshotAsync("failure", _scope.AgentOperation(token)),
+                            _scope.Target.Artifacts.ScreenshotAsync(
+                                "failure",
+                                OperationContext.DiagnosticCall(_scope.AgentOperation(token))
+                            ),
                         Error = error,
                         Redactor = _scope.Redactor,
                         OwnStep =
@@ -2226,6 +2788,36 @@ public sealed class E2ESession : IAsyncDisposable
         {
             _evidence = null;
         }
+    }
+
+    // What the test's own app logged, as `logs/default.jsonl`, when the attempt keeps its trace. A file that cannot be written is a cleanup failure.
+    private async Task<Exception?> WriteAppLogFileAsync()
+    {
+        if (
+            _trace is not { Keep: { } keep }
+            || !RecordingModes.Keeps(keep, _status)
+            || _scope.Artifacts?.Sink is not { } sink
+        )
+        {
+            return null;
+        }
+
+#pragma warning disable CA1031 // A file that cannot be written is the attempt's cleanup failure.
+        try
+        {
+            await ArtifactPaths
+                .WriteAppLogFileAsync(sink, _filePrefix + "default", _scope.Steps.AppLogs.Lines())
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            _cleanupErrors.Add(cause);
+            CleanupFailed = true;
+            return cause;
+        }
+#pragma warning restore CA1031
+
+        return null;
     }
 
     // The page is a courtesy as well: one that cannot be written must not hide the test's own result.
@@ -2627,18 +3219,20 @@ public sealed class E2ESession : IAsyncDisposable
         // A model outage says nothing about the recording, so it stays, unless a failure on the app implicated it too.
         // Strict mode never reaches here: it writes nothing.
         var preserve = (AttemptScope.KeepsCache(error) || _scope.KeepCache) && !_scope.ImplicatesUnconfirmed;
-        var writes = new Dictionary<int, CacheWrite>(Flush(_scope.Cache, _scope.Acts, preserve));
+        // A failed test confirms only what a check verified before it failed (upstream's lastVerifiedAtFailure), so checks in teardown never confirm.
+        var settlement = new AttemptSettlement(
+            error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
+            !preserve,
+            []
+        );
+
+        // The test's own recordings settle like a made context's: a passing check confirms an action only when it started after the action finished.
+        var writes = new Dictionary<int, CacheWrite>(CacheContexts.SettleStagedTraces(_scope.ActCache()!, settlement));
 
         // What each made context's agent steps recorded settles by the test's record, where every context's steps stand in the order they began: a check
-        // that passed on any context confirms what another did before it. A failed test confirms only what a check verified before it failed (upstream's
-        // lastVerifiedAtFailure), so checks in teardown never confirm.
+        // that passed on any context confirms what another did before it.
         if (_contextRecordings is { } recordings)
         {
-            var settlement = new AttemptSettlement(
-                error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
-                !preserve,
-                []
-            );
             foreach (var (index, write) in recordings.Settle(settlement))
             {
                 writes[index] = write;
@@ -2813,32 +3407,45 @@ public sealed record E2ESessionOptions
 
     /// <summary>
     /// The engine handle the session drives (upstream's <c>engine</c> of a target when it is an <c>EngineHandle</c>), served as it is: every call crosses the
-    /// handle's own hooks. Set this or <see cref="Engine"/>.
+    /// handle's own hooks. Set this, <see cref="Engine"/> or <see cref="Definition"/>.
     /// </summary>
     public EngineHandle? EngineHandle { get; init; }
 
     /// <summary>
-    /// The in-tree engine a host in this assembly hands the session until the engines are handles (#2966); set this or <see cref="EngineHandle"/>.
-    /// .NET-only and not public: upstream's session options hold an engine handle only.
+    /// The in-tree engine a host in this assembly hands the session until the engines are handles (#2966); set this, <see cref="EngineHandle"/> or
+    /// <see cref="Definition"/>. .NET-only and not public: upstream's session options hold an engine handle only.
     /// </summary>
     internal IEngine? Engine { get; init; }
 
-    internal string EnginePlatform => Engine?.Platform ?? EngineHandle!.Platform;
+    /// <summary>
+    /// The engine the session drives when it is an <see cref="Engine{TWorkerData}"/> (contract v2, <see cref="Engine{TWorkerData}.AsDefinition"/>): core
+    /// starts and opens it as it is. Set this, <see cref="EngineHandle"/> or <see cref="Engine"/>. .NET-only name: upstream's <c>target.engine</c> is always this.
+    /// </summary>
+    internal Engine<object>? Definition { get; init; }
 
-    internal string EngineName => Engine?.Name ?? EngineHandle!.Name;
+    /// <summary>The worker entry <see cref="Definition"/>'s <c>Prepare</c> handed this session's worker (upstream's <c>EngineStartOptions.worker</c>).</summary>
+    internal object? WorkerData { get; init; }
 
-    internal string EngineVersion => Engine?.Version ?? EngineHandle!.Version;
+    internal string EnginePlatform => Definition?.Platform ?? Engine?.Platform ?? EngineHandle!.Platform;
 
+    internal string EngineName => Definition?.Name ?? Engine?.Name ?? EngineHandle!.Name;
+
+    internal string EngineVersion => Definition?.Version ?? Engine?.Version ?? EngineHandle!.Version;
+
+    // A v2 engine declares what it can do on the session handle it opens, so what is known before the open is nothing; the session reads the open handle's.
     internal EngineCapabilities EngineCapabilities =>
-        Engine?.Capabilities ?? EngineHandleCapabilities.Of(EngineHandle!);
+        Definition is not null
+            ? EngineCapabilities.None
+            : Engine?.Capabilities ?? EngineHandle!.CapabilitiesOfMembers();
 
-    internal IReadOnlyList<Secret> EngineSecrets => Engine?.Secrets ?? EngineHandle!.Secrets ?? [];
+    internal IReadOnlyList<Secret> EngineSecrets =>
+        Definition?.Secrets ?? Engine?.Secrets ?? EngineHandle?.Secrets ?? [];
 
     internal void CheckEngine()
     {
-        if ((Engine is null) == (EngineHandle is null))
+        if (new object?[] { Engine, EngineHandle, Definition }.Count(set => set is not null) != 1)
         {
-            throw new ArgumentException("Set exactly one of Engine and EngineHandle.", nameof(Engine));
+            throw new ArgumentException("Set exactly one of Engine, EngineHandle and Definition.", nameof(Engine));
         }
     }
 
@@ -2854,9 +3461,6 @@ public sealed record E2ESessionOptions
     /// <summary>Whether the engine shows its surface; handed to the engine's start. Upstream's <c>headed</c>.</summary>
     internal bool Headed { get; init; }
 
-    /// <summary>Whether the session is a live <c>e2e mcp</c> session that runs no test first; handed to the engine's init. Upstream's <c>liveSession</c> of <c>WorkerPolicy</c>.</summary>
-    internal bool LiveSession { get; init; }
-
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
 
@@ -2869,13 +3473,16 @@ public sealed record E2ESessionOptions
     /// <summary>Takes each progress of the session's steps with the record it is of, for a session whose steps a test's recorder mirrors (<see cref="GuestSteps"/>). Upstream's <c>mirror</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<StepProgress, StepRecord>? Mirror { get; init; }
 
+    /// <summary>The report that counts this session's steps, for a session whose steps a test's recorder mirrors. See <see cref="StepRecorderOptions.Report"/>.</summary>
+    internal IStepReport? Report { get; init; }
+
     /// <summary>Called when a screenshot artifact is registered in this session, while its file is on disk. Upstream's <c>onScreenshot</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionScreenshot>? OnScreenshot { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> is registered in this session, while its file is on disk. Upstream's <c>onRecording</c> of <c>StandaloneSessionOptions</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> is registered in this session, while its file is on disk. Upstream's <c>onRecording</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionRecording>? OnRecording { get; init; }
 
-    /// <summary>Called when a recording of <c>app.StartRecordingAsync</c> that a hosted service keeps is linked in this session. Upstream's <c>onRecordingLink</c> of <c>StandaloneSessionOptions</c>.</summary>
+    /// <summary>Called when a recording of <c>Screen.StartRecordingAsync</c> that a hosted service keeps is linked in this session. Upstream's <c>onRecordingLink</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal Action<SessionRecordingLink>? OnRecordingLink { get; init; }
 
     /// <summary>Called when a download artifact is registered in this session, while its file is on disk. Upstream's <c>onDownload</c> of <c>StandaloneSessionOptions</c>.</summary>
@@ -2884,12 +3491,24 @@ public sealed record E2ESessionOptions
     /// <summary>The video this session records, in place of what the target's mode says. Upstream's <c>video</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal VideoRecording? VideoRecording { get; init; }
 
+    /// <summary>Whether this attempt fails on the app's uncaught errors, and its session reports none: only a session's handle knows, so the check runs after it opens (upstream's <c>failOnAppError</c>).</summary>
+    internal bool FailOnAppError { get; init; }
+
+    /// <summary>Whether the test's or its group's own option turned <see cref="FailOnAppError"/> on, so the refusal names that layer (upstream's <c>pair.options.failOnAppError === true</c>).</summary>
+    internal bool FailOnAppErrorFromTest { get; init; }
+
     /// <summary>
-    /// Whether the session takes in the hosts and sessions its test opens beside it with <see cref="Launch"/> (<see cref="AttemptGuestSessions"/>), and
-    /// is published for them to find (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a hosted one does not. Upstream's <c>guests</c> of
+    /// Whether the session takes in the contexts its test makes beside it with <see cref="Context.CreateAsync"/> (<see cref="AttemptGuestSessions"/>), and
+    /// is published (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a hosted one does not. Upstream's <c>guests</c> of
     /// the attempt <c>execute.ts</c> publishes.
     /// </summary>
     internal bool OffersGuests { get; init; }
+
+    /// <summary>
+    /// Takes the release of the secrets the session shared when it closes, instead of the session releasing them: the attempt that made it calls it at its
+    /// own end, so a test may close a context and go on reading screens that show them. Upstream's <c>holdSecrets</c> (<c>run/worker-engine.ts</c>).
+    /// </summary>
+    internal Action<Action>? HoldSecrets { get; init; }
 
     /// <summary>
     /// Whether the session publishes its attempt (<see cref="Attempts.PublishAttempt"/>) without offering guests, so an <c>expect.poll</c> in its flow reads
@@ -2903,6 +3522,9 @@ public sealed record E2ESessionOptions
     /// the ones before its own. The host that launched the shared session closes it.
     /// </summary>
     internal SharedSerialSession? Shared { get; init; }
+
+    /// <summary>The member's id in the report when <see cref="Shared"/> is set: its artifact ids are minted from it.</summary>
+    internal string? MemberId { get; init; }
 
     /// <summary>How many finished steps the session keeps, for a program whose session has no report. Upstream's <c>retainSteps</c> of <c>StandaloneSessionOptions</c>.</summary>
     internal int? RetainSteps { get; init; }
@@ -2975,6 +3597,9 @@ public sealed record E2ESessionOptions
     /// <summary>The target's <c>app.basicAuth</c>, handed to the engine as <see cref="EngineStartOptions.BasicAuth"/>.</summary>
     public EngineBasicAuth? BasicAuth { get; init; }
 
+    /// <summary>The engine-specific settings of the client this session opens, as upstream's <c>SessionOptions.overrides</c>.</summary>
+    public object? Overrides { get; init; }
+
     /// <summary>The target's <c>app.bundleId</c>, handed to the engine as <see cref="EngineStartOptions.BundleId"/>.</summary>
     public string? BundleId { get; init; }
 
@@ -3008,8 +3633,32 @@ public sealed record E2ESessionOptions
     /// </summary>
     public string? AppIdentity { get; init; }
 
+    /// <summary>
+    /// <see cref="AppIdentity"/> with the engine's replay profile folded in, which the replay cache keys on (upstream's <c>replayIdentity</c>).
+    /// Saved storage keys on <see cref="AppIdentity"/>. Unset, entries key on <see cref="AppIdentity"/>.
+    /// </summary>
+    public string? ReplayAppIdentity { get; init; }
+
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }
+
+    /// <summary>
+    /// The result id and artifact directory include <see cref="TargetName"/> (.NET-only: for a multi-target run, so two targets' attempts of one test keep
+    /// apart on disk as upstream's result id keeps them apart).
+    /// </summary>
+    internal bool TargetScopedResults { get; init; }
+
+    /// <summary>
+    /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
+    /// upstream's config holds each target's engine; a session receives them from the fixture or run).
+    /// </summary>
+    internal Func<string, SessionTargetRuntime?>? ResolveTarget { get; init; }
+
+    /// <summary>The run's host reservations, which a context the test makes opens its own runtime with. Upstream's <c>reserveHost</c> of <c>Hosting</c> (<c>run/test-launch.ts</c>).</summary>
+    internal ReserveHost? ReserveHost { get; init; }
+
+    /// <summary>The run's own environment, before any engine prepare: a foreign target's context prepares on it (.NET-only; null falls back to the session's worker environment).</summary>
+    internal IReadOnlyDictionary<string, string?>? RunEnvironment { get; init; }
 
     public bool CacheEnabled { get; init; } = true;
 
@@ -3124,8 +3773,14 @@ public sealed record E2ESessionOptions
     /// </summary>
     internal string? RerunDir { get; init; }
 
-    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; see <see cref="IEngineHostIdentity.HostId"/>.</summary>
+    /// <summary>The <c>launch()</c> host this session belongs to, handed to the engine; the target is held by one host.</summary>
     internal string? HostId { get; init; }
+
+    /// <summary>The share of a launch the session's learned values go to, kept until its worker closes (upstream's <c>launchSharing</c>); none for a test's session.</summary>
+    internal Secrecy.Sharing? LaunchSharing { get; init; }
+
+    /// <summary>The run's models, which preflight each agent on its first use. Null gives the session models of its own.</summary>
+    internal WorkerModels? Models { get; init; }
 
     /// <summary>
     /// The folders, under <see cref="ResultsDirectory"/>, the attempt's artifacts go in, given the attempt's id. Null names them after the test, as a

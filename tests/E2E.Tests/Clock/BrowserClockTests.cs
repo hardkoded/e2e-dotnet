@@ -11,8 +11,8 @@ using Intersection = E2E.Engine.ViewportIntersection;
 namespace E2E.Tests.Clock;
 
 /// <summary>
-/// Upstream's <c>describe('browser.clock')</c> (<c>packages/web/tests/integration/clock.test.ts</c>, tester-army/e2e#2256): Playwright's page clock on
-/// the attempt's context in a real browser, through navigation, <c>App.RestartAsync</c>, <c>App.ClearStateAsync</c>, and tabs the app opens, and the
+/// Upstream's <c>describe('browser.clock')</c> (<c>packages/web/tests/integration/clock.test.ts</c>, e2e-inc/e2e#2256): Playwright's page clock on
+/// the attempt's context in a real browser, through navigation, <c>App.OpenAsync</c> with <c>Restart</c>, <c>Context.Storage.ClearAsync</c>, and tabs the app opens, and the
 /// engine's own page-side waits under a paused clock. Driven through the engine session and the <c>Browser</c>, as the attempt drives them.
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -105,7 +105,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Moves_the_wall_time_without_firing_a_timer_on_setSystemTime_and_fires_it_once_on_fastForward()
+    public async Task Moves_the_wall_time_without_firing_a_timer_on_setSystemTime_and_fires_it_once_on_fastForward_which_truncates_a_fractional_span()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -118,7 +118,10 @@ public sealed class BrowserClockTests
                 await clock.SetSystemTimeAsync(T0 + (2 * Hour));
                 var moved = await ReadAsync(session);
                 Assert.Equal((T0 + (2 * Hour), "waiting"), (moved.Now, moved.Timer));
-                await clock.FastForwardAsync(5000);
+                await clock.FastForwardAsync(999.9);
+                var truncated = await ReadAsync(session);
+                Assert.Equal((T0 + (2 * Hour) + 999, "waiting"), (truncated.Now, truncated.Timer));
+                await clock.FastForwardAsync(4001);
                 var forwarded = await ReadAsync(session);
                 Assert.Equal((T0 + (2 * Hour) + 5000, "fired"), (forwarded.Now, forwarded.Timer));
             }
@@ -147,7 +150,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Keeps_the_clock_through_app_restart_app_clearState_and_in_a_tab_the_app_opens()
+    public async Task Keeps_the_clock_through_app_open_restart_context_storage_clear_and_in_a_tab_the_app_opens()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -177,7 +180,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Reaches_a_page_already_open_and_its_frames_and_keeps_its_place_among_init_scripts_through_app_clearState()
+    public async Task Reaches_a_page_already_open_and_its_frames_and_keeps_its_place_among_init_scripts_through_context_storage_clear()
     {
         await InAttemptAsync(
             async (session, app, clock, browser) =>
@@ -240,7 +243,11 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 var op = Operation(5_000);
                 await session.ObserveAsync(op, None);
-                await session.SwipeAsync(ScrollDirection.Down, null, op, None);
+                await session.SwipeAsync(
+                    new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                    op,
+                    None
+                );
                 var page = WebEngine.SurfaceOf(session)!.Page();
                 Assert.True(await page.EvaluateAsync<double>("() => window.scrollY") > 0);
                 var footer = Assert.Single(
@@ -309,7 +316,7 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Keeps_a_failed_or_refused_calls_effect_the_same_in_the_page_the_next_document_and_after_app_clearState()
+    public async Task Keeps_a_failed_or_refused_calls_effect_the_same_in_the_page_the_next_document_and_after_context_storage_clear()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -353,6 +360,17 @@ public sealed class BrowserClockTests
                 var thrown = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
                 Assert.Equal("EVALUATE_FAILED", thrown.Code);
                 Assert.Equal("context.clock.runFor: a page timer threw: Error: boom", thrown.Message);
+
+                // A page error whose text reads like a protocol navigation race is still the page's.
+                await page.EvaluateAsync(
+                    "() => { setTimeout(() => { throw new Error('Calendar frame was detached'); }, 10); }"
+                );
+                var detached = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
+                Assert.Equal("EVALUATE_FAILED", detached.Code);
+                Assert.Equal(
+                    "context.clock.runFor: a page timer threw: Error: Calendar frame was detached",
+                    detached.Message
+                );
 
                 await page.EvaluateAsync("() => { setInterval(() => undefined, 1); }");
                 var timeout = await Assert.ThrowsAsync<EngineException>(() => clock.RunForAsync(10 * Hour));

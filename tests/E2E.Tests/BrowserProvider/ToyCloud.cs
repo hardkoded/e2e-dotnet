@@ -82,6 +82,9 @@ internal class ToyCloud : IBrowserProvider
     /// <summary>Every lease <see cref="CdpHeadersAsync"/> was asked about, with the request it was handed.</summary>
     public List<(BrowserLease Lease, BrowserRequest Request)> CdpHeadersCalls { get; } = [];
 
+    /// <summary>Replaces the scripted release, as a test whose release must stall or fail in its own way does; <see cref="Released"/> still records the call.</summary>
+    public Func<BrowserLease, BrowserReleaseContext, CancellationToken, Task>? OnRelease { get; set; }
+
     /// <summary>The ids of what was released, in order.</summary>
     public IEnumerable<string> ReleasedIds => Released.Select(lease => lease.Id);
 
@@ -122,6 +125,11 @@ internal class ToyCloud : IBrowserProvider
     public Task ReleaseAsync(BrowserLease lease, BrowserReleaseContext context, CancellationToken cancellationToken)
     {
         Released.Add(lease);
+        if (OnRelease is { } custom)
+        {
+            return custom(lease, context, cancellationToken);
+        }
+
         if (FailRelease)
         {
             throw new InvalidOperationException("stop failed");
@@ -286,6 +294,63 @@ internal sealed class InlineProvider(string name, Func<BrowserRequest, Task<Brow
     {
         Released.Add(lease);
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>A provider whose acquire finds no API key, as a hosted one does when its variable is unset.</summary>
+internal sealed class KeylessProvider(BrowserProviderScope scope = BrowserProviderScope.Worker) : IBrowserProvider
+{
+    public string Name => "keyless";
+
+    public BrowserProviderScope Scope => scope;
+
+    public Task<BrowserLease> AcquireAsync(BrowserRequest request, CancellationToken cancellationToken) =>
+        throw new ConfigurationException("INVALID_CONFIG", "TOY_API_KEY is not set");
+
+    public Task ReleaseAsync(BrowserLease lease, BrowserReleaseContext context, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+}
+
+/// <summary>The scripted provider's own wrappers the lease tests share (upstream's <c>grantLate</c> and <c>stallSlot</c>).</summary>
+internal static class LeaseTestKit
+{
+    /// <summary>Makes <paramref name="cloud"/> grant its next lease only after <paramref name="controller"/> cancelled: a provider whose service call ignores the abort.</summary>
+    public static void GrantLate(ToyCloud cloud, CancellationTokenSource controller)
+    {
+        var acquire = cloud.OnAcquire ?? ((request, _) => cloud.Grant(request));
+        cloud.OnAcquire = async (request, token) =>
+        {
+            controller.Cancel();
+            return await acquire(request, token).ConfigureAwait(false);
+        };
+    }
+
+    /// <summary>Makes <paramref name="cloud"/> hold back the lease of <paramref name="slot"/> until the returned action runs: a service call that ignores the abort and has not answered.</summary>
+    public static Action StallSlot(ToyCloud cloud, int slot)
+    {
+        var acquire = cloud.OnAcquire ?? ((request, _) => cloud.Grant(request));
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cloud.OnAcquire = async (request, token) =>
+        {
+            if (request.Slot == slot)
+            {
+                await asked.Task.ConfigureAwait(false);
+            }
+
+            return await acquire(request, token).ConfigureAwait(false);
+        };
+        return asked.SetResult;
+    }
+
+    /// <summary>Waits for what a stalled call does on another thread, bounded so a test that never gets there fails.</summary>
+    public static async Task Eventually(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition never held");
+            await Task.Delay(5);
+        }
     }
 }
 

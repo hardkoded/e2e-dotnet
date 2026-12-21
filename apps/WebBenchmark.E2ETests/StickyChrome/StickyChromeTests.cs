@@ -12,7 +12,7 @@ public sealed class StickyChromeTests : BenchmarkTest
     [Test]
     public async Task Accepts_the_terms_once_the_button_clears_the_sticky_footer()
     {
-        await App.OpenAsync("/e/sticky-chrome");
+        await Screen.NavigateAsync("/e/sticky-chrome");
         await Expect.That(Screen.GetByTestId("sticky-header")).ToHaveTextAsync("Terms of Service");
         await Expect.That(Screen.GetByTestId("success-message")).ToBeHiddenAsync();
 

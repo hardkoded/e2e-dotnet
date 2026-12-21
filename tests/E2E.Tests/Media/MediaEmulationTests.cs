@@ -12,7 +12,7 @@ namespace E2E.Tests.Media;
 /// Media emulation in a real browser: <c>ColorScheme</c> and <c>ReducedMotion</c> in the options and
 /// <c>Browser.EmulateMediaAsync</c> reach the page's own <c>@media</c> rules, not only <c>matchMedia</c>,
 /// from the first paint of every page the attempt opens, through <c>App.RestartAsync</c> and
-/// <c>App.ClearStateAsync</c>. Driven through the engine session and the <c>Browser</c>, as the attempt drives them.
+/// <c>Context.Storage.ClearAsync</c>. Driven through the engine session and the <c>Browser</c>, as the attempt drives them.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class MediaEmulationTests

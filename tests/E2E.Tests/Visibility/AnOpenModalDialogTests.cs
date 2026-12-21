@@ -43,6 +43,53 @@ public sealed class AnOpenModalDialogTests(ChromiumPage chromium) : IClassFixtur
     }
 
     [Fact]
+    public async Task Shows_a_dialog_rendered_inside_an_inert_ancestor_which_a_modal_dialog_escapes_as_Chrome_lets_it_take_focus()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <main inert><h2>Behind</h2><dialog id="inside"><button>Confirm</button></dialog></main>
+            <script>document.getElementById('inside').showModal();</script>
+            """
+        );
+        var names = (await chromium.CaptureAsync()).Select(node => node.Name).OfType<string>().ToList();
+        Assert.Contains("Confirm", names);
+        Assert.DoesNotContain("Behind", names);
+        await chromium.Page.SetContentAsync(
+            "<!doctype html><html inert><body><dialog id=\"root\"><button>Whole page</button></dialog><script>document.getElementById(\"root\").showModal();</script></body></html>"
+        );
+        Assert.Equal(["Whole page"], await ButtonNamesAsync());
+    }
+
+    [Fact]
+    public async Task Shows_a_dialog_slotted_through_an_inert_shadow_wrapper_and_light_controls_slotted_into_a_dialog_under_one()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <slot-wrapper id="wrapper"><button>Behind</button><dialog id="slotted"><button>Confirm</button></dialog></slot-wrapper>
+            <script>
+              document.getElementById('wrapper').attachShadow({ mode: 'open' }).innerHTML = '<div inert><slot></slot></div>';
+              document.getElementById('slotted').showModal();
+            </script>
+            """
+        );
+        Assert.Equal(["Confirm"], await ButtonNamesAsync());
+        await chromium.Page.SetContentAsync(
+            """
+            <dialog-host id="host"><button>Light</button></dialog-host>
+            <script>
+              const root = document.getElementById('host').attachShadow({ mode: 'open' });
+              root.innerHTML = '<div inert><dialog id="shadow"><button>Shadow</button><slot></slot></dialog></div>';
+              root.getElementById('shadow').showModal();
+            </script>
+            """
+        );
+        Assert.Equal(
+            ["Light", "Shadow"],
+            (await ButtonNamesAsync()).OrderBy(name => name, StringComparer.Ordinal).ToList()
+        );
+    }
+
+    [Fact]
     public async Task Keeps_the_dialog_holding_focus_when_two_were_shown_out_of_tree_order_with_no_show_order_recorded()
     {
         await chromium.Page.SetContentAsync(

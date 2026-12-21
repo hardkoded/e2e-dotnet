@@ -15,6 +15,9 @@ internal enum TabOrigin
 
     /// <summary>The app opened it.</summary>
     App,
+
+    /// <summary>The attempt reopened the first tab while others stayed open (upstream's <c>'first'</c>).</summary>
+    First,
 }
 
 /// <summary>
@@ -62,6 +65,18 @@ internal sealed class TabSet
         }
     }
 
+    /// <summary>Whether the first tab is open (upstream's <c>firstOpen</c>).</summary>
+    public bool FirstOpen
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _first is { } first && _ids.ContainsKey(first) && !first.Page.IsClosed;
+            }
+        }
+    }
+
     /// <summary>The failure of a call that names a tab that closed, or an id that names none: the two read the same once a tab is forgotten (upstream's <c>closedScreen</c>).</summary>
     public static TestException ClosedScreen(string screen) =>
         new(
@@ -79,7 +94,7 @@ internal sealed class TabSet
     {
         lock (_gate)
         {
-            if (origin == TabOrigin.Attempt && (_first is null || !AnyOpenLocked()))
+            if (origin == TabOrigin.First || (origin == TabOrigin.Attempt && (_first is null || !AnyOpenLocked())))
             {
                 _first = tab;
             }

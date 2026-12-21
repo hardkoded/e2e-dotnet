@@ -114,6 +114,18 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     public Task RestartAsync(OperationContext context, CancellationToken cancellationToken) =>
         _surface.RestartAsync(Operation(context, cancellationToken));
 
+    /// <summary>Opens the app as <c>app.open(options)</c> does: a running app is kept unless <paramref name="options"/> ask for a restart. Upstream's <c>openApp</c>.</summary>
+    public Task OpenAppAsync(object? options, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.OpenAppAsync(options, Operation(context, cancellationToken));
+
+    /// <inheritdoc />
+    public Task CloseAppAsync(CancellationToken cancellationToken) =>
+        CloseAppAsync(OperationContext.Agent, cancellationToken);
+
+    /// <inheritdoc />
+    public Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CloseAppAsync(Operation(context, cancellationToken));
+
     /// <inheritdoc />
     public Task ClearStateAsync(CancellationToken cancellationToken) =>
         ClearStateAsync(OperationContext.Agent, cancellationToken);
@@ -193,18 +205,6 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     ) => _surface.PerformAtAsync(point, action, Operation(context, cancellationToken));
 
     /// <inheritdoc />
-    public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        ArgumentNullException.ThrowIfNull(node);
-        return _surface.ReadStyleAsync(node.Ref, properties, Operation(context, cancellationToken));
-    }
-
-    /// <inheritdoc />
     public Task<ViewportIntersection> ViewportIntersectionAsync(
         SemanticNode node,
         OperationContext context,
@@ -251,25 +251,12 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     ) => _surface.LocateAsync(expression, Operation(context, timeout, cancellationToken));
 
     /// <inheritdoc />
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, null, OperationContext.Agent, cancellationToken);
-
-    /// <inheritdoc />
-    public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        SwipeAsync(direction, momentum, OperationContext.Agent, cancellationToken);
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        SwipeAsync(swipe, OperationContext.Agent, cancellationToken);
 
     /// <summary>The window's swipe: upstream swipes the window root through <c>perform(root, swipe, operation)</c>.</summary>
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        _surface.PerformAsync(
-            new NodeRef(Windows.RootId, ""),
-            new LocatorAction.Swipe(direction, momentum),
-            Operation(context, cancellationToken)
-        );
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.PerformAsync(new NodeRef(Windows.RootId, ""), swipe, Operation(context, cancellationToken));
 
     /// <inheritdoc />
     public Task BackAsync(CancellationToken cancellationToken) => BackAsync(OperationContext.Agent, cancellationToken);

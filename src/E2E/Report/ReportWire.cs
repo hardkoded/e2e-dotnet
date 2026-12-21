@@ -51,6 +51,33 @@ internal static partial class ReportWire
     public static string Timestamp(DateTimeOffset moment) =>
         moment.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// A step label cut to the 8,192 code points report-v1 admits, with an ellipsis where it was cut (upstream's <c>reportLabel</c>,
+    /// <c>report/build.ts</c>). It is cut at the report, after the recorder redacted it whole.
+    /// </summary>
+    public static string ReportLabel(string label)
+    {
+        const int max = 8192;
+        var points = 0;
+        var index = 0;
+        while (index < label.Length)
+        {
+            var size =
+                char.IsHighSurrogate(label[index]) && index + 1 < label.Length && char.IsLowSurrogate(label[index + 1])
+                    ? 2
+                    : 1;
+            points++;
+            if (points == max)
+            {
+                return WellFormed(index + size >= label.Length ? label : string.Concat(label.AsSpan(0, index), "…"));
+            }
+
+            index += size;
+        }
+
+        return WellFormed(label);
+    }
+
     /// <summary>Text cut to at most <paramref name="max"/> UTF-16 code units, never between the two halves of a surrogate pair.</summary>
     public static string Clip(string text, int max)
     {
@@ -333,7 +360,7 @@ internal static partial class ReportWire
             ("index", step.Index),
             ("kind", StepNames.Of(step.Kind)),
             ("api", step.Api),
-            ("label", Clip(step.Label, 8192)),
+            ("label", ReportLabel(step.Label)),
             ("actor", step.Actor),
             ("parent", step.Parent),
             ("source", Source(step.Source)),
@@ -534,7 +561,7 @@ internal static partial class ReportWire
         {
             "video" => extension == ".mp4" ? "video/mp4" : "video/webm",
             "screenshot" => extension is ".jpg" or ".jpeg" ? "image/jpeg" : "image/png",
-            "log" => "text/plain",
+            "log" => extension == ".jsonl" ? "application/x-ndjson" : "text/plain",
 
             // A download keeps the name the app suggested, so its extension says what it is (upstream's artifact store, mediaTypeFor).
             "download" => ArtifactPaths.MediaTypeFor(extension),
@@ -662,7 +689,7 @@ internal static partial class ReportWire
     public static JsonObject SerialMember(ReportSerialMember member, int index)
     {
         var result = Compose(
-            ("id", UuidV7Pattern().IsMatch(member.Id) ? member.Id : Guid.CreateVersion7().ToString()),
+            ("id", member.Id),
             ("index", index),
             ("testId", member.TestId),
             ("status", AttemptStatusName(member.Status)),

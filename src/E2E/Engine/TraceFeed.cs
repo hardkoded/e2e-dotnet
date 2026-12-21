@@ -31,7 +31,7 @@ internal sealed class TraceFeed
 
     /// <param name="screen">The harness's sink for the screen an action left; null when the attempt keeps no trace.</param>
     /// <param name="environment">The harness's sink for what the attempt runs on.</param>
-    /// <param name="page">Reads the attempt's open page without touching the error latch.</param>
+    /// <param name="page">Reads the attempt's open page.</param>
     /// <param name="capture">
     /// Captures the page like an observation, but never publishes it, so every ref a test or model holds stays valid.
     /// Upstream's <c>captureObservation</c> against the ref registry, which it then lets go.

@@ -144,14 +144,45 @@ public sealed class ToThrowTests
     }
 
     [Fact]
-    public void An_asymmetric_matcher_is_asked_about_the_thrown_value()
+    public async Task An_asymmetric_matcher_is_asked_about_the_thrown_value_collection_entries_included()
     {
-        var coded = Throwing(new Exception("no"));
+        var invalid = new InvalidFormException(
+            new HashSet<string> { "email" },
+            new Dictionary<string, string> { ["email"] = "required" }
+        );
+        Action submit = () => throw invalid;
+        Expect.That(submit).ToThrow(Expect.ObjectContaining(new { fields = new HashSet<string> { "email" } }));
+        Expect.That(submit).Not.ToThrow(Expect.ObjectContaining(new { fields = new HashSet<string> { "name" } }));
+        await Expect
+            .That(Task.FromException(invalid))
+            .Rejects.Not.ToThrowAsync(
+                Expect.ObjectContaining(new { codes = new Dictionary<string, string> { ["email"] = "invalid" } })
+            );
+
+        var coded = Throwing(new CodedException("no", "E_DECLINED"));
+        Expect.That(coded).ToThrow(Expect.ObjectContaining(new { code = "E_DECLINED" }));
+        Fixtures.FailsWith(
+            () => Expect.That(coded).ToThrow(Expect.ObjectContaining(new { code = "E_OTHER" })),
+            "expected the function to throw a value matching ObjectContaining {\"code\":\"E_OTHER\"}, but it threw \"CodedException: no\""
+        );
         Expect.That(coded).ToThrow(Expect.Any(typeof(Exception)));
         Fixtures.FailsWith(
             () => Expect.That(coded).ToThrow(Expect.Any(typeof(InvalidOperationException))),
-            "expected the function to throw a value matching Any<InvalidOperationException>, but it threw \"Exception: no\""
+            "expected the function to throw a value matching Any<InvalidOperationException>, but it threw \"CodedException: no\""
         );
+    }
+
+    private sealed class InvalidFormException(HashSet<string> fields, Dictionary<string, string> codes)
+        : Exception("invalid form")
+    {
+        public HashSet<string> Fields { get; } = fields;
+
+        public Dictionary<string, string> Codes { get; } = codes;
+    }
+
+    private sealed class CodedException(string message, string code) : Exception(message)
+    {
+        public string Code { get; } = code;
     }
 
     [Fact]

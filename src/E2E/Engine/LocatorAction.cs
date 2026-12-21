@@ -9,18 +9,27 @@ public abstract record LocatorAction
 {
     private LocatorAction() { }
 
-    /// <summary>A tap. <paramref name="Modifiers"/> are held for the click, and only an engine that declares <see cref="EngineCapabilities.TapModifiers"/> receives them.</summary>
-    public sealed record Tap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    /// <summary>
+    /// A tap. <paramref name="Modifiers"/> are held for the click, and only an engine that declares <see cref="EngineCapabilities.TapModifiers"/> receives them.
+    /// <paramref name="Pointer"/> is <see cref="TapPointer.Mouse"/> when the test called <c>click()</c> rather than <c>tap()</c>. Upstream's <c>pointer?: 'mouse'</c>.
+    /// </summary>
+    public sealed record Tap(IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null) : LocatorAction;
 
-    /// <summary>A double tap. <paramref name="Modifiers"/> are held for both clicks, as for <see cref="Tap"/>.</summary>
-    public sealed record DoubleTap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    /// <summary>
+    /// A double tap. <paramref name="Modifiers"/> are held for both clicks, as for <see cref="Tap"/>. <paramref name="Pointer"/> is
+    /// <see cref="TapPointer.Mouse"/> when the test called <c>dblclick()</c> or <c>click({ count: 2 })</c>.
+    /// </summary>
+    public sealed record DoubleTap(IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null)
+        : LocatorAction;
 
     /// <summary>
     /// <paramref name="Count"/> taps in a row on one point: 3 or more, since 2 is <see cref="DoubleTap"/>. A browser reads them as one multi-click (a
     /// triple click selects a paragraph); a device presses them at its own cadence, which a gesture detector may not read as one. Not a kind of SPI v1,
-    /// so an engine lists it explicitly. <paramref name="Modifiers"/> are held for every click, as for <see cref="Tap"/>. Upstream's <c>multiTap</c>.
+    /// so an engine lists it explicitly. <paramref name="Modifiers"/> are held for every click, as for <see cref="Tap"/>. <paramref name="Pointer"/> is
+    /// <see cref="TapPointer.Mouse"/> when the test called <c>click({ count })</c>. Upstream's <c>multiTap</c>.
     /// </summary>
-    public sealed record MultiTap(long Count, IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
+    public sealed record MultiTap(long Count, IReadOnlyList<KeyModifier>? Modifiers = null, TapPointer? Pointer = null)
+        : LocatorAction;
 
     /// <summary>A right click, or the platform's equivalent. <paramref name="Modifiers"/> are held for the click, as for <see cref="Tap"/>.</summary>
     public sealed record SecondaryTap(IReadOnlyList<KeyModifier>? Modifiers = null) : LocatorAction;
@@ -74,8 +83,16 @@ public abstract record LocatorAction
     /// <summary>Scrolls the node's nearest scrollable container until the node is in the viewport.</summary>
     public sealed record ScrollIntoView : LocatorAction;
 
-    /// <summary>Scrolls a scrollable node about three quarters of its height or width. The viewport swipe is <see cref="IEngineSession.SwipeAsync(ScrollDirection, CancellationToken)"/>.</summary>
-    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null) : LocatorAction;
+    /// <summary>
+    /// Scrolls a box <paramref name="Distance"/> along <paramref name="Direction"/>: the node's own box, or the scroll container under the
+    /// viewport's center for the root. <paramref name="Distance"/> is a fraction above 0 and up to 1; touch engines may split a long
+    /// distance into multiple drags. <paramref name="Duration"/> is the length of each touch drag, which wheel engines ignore.
+    /// <paramref name="Continuation"/> marks a further viewport swipe in the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh
+    /// check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
+    /// it <see langword="false"/> (upstream's <c>continuation?: true</c>).
+    /// </summary>
+    public sealed record Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration, bool Continuation = false)
+        : LocatorAction;
 
     /// <summary>
     /// Scrolls a container to one of its edges, as far as it goes. On a node: the node when it scrolls along the edge's axis, else its nearest
@@ -85,6 +102,16 @@ public abstract record LocatorAction
     /// out. Not a kind of SPI v1, so an engine lists it explicitly. Upstream's <c>scrollTo</c>.
     /// </summary>
     public sealed record ScrollTo(ScrollEdge Edge) : LocatorAction;
+}
+
+/// <summary>
+/// What sends a tap the test named as a mouse action rather than a touch: <see cref="Mouse"/> is upstream's <c>pointer: 'mouse'</c>. An engine that
+/// emulates a touchscreen sends a mouse click for it; any other engine reads it as a tap.
+/// </summary>
+public enum TapPointer
+{
+    /// <summary>The test called <c>click()</c>, <c>dblclick()</c>, or <c>click({ count })</c>.</summary>
+    Mouse,
 }
 
 /// <summary>An edge of a scroll container, which <see cref="LocatorAction.ScrollTo"/> scrolls to. Upstream's <c>ScrollEdge</c> (<c>SCROLL_EDGES</c>).</summary>
@@ -105,15 +132,15 @@ public enum ScrollDirection
     Right,
 }
 
-/// <summary>Fling strength of a swipe: how far the gesture travels. Upstream's <c>Momentum</c> (<c>none</c>, <c>slow</c>, <c>fast</c>).</summary>
-public enum Momentum
+/// <summary>
+/// Default step for <c>screen.scrollUntilVisible</c> and the agent's <c>scroll_to</c>: each step scrolls <see cref="Distance"/> of the
+/// container, which fits in one device drag, and <see cref="Duration"/> limits coasting after the finger lifts. Upstream's <c>SCROLL_STEP</c>.
+/// </summary>
+public static class ScrollStep
 {
-    /// <summary>No fling: half an extent on the web, half a node on a device.</summary>
-    None,
+    /// <summary>The fraction of the container each step scrolls.</summary>
+    public const double Distance = 0.65;
 
-    /// <summary>A short stride. The engine decides how far: a node swipe on a device is a quarter of the node, on the web three quarters of its extent.</summary>
-    Slow,
-
-    /// <summary>A long stride: four fifths of a node on a device, one and a half extents on the web.</summary>
-    Fast,
+    /// <summary>The length of each touch drag: 800 ms.</summary>
+    public static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(800);
 }

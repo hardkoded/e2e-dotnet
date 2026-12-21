@@ -26,6 +26,40 @@ active. Upstream's `WindowScreen` (`types.ts`), the `asWindowScreen` of `run/con
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/WindowScreen.cs)
 
+## Properties
+
+<a id="E2E_WindowScreen_Errors_"></a>
+<a id="E2E_WindowScreen_Errors"></a>
+
+### Errors
+
+
+```csharp
+public LogStream<AppError> Errors { get; }
+```
+
+
+The errors nothing caught on this screen during the attempt, as [Errors](/api/E2E/App/#E2E_App_Errors) keeps them. Needs an engine that declares
+[Errors](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Errors); any other fails with `UNSUPPORTED_CAPABILITY`. Upstream's `screen.errors`.
+
+**Value:** `LogStream<AppError>`
+
+<a id="E2E_WindowScreen_Logs_"></a>
+<a id="E2E_WindowScreen_Logs"></a>
+
+### Logs
+
+
+```csharp
+public LogStream<LogEntry> Logs { get; }
+```
+
+
+What the app wrote to its console on this screen during the attempt, as [Logs](/api/E2E/App/#E2E_App_Logs) keeps it. A screen that has closed keeps its
+entries. Needs an engine that declares [Logs](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Logs); any other fails with `UNSUPPORTED_CAPABILITY`. Upstream's `screen.logs`.
+
+**Value:** `LogStream<LogEntry>`
+
 ## Methods
 
 <a id="E2E_WindowScreen_ActivateAsync_"></a>
@@ -39,7 +73,7 @@ public Task ActivateAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: bidi and Electron bring
+Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: Electron brings
 it there.
 
 **Parameters**
@@ -82,7 +116,7 @@ public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Whether this is the active screen, the one an engine fixture and the agent act on. &lt;a href="https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/bool"&gt;false&lt;/a&gt; once it has closed.
+Whether this is the active screen, the one an engine fixture and the agent act on. false once it has closed.
 
 **Parameters**
 
@@ -113,30 +147,6 @@ Whether the screen has closed.
 
 **Returns:** [Task&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_WindowScreen_Members_"></a>
-<a id="E2E_WindowScreen_Members__1"></a>
-
-### `Members<T>()`
-
-
-```csharp
-public T Members<T>() where T : class
-```
-
-
-What the engine adds to this screen ([Screen](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Screen)), as `T`, the type it declares: the web and Electron
-engines' `url`, `locator`, and `evaluate` on this window. Every call names this screen, whichever one is active. Built on first read
-and kept. Throws `UNSUPPORTED_CAPABILITY` when the engine adds none. Upstream's `addMembers` copies them onto the screen; a C# object takes
-no members at run time.
-
-**Type parameters**
-
-| Name | Description |
-| --- | --- |
-| `T` |  |
-
-**Returns:** `T`
-
 <a id="E2E_WindowScreen_TitleAsync_"></a>
 <a id="E2E_WindowScreen_TitleAsync_System_Threading_CancellationToken_"></a>
 
@@ -148,7 +158,7 @@ public Task<string> TitleAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The title as a user reads it: the document's, or the window's title bar. Throws `ACTION_FAILED` once the screen has closed.
+The title as a user reads it: the document's, or the window's title bar. Throws `ACTION_FAILED` once the screen has closed, and `APP_NOT_OPEN` for the first screen while no app page is open.
 
 **Parameters**
 

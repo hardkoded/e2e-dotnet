@@ -41,7 +41,7 @@ public partial class ExampleList : ContentPage
         await Shell.Current.GoToAsync(nameof(ModalFlow));
 
     private async void OnBottomTabsClicked(object? sender, EventArgs e) =>
-        await Shell.Current.GoToAsync(nameof(BottomTabs));
+        await Shell.Current.GoToAsync("//BottomTabs");
 
     private async void OnTextInputsClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(TextInputs));
@@ -55,6 +55,18 @@ public partial class ExampleList : ContentPage
     private async void OnChoiceControlsClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(ChoiceControls));
 
+    private async void OnBrokenAccessibilityClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(BrokenAccessibility));
+
+    private async void OnVisionOnlyClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(VisionOnly));
+
+    private async void OnFlattenedFormClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(FlattenedForm));
+
+    private async void OnFlattenedLoginClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(FlattenedLogin));
+
     private async void OnPermissionPromptClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(PermissionPrompt));
 
@@ -66,4 +78,7 @@ public partial class ExampleList : ContentPage
 
     private async void OnApplePayBillingAddressClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(ApplePayBillingAddress));
+
+    private async void OnTapAfterScrollClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync(nameof(TapAfterScroll));
 }

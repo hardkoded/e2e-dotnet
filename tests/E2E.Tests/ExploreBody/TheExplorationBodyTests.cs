@@ -18,6 +18,9 @@ internal sealed class ScriptedExploreAgent(IEnumerable<object> plans, IEnumerabl
 
     public List<string> PlanInstructions { get; } = [];
 
+    /// <summary>Per planner call, the planner's own deadline.</summary>
+    public List<TimeSpan?> PlanTimeouts { get; } = [];
+
     /// <summary>Per planner call, whether its grammar offered <c>skip</c>: upstream reads it from the schema the call passed, the port from the answer type it asked for.</summary>
     public List<bool> SkipOffered { get; } = [];
 
@@ -56,6 +59,7 @@ internal sealed class ScriptedExploreAgent(IEnumerable<object> plans, IEnumerabl
     public Task<T> ExtractAsync<T>(string instruction, ExtractOptions? options, CancellationToken cancellationToken)
     {
         PlanInstructions.Add(instruction);
+        PlanTimeouts.Add(options?.Timeout);
         SkipOffered.Add(typeof(T) == typeof(SkippablePlanAnswer));
         if (!_plans.TryDequeue(out var answer))
         {
@@ -255,12 +259,13 @@ public sealed class TheExplorationBodyTests
         )
         {
             // The step eats most of the clock.
-            OnAct = () => clock.Advance(TimeSpan.FromMilliseconds(200_000)),
+            OnAct = () => clock.Advance(TimeSpan.FromMilliseconds(230_000)),
         };
         await RunAsync(Options(state, time: clock), agent);
 
         // 300 s left minus the 60 s finish reserve.
         Assert.Equal([TimeSpan.FromMilliseconds(240_000)], agent.ActCalls.Select(call => call.Timeout));
+        Assert.Equal([TimeSpan.FromMilliseconds(90_000), TimeSpan.FromMilliseconds(70_000)], agent.PlanTimeouts);
         Assert.Equal(2, agent.PlanInstructions.Count);
         Assert.Contains("the time budget is nearly spent", agent.PlanInstructions[1], StringComparison.Ordinal);
         Assert.Equal(ReportExploreEnded.Time, state.Ended);
@@ -583,7 +588,7 @@ public sealed class TheExplorationBodyTests
     }
 
     [Fact]
-    public async Task Covers_a_planner_that_answers_not_found_like_one_outside_the_grammar()
+    public async Task Falls_back_when_a_custom_executor_reports_an_inconclusive_judgment()
     {
         var state = new State("goal", Budgets);
         await RunAsync(
@@ -701,7 +706,7 @@ public sealed class TheExplorationBodyTests
             var answer = _plans.Dequeue();
             if (ReferenceEquals(answer, Invalid))
             {
-                throw new AgentException("MODEL_OUTPUT_INVALID", "extracted data failed schema validation");
+                throw new AgentException("MODEL_OUTPUT_INVALID", "plan failed schema validation");
             }
 
             return ReferenceEquals(answer, NotFound)

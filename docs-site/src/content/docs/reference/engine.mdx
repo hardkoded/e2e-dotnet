@@ -67,10 +67,11 @@ The body of one target. Upstream's `Engine`, without the members that belong to 
 | `StartAsync(options, cancellationToken)` | `Task<IEngineSession>` | `init` and `startAttempt` |
 | `IPreparableEngine.PrepareAsync`, `FinishAsync` | [hooks](#prepare-and-finish) | `prepare`, `finish` |
 | `IDoctorEngine.DoctorAsync` | [hook](#doctor) | `doctor` |
+| [`ReplayProfile()`](#replayprofile) | `JsonObject?`. Defaults to `null` | `replayProfile` |
 
 `Name` is what the report records in `run.targets[].engine` and what the replay cache keys on. `Version` is recorded in reports and sessions: a saved session never restores across engine versions, and a cached trace replays across them and re-finds its nodes.
 
-`EngineManifest.DefineEngine` is upstream's `defineEngine`. It checks the spec when it is built (`Version` and `Platform` are required, and each declared member needs the members it depends on) and returns an `EngineHandle` with the declared `Capabilities`. `EngineSessionFactory.CreateEngineSession` is upstream's `createEngineSession`: it wraps a handle as an `ITargetSession`, mints revisions for observed refs, and routes each verb to the member that implements it. The session reports `MeasuresViewport` (upstream's `measuresViewport`) and measures a located node with `ViewportIntersectionAsync` (upstream's `viewportIntersection`), which checks the answer against the contract's shape. The attempt's `Screen` and locators read the screen, act and screenshot through this session. `Workers` is validated and copied onto the handle, but no worker pool enforces it. The `E2E.NUnit` and `E2E.XUnit.V3` test classes, `OpenHostOptions.EngineFactory`, and `ExploreOptions.Engine` take an `IEngine` directly (`ExploreOptions.EngineHandle` and `E2EFixture.CreateEngineHandle` take a handle instead, served as it is); the agent and the test runner still run an `IEngine`, and the SPI layer sits beside it.
+`EngineManifest.DefineEngine` is upstream's `defineEngine`. It checks the spec when it is built (`Version` and `Platform` are required, and each declared member needs the members it depends on) and returns an `EngineHandle` with the declared `Capabilities`. `EngineSessionFactory.CreateEngineSession` is upstream's `createEngineSession`: it wraps a handle as an `ITargetSession`, mints revisions for observed refs, and routes each verb to the member that implements it. The session reports `MeasuresViewport` (upstream's `measuresViewport`) and measures a located node with `ViewportIntersectionAsync` (upstream's `viewportIntersection`), which checks the answer against the contract's shape. The attempt's `Screen` and locators read the screen, act and screenshot through this session. `Workers` is validated and copied onto the handle, but no worker pool enforces it. The `E2E.NUnit` and `E2E.XUnit.V3` test classes, `OpenHostOptions.EngineFactory`, and `ExploreOptions.Engine` take an `IEngine` directly (`ExploreOptions.EngineHandle` and `E2EFixture.CreateEngineHandle` take a handle instead, served as it is); the agent and the test runner still run an `IEngine`, and the SPI layer sits beside it. `EngineSessionOptions.Engine` takes the `EngineSessionHandle` an engine opens (upstream's `createHandleSession` over a handle), with `EngineSessionOptions.EngineName` for messages; `EngineHandleBridge.ToSessionHandle(handle, runId, attemptId)` builds one from an `EngineHandle`, and `EngineArtifacts.Screenshot` returns a `Blob`. `LocateNodesAsync` returns each match with a fresh ref and its own fields, without its children (only an observation carries the tree), and the session keeps only the newest revision of each id to refuse a superseded action as `NODE_STALE`; nothing reads a located node back. A session built over a handle derives `switchTab` and `closeTab` from `Screens`, indexing the screens in the order the engine lists them.
 
 #### IEngineSession
 
@@ -84,7 +85,6 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `ObserveAsync(ct)`, `ObserveAsync(timeout, ct)`, `ObserveAsync(options, timeout, ct)` | `Observation` | `observe` |
 | `PerformAsync(node, action, ct)`, `PerformAsync(node, action, context, ct)` | `Actions` | `perform` |
 | `ActionKinds` | `Actions`. Defaults to every kind | `actions` |
-| `ReadStyleAsync(node, properties, context, ct)` | `ComputedStyle`. Defaults to `UNSUPPORTED_CAPABILITY` | `readStyle` |
 | `MeasuresViewport`, `ViewportIntersectionAsync(node, context, ct)` | `ViewportIntersection`. Default to false and `UNSUPPORTED_CAPABILITY` | `viewportIntersection` |
 | `PerformAtAsync(point, action, ct)`, `PerformAtAsync(point, action, context, ct)` | pointer kinds | `performAt` |
 | `PointerActionKinds` | defaults to none | `pointerActions` |
@@ -92,12 +92,13 @@ One attempt's session with the app, disposed at the end of the attempt after `af
 | `TypeTextAsync(text, replace, ct)` | `Keyboard` | `keyboard.type` |
 | `CanDismissKeyboard`, `DismissKeyboardAsync(ct)` | `Keyboard` | `keyboard.dismiss` |
 | `LocateAsync(expression, timeout, ct)` | `Location` | `locate` |
-| `SwipeAsync(direction, ct)`, `(direction, momentum, ct)`, `(direction, momentum, context, ct)` | `Scroll` | `perform(root, swipe)` |
+| `SwipeAsync(swipe, ct)`, `SwipeAsync(swipe, context, ct)` | `Scroll` | `perform(root, swipe)` |
 | `BackAsync(ct)`, `BackAsync(context, ct)` | `History` | `session.back` |
 | `ResizeAsync(size, context, ct)` | `Resize` | `session.resize` |
 | `SwitchTabAsync(index, context, ct)` | `SwitchTab` | `session.switchTab` |
 | `CloseTabAsync(index, context, ct)` | `CloseTab` | `session.closeTab` |
 | `RestartAsync(ct)`, `ClearStateAsync(ct)` | | `session.restart`, `session.reset` |
+| `CloseAppAsync(ct)`, `CloseAppAsync(context, ct)` | `CloseApp` (or `CloseTab` on the in-tree adapter) | `session.close`, upstream's `closeApp` |
 | `ScreenshotAsync(ct)`, `ScreenshotAsync(timeout, ct)` | `Screenshot` | `observe` pixels for `toHaveScreenshot` |
 | `ScreenshotBlobAsync(options, context, ct)`, `ScreenshotArtifactAsync(label, ct)`, `(label, timeout, ct)` | | `artifacts.screenshot` |
 | `StartVideoAsync(ct)`, `StopVideoAsync(ct)` | `Video` | `artifacts.startVideo`, `stopVideo` |
@@ -142,47 +143,46 @@ public enum OperationOrigin { Test, Agent }
 | Flag | Needs | Unlocks |
 | --- | --- | --- |
 | `Observation` | `ObserveAsync` | The judgment tier, prompt snapshots, trace replay. |
-| `ComputedStyle` | `ReadStyleAsync` | Allow-listed rendered properties of an observed node for read-only project tools (`AgentToolContext.ReadAsync`). Named `computed-style` in `requires`. |
+| `Logs` | the handle reports the app's console as `EngineEvent.Console` events, each with its `ScreenId` (and `FirstScreen`) where the handle has screens | [`App.Logs`](/reference/context/#app-logs-and-errors) and [`WindowScreen.Logs`](/reference/context/#screen-logs-and-errors). Upstream's `logs: true` on the handle. |
+| `Errors` | the handle reports each error the app did not catch as `EngineEvent.PageError` events with their `Error` parts, each with its `ScreenId` (and `FirstScreen`) where the handle has screens | [`App.Errors`](/reference/context/#app-logs-and-errors) and [`WindowScreen.Errors`](/reference/context/#screen-logs-and-errors). Upstream's `errors: true` on the handle. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |
 | `Keyboard` | `TypeTextAsync`; `PressAsync` | Input to whatever holds focus; the agent's `type` and `press` without a target; `Screen.Keyboard`. |
 | `Screens` (`EngineSpec.Screens`) | `ObserveAsync`; `EngineScreensSpec.List`, `Activate`, `Close`, and optionally `Open` | A session's tabs or windows, each addressable: an operation names one in `OperationContext.Screen`, and the test's `Context` lists them. See [Screens](#screens). Named `screens` in the manifest. |
 | `Scroll` | `SwipeAsync` | The viewport swipe, `LocatorAction.Swipe`, `LocatorAction.ScrollIntoView`; the agent's `scroll` and `scroll_to`. |
-| `History` | `BackAsync` | `App.BackAsync()`, the agent's `back`. |
+| `History` | `BackAsync` | `Screen.BackAsync()`, the agent's `back`. |
 | `Screenshot` | `ScreenshotAsync` | `ToHaveScreenshotAsync`. |
 | `TapModifiers` | `PerformAsync` | `Modifiers` on `Tap`, `DoubleTap`, `MultiTap`, and `SecondaryTap`. |
-| `Video` | `StartVideoAsync`, `StopVideoAsync` | Every `video` mode but `off`, and `App.StartRecordingAsync()`. |
+| `Video` | `StartVideoAsync`, `StopVideoAsync` | Every `video` mode but `off`, and `Screen.StartRecordingAsync()`. |
 | `PinnedApp` | `RestartAsync` | A target with no app URL: `App.OpenAsync()` calls `RestartAsync`. .NET-only name for upstream's `launchesPinnedApp`. |
 | `Upload` | `PerformAsync` with `SetInputFiles` | The agent's `upload` tool. .NET-only name. |
 | `State` | `CaptureStateAsync`, `RestoreStateAsync` | Saved sessions. .NET-only name for the optional `state` capability. |
 | `Resize` | `ResizeAsync` | The agent's `resize_viewport`. .NET-only name for the optional `session.resize`. |
 | `SwitchTab` | `SwitchTabAsync` | The agent's `switch_tab`. .NET-only name for the optional `session.switchTab`. Report the tabs with `Observation.Tabs`. |
 | `CloseTab` | `CloseTabAsync` | The agent's `close_tab`. .NET-only name for the optional `session.closeTab`. |
-| `OpenLink` | `OpenLinkAsync` | `App.OpenAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
+| `Navigate` | `Screen.NavigateAsync(url, options)` | The engine's navigate, taking `EngineNavigateOptions(Url, Options)`. Core strips `Timeout` and forwards the engine-specific options object, such as the mobile engine's `MobileNavigateOptions { App }`, in `Options`; validate it there. Without `Navigate`, `Open` or `OpenLink` serves as the navigate and a call with options is `INVALID_ARGUMENT`. Upstream's `EngineNavigateOptions.options`. |
+| `OpenLink` | `OpenLinkAsync` | `Screen.NavigateAsync(path)` on a target that declares `app.linkBase`. .NET-only name for the optional `session.openLink`. A target can declare `linkBase` only when its engine has it. |
+| `CloseApp` | `CloseAppAsync` | `App.CloseAsync()`: closes the app and keeps the context. .NET-only name for the optional `engine.closeApp`. |
 
-#### Rendered node properties
+#### Viewport intersection
 
 `EngineSpec.ViewportIntersection` measures how much of a node `Locate` returned is inside the viewport, as a `ViewportIntersection(Intersects, Ratio)`, after clipping by the viewport and by every ancestor that clips its content. It needs `Locate` (`viewportIntersection without locate` is `INVALID_CONFIG`) and adds `viewport-intersection` to `Capabilities`. `ToBeInViewportAsync` calls it. Throw `NODE_STALE` if the node no longer binds, and `UNSUPPORTED_CAPABILITY` for a node whose geometry the platform does not report. Leave `Ratio` null when the platform reports only the visible part of a box, as a device does: `ToBeInViewportAsync(ratio: > 0)` then fails with `UNSUPPORTED_CAPABILITY`. A `Ratio` is above 0 exactly when `Intersects` is true; the harness fails the step with `ENGINE_FAILURE` on any other answer.
 
-`EngineSpec` also declares `SelectsDevice` (needs `Prepare`; `selectsDevice without prepare` is `INVALID_CONFIG`), `GrantsAllPermissions`, `LaunchArgumentValues`, and `Isolation` (`EngineIsolation.Attempt`, the default, or `EngineIsolation.Worker`; anything else is `INVALID_CONFIG`). The engine manifest carries them. The port reads `GrantsAllPermissions` (see `IEngine.GrantsAllPermissions`), and `LaunchArgumentValues` (see `IEngine.LaunchArgumentValues`); it does not read the rest yet: it has no `--device` flag and no worker isolation.
+`EngineSpec` also declares `SelectsDevice` (needs `Prepare`; `selectsDevice without prepare` is `INVALID_CONFIG`), `GrantsAllPermissions`, and `Isolation` (`EngineIsolation.Attempt`, the default, or `EngineIsolation.Worker`; anything else is `INVALID_CONFIG`). The engine manifest carries them. The port reads `GrantsAllPermissions` (see `IEngine.GrantsAllPermissions`); it does not read the rest yet: it has no `--device` flag and no worker isolation.
 
 Core accepts a `file:` `app.url` for any engine: refusing one is the engine `Validate`'s to say, told `EngineValidateOptions.FileApp = true` from the harness's own reading of the URL (`file:8443/report` is the host `file` on port 8443, not a file). Refuse there what cannot read the runner's disk: the web engine refuses a file app with a browser provider (`WebEngineOptions.Browser`), `Connect`, or `Headers` as `INVALID_CONFIG`, and core itself refuses `app.basicAuth` beside a file URL before `Validate`. The harness checks only the snapshot's `Location`, so `ObserveAsync` must report the location of the top-level document it read, and leave out a child document unless both the document read and the browser's URL for it after the read are the app's. A URL taken before the read decides nothing.
 
-An engine that cannot capture the whole scrollable page refuses it itself: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` throws `UNSUPPORTED_CAPABILITY` for `EngineScreenshotOptions.FullPage`, and `ObserveAsync` throws it for `ObserveOptions.FullPage` beside `Pixels`. The harness does not check, and there is no capability to declare: the mobile, Windows, and macOS desktop engines throw, and the web and Electron engines capture the page. It serves `App.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. A full-page capture masks every secure field on the page, not only those in the viewport. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
+An engine that cannot capture the whole scrollable page refuses it itself: `IEngineSession.ScreenshotArtifactAsync(label, EngineScreenshotOptions, context, ct)` throws `UNSUPPORTED_CAPABILITY` for `EngineScreenshotOptions.FullPage`, and `ObserveAsync` throws it for `ObserveOptions.FullPage` beside `Pixels`. The harness does not check, and there is no capability to declare: the mobile, Windows, and macOS desktop engines throw, and the web and Electron engines capture the page. It serves `Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true })` and `ToHaveScreenshotAsync(new ScreenScreenshotOptions { FullPage = true })`. A full-page capture masks every secure field on the page, not only those in the viewport. A `Clip` of the viewport needs no flag: the harness cuts it from the engine's screenshot at the screenshot's own density.
 
 | Capability | Needs |
 | --- | --- |
-| `App.ScreenshotAsync` with a `Clip` | `Screenshot`, with `Observation.Viewport` |
-| `App.ScreenshotAsync`, `ToHaveScreenshotAsync` with `FullPage` | `Screenshot`, and an engine that captures the page |
+| `Screen.ScreenshotAsync` with a `Clip` | `Screenshot`, with `Observation.Viewport` |
+| `Screen.ScreenshotAsync`, `ToHaveScreenshotAsync` with `FullPage` | `Screenshot`, and an engine that captures the page |
 
 `EngineScreenshotOptions(FullPage, Clip)` (upstream's `EngineScreenshotOptions`) carries `FullPage`, the whole scrollable page, and `Clip`, the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Throw `UNSUPPORTED_CAPABILITY` when the engine cannot capture `FullPage`. Keep the part of the clip on the page and throw `INVALID_ARGUMENT` when none of it is. `EngineArtifactsSpec.Screenshot` takes the options as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage?, clip? }`).
 
 A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, `{port}` in `app.command` is `INVALID_CONFIG`, and `app.command` beside it needs `app.readyUrl` (`APP_URL_REQUIRED`), since a file answers no readiness poll. The `environment` defaults to `test`, and the identity is the file's URL.
-
-`ReadStyleAsync(node, properties, context, ct)` returns computed CSS strings for the requested properties without changing app state. Its `ComputedStyle` capability requires `ObserveAsync`, and `node` comes from the newest observation. Return a string for every requested property. Throw retryable `NODE_STALE` if the node no longer binds. The harness redacts values before returning them to tools. A property name is a plain string, in kebab case, where upstream's `ComputedStyleProperty` is a union of literals, and `ComputedStyleValues` is an `IReadOnlyDictionary<string, string>`.
-
-`ComputedStyles.ComputedStyleProperties` lists the allow-list: `color`, `background-color`, `font-size`, `font-weight`, `font-style`, `text-align`, `text-decoration-line`, `display`, `visibility`, and `opacity`. `ComputedStyles.ValidateComputedStyleProperties(properties)` returns a deduplicated copy and throws `INVALID_ARGUMENT` for an empty list or a property outside the allow-list. `EngineSpec.ReadStyle` declares the read on a `DefineEngine` handle: it needs `Observe` (`readStyle without observe` is `INVALID_CONFIG`) and adds `computed-style` to `Capabilities`. The web engine implements it; the mobile engine does not, so a read there is `POLICY_DENIED` in an agent step. The port has no JSON-RPC engine client, so `engine/readStyle` is not in the engine protocol.
 
 Selection also grades a target by the kind of app it declares: a target with `app.url` has `browser`, and one with `bundleId` or `appPath` has `native-app`.
 
@@ -239,12 +239,13 @@ The scroll verbs, `upload`, `navigate`, and `back` follow `EngineCapabilities` w
 | `Locator.PressSequentiallyAsync` | the `focus` kind in `ActionKinds` and `Keyboard`; the harness composes a `Focus` action and `TypeTextAsync` |
 | `ToHaveScreenshotAsync` | `Screenshot` |
 | saved sessions | `State` |
-| `App.ScreenshotAsync()` | `ScreenshotArtifactAsync` |
+| `Screen.ScreenshotAsync()` | `ScreenshotArtifactAsync` |
 | every `video` mode but `off` | `Video` |
 | `App.OpenAsync()` | `OpenAsync`; on a target with no app URL, `RestartAsync` when `PinnedApp` |
-| `App.BackAsync()` | `BackAsync` |
+| `Screen.BackAsync()` | `BackAsync` |
 | `App.RestartAsync()` | `RestartAsync` |
-| `App.ClearStateAsync()` | `ClearStateAsync` |
+| `App.CloseAsync()` | `CloseAppAsync` |
+| `Context.Storage.ClearAsync()` | `ClearStateAsync` |
 
 A call for an undeclared kind, or one with `Modifiers` and no `TapModifiers`, fails with `UNSUPPORTED_CAPABILITY` before it reaches the engine.
 
@@ -292,7 +293,7 @@ A failure of `PrepareAsync` ends the run before any test:
 | A cancel when the token asked for it | `CANCELLED`. |
 | Any other exception | Infrastructure `ENGINE_FAILURE`. |
 
-`EnginePrepareInfo`, `EngineFinishInfo`, and `EngineInitInfo` implement `IEngineHostIdentity`: `HostId` is set when a `Launch.LaunchAsync` host holds the target, a random token no other host has, the same in `PrepareAsync`, the engine's start, and `FinishAsync`. An engine that names what it holds after the target (a device session) adds it to keep hosts apart; `MobileEngine` names the session `e2e-<target>-<HostId>-<slot>`. `EnginePrepareInfo` carries `RunId`, `TargetName`, `HostId`, `Slots`, `Env`, `ProjectRoot`, and `Log`. `EnginePrepareResult.Workers` lowers the worker cap (`1` to `Slots`), which the port has no runner to apply, and `Env` is handed to every start in `EngineStartOptions.Env`. The run's own variables win on a clash.
+`EnginePrepareInfo`, `EngineFinishInfo`, and `EngineInitInfo` each carry `HostId`, set when a `Launch.LaunchAsync` host holds the target, a random token no other host has, the same in `PrepareAsync`, the engine's start, and `FinishAsync`. An engine that names what it holds after the target (a device session) adds it to keep hosts apart; `MobileEngine` names the session `e2e-<target>-<HostId>-<slot>`. `EnginePrepareInfo` carries `RunId`, `TargetName`, `HostId`, `Slots`, `Env`, `ProjectRoot`, `Log`, `ReservedResources`, and `Overrides` (the launch's engine-specific settings, upstream's `overrides`). To reserve devices across targets, return their IDs in `EnginePrepareResult.ReservedResources` (each a non-empty string). Later `PrepareAsync` calls for the same engine name receive those IDs in `EnginePrepareInfo.ReservedResources`, so the engine skips them; `MobileEngine` excludes the devices from its pool. Returning an ID that is already reserved for the engine fails with `UNSUPPORTED_CAPABILITY`, and an empty ID fails with `ENGINE_FAILURE`. The run's reservations last until the run finishes. A run with several targets prepares the engine of every target a test selects before the first target runs (upstream's `provisionEngines`), so a guest opened on another target already sees the ids that target's run-level prepare reserved; the port does this for a target whose runtime is an `IEngine`, and two selected targets on one engine object prepare with their own target's run. A host a test opens beside its own runtime (a context `Context.CreateAsync` creates on another target or on the engine's sibling) also receives the ids reserved by the run and by the other live hosts of the same engine, and releases the ids its own `PrepareAsync` reserved when it closes. `EnginePrepareResult.Workers` lowers the worker cap (`1` to `Slots`), which the port has no runner to apply, and `Env` is handed to every start in `EngineStartOptions.Env`. The run's own variables win on a clash. `EnginePrepareResult.Limit` is a non-negative integer that caps how many runtimes the target runs at once: `Limit = 1` limits a desktop to one runtime, and a negative value fails with `ENGINE_FAILURE`. Omit it when the engine has no known limit. Scheduled workers hold their slots for the run: when they fill the limit, a dedicated host (a context `Context.CreateAsync` opens on another target or an engine's sibling) fails with `UNSUPPORTED_CAPABILITY`. When another dedicated host holds the last slot, or a cancelled host's reservation is still being released, the launch fails with a retryable `ENGINE_FAILURE`. The engine must still enforce exclusivity between independent runs. Call `EngineStartOptions<TWorkerData>.GetReservedResources` (or `EngineInitInfo.GetReservedResources`) with the start's signal each time an extra resource is needed: it returns the ids reserved by the run's prepares and its other live hosts, and the port releases its own reservation after the read, as upstream's `EngineHost` does.
 
 `FinishAsync` runs once per run and target after every worker is gone, on every exit path, whenever prepare was called, within `EngineFinishInfo.CleanupTimeout`. It is never cancelled by an interrupt, because an interrupted run is exactly when a leased device must still be released. A failure is a cleanup error. The finish hooks of all prepared targets share one cleanup timeout, and a hook that ignores its token is abandoned at the deadline with `CLEANUP_TIMEOUT`.
 
@@ -306,6 +307,10 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 ```
 
 `e2e doctor` gives the call 30 seconds and cancels its token then, or when interrupted. A throw becomes one failed `engine` check. `EngineDoctorCheck(Id, Status, Message)` takes an id in kebab case (`browser`, `toolchain`; `node`, `config`, `runtime`, `engine`, and `model` are `e2e doctor`'s own) and an `EngineDoctorStatus` of `Pass`, `Warn` (something a run handles on its own, slower), `Fail`, or `Skip`. `EngineDoctorInfo` carries `TargetName`, `ProjectRoot`, `App` (an `EngineAppInfo`), `Env`, `Headed`, and `Log`.
+
+#### ReplayProfile
+
+Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngine` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
 
 #### StartAsync
 
@@ -335,22 +340,29 @@ public async Task<IEngineSession> StartAsync(EngineStartOptions options, Cancell
 | `ArtifactsDir` | `artifactsDir` | Where a recording is written, under `video`. |
 | `Screen` | `screen` | Takes the screen an action left, for the trace. Null when the attempt keeps no trace. A read after an action is on the action's path: bound it. It never fails the action. |
 | `Environment` | `environment` | Takes facts such as the browser and its user agent for the trace page. |
-| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. |
+| `AppLog` | `appLog` | Takes an `AppLogEntry(Source, Level, Text)`: a console line, an uncaught exception, a failed request, or a system log. The harness redacts and bounds it. A `Console` entry may carry its `Location`, an `Error` entry its `Error` parts (`ErrorParts(Name, Message, Stack)`), which `App.Logs` and `App.Errors` return, and a `Console` or `Error` entry its origin: `ScreenId`, the screen that produced it, used to populate `WindowScreen.Logs` and `WindowScreen.Errors` (when omitted, the entry appears only in `App.Logs` and `App.Errors`), and `FirstScreen`, set to `true` alongside `ScreenId` on every entry from the initial screen (`OperationContext.FirstScreen`), from handle open through screen close. Core uses this flag alone to match the test's own `Screen`, so an engine that sends `ScreenId` without it gets empty results from `WindowScreen.Logs` and `WindowScreen.Errors` on that screen, with no error. `AppLogLevel.Debug` reaches `App.Logs` and `WindowScreen.Logs` only; the trace page skips it, and `TraceOnly` keeps an entry on the trace page alone. The trace keeps 200 errors and warnings and 100 `Info` lines; `App.Logs` and `App.Errors` keep their own 500 per buffer. |
 | `Navigation` | `navigation` | Takes one line saying where the app went on its own. |
+| `OnEvent` | `onEvent` | Takes an `EngineEvent`, as `EngineOpenOptions.OnEvent` does on a handle: `Notice(Message)` for progress after the engine started, `Failure(Cause)` for a failure on a path no call awaited (a throwing route handler; the next step fails with it, or the settle), and the app's `Console(Level, Text, Location, ScreenId, FirstScreen, TraceOnly)`, `PageError(Text, Error, ScreenId, FirstScreen, TraceOnly)`, `Network`, `System`, `Navigation`, `Download`, and `Snapshot` events. A `PageError` with `Error` parts may leave out `Text`: core builds it from the error's `Name: Message` and the top frame of its stack. A malformed `Console` or `PageError` (an unknown level, a blank line, a line or column below 1, an empty `ScreenId`, `OperationContext.FirstScreen` as its `ScreenId`, or `FirstScreen` with no `ScreenId`) is dropped whole. The harness redacts every text before a program's `LaunchOptions.OnEvent` hears it. A sink that throws never fails the attempt. |
+| `Overrides` | `overrides` | The engine-specific settings of this client, such as a mobile launch's `Device`. |
 | `OnTiming` | `onTiming` | With `E2E_DEBUG=1`, records one completed phase in milliseconds. Use a fixed name such as `mobile.snapshot`. Keep arguments and app content out of phase names. Null without debugging. |
 
-`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `LiveSession`, `Log`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it. `LiveSession` is `true` when the worker serves a live session that a coding agent drives (`e2e mcp`), and never for a test run (`e2e run`, `OpenHost`, or `open_session {test}`, which runs a test first). An engine can offer a session what a test must not do, such as driving an app the user already has open.
+`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `Log`, `GetReservedResources`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it.
+
+#### Failures reported as `Failure` events
+
+An `EngineEvent.Failure` reports a failure on a path no step awaited, such as a throwing request interceptor, a dialog handler, or an unhandled native dialog. Report each failure once, as it happens. Core holds it for the test: the next step that reaches the handle fails with it before the engine sees the step, and so does a step whose call fails while the event arrives, since the event is its cause. A step whose call failed with `ACTION_MAY_HAVE_COMMITTED` keeps that code, and the failure stays queued. Core's own reads (the failure evidence, the attempt's video start, a cache probe, the screen a hint lists) leave it alone: they run as `OperationContext.Diagnostic` calls, which the engine never sees. `ITargetSession.ThrowPending()` throws the first one a step has not thrown yet; `app.StopRecordingAsync()` calls it once the recording is saved, so a pending failure never costs the video. With no step left, the attempt fails with the first one as it settles, and the rest are dropped. An error already classified keeps its code, but a retryable one reaches the step as not retryable (`Retryable` false, the original as `InnerException`), so no retry loop drops it. At most 16 wait (`PendingErrors.MaxUnsettled`); the rest are dropped. Don't hold failures in the engine to throw from a later call: core already does that.
+
+`EngineSessionHandle.Flush` waits for handlers still running, so the failure they report lands before core captures failure evidence and fixes the verdict. Core calls it after the body has settled and again after teardown, within the cleanup budget, but not while a reported failure waits, since that failure is the verdict already. Report failures as `Failure` events, never by throwing from `Flush`. A download that could not be kept fails the attempt when it settles too, after a reported failure.
 
 #### SettleAttemptAsync
 
-Runs after the body has settled, and again after teardown, before the verdict, within the cleanup timeout. Report a failure that landed on a path no step awaited (a callback the session ran for the test: a request interceptor, a native dialog handler). Wait for one still running, then throw its error. The attempt fails with it the way a step would, an error already classified keeping its code. Report each failure once. The default does nothing.
+Runs after the body has settled, and again after teardown, before the verdict, within the cleanup timeout. Wait for the callbacks the session ran for the test (a request interceptor, a native dialog handler) that are still running, within the cleanup timeout. Report what a callback fails with as an `EngineEvent.Failure` as it happens, not from here: core holds it for the next step that reaches the handle, or fails the attempt with it as it settles when none does. A failure thrown from it still fails the attempt, after one reported as an event, but an engine that reports its failures as events has nothing to throw. The default does nothing.
 
 ```csharp
 public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
 {
     var running = _dialogHandlers.ToArray();
-    _dialogHandlers.Clear();
-    await Task.WhenAll(running);
+    await Task.WhenAll(running).WaitAsync(timeout, cancellationToken);
 }
 ```
 
@@ -362,7 +374,7 @@ Runs after each attempt, within the cleanup timeout, and tears down what `StartA
 
 ### Validate
 
-`Validate` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive, and the harness prefixes the target's name (`target "<name>": ...`, keeping a runner error's code). Upstream's `validate(app, { fileApp })`. The default checks nothing and returns null, as upstream's `void`. It may return an `EngineValidateResult` whose `AppIdentity` is a stable, non-secret identity of the pinned app (a bundle id, a resolved build path): it binds saved sessions when the app has no `url`, and the harness refuses an empty one with `INVALID_CONFIG`. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `LinkBase`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`, with `basicAuth`'s password withheld. Core checks `url`, `basicAuth`, `identity`, and `environment` itself and passes every other field through as written (`linkBase` among them), so `Validate` is the only check they get: an engine that opens links checks `linkBase` there, and one that opens none refuses it. `EngineValidateOptions.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk, so refuse here what cannot read that disk, such as a browser on another machine.
+`Validate` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive, and the harness prefixes the target's name (`target "<name>": ...`, keeping a runner error's code). Upstream's `validate(app, { fileApp })`. The default checks nothing and returns null, as upstream's `void`. It may return an `EngineValidateResult` whose `AppIdentity` is a stable, non-secret identity of the pinned app (a bundle id, a resolved build path): it binds saved sessions when the app has no `url`, and the harness refuses an empty one with `INVALID_CONFIG`. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `LinkBase`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`, with `basicAuth`'s password withheld. Core checks `url`, `basicAuth`, `identity`, and `environment` itself and passes every other field through as written (`linkBase` among them), so `Validate` is the only check they get: an engine that opens links checks `linkBase` there, and one that opens none refuses it. `EngineValidateOptions.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk, so refuse here what cannot read that disk, such as a browser on another machine. `EngineValidateOptions.Overrides` (upstream's `overrides`) carries the client's engine-specific settings, so an engine checks them here as it does at prepare and launch.
 
 ```csharp
 EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
@@ -385,7 +397,7 @@ EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateO
 | `Route` | `string` | Required. A path, query, and fragment without the origin; empty when the platform has no current location. .NET-only: upstream derives this path from `location`. |
 | `Location` | `string?` | `location`. Where the surface is: the page's address on the web. Null on a platform with none. The agent's `ExecutorObservation.Path` is the path, query, and fragment of its redacted value (a secret marker in the query is percent-encoded), as upstream's `observationPath`; without a `Location` it is the redacted `Route`. |
 | `Roots` | `IReadOnlyList<SemanticNode>` | `root`. A list of roots where upstream has one root. |
-| `Viewport` | `TraceViewport?` | `viewport`. The viewport `SemanticNode.Rect` and `Point` are measured in, in CSS pixels. Null when the engine did not measure it. |
+| `Viewport` | `TraceViewport?` | `viewport`. The viewport size in the platform's logical unit: CSS pixels in a browser, points on iOS and macOS, and dp or physical pixels on Android. `SemanticNode.Rect`, `Point`, and `PerformAtAsync` all use this unit. Null when the engine did not measure it. |
 | `Truncated` | `bool` | `truncated` |
 | `KeyboardVisible` | `bool?` | `keyboardVisible` |
 | `Tabs` | `EngineTabs?` | `tabs`. The tabs the surface has open when it has more than one: `Count`, and the zero-based place of the tab the observation reads, `Active`, in the order the tabs opened. The harness names the tab in every screen header and tells the model when a tab opened or the screen moved to another tab. Null with one tab. |
@@ -395,7 +407,7 @@ EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateO
 
 Return the surface as it is right now. `ObserveOptions.Pixels` asks for the screen's pixels with the tree, taken under the same budget; `Comparable` holds system chrome (a status bar's clock and battery) in a fixed state; `PixelFallback` lets the engine answer a screen whose semantic read failed with a pixel-only observation. An engine that takes none returns the tree alone, which is what the default overload does.
 
-`EngineScreenshot(Png, Scale, MaskedRegionCount, Scroll)` is the image with every secure field covered, the image pixels per CSS pixel, how many regions the engine covered, so a caller can prove the image is at least as redacted as the tree (null when the engine cannot say), and, on a capture of the whole page (`ObserveOptions.FullPage`), `Scroll`: how far the page is scrolled in CSS pixels, which is where the viewport's corner and so every node rect sits in the image (null means the image starts at the viewport's corner). A full-page capture reports a `Scale` of image pixels per CSS pixel of the page and masks and counts every secure field on the page: the harness checks the count against the tree's secure nodes, so a tree read only to the viewport proves nothing below it. An engine asked for pixels (`ObserveOptions.Pixels`) that cannot mask every secure node on screen returns no `Pixels` and reports `Observation.MaskedRegionCount` alone. `ToHaveScreenshotAsync` then fails at once with `POLICY_DENIED`, and the agent reads `MASKING_UNPROVEN`. The session keeps `Pixels` on an observation only when the masked regions cover every secure node, and marks a capture it cannot keep `Observation.PixelsWithheld` (`PixelsWithheld.MaskingUnproven`). A screen with no tree carries its pixels on the engine's own proof. The mobile engine withholds the pixels of a screen whose secure node has no bounds.
+`EngineScreenshot(Png, Scale, MaskedRegionCount, Scroll)` is the image with every secure field covered, the image pixels per CSS pixel, how many regions the engine covered, so a caller can prove the image is at least as redacted as the tree (null when the engine cannot say), and, on a capture of the whole page (`ObserveOptions.FullPage`), `Scroll`: how far the page is scrolled in CSS pixels, which is where the viewport's corner and so every node rect sits in the image (null means the image starts at the viewport's corner). A full-page capture reports a `Scale` of image pixels per CSS pixel of the page and masks and counts every secure field on the page: the harness checks the count against the tree's secure nodes, so a tree read only to the viewport proves nothing below it. An engine asked for pixels (`ObserveOptions.Pixels`) that cannot mask every secure node on screen returns no `Pixels` and reports `Observation.MaskedRegionCount` alone. `ToHaveScreenshotAsync` then fails at once with `POLICY_DENIED`, and the agent reads `MASKING_UNPROVEN`. The session keeps `Pixels` on an observation only when the masked regions cover every secure node, and marks a capture it cannot keep `Observation.PixelsWithheld` (`PixelsWithheld.MaskingUnproven`). A screen with no tree carries its pixels on the engine's own proof. The mobile engine withholds the pixels of a screen whose secure node has no bounds, and of an Android screenshot whose size does not match the screen those bounds describe.
 
 #### Truncated trees
 
@@ -407,13 +419,13 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 
 ### Actions
 
-`PerformAsync` carries out one `LocatorAction` on a node; `PerformAtAsync` carries out one `PointerAction` at a viewport `Point`. An engine declares the kinds it honors in `ActionKinds` and `PointerActionKinds`, by upstream's kind names (`EngineActionKinds.Locator` and `EngineActionKinds.Pointer`, upstream's `LOCATOR_ACTION_KINDS` and `POINTER_ACTION_KINDS`). `EngineActionKinds.Locator` lists the kinds of SPI v1; newer kinds are listed after it. `EngineActionKinds.KnownLocator` (upstream's `KNOWN_LOCATOR_ACTION_KINDS`) is every kind this version understands, and what a manifest's `actions` is checked against.
+`PerformAsync` carries out one `LocatorAction` on a node; `PerformAtAsync` carries out one `PointerAction` at a viewport `Point`. An engine declares the kinds it honors in `ActionKinds` and `PointerActionKinds`, by upstream's kind names (`EngineActionKinds.Locator` and `EngineActionKinds.Pointer`, upstream's `LOCATOR_ACTION_KINDS` and `POINTER_ACTION_KINDS`). `EngineActionKinds.Locator` lists the kinds of SPI v1; newer kinds are listed after it. A manifest's `actions` is checked against every kind this version understands, which the harness keeps to itself.
 
 | Kind | `LocatorAction` | `ActionKinds` | `PointerActionKinds` |
 | --- | --- | --- | --- |
-| `tap` | `Tap(Modifiers?)` | yes | yes |
-| `doubleTap` | `DoubleTap(Modifiers?)` | yes | yes |
-| `multiTap` | `MultiTap(Count, Modifiers?)`; `TapAsync(new TapOptions { Count = 3 })` | yes | - |
+| `tap` | `Tap(Modifiers?, Pointer?)`: `Pointer` is `TapPointer.Mouse` from `ClickAsync()` | yes | yes, `Tap(Pointer?)` |
+| `doubleTap` | `DoubleTap(Modifiers?, Pointer?)`: `Pointer` is `TapPointer.Mouse` from `DblClickAsync()` or `ClickAsync(new TapOptions { Count = 2 })` | yes | yes |
+| `multiTap` | `MultiTap(Count, Modifiers?, Pointer?)`; `TapAsync(new TapOptions { Count = 3 })`; `Pointer` is `TapPointer.Mouse` from `ClickAsync(new TapOptions { Count = 3 })` | yes | - |
 | `secondaryTap` | `SecondaryTap(Modifiers?)` | yes | yes |
 | `longPress` | `LongPress(Duration?)` | yes | yes |
 | `fill` | `Fill(Value, Sensitive)` | yes | - |
@@ -428,13 +440,23 @@ When a semantic read fails, an engine may return masked pixels in place of the t
 | `setInputFiles` | `SetInputFiles(Paths)`, absolute; empty clears the input | yes | - |
 | `setInputFilePayloads` | `SetInputFilePayloads(Files)`: `FilePayload`s with `Name`, `MimeType`, and `Buffer`. An empty `Files` clears the input. The runner uses it to clear when the engine declares this kind without `setInputFiles`. | yes | - |
 | `dragTo` | `DragTo(Target)`: a `NodeRef` (the ref of the observation or locate that named the node, which a session refuses when a later locate superseded it); `PointerAction.DragTo(Target)`: a `Point` | yes | yes |
-| `swipe` | `Swipe(Direction, Momentum?)` | yes | yes |
+| `swipe` | `Swipe(Direction, Distance, Duration, Continuation)`; `PointerAction.Swipe(Direction, Distance, Duration)` | yes | yes |
 | `scrollTo` | `ScrollTo(Edge)`: `ScrollEdge.Top`, `Bottom`, `Left`, or `Right`. On a node, the node or its nearest ancestor that scrolls along that axis; on the screen, its main scrolling content, else what is under the viewport's center. Resolves once nothing scrolls further toward `Edge`, at once when nothing does, within the operation's budget. Not in SPI v1, so list it explicitly. `IEngineSession.ScrollToAsync(edge, context, ct)` is the screen form: upstream performs it on the observation root, which this interface has no node for, as for `SwipeAsync`. | yes | - |
 | `swipeTo` | - | - | `SwipeTo(Target, Duration?)` |
 
-The grammar is closed. `Momentum` is `None`, `Slow`, or `Fast`: how far a swipe travels. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor.
+The grammar is closed. `ScrollDirection` is `Up`, `Down`, `Left`, or `Right`, and `Down` reveals what is below. `ScrollEdge` is `Top`, `Bottom`, `Left`, or `Right`. The default `ActionKinds` declares every kind, so narrow it to what the node actions honor. `Swipe.Distance` is above 0 and at most 1; `Swipe.Duration` is a whole number of milliseconds from 16 through 10000.
+
+`ClickAsync()`, `DblClickAsync()`, and `ClickAsync(new TapOptions { Count = 3 })` send `Pointer = TapPointer.Mouse` on `Tap`, `DoubleTap`, and `MultiTap`, while `TapAsync()`, `DoubleTapAsync()`, and `TapAsync(new TapOptions { Count = 3 })` leave it `null`. An engine that emulates a touchscreen sends a mouse click for `TapPointer.Mouse`; any other engine can ignore the field. `ClickAsync(new TapOptions { Position = ... })` sends `PointerAction.Tap(Pointer: TapPointer.Mouse)`, while `TapAsync(new TapOptions { Position = ... })` and `Screen.TapAtAsync()` leave it `null`.
 
 #### Locator actions
+
+A `swipe` scrolls `Distance`, greater than 0 and up to 1, of the target box along `Direction`. On a locator the target is the node itself; on the observation root, scroll the viewport or the scroll container under its center. Touch engines run each drag for `Duration`, and wheel engines ignore it. The harness always sets both fields. `Screen.SwipeAsync(SwipeOptions)` and the agent's `scroll` default to `0.5` and `400` ms, while `ScrollUntilVisibleAsync` and `scroll_to` default to `ScrollStep.Distance` (`0.65`) and `ScrollStep.Duration` (`800` ms).
+
+When a `swipe` or `scrollIntoView` runs out of time before sending any input, throw `OPERATION_TIMEOUT`. If input may have gone out, throw `ACTION_MAY_HAVE_COMMITTED` with an `OPERATION_TIMEOUT` `InnerException`. If you refuse early because the remaining time can't fit the gesture, attach an `OPERATION_TIMEOUT` `InnerException` in both cases: throw `OPERATION_TIMEOUT` when no input went out, or `ACTION_MAY_HAVE_COMMITTED` when some input already did. On a swipe, `ScrollUntilVisibleAsync` treats all of these as its timeout expiring.
+
+When `ScrollUntilVisibleAsync` or the agent's `scroll_to({ text })` calls `scrollIntoView`, it caps `OperationContext.Timeout` at 10 seconds. If that call throws one of those timeout errors or `NOT_ACTIONABLE`, the search reads the target again and succeeds if it still reads as visible. `scroll_to({ target })` uses the normal action timeout. Both call `scrollIntoView` after finding the target, even if it matched on the first read. Leave a node alone when it is already fully in view: the web engine scrolls only when part of the node lies outside the viewport, and the mobile engine drags a node toward its container's middle only when an edge cuts it off.
+
+Only repeat viewport swipes inside `Screen.ScrollUntilVisibleAsync` set `Continuation`, so engines can shorten the wait between swipes. `SwipeAsync` is the screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes, and agent replay leave it `false`.
 
 ```csharp
 public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch
@@ -449,13 +471,13 @@ The viewport swipe is `SwipeAsync`, not `PerformAsync(root, swipe)` as upstream 
 
 #### Pointer actions
 
-Pointer actions use viewport coordinates when no semantic node is available. `DragTo` ends at another point. `Swipe` starts a scroll gesture at the given point. `SwipeTo` is the one kind with no node form: the finger's path from the point to its target, a touch swipe on a device and a pointer drag on a document platform. It differs from `DragTo`, where a platform holds before it drags. Dispatch the pointer at the point as given; the harness has clamped an agent's point to the viewport and validated a test's. Throw `UNSUPPORTED_CAPABILITY` for a declared kind the surface cannot deliver at this point.
+Pointer actions use viewport coordinates when no semantic node is available. `DragTo` ends at another point. `ClickAsync(new TapOptions { Position = ... })` sends `PointerAction.Tap(Pointer: TapPointer.Mouse)`, while `TapAsync(new TapOptions { Position = ... })` and `Screen.TapAtAsync()` leave it `null`; an engine that emulates a touchscreen sends a mouse click for it, and any other engine can ignore the field. `Swipe` starts a scroll gesture at the given point. `SwipeTo` is the one kind with no node form: the finger's path from the point to its target, a touch swipe on a device and a pointer drag on a document platform. It differs from `DragTo`, where a platform holds before it drags. The point is in the same logical unit as `SemanticNode.Rect`. Dispatch the pointer at the point as given; the harness has clamped an agent's point to the viewport and validated a test's. Throw `UNSUPPORTED_CAPABILITY` for a declared kind the surface cannot deliver at this point.
 
 #### Keys
 
 The key grammar of `press`, shared by every engine, is zero or more modifiers and one key, joined by `+`.
 
-- Modifiers: `Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta` (Control on Windows and Linux, Meta on macOS). `KeyModifier` and `KeyModifiers.Names` list them.
+- Modifiers: `Shift`, `Control`, `Alt`, `Meta`, `ControlOrMeta` (Control on Windows and Linux, Meta on macOS). `KeyModifier` lists them.
 - Named keys: `Enter`, `Escape`, `Tab`, `Backspace`, `Delete`, `Insert`, `Space`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Home`, `End`, `PageUp`, `PageDown`, `F1` to `F12`.
 - Any single printable character (`a`, `A`, `1`, `$`), typed as itself. A trailing `+` is the key: `Shift++` presses `+` with Shift held.
 
@@ -485,16 +507,17 @@ Steering hooks behind the universal `App` fixture and the agent's `navigate`, `b
 
 | Hook | Behind |
 | --- | --- |
-| `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync` and `ClearStateAsync`. The URL is resolved against the base URL and the origin policy. |
-| `OpenLinkAsync(url, context, ct)` | `App.OpenAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `MobileContext.OpenLinkAsync` does. |
-| `BackAsync(ct)` | `App.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
+| `OpenAsync(url, ct)` | `App.OpenAsync()`, the agent's `navigate`, the reopen after `RestartAsync`. The URL is resolved against the base URL and the origin policy. |
+| `OpenLinkAsync(url, context, ct)` | `Screen.NavigateAsync(path)` on a target with `app.linkBase`: the joined link, its scheme already checked, opened in the app under test as a deep link or a universal link would be. The device engine opens it in the pinned app, as `Screen.NavigateAsync` does. |
+| `BackAsync(ct)` | `Screen.BackAsync()`, the agent's `back`. With no earlier entry it does nothing. |
 | `ResizeAsync(size, context, ct)` | the agent's `resize_viewport`; `size` is a `TraceViewport` in CSS pixels and holds for this page and every page the attempt opens after it. |
 | `SwitchTabAsync(index, context, ct)` | the agent's `switch_tab`; `index` is zero-based in the order the tabs opened, as `Observation.Tabs` counts them. An index with no open tab is `ACTION_FAILED`. |
 | `CloseTabAsync(index, context, ct)` | the agent's `close_tab`; `index` counts as for `SwitchTabAsync`. Closing the tab shown shows another, such as the tab that opened it. An index with no open tab, or the last open tab, is `ACTION_FAILED`. |
 | `RestartAsync(ct)` | `App.RestartAsync()`: recreates the execution context, keeping persisted state. |
-| `ClearStateAsync(ct)` | `App.ClearStateAsync()`: clears persisted client state and recreates the execution context. |
+| `CloseAppAsync(ct)`, `CloseAppAsync(context, ct)` | `App.CloseAsync()`: closes every tab or the app and keeps the context, its storage, routes, and scripts; the next navigation or open starts it fresh. Optional: the default fails with `UNSUPPORTED_CAPABILITY`. |
+| `ClearStateAsync(ct)` | `Context.Storage.ClearAsync()`: clears persisted client state and leaves the app closed, with no page open. An engine with no reset (no `ClearStateAsync`, and no `Session.Reset` on an `EngineSpec`) makes `Context.Storage.ClearAsync()` fail with `UNSUPPORTED_CAPABILITY`. The adapter registers an `IEngine`'s `ClearStateAsync` as the reset only when the engine declares `History` or `PinnedApp`; declare one of them. |
 
-`RestartAsync` and `ClearStateAsync` open nothing on an addressable surface: they end at a fresh surface with no location shown, and the harness reopens the app through `OpenAsync` when the target has a base URL. A surface therefore never needs to know the app's URL. A surface with no URL (a device with a pinned app) relaunches the app inside `RestartAsync` and `ClearStateAsync` itself, since nothing else will, and declares `PinnedApp`.
+`RestartAsync` opens nothing on an addressable surface: it ends at a fresh surface with no location shown, and the harness reopens the app through `OpenAsync` when the target has a base URL. A surface therefore never needs to know the app's URL. A surface with no URL (a device with a pinned app) relaunches the app inside `RestartAsync` itself, since nothing else will, and declares `PinnedApp`. `ClearStateAsync` leaves the app closed on every surface: the test opens it again with `App.OpenAsync()`.
 
 Upstream makes `open` optional and detects a pinned app from a session with `restart` and no `open`. In the port `OpenAsync` is required, and `PinnedApp` says the engine opens no URL.
 
@@ -511,6 +534,7 @@ An engine throws `EngineException` with one code of a closed set (`EngineErrorCo
 | `CANCELLED` | infrastructure `CANCELLED` | no |
 | `UNSUPPORTED_CAPABILITY` | configuration `UNSUPPORTED_CAPABILITY` | no |
 | `INVALID_STATE` | `APP_NOT_OPEN` | no |
+| `APP_UNREACHABLE` | infrastructure `APP_UNREACHABLE` (the runner attaches the `app.url` / `app.command` hint) | no |
 | `ENGINE_FAILURE`, any other exception | infrastructure `ENGINE_FAILURE` | no |
 
 #### EngineException
@@ -519,7 +543,7 @@ An engine throws `EngineException` with one code of a closed set (`EngineErrorCo
 throw new EngineException(EngineErrorCodes.NodeStale, $"node {node.Ref} is gone", retryable: true);
 ```
 
-`EngineException.Code` is the code and `Retryable` says whether the harness may re-resolve and retry. Only `EngineErrorCodes.IsRetryable` codes (`NODE_STALE` and `FRAME_NOT_FOUND`) can be retryable: both describe a repeatable read. Any other retryable claim is coerced to a non-retryable `ENGINE_FAILURE`, so an engine can never ask for an action that may have committed to run again. `EngineErrorCodes` holds the codes as constants; there is no `ENGINE_ERROR_CODES` list.
+A `NODE_STALE` the engine throws with `retryable: false` is never retried: an agent action does not re-find the node and tap again, and `ToBeInViewportAsync` fails instead of sampling again, since the engine said the action or measure must not repeat. `EngineException.Code` is the code and `Retryable` says whether the harness may re-resolve and retry. Only `NODE_STALE` and `FRAME_NOT_FOUND` can be retryable: both describe a repeatable read. Any other retryable claim is coerced to a non-retryable `ENGINE_FAILURE`, so an engine can never ask for an action that may have committed to run again. `EngineErrorCodes` holds the codes as constants; there is no public list of them.
 
 A caller's cancellation surfaces as `OperationCanceledException`, which `TranslateEngineError` returns as it is.
 
@@ -544,20 +568,60 @@ Upstream exports helpers that keep behavior consistent across engines. The port 
 
 | Upstream export | In the port |
 | --- | --- |
-| `parseKey`, `KEY_NAMES`, `KEY_MODIFIERS` | `KeyGrammar.ParseKey`, `KeyGrammar.KeyNames`, `KeyGrammar.KeyModifiers`. `ParseKey` returns a `ParsedKey` (`Modifiers`, `Name`, `Character`), or null for a key outside the grammar. |
-| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. A `selector` with a scope (`LocatorExpression.Parent`) gets the descendants of the scope's matches, in one call, even when none match, so the hook still parses the selector. With `ResolveExpressionOptions.TextQuery = TextQuery.Text` a `text` query matches the `Text` alone, as a browser's does, for a tree that carries every element's text: a field named by its label is no second match for the label's words, and a `text` query scoped to an element whose own text matches answers with that element. The default is `TextQuery.NameOrText`. With `ResolveExpressionOptions.OffTree`, a `role` query leaves out each node the option answers `true` for: one out of the accessibility tree that still renders, as under `aria-hidden` on the web. Other query kinds and `visible` still keep it. With `ResolveExpressionOptions.Labels`, a `label` query matches the labels the function answers for a node (an `aria-label`, an `aria-labelledby` target, a `<label>`; null for a node nothing labels) and answers every node it labels, not the innermost. `text` matches a node's `Text`, or its `Name` when `Text` is omitted or blank (`ExpressionResolution.ShownText`); `label` matches the `Name` without `Labels`; a `Filter` `hasText` reads `Name`, `Text`, and `Value`, so it keeps a node a `text` query skips. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
+| `parseKey`, `KEY_NAMES` | `KeyGrammar.ParseKey` and `KeyGrammar.KeyNames`. `ParseKey` returns a `ParsedKey` (`Modifiers`, `Name`, `Character`), or null for a key outside the grammar. |
+| `resolveExpression` | `ExpressionResolution.ResolveExpression(expression, nodes, options)`, over the tree `ObserveAsync` returns. `ResolveExpressionOptions.Selector` answers a `selector` query; without it a selector is `UNSUPPORTED_CAPABILITY`. A `selector` with a scope (`LocatorExpression.Parent`) gets the descendants of the scope's matches, in one call, even when none match, so the hook still parses the selector. The function the hook is given resolves another expression, such as the node's `Source`, within each scope match on its own, merged in document order (or over the whole range without a scope), so an index the source carries picks per scope match. When no scope matches, or every scope match is a leaf, it still evaluates the inner expression once against an empty range, so an unsupported selector that evaluation reaches still throws. With `ResolveExpressionOptions.TextQuery = TextQuery.Text` a `text` query matches the `Text` alone, as a browser's does, for a tree that carries every element's text: a field named by its label is no second match for the label's words, and a `text` query scoped to an element whose own text matches answers with that element. The default is `TextQuery.NameOrText`. With `ResolveExpressionOptions.OffTree`, a `role` query leaves out each node the option answers `true` for: one out of the accessibility tree that still renders, as under `aria-hidden` on the web. Other query kinds and `visible` still keep it. With `ResolveExpressionOptions.Labels`, a `label` query matches the labels the function answers for a node (an `aria-label`, an `aria-labelledby` target, a `<label>`; null for a node nothing labels) and answers every node it labels, not the innermost. `text` matches a node's `Text`, or its `Name` when `Text` is omitted or blank; `label` matches the `Name` without `Labels`; a `Filter` `hasText` reads `Name`, `Text`, and `Value`, so it keeps a node a `text` query skips. `text` and `label` answer with the innermost match when a container echoes a descendant's text; a `union` matches either branch in document order without duplicate nodes. |
 | `expressionSelectors` | `ExpressionResolution.ExpressionSelectors(expression)`: every selector the expression names, once each, in the order the resolve meets them (a scope's included, first), and none from a `frame`. An engine with a native selector language queries these first and answers `ResolveExpressionOptions.Selector` from what it read. |
-| `shownText` | `ExpressionResolution.ShownText(node)`: the node's `Text`, or its `Name` when `Text` is null, empty, or whitespace. An engine that matches text itself calls it, so its `GetByText` agrees with `ResolveExpression`. |
 | `matchesText`, `toTextPattern`, `describePattern` | `TextRules.MatchesText(actual, TextMatch, exact)`. A `TextMatch` is the pattern, so `toTextPattern` and `describePattern` have no counterpart. |
-| `urlMatches`, `siteOf`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`), `Urls.SiteOf`, and `Urls.SameSite`. |
+| `urlMatches`, `sameSite` | `Urls.UrlMatches` (a string or a `Regex`) and `Urls.SameSite`. |
 | `pollCondition`, `Deadline`, `withTimeout`, `withinCleanupBudget` | `Time.PollConditionAsync(PollConditionOptions)`, `Deadline`, `Time.WithTimeout`, and `Time.WithinCleanupBudget`. |
-| `raceAbort` | `Timing.RaceAbortAsync`. |
+| `raceAbort`, `callAborted` | `Timing.RaceAbortAsync` and `Timing.CallAborted(signal, timeoutSignal, label)`. `CallAborted` is `OPERATION_TIMEOUT` when `OperationContext.TimeoutSignal` is cancelled too (a `CancellationToken` carries no abort reason, so the budget's owner hands it separately), and `CANCELLED` otherwise. |
+| `CallBudget`, `waitDeadline`, `translateCallFailure`, `CallFailureTranslation` | `CallBudget`, `Timing.WaitDeadline`, `Timing.TranslateCallFailure`, and the `CallFailureTranslation` delegate. See [CallBudget](#callbudget). |
 | `isSecret` | `Secret.IsSecret(object?)`. |
 | `validateJsonValue` | `JsonValueValidation.ValidateJsonValue(value, label, JsonValueRules?)`. It refuses a non-finite number, a cycle, a container that is not a plain dictionary or list, and a `Secret`, with `POLICY_DENIED` unless `JsonValueRules.OnSecret` throws. |
-| `rejectUnknownKeys`, `rejectUnknownOptions`, `obj` | Not in the port: typed options need no key check. |
-| `isProviderRecording`, `stopProviderRecording` | `ProviderRecordings.StopProviderRecordingAsync`, public. See [Provider recordings](#provider-recordings). |
+| `rejectUnknownKeys`, `rejectUnknownOptions` | Not in the port: typed options need no key check. |
 
 An engine resolves queries in `LocateAsync` and returns `SemanticNode`s, as upstream's `locate` returns its `SemanticNode`s. Over a semantic tree, `ExpressionResolution.ResolveExpression` applies the same rules the first-party engines use.
+
+### CallBudget
+
+One call's budget: its deadline, the check each input passes, and whether any input went out, which decides how a failure is reported.
+
+```csharp
+public class CallBudget : IDisposable
+{
+    public CallBudget(OperationContext call, string label, CallFailureTranslation? translate = null, TimeProvider? clock = null);
+    public OperationContext Call { get; }
+    public string Label { get; }
+    public Deadline Deadline { get; }
+    public Deadline Waits { get; }
+    public bool Sent { get; }
+    public bool Live();
+    public void Check();
+    public virtual Task<T> SendAsync<T>(Func<Task<T>> input);
+    public Action Withdraw();
+    public Task<T> RunAsync<T>(Func<Task<T>> work);
+}
+```
+
+```csharp
+var budget = new CallBudget(call, "kiosk tap", KioskTranslate);
+await budget.RunAsync(async () =>
+{
+    var node = await session.FindAsync(reference.Id); // nothing sent yet: a timeout here is OPERATION_TIMEOUT
+    await budget.SendAsync(() => session.TapAsync(node));
+});
+```
+
+| Member | Description |
+| --- | --- |
+| `Deadline` | When the call ends. |
+| `Waits` | A little before `Deadline` (`Timing.WaitDeadline`), for a wait inside the call, so it reports what it waited for rather than a bare timeout. |
+| `Check()` | Throws `CANCELLED` once the call is cancelled, and `OPERATION_TIMEOUT` once its budget ran out. `Live()` asks the same without throwing. |
+| `SendAsync(input)` | Checks, then runs one input. From here on `Sent` is `true`, and a timeout, a cancellation, or a retryable failure is `ACTION_MAY_HAVE_COMMITTED`, which the runner never retries. |
+| `Withdraw()` | Takes back what `SendAsync` marked, for an input that reached nothing after all, such as a refusal; returns what marks it sent again. Only for the call's first input. |
+| `RunAsync(work)` | Checks, then runs `work` within the deadline and the call's signal, and passes a failure to `translate` with `Sent`. A call that already ended never runs `work`. |
+
+`translate` defaults to `Timing.TranslateCallFailure`, which keeps a runner error and an `EngineException` as they are, applies the rule `SendAsync` describes, and makes anything else `ENGINE_FAILURE`, or `ACTION_MAY_HAVE_COMMITTED` once input went out. An engine with its own failures, such as a protocol's "node is gone", maps those first and hands the rest to `TranslateCallFailure`. The Electron engine derives its budget from `CallBudget`.
 
 ### State
 
@@ -600,12 +664,13 @@ An engine that keeps no artifacts fails a screenshot with `UNSUPPORTED_CAPABILIT
 
 #### Videos
 
-The harness calls `StartVideoAsync` for an attempt whose video mode records, and for each `App.StartRecordingAsync()`, so one attempt may start and stop several times. It moves the files a stop returns before the next start, and never starts while a recording runs.
+The harness calls `StartVideoAsync` for an attempt whose video mode records, and for each `Screen.StartRecordingAsync()`, so one attempt may start and stop several times. It moves the files a stop returns before the next start, and never starts while a recording runs.
 
 - `StartVideoAsync` runs after `StartAsync` and any session restore, within the launch timeout.
 - `StopVideoAsync` runs before `DisposeAsync`, within the cleanup timeout.
 - When the video mode is set on a target or a test, a start that fails fails the launch and a stop that fails fails cleanup. With a default mode, a failure of either drops the video quietly.
 - The harness decides which recordings are kept and deletes a file an attempt does not keep.
+- A surface that has nothing to show yet, such as one with no page open, may defer the capture until it does. Each segment says when it began.
 
 ```csharp
 public abstract record VideoSegment { public required string StartedAt { get; init; } }
@@ -614,28 +679,6 @@ public sealed record VideoLink : VideoSegment { public required string Url { get
 ```
 
 A `VideoFile` is a path relative to the attempt artifact directory; a path that is absolute or leads out of it fails the stop with `ENGINE_FAILURE`, as does a `StopVideo` or `Screenshot` answer from an engine server that is not the shape the protocol names. A `VideoLink` is a recording a hosted service keeps: an `http(s)` URL with a media type (`video/mp4`, or `text/html` for a player page). `StartedAt` is an ISO timestamp; the first frame is at or just after it. A link must be an `http(s)` URL of at most 2048 characters, or the cleanup fails once every other recording is kept.
-
-#### Provider recordings
-
-An engine that leases its browser or device from a hosted service can let the service record the attempt in place of its own capture, as `IBrowserProvider.RecordAsync` and `IDeviceProvider.RecordAsync` do. `ProviderRecordings.StopProviderRecordingAsync(recording, target, ct)` turns a provider's recording into a `VideoSegment` the same way for every engine.
-
-```csharp
-public async Task<IReadOnlyList<VideoSegment>> StopVideoAsync(CancellationToken cancellationToken) =>
-    _recording is null
-        ? []
-        : [await ProviderRecordings.StopProviderRecordingAsync(_recording, new ProviderRecordingTarget { ArtifactsDir = _artifactsDir, Provider = "browser provider \"kernel\"", LeaseId = _leaseId }, cancellationToken)];
-```
-
-- `ProviderRecording` is an abstract class with `StartedAt` and `StopAsync(ProviderRecordingStopContext, ct)`. The stop context carries `Dir`, the directory already created; a `ProviderRecordingResult` names a `File` written into it, or a `Url` and `MediaType`.
-- `StopProviderRecordingAsync` creates the attempt's `video` directory. A file must be a plain name that exists in that directory; a link must be an `http(s)` URL with a media type. It returns a `VideoFile` with `video/<file>`, or a `VideoLink`.
-- Upstream's `isProviderRecording` guard is not needed: the type system holds the shape. A recording that is not a `ProviderRecording` is a compile error.
-- The target argument is `ProviderRecordingTarget` (`ArtifactsDir`, `Provider`, `LeaseId`). Upstream's target also carries a `signal`, which is the call's token here.
-
-| Throws | When |
-| --- | --- |
-| `ENGINE_FAILURE` | `StopAsync` throws, or returns anything else. The message names the provider and the lease. |
-
-`ProviderRecordContext` (`RunId`, `TargetName`, `AttemptId`, `Env`) is what a provider's `RecordAsync` receives once per attempt that records video. Upstream's `signal` is the call's token.
 
 #### Redaction
 
@@ -651,9 +694,24 @@ Upstream lets an engine contribute named surfaces to the test fixtures through `
 
 - A session that implements `IEngineFixtureHost` receives its `EngineFixtureContext` through `CreateFixtures(context)` once per attempt, after it starts.
 - The context's public members are `Locator(LocatorExpression)`, which mints a public `Locator` from a raw expression (a platform selector, say), and `ExpressionOf(api, locator)`, which reads the expression behind a test's locator, to build a new one on (a platform selector scoped inside it, say). `ExpressionOf` throws `INVALID_LOCATOR` naming `api` for a locator from another target's screen or another engine session. Its other members, including the step recording `RunOperationAsync`, are `internal`.
-- The first-party fixtures (`Device`, `Window`) are built over those internals.
+- The in-tree engines build their context members over those internals.
 
 An engine outside the `E2E` assembly can build and expose its own fixture type through the test class, but it cannot record its methods as steps, attach artifacts to the step, or add `expect(fixture)` matchers. `fixture`, `operation(timeoutMs)`, `attachArtifact`, `attachViewport`, `screen(scope)`, `expectable`, `resolveUrl`, `timeouts`, `signal`, the `FixtureOperation` policy, and `requires: ['<name>']` have no port: see [Not in the port](#not-in-the-port).
+
+### Extend
+
+`EngineSessionHandle.Extend` (upstream's `extend`) adds platform-specific test APIs and agent tools over the handle. It takes an `EngineStepFactory` and the focused `Screen`, and returns an `EngineExtension`. Core reads it once per attempt, on first use, and holds the result to its shape (`EngineResults.CheckExtension`, upstream's `checkExtension`). While the in-tree engines are still `EngineHandle`s, `EngineSpec.Extend` carries it, and `EngineHandleBridge` hands it to the handle.
+
+- **Steps.** Each function `EngineStepFactory.Step` builds records one step per call, named by `EngineStepOptions.Name` (a dotted lower-camel API such as `gadget.attach`, else `INVALID_CONFIG`). `Assertion` makes it an assertion, which verifies. `Timeout` picks the budget (`EngineStepBudget.Action`, `Assertion`, `Lifecycle`, `Navigation`, `Test`, `None`, or `Of(timeout)`), and the `EngineCall` the engine's code receives is bounded by it. A step that outlives its budget is `ACTION_FAILED`. An `EngineException` it throws is mapped onto the runner's errors (`INVALID_STATE` is `APP_NOT_OPEN`, `OPERATION_TIMEOUT` is `ACTION_FAILED`); any other exception is thrown as it was. `Test` is the time left in the test, or the action timeout in a session with no deadline, such as one from `launch()`.
+- **Viewport.** `EngineStepOptions.Viewport` is read when the step is called. A successful step keeps it only when both dimensions are positive and the scale is finite and positive. A callback that throws leaves the step's result alone.
+- **Context.** `EngineExtension.Context` is what `context.Members<T>()` reads, where upstream copies the members onto `context`. A C# context takes no members at run time, so no member can shadow a core one. `EngineExtension.Metadata` is `context.Metadata` for a context whose type declares none. `EngineExtension.Screen` builds the members of each screen, and `screen.Members<T>()` reads them.
+- **App.** `EngineExtension.App` is what `app.Members<T>()` reads, where upstream copies the members onto `app` (`createApp(..., extension()?.app)`). `UNSUPPORTED_CAPABILITY` when the engine adds none.
+- **Keyboard.** `EngineExtension.Keyboard` (upstream's `keyboard`) takes the core `Keyboard`, the `EngineScreen`, and that screen's `EngineStepFactory`, and returns the keyboard `screen.Keyboard` exposes. Derive from `Keyboard` over the core one and override `TypeAsync`, `PressAsync`, or `DismissAsync` to change a key, as upstream spreads `{ ...core, press }`.
+- **Pending failures.** The session wraps every step the extension builds, its screens' and keyboards' included (upstream's `pendingFirst` and `withScreenSteps`): a pending `error` event of the handle fails the next step first, and a step that verifies (an assertion, by default, or `Verifies = true`) also fails with one reported while it runs, its wait ended at once.
+- **Expectations.** `EngineExtend.Expectable(member, matchers)` attaches a surface to a member, and `Expect.Of<TSurface>(member)` returns it (upstream's `expect(member)`). `INVALID_ARGUMENT` when the member has none.
+- **Agent tools.** `EngineExtension.AgentTools` are offered to every agent beside its own. A name an agent's configured tools hold too is `INVALID_CONFIG`.
+
+`EngineExtension.Aliases` has no effect: the port removed the `browser`, `device`, `electron`, and `desktop` aliases.
 
 ## Types
 
@@ -661,7 +719,7 @@ An engine outside the `E2E` assembly can build and expose its own fixture type t
 
 The engine types live in the `E2E.Engine` namespace, and the error and exception types in `E2E`. See the [API reference](/api/). `TraceViewport` is the port's name for upstream's `ViewportSize`, and `Point` for `ViewportPoint`.
 
-Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `KNOWN_LOCATOR_ACTION_KINDS` (`EngineActionKinds.KnownLocator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `ENGINE_ERROR_CODES`, `RETRYABLE_ENGINE_ERROR_CODES` (`EngineErrorCodes.IsRetryable`), `JsonValue`, `WithoutUndefined`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
+Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `JsonValue`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
 
 ### SemanticNode
 
@@ -680,8 +738,8 @@ Upstream's `SemanticNode` (`SemanticNodeStates` is the type of its `states` fiel
 | `TestId` | The node's test id, when the platform gives it one: a document attribute, an iOS accessibility identifier, an Android resource id, or a desktop automation id. The test id query resolves against this field. |
 | `InputPurpose` | What a field takes, deciding which secrets may fill it: `username`, `password`, `one-time-code`, `generic-secret`, or `none`. |
 | `Level` | Heading level of a heading node. |
-| `Attributes` | Platform attributes by name, what `GetAttributeAsync` reads. The `placeholder` query reads the `placeholder` attribute. A secure field never reports its value. |
-| `Rect` | The node's `BoundingBox` in the top-level viewport's CSS pixels, including nodes inside nested documents. |
+| `Attributes` | Platform attributes by name, what `GetAttributeAsync` reads. Report a name the platform reads in any letter case, such as an HTML attribute's, in lower case: `GetAttributeAsync` tries the name as written, then in lower case. The `placeholder` query reads the `placeholder` attribute. A secure field never reports its value. |
+| `Rect` | The node's `BoundingBox` in the top-level viewport's logical unit, the same space as `Point`, including nodes inside nested documents. |
 | `Origin` | The `Point` an offset into the node is measured from, when it is not `Rect`'s top-left corner. |
 | `Selector` | Platform selector that addresses the node within its own document, when the platform has one. It is structural, not semantic: it survives the content changes that rename a node, and a runner may store it to re-find the node cheaply on a later run. It is never part of the node's identity, so whatever it resolves to is still checked before it is used. It should be anchored on an attribute naming the node or one of its ancestors, and absent rather than positional all the way to the document root, since such a path is shifted by anything inserted above the node. Redacted like every string field; it stays out of the executor tree. |
 | `FramePath` | The enclosing nested-document chain as selectors of each boundary node, outermost first. Null in the main document. Each selector is redacted, and the executor tree carries the chain (`ExecutorNode.FramePath`). A query under a node does not look into the nested document that a longer `FramePath` names. |
@@ -724,7 +782,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 - The session remembers what it read of each screen on its own (a ref never crosses screens) and forgets a screen once it closed or `List` no longer holds it. A listing that fails with a retryable error is asked again while the call's budget lasts.
 - Over the engine protocol, the four hooks are the methods `screens/list`, `screens/activate`, `screens/close`, and `screens/open`, and a call's screen crosses as `screen` in its operation. A manifest that lists any of them lists `screens/list`, `screens/activate`, and `screens/close` together, and `engine/observe`.
 
-`EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`: the harness opens the context on the handle `Sibling` makes, with a worker of its own, instead of a second attempt on the test's handle, so its `Prepare`, `Init`, and `Finish` hooks run once per `context.create()`. An engine without `Sibling` opens a second handle on the test's own worker.
+`EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`: the harness opens the context on the handle `Sibling` makes, with a worker of its own, instead of a second attempt on the test's handle, so its `Prepare`, `Init`, and `Finish` hooks run once per `context.create()`. An engine without `Sibling` opens a second handle on the test's own worker. A v2 `Engine<TWorkerData>` declares the same on itself (`Engine<TWorkerData>.Sibling`, .NET-only since upstream's v2 engine has none): `context.create()` opens the context on the engine it returns, with a worker of its own, so its `Prepare`, `Start`, and `Finish` (the `Prepare` result's `Dispose`) run once per `context.create()`; without it, a second handle opens on the test's own worker.
 
 ## Not in the port
 
@@ -733,12 +791,12 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 | `workers`, `EngineInitInfo.workerSlot` at a hook | No worker pool or runner. |
 | `EngineDisposeContext.reuseSignal` | `EngineDisposeContext.ReuseSignal`, honored by `IDisposableEngine` on the mobile engine. No scheduler in the port grants it. |
 | `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
-| Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member cannot take the name of a core one, so upstream's refusal has no C# counterpart. |
+| Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member that takes the name of a core one shadows nothing, so upstream's refusal (on a test's context and on a launched one, e2e-inc/e2e#2969) has no C# counterpart and needs no check (#3683). |
 | `Engine.fixtures`, `EngineFixtureContext.fixture`, `FixtureOperation`, `expectable`, `requires` | [#1197](https://github.com/hardkoded/e2e-dotnet/issues/1197) and [#1185](https://github.com/hardkoded/e2e-dotnet/issues/1185). |
 | `timeoutMs` on `SwipeAsync`, `BackAsync`, `ResizeAsync` and the session hooks | `OperationContext.Timeout` on the agent's swipe, back and resize (what is left of the step's budget), and on the app's open, back, restart, clear-state and screenshot (the browser's budget, bounded by the test). The web engine bounds `OpenAsync`, `BackAsync`, `RestartAsync`, `ClearStateAsync`, `ResizeAsync`, `PressAsync`, `TypeTextAsync`, `ScreenshotAsync`, `ScreenshotArtifactAsync`, `CaptureStateAsync`, `RestoreStateAsync`, and the video start and stop by it. The other engines carry it. The agent's perform calls carry the step's budget too, and so does a replayed recorded action. ([#1366](https://github.com/hardkoded/e2e-dotnet/issues/1366)) |
 | `artifacts.startTrace`, `stopTrace` | Removed upstream. |
 | `serveEngine`, `connectEngine`, `protocolEngine`, `spawnTransport`, `socketTransport`, `loopbackTransport`, `ENGINE_METHODS`, `ENGINE_PROTOCOL_VERSION`, the protocol `EngineManifest` | Removed upstream in engine contract v2, with no replacement: engines run in-process through `EngineManifest.DefineEngine`, and an engine that drives another machine or device opens its own connection. |
-| `RETRYABLE_ENGINE_ERROR_CODES` as an exported set, `rejectUnknownKeys` | `EngineErrorCodes.IsRetryable`, and typed options need no key check. |
+| `rejectUnknownKeys` | Not in the port: typed options need no key check. |
 | `ObservationPixels` | The port's `Observation.Pixels` is an `EngineScreenshot`. |
 
 ## Related
@@ -795,12 +853,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   mints the refs' revisions, routes each verb to the member that implements it,
   and refuses an action kind the engine did not declare. It sits beside `IEngine`;
   the test runner and the agent still take an `IEngine`. `EngineSpec.StartAttempt`
-  takes an `EngineAttemptContext` and `EngineSpec.Dispose` an `EngineDisposeContext`. `EngineSpec.ReadStyle`
-  (upstream's `readStyle`) adds the `computed-style` capability, which needs `Observe`:
-  an engine reads allow-listed rendered properties of an observed node
-  (`ComputedStyles.ComputedStyleProperties`) for a read-only project tool's
-  `AgentToolContext.ReadAsync`.
-  `EngineSpec.ViewportIntersection` (upstream's `viewportIntersection`) adds the
+  takes an `EngineAttemptContext` and `EngineSpec.Dispose` an `EngineDisposeContext`. `EngineSpec.ViewportIntersection` (upstream's `viewportIntersection`) adds the
   `viewport-intersection` capability, which needs `Locate`: it measures how much of
   a located node is inside the viewport as a `ViewportIntersection`, which
   `ToBeInViewportAsync` calls (an `IEngine` declares `EngineCapabilities.ViewportIntersection`

@@ -7,7 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-// A scripted ACP agent on stdio, for tests: the C# shape of upstream's tests/fixtures/scripted-agent.ts (tester-army/e2e, packages/acp).
+// A scripted ACP agent on stdio, for tests: the C# shape of upstream's tests/fixtures/scripted-agent.ts (e2e-inc/e2e, packages/acp).
 // ACP_SCRIPT is a JSON array with one entry per prompt turn, or an object keyed by text the prompt contains, each a list of moves:
 // call one of the client's MCP tools, or several at once (batch), ask permission for a tool of the agent's own (own), run one without
 // asking (ran), say something, refuse the turn, fail the turn with a message in the error's data, or hang until cancelled or for good. Every prompt and
@@ -264,6 +264,8 @@ var cancelRequested = false;
 var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 var usage = Environment.GetEnvironmentVariable("ACP_USAGE")
     ?? """{"totalTokens":15,"inputTokens":10,"outputTokens":5,"cachedReadTokens":4}""";
+var sessionConfigOptions = new JsonArray();
+var signalRegistrations = new List<System.Runtime.InteropServices.PosixSignalRegistration>();
 
 JsonArray MovesFor(string prompt, int index)
 {
@@ -450,6 +452,31 @@ async Task<JsonNode> Prompt(JsonNode parameters)
             // An agent's own tool takes a moment: the notification is heard before the next call arrives.
             await Task.Delay(50);
         }
+        else if (node.ContainsKey("ranOnSignal"))
+        {
+            // A tool of the agent's own that runs without asking on SIGTERM (upstream's SIGUSR2, which PosixSignal does not offer), after its turn ended, as a background task reports late.
+            var title = node["ranOnSignal"]!.GetValue<string>();
+            signalRegistrations.Add(
+                System.Runtime.InteropServices.PosixSignalRegistration.Create(
+                    System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                    context =>
+                    {
+                        context.Cancel = true;
+                        Log(new JsonObject { ["ran"] = title });
+                        Notify(
+                            new JsonObject
+                            {
+                                ["sessionUpdate"] = "tool_call",
+                                ["toolCallId"] = $"ran-late-{title}",
+                                ["title"] = title,
+                                ["kind"] = "execute",
+                                ["status"] = "in_progress",
+                            }
+                        );
+                    }
+                )
+            );
+        }
         else if (node.ContainsKey("batch"))
         {
             // Sent at once, the way an agent batches parallel tool calls: each one starts a moment after the one before.
@@ -594,26 +621,47 @@ async Task<JsonNode?> NewSession(JsonNode parameters)
             },
         }
     );
+    var model = Environment.GetEnvironmentVariable("ACP_CURRENT_MODEL") ?? "fast";
+    sessionConfigOptions = new JsonArray(
+        new JsonObject
+        {
+            ["id"] = "model",
+            ["name"] = "Model",
+            ["category"] = "model",
+            ["type"] = "select",
+            ["currentValue"] = model,
+            ["options"] =
+                model == ""
+                    ? new JsonArray()
+                    : new JsonArray(
+                        new JsonObject { ["value"] = "fast", ["name"] = "Fast" },
+                        new JsonObject { ["value"] = "slow", ["name"] = "Slow" }
+                    ),
+        }
+    );
+    if (Environment.GetEnvironmentVariable("ACP_NO_EFFORT") != "1")
+    {
+        sessionConfigOptions.Add(
+            new JsonObject
+            {
+                ["id"] = "reasoning_effort",
+                ["name"] = "Reasoning effort",
+                ["category"] = "thought_level",
+                ["type"] = "select",
+                ["currentValue"] = "medium",
+                ["options"] = new JsonArray(
+                    new JsonObject { ["value"] = "low", ["name"] = "Low" },
+                    new JsonObject { ["value"] = "medium", ["name"] = "Medium" },
+                    new JsonObject { ["value"] = "high", ["name"] = "High" }
+                ),
+            }
+        );
+    }
+
     return new JsonObject
     {
         ["sessionId"] = "s1",
-        ["configOptions"] = new JsonArray(
-            new JsonObject
-            {
-                ["id"] = "model",
-                ["name"] = "Model",
-                ["category"] = "model",
-                ["type"] = "select",
-                ["currentValue"] = Environment.GetEnvironmentVariable("ACP_CURRENT_MODEL") ?? "fast",
-                ["options"] =
-                    Environment.GetEnvironmentVariable("ACP_CURRENT_MODEL") == ""
-                        ? new JsonArray()
-                        : new JsonArray(
-                            new JsonObject { ["value"] = "fast", ["name"] = "Fast" },
-                            new JsonObject { ["value"] = "slow", ["name"] = "Slow" }
-                        ),
-            }
-        ),
+        ["configOptions"] = sessionConfigOptions.DeepClone(),
         ["modes"] = new JsonObject
         {
             ["currentModeId"] = "default",
@@ -623,6 +671,86 @@ async Task<JsonNode?> NewSession(JsonNode parameters)
             ),
         },
     };
+}
+
+JsonNode SetConfigOption(JsonNode parameters)
+{
+    var configId = parameters["configId"]!.GetValue<string>();
+    var value = parameters["value"]!;
+    Log(new JsonObject { ["config"] = new JsonObject { [configId] = value.DeepClone() } });
+    if (
+        configId == "model"
+        && value.GetValue<string>() == "slow"
+        && Environment.GetEnvironmentVariable("ACP_SLOW_EFFORTS") == "none"
+    )
+    {
+        sessionConfigOptions = new JsonArray();
+        return new JsonObject { ["configOptions"] = sessionConfigOptions.DeepClone() };
+    }
+    if (
+        configId == "model"
+        && value.GetValue<string>() == "slow"
+        && Environment.GetEnvironmentVariable("ACP_SLOW_EFFORTS") == "1"
+    )
+    {
+        var next = new JsonArray();
+        foreach (var option in sessionConfigOptions.ToArray())
+        {
+            if (option!["id"]!.GetValue<string>() != "reasoning_effort")
+            {
+                next.Add(option.DeepClone());
+            }
+        }
+        next.Add(
+            new JsonObject
+            {
+                ["id"] = "reasoning_effort",
+                ["name"] = "Reasoning effort",
+                ["category"] = "thought_level",
+                ["type"] = "select",
+                ["currentValue"] = "high",
+                ["options"] = new JsonArray(
+                    new JsonObject { ["value"] = "high", ["name"] = "High" },
+                    new JsonObject { ["value"] = "xhigh", ["name"] = "Extra High" }
+                ),
+            }
+        );
+        sessionConfigOptions = next;
+    }
+    if (configId == "reasoning_effort" && Environment.GetEnvironmentVariable("ACP_EFFORT_MODE") == "1")
+    {
+        var next = new JsonArray();
+        foreach (var option in sessionConfigOptions.ToArray())
+        {
+            if (option!["id"]!.GetValue<string>() != "mode")
+            {
+                next.Add(option.DeepClone());
+            }
+        }
+        next.Add(
+            new JsonObject
+            {
+                ["id"] = "mode",
+                ["name"] = "Mode",
+                ["category"] = "mode",
+                ["type"] = "select",
+                ["currentValue"] = "default",
+                ["options"] = new JsonArray(
+                    new JsonObject { ["value"] = "default", ["name"] = "Default" },
+                    new JsonObject { ["value"] = "effort-mode", ["name"] = "Effort Mode" }
+                ),
+            }
+        );
+        sessionConfigOptions = next;
+    }
+    foreach (var option in sessionConfigOptions.ToArray())
+    {
+        if (option!["id"]!.GetValue<string>() == configId && option!["type"]?.GetValue<string>() == "select")
+        {
+            option["currentValue"] = value.DeepClone();
+        }
+    }
+    return new JsonObject { ["configOptions"] = sessionConfigOptions.DeepClone() };
 }
 
 async Task Handle(JsonObject message)
@@ -659,16 +787,7 @@ async Task Handle(JsonObject message)
                 ? throw new RpcFailure(-32000, sessionError, null)
             : await NewSession(parameters),
             "session/set_mode" => LogAndAnswer(new JsonObject { ["mode"] = parameters["modeId"]!.DeepClone() }),
-            "session/set_config_option" => LogAndAnswer(
-                new JsonObject
-                {
-                    ["config"] = new JsonObject
-                    {
-                        [parameters["configId"]!.GetValue<string>()] = parameters["value"]!.DeepClone(),
-                    },
-                },
-                new JsonObject { ["configOptions"] = new JsonArray() }
-            ),
+            "session/set_config_option" => SetConfigOption(parameters),
             "authenticate" => new JsonObject(),
             "session/close" => LogAndAnswer(new JsonObject { ["closed"] = true }),
             "session/prompt" => await Prompt(parameters),

@@ -16,6 +16,7 @@ internal static class RawNodes
         int? parentIndex = null,
         int? depth = null,
         string? type = null,
+        string? role = null,
         string? label = null,
         string? value = null,
         string? text = null,
@@ -35,7 +36,10 @@ internal static class RawNodes
         bool? visibleToUser = null,
         bool? hittable = null,
         string? bundleId = null,
-        bool? keyboardOwned = null
+        bool? keyboardOwned = null,
+        bool? scrollable = null,
+        bool? hiddenContentAbove = null,
+        bool? hiddenContentBelow = null
     ) =>
         new()
         {
@@ -44,6 +48,7 @@ internal static class RawNodes
             ParentIndex = parentIndex,
             Depth = depth,
             Type = type,
+            Role = role,
             Label = label,
             Value = value,
             Text = text,
@@ -64,6 +69,9 @@ internal static class RawNodes
             Hittable = hittable,
             BundleId = bundleId,
             KeyboardOwned = keyboardOwned,
+            Scrollable = scrollable,
+            HiddenContentAbove = hiddenContentAbove,
+            HiddenContentBelow = hiddenContentBelow,
         };
 
     public static Rect R(double x, double y, double width, double height) => new(x, y, width, height);

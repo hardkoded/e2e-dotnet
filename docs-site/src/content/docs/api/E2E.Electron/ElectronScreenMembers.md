@@ -22,7 +22,7 @@ public sealed class ElectronScreenMembers
 What this engine adds to each `screen` of a `context`: the window's own URL, a CSS locator in it, code run in its page, and its reload.
 The harness makes one per screen, over a context whose operations name that window. Upstream's `ElectronScreenMembers`
 (`screen-members.ts`), whose `createScreenMembers` is `Create`. Upstream's harness copies these onto the core screen; C#
-objects take no members at run time, so a test reads them as `screen.Members<ElectronScreenMembers>()` (`Members&lt;T&gt;`).
+objects take no members at run time, so a test reads them as `screen.Members<ElectronScreenMembers>()` (`Members<T>`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

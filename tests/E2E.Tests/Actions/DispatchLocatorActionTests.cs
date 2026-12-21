@@ -63,9 +63,8 @@ public sealed class DispatchLocatorActionTests
     }
 
     [Fact]
-    public async Task Scrolls_a_node_by_three_quarters_of_its_own_box()
+    public async Task Scrolls_a_node_with_a_wheel_gesture_sized_by_its_own_box()
     {
-        // Partial: upstream wheels over the node by half its box, with a momentum option; the port calls scrollBy by three quarters.
         await RunAsync(
             """
             <div role="region" aria-label="Box" tabindex="0" style="width:400px;height:300px;overflow:auto">
@@ -81,14 +80,26 @@ public sealed class DispatchLocatorActionTests
                         "() => document.querySelector('div').scrollLeft + ',' + document.querySelector('div').scrollTop"
                     );
 
-                await session.PerformAsync(box, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None);
-                Assert.Equal("0,225", await OffsetAsync());
+                await session.PerformAsync(
+                    box,
+                    new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                    CancellationToken.None
+                );
+                Assert.Equal("0,150", await OffsetAsync());
 
-                await session.PerformAsync(box, new LocatorAction.Swipe(ScrollDirection.Right), CancellationToken.None);
-                Assert.Equal("300,225", await OffsetAsync());
+                await session.PerformAsync(
+                    box,
+                    new LocatorAction.Swipe(ScrollDirection.Right, 0.5, TimeSpan.FromMilliseconds(400)),
+                    CancellationToken.None
+                );
+                Assert.Equal("200,150", await OffsetAsync());
 
-                await session.PerformAsync(box, new LocatorAction.Swipe(ScrollDirection.Left), CancellationToken.None);
-                Assert.Equal("0,225", await OffsetAsync());
+                await session.PerformAsync(
+                    box,
+                    new LocatorAction.Swipe(ScrollDirection.Left, 0.8, TimeSpan.FromMilliseconds(150)),
+                    CancellationToken.None
+                );
+                Assert.Equal("0,150", await OffsetAsync());
             }
         );
     }
@@ -202,7 +213,19 @@ public sealed class DispatchLocatorActionTests
         {
             lock (unobserved)
             {
-                unobserved.Add(args.Exception.ToString());
+                // Only this test's own wait ends by its timeout. An earlier upload test's wait left pending ends with its closed page
+                // instead (a target-closed error), so a timeout that names the chooser is the one this test must not leave unobserved.
+                if (
+                    args
+                        .Exception.Flatten()
+                        .InnerExceptions.Any(error =>
+                            error is Microsoft.Playwright.PlaywrightException
+                            && error.Message.Contains("Timeout", StringComparison.Ordinal)
+                        )
+                )
+                {
+                    unobserved.Add(args.Exception.ToString());
+                }
             }
         }
 

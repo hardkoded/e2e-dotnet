@@ -72,7 +72,7 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/one-time-code");
+        await session.Screen.NavigateAsync("/one-time-code");
         var result = await session.Agent.ActAsync("type the code shown on the page into the code boxes");
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("Code verified");
         session.Complete();

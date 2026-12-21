@@ -23,6 +23,12 @@ public sealed class DecisionFilterTests : IDisposable
     private static readonly TestFilterCandidate SignsIn = Candidate(Login, "signs in");
     private static readonly TestFilterCandidate Finds = Candidate(Search, "finds a product");
 
+    /// <summary>The provider options that turn on Jev's long context.</summary>
+    private static readonly IReadOnlyDictionary<string, JsonElement> LongContext = new Dictionary<string, JsonElement>
+    {
+        ["typesafe"] = JsonDocument.Parse("""{"longContext":true}""").RootElement.Clone(),
+    };
+
     private const string Example =
         "pass a decision model, e.g. DecisionFilter(new DecisionFilterOptions { Model = new OpenAIDecisionModel(...) })";
 
@@ -1143,6 +1149,47 @@ public sealed class DecisionFilterTests : IDisposable
             [],
             Scored([Adds, SignsIn], 0.5),
             "the diff is over 60 kB, so the decision filter left nothing out"
+        );
+        Assert.Empty(model.Requests);
+    }
+
+    [Fact]
+    public async Task Includes_files_after_the_first_60_kB_of_a_long_context_diff()
+    {
+        using var repo = Repo(
+            new Dictionary<string, string>
+            {
+                ["src/cart.ts"] = "export const total = 1;\n",
+                [Cart] = Sized("adds an item", 45_000),
+                [Login] = Sized("signs in", 45_000),
+            },
+            new Dictionary<string, string> { ["src/cart.ts"] = new string('x', 200_000) + "\n" }
+        );
+        var model = ScriptedJudge(text => text.Contains("signs in", StringComparison.Ordinal) ? 0 : 0.9);
+        var context = FilterContext(repo, files: [.. repo.Files, "src/coupon.ts"]);
+        var result = await Filter(model, LongContext).FilterAsync([Adds, SignsIn], context);
+        AssertResult(
+            result,
+            new Dictionary<string, string> { [SignsIn.Id] = "0% likely affected" },
+            new Dictionary<string, double> { [Adds.Id] = 0.9, [SignsIn.Id] = 0 },
+            "1 call, 10 tokens"
+        );
+        var request = Assert.Single(model.Requests);
+        Assert.Contains("src/coupon.ts", Diff(request), StringComparison.Ordinal);
+        Assert.Equal([Cart, Login], Sent(request).Keys);
+    }
+
+    [Fact]
+    public async Task Makes_no_call_and_leaves_nothing_out_when_the_diff_is_over_450_kB_with_long_context_on()
+    {
+        using var repo = CartRepo(new Dictionary<string, string> { ["src/cart.ts"] = new string('x', 450_000) + "\n" });
+        var model = ScriptedJudge(_ => 0);
+        var result = await Filter(model, LongContext).FilterAsync([Adds], FilterContext(repo));
+        AssertResult(
+            result,
+            [],
+            Scored([Adds], 0.5),
+            "the diff is over 450 kB, so the decision filter left nothing out"
         );
         Assert.Empty(model.Requests);
     }

@@ -1,10 +1,11 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace MobileBenchmark;
 
 /// <summary>
 /// Upstream's Control Inventory scenario: the Fields section's name field, secure passphrase field, key echo field and focus fields (an autofocused field, a second field, a locked one and the focus status), the Toggles section (a switch, a checkbox, a radio group, a disabled and a delayed button, and a hidden text with a visible twin), the Gestures section (a long-press target and a double-tap target that echo the
-/// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state,
+/// gesture, and the count of taps that arrived with the gap between the last two) and the Device section (the system color scheme, the orientation, the network state, the locale the app launched in,
 /// a position read on demand, and the outcome of a biometric prompt).
 /// </summary>
 public partial class ControlInventory : ContentPage
@@ -31,6 +32,15 @@ public partial class ControlInventory : ContentPage
         MarkAsTabs(FieldsTab, TogglesTab, GesturesTab, DeviceTab);
         Loaded += (_, _) => Subscribe();
         Unloaded += (_, _) => Unsubscribe();
+    }
+
+    protected override void OnSizeAllocated(double width, double height)
+    {
+        base.OnSizeAllocated(width, height);
+        if (width > 0 && height > 0)
+        {
+            Orientation.Text = width > height ? "orientation: landscape" : "orientation: portrait";
+        }
     }
 
     private void OnFieldsTabClicked(object? sender, EventArgs e) => ShowSection(FieldsSection);
@@ -77,11 +87,13 @@ public partial class ControlInventory : ContentPage
 #if ANDROID
         foreach (var tab in tabs)
         {
-            tab.HandlerChanged += (sender, _) =>
+            // Loaded, not HandlerChanged: by then MAUI has set its own delegate, which this one must keep.
+            tab.Loaded += (sender, _) =>
             {
                 if (sender is Button { Handler.PlatformView: Android.Views.View view })
                 {
-                    view.SetAccessibilityDelegate(new TabRoleDelegate());
+                    var inner = AndroidX.Core.View.ViewCompat.GetAccessibilityDelegate(view);
+                    AndroidX.Core.View.ViewCompat.SetAccessibilityDelegate(view, new TabRoleDelegate(inner));
                 }
             };
         }
@@ -89,15 +101,27 @@ public partial class ControlInventory : ContentPage
     }
 
 #if ANDROID
-    /// <summary>Describes the view it is set on as a <c>Tab</c>.</summary>
-    private sealed class TabRoleDelegate : Android.Views.View.AccessibilityDelegate
+    /// <summary>
+    /// Describes the view it is set on as a <c>Tab</c>. It passes the node to <paramref name="inner"/> first, MAUI's delegate,
+    /// which gives the node its <c>AutomationId</c> as the resource id.
+    /// </summary>
+    private sealed class TabRoleDelegate(AndroidX.Core.View.AccessibilityDelegateCompat? inner)
+        : AndroidX.Core.View.AccessibilityDelegateCompat
     {
         public override void OnInitializeAccessibilityNodeInfo(
             Android.Views.View? host,
-            Android.Views.Accessibility.AccessibilityNodeInfo? info
+            AndroidX.Core.View.Accessibility.AccessibilityNodeInfoCompat? info
         )
         {
-            base.OnInitializeAccessibilityNodeInfo(host, info);
+            if (inner is null)
+            {
+                base.OnInitializeAccessibilityNodeInfo(host!, info!);
+            }
+            else
+            {
+                inner.OnInitializeAccessibilityNodeInfo(host!, info!);
+            }
+
             info?.RoleDescription = "Tab";
         }
     }
@@ -107,6 +131,7 @@ public partial class ControlInventory : ContentPage
     {
         ShowSection(DeviceSection);
         ShowNetwork();
+        ShowLocale();
     }
 
     private void OnNameChanged(object? sender, TextChangedEventArgs e) =>
@@ -216,6 +241,9 @@ public partial class ControlInventory : ContentPage
             : profiles.Contains(ConnectionProfile.Cellular) ? "network type: cellular"
             : "network type: none";
     }
+
+    /// <summary>The locale the app launched in: the region the device had when the process started, which is why a changed locale needs a relaunch.</summary>
+    private void ShowLocale() => Locale.Text = $"locale: {CultureInfo.CurrentCulture.Name}";
 
     /// <summary>A position read on demand: the provider's last fix, or the status the read failed with.</summary>
     private async void OnReadLocationClicked(object? sender, EventArgs e)

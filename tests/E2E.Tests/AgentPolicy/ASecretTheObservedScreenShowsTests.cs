@@ -54,7 +54,7 @@ public sealed class ASecretTheObservedScreenShowsTests
         var results = new List<ActResult>();
         async Task Body(TestContext ctx)
         {
-            await ctx.App.OpenAsync("/reveal");
+            await ctx.Screen.NavigateAsync("/reveal");
             results.Add(
                 await ctx.Agent.ActAsync(
                     "reveal the output",

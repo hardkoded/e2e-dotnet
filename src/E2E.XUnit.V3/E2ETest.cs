@@ -249,7 +249,13 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             {
                 AdoptSession(open);
                 HandOverAttempt();
-                open.StartSerialMember(CacheTitle(test), test.TestCase.TestMethodName);
+                open.StartSerialMember(
+                    CacheTitle(test),
+                    test.TestCase.TestMethodName,
+                    FailsOnAppError(method),
+                    FailOnAppErrorOption(method) == true
+                );
+                RequireAppErrorsForMember(method, CacheTitle(test));
                 Running[test.UniqueID] = this;
                 return default;
             }
@@ -359,6 +365,17 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
         var memberError = ErrorForCache(current.TestState, soft, _refused) ?? late;
+        var testMethod = current.Test is { } runningTest ? TestMethodOf(runningTest) : null;
+        if (memberError is null)
+        {
+            if (await AppErrorsAfterTeardownAsync(session, testMethod).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                memberError = appErrors;
+                late ??= appErrors;
+            }
+        }
+
         var test = current.Test;
         session.FinishSerialMember(
             test is null ? GetType().FullName! : CacheTitle(test),
@@ -439,6 +456,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         try
         {
             await started.ConfigureAwait(false);
+            await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
         catch (SetupFailedException failure)
         {
@@ -531,6 +549,10 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         }
     }
 
+    /// <summary>The poll scope of the session of <paramref name="test"/>, whose body is about to run (.NET-only: the look attribute's <c>Before</c> names it in the test's flow).</summary>
+    internal static PollScope? PollsOf(IXunitTest test) =>
+        Running.TryGetValue(test.UniqueID, out var fixture) ? fixture.CurrentSession?.BodyPolls : null;
+
     // The test body has ended and the class is not disposed yet: a failed body is looked at now, ahead of the teardown.
     // The entry goes with the look, or with the dispose when the test method never ran.
     internal static void LookAtFailure(IXunitTest test)
@@ -554,6 +576,29 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         {
             Look(fixture, late);
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(late);
+        }
+
+        // The body passed: an uncaught app error it met is noted now, and its screen captured before a derived DisposeAsync navigates away.
+        if (Xunit.TestContext.Current.TestState?.Result == TestResult.Passed)
+        {
+            fixture.NoteAppErrorsAfterBody(TestMethodOf(test));
+        }
+    }
+
+    private static MethodInfo? TestMethodOf(IXunitTest test) => (test.TestCase as IXunitTestCase)?.TestMethod?.Method;
+
+    private static MethodInfo? TestMethodOf(ITest test) => (test.TestCase as IXunitTestCase)?.TestMethod?.Method;
+
+    internal void NoteAppErrorsAfterBody(MethodInfo? method)
+    {
+        try
+        {
+            AppErrorsAfterBodyAsync(method).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            // Capturing the screen is a courtesy; the final check still reports the app error.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
         }
     }
 
@@ -629,8 +674,23 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             late = ex;
         }
 
-        // A setup test that passed saves its sessions; a contract it broke fails it, and its result stands as the verdict.
-        if (current.TestState?.Result is TestResult.Passed && soft is null && late is null)
+        // An app error the test passed with is found once the teardown is over, a derived DisposeAsync included (upstream's final check).
+        if ((ErrorForCache(current.TestState, soft, _refused) ?? late) is null)
+        {
+            var method = current.Test is { } test ? TestMethodOf(test) : null;
+            if (await AppErrorsAfterTeardownAsync(session, method).ConfigureAwait(false) is { } appErrors)
+            {
+                session.FailurePhase = session.AppErrorAtBody ? "body" : "afterEach";
+                late ??= appErrors;
+            }
+        }
+
+        // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
+        if (
+            current.TestState?.Result is TestResult.Passed
+            && soft is null
+            && (ErrorForCache(current.TestState, soft, _refused) ?? late) is null
+        )
         {
             try
             {

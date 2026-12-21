@@ -9,7 +9,7 @@ using NUnit.Framework.Interfaces;
 namespace E2E.NUnit.Tests.TestSlow;
 
 /// <summary>
-/// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (tester-army/e2e#2381). Upstream runs the CLI over a project; these run
+/// <c>describe('test.slow')</c> of upstream's <c>tests/integration/test-slow.test.ts</c> (e2e-inc/e2e#2381). Upstream runs the CLI over a project; these run
 /// the fixtures through NUnit and read each result. The port's clock once started before the engine launched (it now starts after it, as upstream's does), so the timeouts are longer than upstream's (4 s for
 /// 300 ms) and the bodies sleep past them. The first <c>it</c> is <c>Partial_</c>: it leaves out the <c>beforeAll</c> and <c>afterAll</c> hooks (the port has
 /// no suite hooks that <c>E2E</c> times: #2567, #2586); the retries are read from the run's <c>report.json</c>, and each timeout from the failure message. The second <c>it</c> (<c>rejects %s at collection</c>) is <c>Partial_</c> as well: the

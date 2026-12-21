@@ -56,8 +56,8 @@ internal static class PageScript
           const focused = focusedElementOf();
           // An option paints inside its select, so it is on screen when the select is.
           const inView = (el) => {
-            const box = el.tagName === "OPTION" ? (el.closest("select") ?? el) : el;
-            const r = box.getBoundingClientRect();
+            const box = tagOf(el) === "OPTION" ? (elClosest(el, "select") ?? el) : el;
+            const r = boundingRectOf(box);
             return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
           };
           // Elements whose content is not text in a line: a form control's
@@ -68,24 +68,20 @@ internal static class PageScript
           // Render visibility as the walk reads it: hidden, or a box with no
           // size, which shows no words.
           const invisible = (el, style) => {
-            if (hidden(el, style)) return true;
+            if (hidden(el)) return true;
             if (style.display === "contents") return false;
-            const box = el.getBoundingClientRect();
+            const box = boundingRectOf(el);
             return !(box.width > 0 && box.height > 0);
           };
-          // True for a box laid out in its parent's line, or for display:
-          // contents, which lays out none of its own.
-          const isInlineLevel = (style) =>
-            style.display.startsWith("inline") || style.display.startsWith("ruby") || style.display === "contents";
           // True when an element's text flows in its parent's line: a visible
           // inline-level box. A slot has no box and shows the nodes assigned to
           // it, so only its visibility counts: a hidden one hides the text they
           // inherit it with, and a child that shows itself again is listed on
           // its own.
           const flowsInLine = memoized((el) => {
-            if (lineBreaking.has(el.tagName.toUpperCase()) || isEditingHost(el)) return false;
+            if (lineBreaking.has(tagOf(el).toUpperCase()) || isEditingHost(el)) return false;
             const style = styleOf(el);
-            if (ariaHidden(el) || isInert(el) || hidesSubtree(el, style)) return false;
+            if (ariaHidden(el) || hidesSubtree(el, style)) return false;
             if (el instanceof HTMLSlotElement ? style.visibility !== "visible" : invisible(el, style)) return false;
             return isInlineLevel(style);
           });
@@ -102,8 +98,8 @@ internal static class PageScript
                 continue;
               }
               const style = styleOf(child);
-              if (ariaHidden(child) || isInert(child) || hidesSubtree(child, style)) continue;
-              if (lineBreaking.has(child.tagName.toUpperCase()) || !isInlineLevel(style) || !invisible(child, style)) out += " ";
+              if (ariaHidden(child) || hidesSubtree(child, style)) continue;
+              if (lineBreaking.has(tagOf(child).toUpperCase()) || !isInlineLevel(style) || !invisible(child, style)) out += " ";
             }
             return out;
           };
@@ -114,9 +110,9 @@ internal static class PageScript
           // id to act on. A handler added with addEventListener leaves nothing
           // the page can read.
           const offersAction = memoized((el) => {
-            const tabindex = el.getAttribute("tabindex");
+            const tabindex = getAttr(el, "tabindex");
             if (tabindex !== null && /^\s*[-+]?\d/.test(tabindex)) return true;
-            if (el.tagName === "A" || el.hasAttribute("onclick")) return true;
+            if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
             return el instanceof HTMLElement && el.onclick !== null;
           });
           // True when an element reads its own line: it has text of its own,
@@ -134,7 +130,7 @@ internal static class PageScript
           // than the text bound is cut, so its inline descendants stay listed
           // and nothing past the cut is lost.
           const isReadInLine = memoized((el) => {
-            const parent = el.assignedSlot ?? parentOrHostOf(el);
+            const parent = assignedSlotOf(el) ?? parentOrHostOf(el);
             if (parent === null || !flowsInLine(el)) return false;
             if (!ownsLine(parent)) return isReadInLine(parent);
             return lineTextOf(parent).length <= textLimit && !invisible(parent, styleOf(parent));
@@ -161,10 +157,10 @@ internal static class PageScript
           };
           // An iframe is a boundary node whatever its role: upstream emits it before any role check,
           // so <iframe role="none"> stays listed, with the role none.
-          const listed = (el, role) => el.tagName === "IFRAME" || hasRole(role) || !!el.getAttribute(testIdAttribute) || ownsText(el);
+          const listed = (el, role) => tagOf(el) === "IFRAME" || hasRole(role) || !!getAttr(el, testIdAttribute) || ownsText(el);
           // A node listed for its text alone. It draws on its own allowance, so
           // a page full of text cannot push controls out of the snapshot.
-          const textOnly = (el, role) => el.tagName !== "IFRAME" && !hasRole(role) && !el.getAttribute(testIdAttribute);
+          const textOnly = (el, role) => tagOf(el) !== "IFRAME" && !hasRole(role) && !getAttr(el, testIdAttribute);
           // The inline elements read in the element's line that have no node of
           // their own, as bare nodes of text under it, so a text query still
           // finds a word the line carries, as Playwright's text engine does.
@@ -175,28 +171,18 @@ internal static class PageScript
             for (const child of renderedChildrenOf(parent)) {
               if (child.nodeType !== 1 || !flowsInLine(child) || listed(child, roleOf(child))) continue;
               const text = cut(lineRunOf(child), Infinity);
-              if (text) out.push({ ref: stamp(child), text, domText: domTextOf(child, textLimit), hidden: isHidden, attributes: attributesOf(child, false, testIdAttribute), rect: rectOf(child), children: inlineNodesOf(child, isHidden) });
+              if (text) out.push({ ref: stamp(child), text, domText: domTextOf(child, textLimit), hidden: isHidden, attributes: projectedAttributesOf(child, false, testIdAttribute), rect: rectOf(child), children: inlineNodesOf(child, isHidden) });
             }
             return out;
           };
           // How many nodes the walk would list, or only those on screen. Text-only nodes are not counted.
-          // Chrome drops an inert subtree from its accessibility tree, and so does the walk. A slotted
-          // element is inert when a shadow ancestor of its slot is, which a closed root hides from assignedSlot.
-          const isInert = (el) => {
-            if (el.inert || styleOf(el).getPropertyValue("interactivity") === "inert") return true;
-            const shadow = el.parentElement && shadowOf(el.parentElement);
-            const name = el.getAttribute("slot");
-            const slot = shadow?.querySelector(name ? `slot[name="${CSS.escape(name)}"]` : "slot:not([name])");
-            for (let node = slot; node && node !== shadow; node = node.parentNode) if (node.inert) return true;
-            return false;
-          };
           // Upstream's modalOrder: the order the context's init script (ModalOrderInitScript) saw each modal dialog shown in.
           const modalOrder = globalThis[Symbol.for("e2e.modalDialogOrder")];
           // Upstream's isOpenModalDialog: dialog:modal, not :modal, which a fullscreen element matches too.
           const isOpenModalDialog = (el) => {
-            if (el.localName !== "dialog") return false;
+            if (localOf(el) !== "dialog") return false;
             try {
-              return el.matches("dialog:modal");
+              return elMatches(el, "dialog:modal");
             } catch {
               return false;
             }
@@ -248,32 +234,32 @@ internal static class PageScript
           const modal = modalScopeOf(document);
           // A closed select has no option boxes; explicit exclusions still remove choices it does not offer.
           const isOfferedOption = (option) => {
-            for (let current = option; current && current.tagName !== "SELECT"; current = parentOrHostOf(current)) {
-              const style = styleOf(current);
-              if (ariaHidden(current) || isInert(current) || hidesSubtree(current, style)) return false;
+            for (let current = option; current && tagOf(current) !== "SELECT"; current = parentOrHostOf(current)) {
+              if (ariaHidden(current) || hidesSubtree(current, styleOf(current))) return false;
             }
             return true;
           };
           // parentHidden is the verdict walk carries down: a hidden node is not listed, so it is not counted.
           const tally = (el, visible, parentHidden) => {
             // A datalist is display: none, so upstream's tree drops it with its options; Chrome has no node for them either.
-            if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el)) return 0;
-            const slotPath = slotPathOf(el);
-            if (slotPath.dropped || slotPath.ariaHidden) return 0;
+            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el)) return 0;
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return 0;
-            if (el.tagName === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
-            let n = 0;
             const style = getComputedStyle(el);
-            const isHidden = !!parentHidden || hidden(el, style) || hiddenAbove(el);
+            const slotPath = slotPathOf(el, modal);
+            if (slotPath.dropped || slotPath.ariaHidden) return 0;
+            if (place !== "ancestor" && isInert(el, style)) return 0;
+            if (tagOf(el) === "IFRAME" && (ariaHidden(el) || hidden(el))) return 0;
+            let n = 0;
+            const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
             // Upstream returns at a hidden select, so its options are neither listed nor counted.
-            if (isHidden && el.tagName === "SELECT") return 0;
-            const childrenHidden = !!parentHidden || hidesSubtree(el, style);
+            if (isHidden && tagOf(el) === "SELECT") return 0;
+            const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
             if (place !== "ancestor" && listed(el, role) && !textOnly(el, role) && !isBoxlessUndrawn(el) && (!isHidden || isDrawnBoxless(el))) {
               const counted = !visible || inView(el);
               if (counted) n++;
-              if (el.tagName === "SELECT") {
+              if (tagOf(el) === "SELECT") {
                 if (!counted) return n;
                 let offered = 0;
                 for (const option of el.options) {
@@ -298,23 +284,25 @@ internal static class PageScript
           // parentHidden is that ancestor's verdict, not its own visibility.
           const walk = (el, into, parentHidden, offered) => {
             // aria-hidden removes the node and everything under it from the tree, as upstream's walk does.
-            if (!el || skip.has(el.tagName) || el.tagName === "DATALIST" || ariaHidden(el) || isInert(el) || full) return;
-            // A control a slot draws under an element that drops or hides its subtree is off the tree with it.
-            const slotPath = slotPathOf(el);
-            if (slotPath.dropped || slotPath.ariaHidden) return;
-            // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it and list nothing.
+            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el) || full) return;
+            // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it, inert ones
+            // too, and list nothing of their own.
             const place = modal === undefined ? "inside" : modal.placeOf(el);
             if (place === "outside") return;
             const style = getComputedStyle(el);
-            const isHidden = !!parentHidden || hidden(el, style) || hiddenAbove(el);
-            const childrenHidden = !!parentHidden || hidesSubtree(el, style);
+            // A control a slot draws under an element that drops or hides its subtree is off the tree with it.
+            const slotPath = slotPathOf(el, modal);
+            if (slotPath.dropped || slotPath.ariaHidden) return;
+            if (place !== "ancestor" && isInert(el, style)) return;
+            const isHidden = !!parentHidden || hidden(el) || hiddenAbove(el);
+            const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
-            const isFrame = el.tagName === "IFRAME";
+            const isFrame = tagOf(el) === "IFRAME";
             // A frame the page hides is no boundary of the tree.
             if (isFrame && isHidden) return;
             if (isBoxlessUndrawn(el)) return;
             // Upstream returns at a hidden iframe or select (the frame case is above).
-            if (isHidden && el.tagName === "SELECT") return;
+            if (isHidden && tagOf(el) === "SELECT") return;
             // Upstream's walk lists a node only when it is not hidden; a select's offered options are listed on purpose, so not "hidden".
             if (isHidden && !isFrame && !offered && !isDrawnBoxless(el)) { walkChildren(el, into, childrenHidden); return; }
             if (place !== "ancestor" && listed(el, role)) {
@@ -330,7 +318,7 @@ internal static class PageScript
               }
               if (!textNode && offBudget < max && !inView(el)) {
                 if (offCount >= offBudget) {
-                  if (el.tagName === "SELECT") return;
+                  if (tagOf(el) === "SELECT") return;
                   walkChildren(el, into, childrenHidden);
                   return;
                 }
@@ -338,10 +326,10 @@ internal static class PageScript
               }
               if (textNode) textCount++;
               else count++;
+              const ownsChildren = !isLeaf(el, role) && tagOf(el) !== "SELECT" && !isFrame;
               // What the element reports on its own is the reader's, shared with node mode; the walk adds its own fields.
-              const fields = fieldsOf(el, role, { isHidden, focused, testIdAttribute, textLimit });
+              const fields = fieldsOf(el, role, { isHidden, focused, testIdAttribute, textLimit, skipText: ownsChildren });
               const secure = fields.secure;
-              const ownsChildren = !isLeaf(el, role) && el.tagName !== "SELECT" && !isFrame;
               const node = {
                 ref: stamp(el),
                 ...fields,
@@ -349,11 +337,11 @@ internal static class PageScript
                 // text it owns, read as a line: its inline words stay in place.
                 ownText: secure || !ownsChildren ? null : cut(lineTextOf(el), textLimit),
                 // A leaf lists no children, but a text query still finds the words it holds in an inline element.
-                inline: secure || isFrame || el.tagName === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
+                inline: secure || isFrame || tagOf(el) === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
                 children: []
               };
               into.push(node);
-              if (el.tagName === "SELECT") {
+              if (tagOf(el) === "SELECT") {
                 // A closed select paints none of its options; they are what it offers.
                 let offered = 0;
                 for (const option of el.options) {
@@ -393,7 +381,8 @@ internal static class PageScript
           let truncated;
           try {
             // Every child of the document element, as upstream's walk reads them: a script can append one beside the body.
-            const tops = document.documentElement.inert ? [] : childrenOf(document.documentElement).filter((top) => top.tagName !== "HEAD");
+            const rootInert = modal === undefined && isInert(document.documentElement, styleOf(document.documentElement));
+            const tops = rootInert ? [] : childrenOf(document.documentElement).filter((top) => tagOf(top) !== "HEAD");
             truncated = tops.reduce((count, top) => count + tally(top, false), 0) > max;
             if (truncated) offBudget = Math.max(0, max - tops.reduce((count, top) => count + tally(top, true), 0));
             for (const top of tops) walk(top, roots, false, false);
@@ -554,12 +543,743 @@ internal static class PageScript
         }
         """;
 
-    // Which kind of radio a checkable element is, if any (upstream's radioKind). A native radio can be selected but never cleared by a click.
-    // An ARIA radio is clicked like any control, as Playwright does: its script decides what a click does.
-    public const string RadioKind = """
+    /// <summary>
+    /// Runs in the page and returns the client size along the swipe axis of the container a wheel event at <c>at</c> will scroll, and the part
+    /// of that container's box the viewport shows. Walks up from the hit element to the nearest overflowing ancestor that scrolls on that
+    /// axis. Skips containers within 1 px of their end in <c>direction</c> so fractional zoomed offsets don't block wheel chaining, unless
+    /// <c>overscroll-behavior</c> stops the chain. Pierces open and closed shadow roots to find the hit element, and walks across slots and
+    /// shadow hosts on the way up, matching <c>scrollTo</c>. Falls back to the viewport size, with no box, when nothing scrolls, when the target
+    /// is inside an iframe, or when the viewport shows none of the container. With <c>touch</c>, it also picks where a touch swipe that scrolls
+    /// <c>touch.share</c> of the extent starts, a finger that moves <c>touch.slop</c> further before the content follows: centred on the shown
+    /// box (or the viewport), else the first point on the way back to <c>at</c> that lands on the same container, in the same frame, with a
+    /// <c>touch-action</c> that pans in the swipe's direction. It falls back to <c>at</c>. With <c>page</c>, it measures the viewport whatever
+    /// is under <c>at</c>, and picks a start in the page's own document, with no fallback. Upstream's <c>scrollExtent</c> in
+    /// <c>web/src/support.ts</c>.
+    /// </summary>
+    public const string ScrollExtent = """
+        ({ direction, at, closedRootsKey, touch, page = false }) => {
+          const vertical = direction === "up" || direction === "down";
+          const axis = vertical ? "overflowY" : "overflowX";
+          const closedRoots = globalThis[Symbol.for(closedRootsKey)];
+          const hitAt = (point) => {
+            let node = document.elementFromPoint(point.x, point.y);
+            while (node !== null) {
+              const root = node.shadowRoot ?? closedRoots?.get(node);
+              const inner = root?.elementFromPoint(point.x, point.y) ?? null;
+              if (inner === null || inner === node) break;
+              node = inner;
+            }
+            return node;
+          };
+
+          // The root element scrolls the viewport, and `body` does too unless the root sets non-`visible` overflow on either axis
+          // (CSS Overflow 3, section 3.3) or either element has containment, which makes `body` scroll on its own. Any `containerType`
+          // other than `normal` or `scroll-state` implies containment without appearing in `contain`, and older browsers lack
+          // `containerType`.
+          const contained = (style) =>
+            style.contain !== "none" || (style.containerType ?? "normal").split(" ").some((type) => type !== "normal" && type !== "scroll-state");
+          const rootStyle = getComputedStyle(document.documentElement);
+          const bodyScrollsViewport = document.body !== null && rootStyle.overflowX === "visible" && rootStyle.overflowY === "visible"
+            && !contained(rootStyle) && !contained(getComputedStyle(document.body));
+
+          // Closed shadow roots hide slots from `assignedSlot`, so look them up in the closed-roots registry.
+          const slotOf = (element) => {
+            if (element.assignedSlot !== null) return element.assignedSlot;
+            const root = element.parentElement === null ? undefined : closedRoots?.get(element.parentElement);
+            return root === undefined ? null : [...root.querySelectorAll("slot")].find((slot) => slot.assignedNodes().includes(element)) ?? null;
+          };
+          const parentOf = (element) => {
+            const slot = slotOf(element);
+            if (slot !== null) return slot;
+            if (element.parentElement !== null) return element.parentElement;
+            const parent = element.parentNode;
+            // Check nodeType instead of `instanceof ShadowRoot` because pages can overwrite the global.
+            return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
+          };
+
+          // A container whose content starts at its far edge scrolls from 0 at that edge to negative values, and at 0 the offset
+          // alone cannot tell it from a container at its start. `direction` and `row` flex directions act on the inline axis,
+          // `-rl` writing modes and `column` flex directions on the block axis; the writing mode maps each to a physical axis.
+          const reversed = (node, style) => {
+            const position = vertical ? node.scrollTop : node.scrollLeft;
+            if (position !== 0) return position < 0;
+            const inline = vertical !== style.writingMode.startsWith("horizontal");
+            const startsAtFarEdge = inline ? (style.direction === "rtl") !== (style.writingMode === "sideways-lr") : style.writingMode.endsWith("-rl");
+            const flexDirection = style.display.includes("flex") ? style.flexDirection : "";
+            return startsAtFarEdge !== (flexDirection === (inline ? "row-reverse" : "column-reverse"));
+          };
+
+          const containerOf = (start) => {
+            for (let node = start; node !== null && node !== document.documentElement; node = parentOf(node)) {
+              const clientExtent = vertical ? node.clientHeight : node.clientWidth;
+              const scrollSize = vertical ? node.scrollHeight : node.scrollWidth;
+              const style = getComputedStyle(node);
+              const scrolls = !(node === document.body && bodyScrollsViewport) && /auto|scroll|overlay/.test(style[axis]);
+              if (scrollSize > clientExtent && scrolls && clientExtent > 0) {
+                const offset = Math.abs(vertical ? node.scrollTop : node.scrollLeft);
+                const towardEnd = (direction === "down" || direction === "right") !== reversed(node, style);
+                const room = towardEnd ? scrollSize - clientExtent - offset : offset;
+                if (room > 1 || style[vertical ? "overscrollBehaviorY" : "overscrollBehaviorX"] !== "auto") return node;
+              }
+            }
+            return null;
+          };
+
+          const centre = hitAt(at);
+          const container = page ? null : containerOf(centre);
+          const extent = container === null ? (vertical ? window.innerHeight : window.innerWidth) : vertical ? container.clientHeight : container.clientWidth;
+          let box;
+          if (container !== null) {
+            const rect = container.getBoundingClientRect();
+            const x = Math.max(0, rect.left);
+            const y = Math.max(0, rect.top);
+            const width = Math.max(0, Math.min(window.innerWidth, rect.right) - x);
+            const height = Math.max(0, Math.min(window.innerHeight, rect.bottom) - y);
+            if (width > 0 && height > 0) box = { x, y, width, height };
+          }
+          if (touch === undefined) return box === undefined ? { extent } : { extent, box };
+
+          // A finger pans what it lands on only if every element from there up to the container lets it pan in the swipe's
+          // direction: `pan-down` is a scroll down, which a finger moving up makes (Pointer Events 3, `touch-action`).
+          const pans = (start) => {
+            const limit = container ?? document.documentElement;
+            for (let node = start; node !== null; node = parentOf(node)) {
+              const tokens = getComputedStyle(node).touchAction.split(/\s+/);
+              const allowed = tokens.includes("auto") || tokens.includes("manipulation") || tokens.includes(vertical ? "pan-y" : "pan-x") || tokens.includes(`pan-${direction}`);
+              if (!allowed) return false;
+              if (node === limit) return true;
+            }
+            return true;
+          };
+          // Content scrolls down as the finger moves up, so the finger starts on the far side of the area's centre.
+          const area = box ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+          const travel = Math.max(1, Math.round(extent * touch.share)) + touch.slop;
+          const [dx, dy] = direction === "down" ? [0, -1] : direction === "up" ? [0, 1] : direction === "right" ? [-1, 0] : [1, 0];
+          const inside = (value, start, size) => Math.min(start + size - 1, Math.max(start + 1, value));
+          const ideal = { x: inside(area.x + area.width / 2 - (dx * travel) / 2, area.x, area.width), y: inside(area.y + area.height / 2 - (dy * travel) / 2, area.y, area.height) };
+          // A frame takes the touch for its own document, which the container was not measured in: a start must be in the
+          // frame `at` is in, or out of every frame as it is.
+          const frameOf = (hit) => (hit?.tagName === "IFRAME" ? hit : null);
+          const centreFrame = page ? null : frameOf(centre);
+          const inFrame = centreFrame === null ? {} : { inFrame: true };
+          for (const share of [1, 0.75, 0.5, 0.25, 0]) {
+            const candidate = { x: Math.round(at.x + (ideal.x - at.x) * share), y: Math.round(at.y + (ideal.y - at.y) * share) };
+            const hit = hitAt(candidate);
+            if (hit === null || containerOf(hit) !== container || !pans(hit) || frameOf(hit) !== centreFrame) continue;
+            return { extent, ...(box === undefined ? {} : { box }), start: candidate, ...inFrame };
+          }
+          return { extent, ...(box === undefined ? {} : { box }), ...(page ? {} : { start: at }), ...inFrame };
+        }
+        """;
+
+    /// <summary>
+    /// Runs in the page on a node (upstream's node ops in <c>web/src/chromium/in-page/node-ops.ts</c>, limited to what touch actions ask): checks
+    /// the node is enabled and shown, scrolls it into view as the browser does, waits for its box to hold still, hit-tests its clipped centre,
+    /// and for a swipe answers its box and the part of it its overflow-clipping ancestors and the viewport leave in view.
+    /// </summary>
+    public const string TouchProbe = """
+        async (element, args) => {
+          const op = args.op;
+          const doc = element.ownerDocument;
+          const view = doc.defaultView ?? window;
+          const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
+          const rawActive = () => document.activeElement;
+          const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
+          const parentOf = (at) => {
+            if (at.assignedSlot !== null) return at.assignedSlot;
+            if (at.parentElement !== null) return at.parentElement;
+            const parent = at.parentNode;
+            return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
+          };
+          const matches = (el, selector) => {
+            try { return el.matches(selector); } catch { return false; }
+          };
+          const closest = (el, selector) => {
+            for (let at = el; at !== null; at = parentOf(at)) if (matches(at, selector)) return at;
+            return null;
+          };
+          const tagOf = (el) => (el.localName ?? "").toLowerCase();
+          const idOf = (el) => el.getAttribute?.("id") ?? "";
+          const rectOf = (el) => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+          };
+          const firstArea = (rects) => {
+            for (const r of rects) if (r.width > 0 && r.height > 0) return { x: r.x, y: r.y, width: r.width, height: r.height };
+            return null;
+          };
+          const boxOf = (el) => firstArea(el.getClientRects());
+          const isDisabled = (target) => {
+            const control = closest(target, "button, input, select, textarea, option, optgroup");
+            if (control !== null && matches(control, ":disabled")) return true;
+            for (let at = target; at !== null; at = parentOf(at)) {
+              if (at.hasAttribute?.("aria-disabled")) return (at.getAttribute("aria-disabled") ?? "").toLowerCase() === "true";
+            }
+            return false;
+          };
+          const isInert = (target) => {
+            for (let at = target; at !== null; at = parentOf(at)) if (at.hasAttribute?.("inert")) return true;
+            let modals = [];
+            try { modals = [...doc.querySelectorAll("dialog:modal")]; } catch {}
+            if (modals.length > 0) {
+              const top = modals[modals.length - 1];
+              if (!top.contains(target)) return true;
+            }
+            return false;
+          };
+          const visible = (el) => {
+            const style = view.getComputedStyle(el);
+            if (style.display === "contents") return true;
+            if (typeof el.checkVisibility === "function") return el.checkVisibility({ visibilityProperty: true });
+            return style.visibility === "visible";
+          };
+          const deepAt = (x, y) => {
+            if (typeof doc.elementFromPoint !== "function") return null;
+            let hit = doc.elementFromPoint(x, y);
+            let depth = 0;
+            while (hit !== null && depth < 32) {
+              depth += 1;
+              const shadow = shadowOf(hit);
+              if (shadow === null) break;
+              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit) break;
+              hit = inner;
+            }
+            return hit;
+          };
+          const hitTestFor = (target, x, y) => {
+            const hit = deepAt(x, y);
+            if (hit === null) return { ok: false, reason: "its centre is outside the window" };
+            const isField = matches(target, "input, textarea, select");
+            const control = isField ? target : (closest(target, "button, [role=button], a, [role=link]") ?? target);
+            for (let at = hit; at !== null; at = parentOf(at)) {
+              if (at === target || at === control) return { ok: true };
+            }
+            const INTERACTIVE = "a,button,input,select,textarea,summary,[contenteditable],[role=\"button\"],[role=\"link\"]";
+            for (let at = hit; at !== null; at = parentOf(at)) {
+              if (tagOf(at) === "label" && at.control) {
+                if (at.control === target) return { ok: true };
+                break;
+              }
+              if (matches(at, INTERACTIVE)) break;
+            }
+            const id = idOf(hit);
+            return { ok: false, reason: `another element (${tagOf(hit)}${id === "" ? "" : "#" + id}) would receive the click`, covered: true };
+          };
+          const isClippedHiddenCheckbox = (target) => {
+            if (target.localName !== "input" || (target.type !== "checkbox" && target.type !== "radio")) return false;
+            const own = rectOf(target);
+            if (own.width <= 0 || own.height <= 0) return true;
+            const style = view.getComputedStyle(target);
+            return (
+              style.clip === "rect(0px, 0px, 0px, 0px)" ||
+              style.clip === "rect(0px 0px 0px 0px)" ||
+              /^inset\(\s*(?:50%|100%)\s*\)$/.test(style.clipPath ?? "") ||
+              (own.width <= 1 && own.height <= 1 && (style.overflow === "hidden" || style.overflow === "clip" || style.overflowX === "hidden" || style.overflowX === "clip"))
+            );
+          };
+          const visibleLabels = (target) => {
+            const found = [];
+            for (const label of target.labels ?? []) {
+              if (typeof label.checkVisibility === "function" && !label.checkVisibility({ visibilityProperty: true })) continue;
+              const box = label.getBoundingClientRect();
+              if (box.width > 0 && box.height > 0) found.push(label);
+            }
+            return found;
+          };
+          const viewWidth = () => view.innerWidth;
+          const viewHeight = () => view.innerHeight;
+          const verifiedLabelPoint = (target, label) => {
+            if (typeof doc.elementFromPoint !== "function") return null;
+            const r = label.getBoundingClientRect();
+            const left = Math.max(0, r.left);
+            const top = Math.max(0, r.top);
+            const right = Math.min(viewWidth(), r.right);
+            const bottom = Math.min(viewHeight(), r.bottom);
+            if (right <= left || bottom <= top) return null;
+            const width = right - left;
+            const height = bottom - top;
+            const clampX = (value) => Math.min(Math.floor(right - 0.001), Math.max(Math.ceil(left), Math.round(value)));
+            const clampY = (value) => Math.min(Math.floor(bottom - 0.001), Math.max(Math.ceil(top), Math.round(value)));
+            const cx = clampX(left + width / 2);
+            const cy = clampY(top + height / 2);
+            const candidates = [
+              [cx, cy],
+              [clampX(left + width * 0.25), cy],
+              [clampX(left + width * 0.75), cy],
+              [clampX(left + 2), cy],
+              [clampX(right - 2), cy],
+              [cx, clampY(top + 2)],
+              [cx, clampY(bottom - 2)],
+            ];
+            const seen = new Set();
+            for (const [x, y] of candidates) {
+              const key = `${x},${y}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              if (hitTestFor(target, x, y).ok) return { x, y };
+            }
+            return null;
+          };
+          const labelFallback = (target) => {
+            const labels = visibleLabels(target);
+            if (labels.length === 0) return null;
+            for (const label of labels) {
+              const point = verifiedLabelPoint(target, label);
+              if (point !== null) return { label, point };
+            }
+            return { label: labels[0], point: null };
+          };
+          const ownPointReachable = (target, own) => {
+            if (typeof doc.elementFromPoint !== "function") return false;
+            const left = Math.max(0, own.x);
+            const top = Math.max(0, own.y);
+            const right = Math.min(viewWidth(), own.x + own.width);
+            const bottom = Math.min(viewHeight(), own.y + own.height);
+            if (right <= left || bottom <= top) return false;
+            return hitTestFor(target, pixel(left, right), pixel(top, bottom)).ok;
+          };
+          const drawingLabel = (target) => {
+            if (!isClippedHiddenCheckbox(target)) return null;
+            const own = boxOf(target);
+            if (own !== null && ownPointReachable(target, own)) return null;
+            return labelFallback(target)?.label ?? null;
+          };
+          const pixel = (low, high) => {
+            const middle = low + (high - low) / 2;
+            const rounded = Math.round(middle);
+            if (rounded >= low && rounded < high) return rounded;
+            const floored = Math.floor(middle);
+            return floored >= low ? floored : rounded;
+          };
+          const intersection = (target, box = rectOf(target)) => {
+            if (box.width <= 0 || box.height <= 0) return { intersects: false, ratio: 0 };
+            let left = Math.max(0, box.left);
+            let top = Math.max(0, box.top);
+            let right = Math.min(viewWidth(), box.right);
+            let bottom = Math.min(viewHeight(), box.bottom);
+            const clip = (parent, style) => {
+              if (parent === doc.documentElement || parent === doc.body || style.overflow === "visible") return;
+              const inner = rectOf(parent);
+              const offsetWidth = parent instanceof HTMLElement ? parent.offsetWidth : 0;
+              const offsetHeight = parent instanceof HTMLElement ? parent.offsetHeight : 0;
+              if (style.overflowX !== "visible") {
+                const scale = offsetWidth > 0 ? inner.width / offsetWidth : 1;
+                const start = inner.left + parent.clientLeft * scale;
+                left = Math.max(left, start);
+                right = Math.min(right, start + parent.clientWidth * scale);
+              }
+              if (style.overflowY !== "visible") {
+                const scale = offsetHeight > 0 ? inner.height / offsetHeight : 1;
+                const start = inner.top + parent.clientTop * scale;
+                top = Math.max(top, start);
+                bottom = Math.min(bottom, start + parent.clientHeight * scale);
+              }
+            };
+            let position = view.getComputedStyle(target).position;
+            for (let parent = parentOf(target); parent !== null && position !== "fixed"; parent = parentOf(parent)) {
+              const style = view.getComputedStyle(parent);
+              if (style.display === "contents" || (position === "absolute" && style.position === "static")) continue;
+              position = style.position;
+              clip(parent, style);
+            }
+            const inside = Math.max(0, right - left) * Math.max(0, bottom - top);
+            const ratio = Math.min(1, inside / (box.width * box.height));
+            return { intersects: inside > 0, ratio };
+          };
+          const nativeTimers = () => Reflect.get(view, "__pwClock")?.builtins ?? view;
+          const frame = () => {
+            if (doc.visibilityState === "hidden") return Promise.resolve(false);
+            return new Promise((resolve) => {
+              const clock = nativeTimers();
+              let done = false;
+              const finish = (value) => {
+                if (done) return;
+                done = true;
+                resolve(value);
+              };
+              const request = clock.requestAnimationFrame(() => {
+                clock.clearTimeout(timer);
+                finish(true);
+              });
+              const timer = clock.setTimeout(() => {
+                try { clock.cancelAnimationFrame(request); } catch {}
+                finish(false);
+              }, 100);
+            });
+          };
+          const paintOnly = new Set([
+            "color", "backgroundColor", "background-color", "backgroundPosition", "background-position",
+            "backgroundPositionX", "background-position-x", "backgroundPositionY", "background-position-y",
+            "backgroundSize", "background-size", "borderColor", "border-color", "borderTopColor", "border-top-color",
+            "borderRightColor", "border-right-color", "borderBottomColor", "border-bottom-color", "borderLeftColor",
+            "border-left-color", "outlineColor", "outline-color", "boxShadow", "box-shadow", "textShadow", "text-shadow",
+            "textDecorationColor", "text-decoration-color", "caretColor", "caret-color", "accentColor", "accent-color",
+            "fillOpacity", "fill-opacity", "strokeOpacity", "stroke-opacity", "stopColor", "stop-color", "stopOpacity", "stop-opacity",
+          ]);
+          const mayAffectGeometry = (animation) => {
+            try {
+              const effect = animation.effect;
+              if (effect === null || effect === undefined || typeof effect.getKeyframes !== "function") return true;
+              const keyframes = effect.getKeyframes();
+              if (!Array.isArray(keyframes) || keyframes.length === 0) return true;
+              let sawProp = false;
+              for (const frame of keyframes) {
+                if (frame === null || typeof frame !== "object") return true;
+                for (const prop of Object.getOwnPropertyNames(frame)) {
+                  if (prop === "offset" || prop === "computedOffset" || prop === "easing" || prop === "composite") continue;
+                  sawProp = true;
+                  if (!paintOnly.has(prop)) return true;
+                }
+              }
+              return !sawProp;
+            } catch {
+              return true;
+            }
+          };
+          const animationsOf = (el) => (typeof el.getAnimations === "function" ? el.getAnimations() : []);
+          const animated = (target) => {
+            for (let at = target; at !== null; at = parentOf(at)) {
+              if (animationsOf(at).some((animation) => (animation.pending || animation.playState === "running") && mayAffectGeometry(animation))) return true;
+            }
+            return false;
+          };
+          const pendingAnimation = (target) => {
+            if (doc.visibilityState === "hidden") return false;
+            for (let at = target; at !== null; at = parentOf(at)) {
+              if (animationsOf(at).some((animation) => animation.playState === "running" && animation.pending && animation.timeline !== null && animation.timeline.currentTime !== null && mayAffectGeometry(animation))) return true;
+            }
+            return false;
+          };
+          const checkEnabled = (enabled) => {
+            if (!element.isConnected) return { ok: false, detached: true, reason: "Node is detached from document" };
+            if (enabled && isDisabled(element)) return { ok: false, reason: "it is disabled" };
+            if (isInert(element)) return { ok: false, reason: "it is inert (a modal or the app blocks it)" };
+            if (view.getComputedStyle(element).visibility !== "visible") return { ok: false, reason: "it is not visible" };
+            return { ok: true };
+          };
+          const scrollIntoViewIfNeeded = () => {
+            const subject = drawingLabel(element) ?? element;
+            const rect = rectOf(subject);
+            const inside = rect.top >= 0 && rect.left >= 0 && rect.bottom <= viewHeight() && rect.right <= viewWidth();
+            if (!inside || (rect.width > 0 && rect.height > 0 && intersection(subject, rect).ratio < 1)) {
+              subject.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+            }
+          };
+          const stableBox = async () => {
+            const read = () => {
+              const ownBox = boxOf(element);
+              if (!isClippedHiddenCheckbox(element)) {
+                if (ownBox === null) return null;
+                const r = rectOf(element);
+                return { own: ownBox, point: null, left: r.left, top: r.top, width: r.width, height: r.height };
+              }
+              if (ownBox !== null && ownPointReachable(element, ownBox)) {
+                const r = rectOf(element);
+                return { own: ownBox, point: null, left: r.left, top: r.top, width: r.width, height: r.height };
+              }
+              const fallback = labelFallback(element);
+              if (fallback !== null) {
+                const r = rectOf(fallback.label);
+                return { own: null, point: fallback.point, left: r.left, top: r.top, width: r.width, height: r.height };
+              }
+              if (ownBox === null) return null;
+              const r = rectOf(element);
+              return { own: ownBox, point: null, left: r.left, top: r.top, width: r.width, height: r.height };
+            };
+            const initial = read();
+            if (initial === null) return { box: null, moving: false };
+            const changed = (before, after) =>
+              before === null || after === null ||
+              before.left !== after.left || before.top !== after.top || before.width !== after.width || before.height !== after.height ||
+              before.own?.x !== after.own?.x || before.own?.y !== after.own?.y || before.own?.width !== after.own?.width || before.own?.height !== after.own?.height ||
+              before.point?.x !== after.point?.x || before.point?.y !== after.point?.y;
+            await frame();
+            let after = read();
+            let moving = false;
+            if (initial.own === null || changed(initial, after) || animated(element)) {
+              const before = after;
+              const hadPending = pendingAnimation(element);
+              const rendered = await frame();
+              after = read();
+              moving = changed(before, after) || (rendered && (hadPending || pendingAnimation(element)));
+            }
+            if (after === null) return { box: null, moving: false };
+            if (after.own !== null) return { box: after.own, moving };
+            const aimX = after.point?.x ?? Math.round(after.left + after.width / 2);
+            const aimY = after.point?.y ?? Math.round(after.top + after.height / 2);
+            return { box: { x: aimX - 0.5, y: aimY - 0.5, width: 1, height: 1 }, moving };
+          };
+          const aim = (box) => {
+            const left = Math.max(0, box.x);
+            const top = Math.max(0, box.y);
+            const right = Math.min(viewWidth(), box.x + box.width);
+            const bottom = Math.min(viewHeight(), box.y + box.height);
+            if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport" };
+            const centre = { x: pixel(left, right), y: pixel(top, bottom) };
+            const hit = hitTestFor(element, centre.x, centre.y);
+            if (!hit.ok) return { ok: false, reason: hit.reason, covered: true };
+            return { ok: true, point: centre, box: boxOf(element) };
+          };
+
+          if (op === "enabled") return checkEnabled(args.enabled === true);
+          if (op === "box") return element.isConnected ? boxOf(element) : null;
+          if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
+          if (op === "swipeArea") {
+            const ready = checkEnabled(false);
+            if (!ready.ok) return ready;
+            if (args.align) {
+              const subject = drawingLabel(element) ?? element;
+              subject.scrollIntoView({ block: args.align, inline: args.align, behavior: "instant" });
+            }
+            const stable = await stableBox();
+            if (stable.box === null) return { ok: false, reason: "it has no box on screen to swipe" };
+            if (stable.moving) return { ok: false, reason: "it is still moving" };
+            const shown = doc.visibilityState === "hidden" ? null : await new Promise((resolve) => {
+              const clock = nativeTimers();
+              const observer = new IntersectionObserver(([entry]) => {
+                clock.clearTimeout(timer);
+                observer.disconnect();
+                const rect = entry?.isIntersecting === true ? entry.intersectionRect : null;
+                resolve(rect !== null && rect.width > 0 && rect.height > 0 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null);
+              });
+              const timer = clock.setTimeout(() => {
+                observer.disconnect();
+                resolve(null);
+              }, 100);
+              observer.observe(element);
+            });
+            return shown === null ? { ok: false, reason: "it is outside the viewport" } : { ok: true, box: stable.box, shown };
+          }
+          // probe (actionableTarget)
+          const ready = checkEnabled(args.enabled !== false);
+          if (!ready.ok) return ready;
+          if (args.align) {
+            const subject = drawingLabel(element) ?? element;
+            subject.scrollIntoView({ block: args.align, inline: args.align, behavior: "instant" });
+          } else if (args.scroll !== false) {
+            scrollIntoViewIfNeeded();
+          }
+          const stable = await stableBox();
+          if (stable.box === null) return { ok: false, reason: "it has no box on screen (hidden, or empty)" };
+          if (stable.moving) return { ok: false, reason: "it is still moving" };
+          const settled = checkEnabled(args.enabled !== false);
+          if (!settled.ok) return settled;
+          return aim(stable.box);
+        }
+        """;
+
+    /// <summary>
+    /// Reports where a point of an iframe's document lands in the viewport of its parent document, whether the iframe is hit there, whether
+    /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
+    /// Runs on the iframe element handle in its parent document.
+    /// </summary>
+    public const string FramePoint = """
+        (el, args) => {
+          const x = args.x;
+          const y = args.y;
+          const hitTest = args.hitTest === true;
+          const scrollAlign = args.align ?? null;
+          const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
+          const paintOnly = new Set([
+            "color", "backgroundColor", "background-color", "backgroundPosition", "background-position",
+            "backgroundPositionX", "background-position-x", "backgroundPositionY", "background-position-y",
+            "backgroundSize", "background-size", "borderColor", "border-color", "borderTopColor", "border-top-color",
+            "borderRightColor", "border-right-color", "borderBottomColor", "border-bottom-color", "borderLeftColor",
+            "border-left-color", "outlineColor", "outline-color", "boxShadow", "box-shadow", "textShadow", "text-shadow",
+            "textDecorationColor", "text-decoration-color", "caretColor", "caret-color", "accentColor", "accent-color",
+            "fillOpacity", "fill-opacity", "strokeOpacity", "stroke-opacity", "stopColor", "stop-color", "stopOpacity", "stop-opacity",
+          ]);
+          const mayAffectGeometry = (animation) => {
+            try {
+              const effect = animation.effect;
+              if (effect === null || effect === undefined || typeof effect.getKeyframes !== "function") return true;
+              const keyframes = effect.getKeyframes();
+              if (!Array.isArray(keyframes) || keyframes.length === 0) return true;
+              let sawProp = false;
+              for (const frame of keyframes) {
+                if (frame === null || typeof frame !== "object") return true;
+                for (const prop of Object.getOwnPropertyNames(frame)) {
+                  if (prop === "offset" || prop === "computedOffset" || prop === "easing" || prop === "composite") continue;
+                  sawProp = true;
+                  if (!paintOnly.has(prop)) return true;
+                }
+              }
+              return !sawProp;
+            } catch {
+              return true;
+            }
+          };
+          const matrixOf = (style) => {
+            if (typeof DOMMatrix !== "function") return undefined;
+            const parts = [];
+            if (style.rotate && style.rotate !== "none") {
+              const turn = style.rotate.split(" ");
+              parts.push(turn.length === 1 ? "rotate(" + turn[0] + ")" : turn.length === 2 ? "rotate" + turn[0].toUpperCase() + "(" + turn[1] + ")" : "rotate3d(" + turn.join(",") + ")");
+            }
+            if (style.scale && style.scale !== "none") {
+              const [sx, sy = sx, sz = "1"] = style.scale.split(" ");
+              parts.push("scale3d(" + sx + "," + sy + "," + sz + ")");
+            }
+            if (style.transform && style.transform !== "none") parts.push(style.transform);
+            return parts.length === 0 ? undefined : new DOMMatrix(parts.join(" "));
+          };
+          const zoomOf = (computed) => {
+            const value = parseInt(computed.zoom, 10);
+            const parsed = Number.isFinite(parseFloat(computed.zoom)) ? parseFloat(computed.zoom) : value;
+            return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+          };
+          const above = (element) => element.assignedSlot ?? element.parentElement ?? (element.getRootNode().host ?? null);
+          const measure = () => {
+            const style = getComputedStyle(el);
+            const width = el.offsetWidth;
+            const height = el.offsetHeight;
+            const origin = style.transformOrigin.split(" ").map((part) => parseFloat(part) || 0);
+            const matrix = matrixOf(style);
+            let zoom = zoomOf(style);
+            let around = [1, 0, 0, 1];
+            const hasGeoAnim = (node) => node.getAnimations?.().some((animation) => (animation.pending || animation.playState === "running") && mayAffectGeometry(animation)) ?? false;
+            let animated = hasGeoAnim(el);
+            for (let at = above(el); at !== null; at = above(at)) {
+              if (!animated && hasGeoAnim(at)) animated = true;
+              const atStyle = getComputedStyle(at);
+              zoom *= zoomOf(atStyle);
+              const outer = matrixOf(atStyle);
+              if (outer === undefined) continue;
+              const [a, b, c, d] = around;
+              around = [outer.a * a + outer.c * b, outer.b * a + outer.d * b, outer.a * c + outer.c * d, outer.b * c + outer.d * d];
+            }
+            const map = (px, py) => {
+              let mapped = { x: px, y: py };
+              if (matrix !== undefined) {
+                const at = matrix.transformPoint({ x: px - origin[0], y: py - origin[1], z: 0, w: 1 });
+                const w = at.w === 0 ? 1 : at.w;
+                mapped = { x: at.x / w + origin[0], y: at.y / w + origin[1] };
+              }
+              return {
+                x: (around[0] * mapped.x + around[2] * mapped.y) * zoom,
+                y: (around[1] * mapped.x + around[3] * mapped.y) * zoom,
+              };
+            };
+            const corners = [map(0, 0), map(width, 0), map(0, height), map(width, height)];
+            const bounds = el.getBoundingClientRect();
+            const left = bounds.left - Math.min(...corners.map((corner) => corner.x));
+            const top = bounds.top - Math.min(...corners.map((corner) => corner.y));
+            const inner = map(el.clientLeft + (parseFloat(style.paddingLeft) || 0) + x, el.clientTop + (parseFloat(style.paddingTop) || 0) + y);
+            return {
+              point: { x: left + inner.x, y: top + inner.y },
+              box: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
+              animated,
+            };
+          };
+          const checkHit = (point) => {
+            if (typeof el.checkVisibility === "function" && !el.checkVisibility({ visibilityProperty: true })) return false;
+            let at = document.elementFromPoint(point.x, point.y);
+            for (let depth = 0; at !== null && depth < 32; depth += 1) {
+              const shadow = at.shadowRoot ?? closedRoots?.get(at);
+              const found = shadow?.elementFromPoint(point.x, point.y) ?? null;
+              if (found === null || found === at) break;
+              at = found;
+            }
+            return at === el;
+          };
+          let measured = measure();
+          if (scrollAlign !== undefined && scrollAlign !== null && !checkHit(measured.point)) {
+            el.scrollIntoView({ block: scrollAlign, inline: scrollAlign, behavior: "instant" });
+            measured = measure();
+            const scrolling = document.scrollingElement ?? document.documentElement;
+            const viewW = scrolling?.clientWidth ?? innerWidth;
+            const viewH = scrolling?.clientHeight ?? innerHeight;
+            const targetX = scrollAlign === "start" ? Math.min(16, viewW / 2) : scrollAlign === "end" ? Math.max(viewW - 16, viewW / 2) : viewW / 2;
+            const targetY = scrollAlign === "start" ? Math.min(16, viewH / 2) : scrollAlign === "end" ? Math.max(viewH - 16, viewH / 2) : viewH / 2;
+            const outX = measured.point.x < 0 || measured.point.x >= viewW;
+            const outY = measured.point.y < 0 || measured.point.y >= viewH;
+            if (outX || outY) {
+              window.scrollBy({
+                left: outX ? measured.point.x - targetX : 0,
+                top: outY ? measured.point.y - targetY : 0,
+                behavior: "instant",
+              });
+              measured = measure();
+            }
+          }
+          const { point, box, animated } = measured;
+          return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated };
+        }
+        """;
+
+    // The state of a check or uncheck's control (upstream's checkedState, actions.ts): "detached" once it left the DOM, "uncheckable" when it is no
+    // checkbox, switch, or radio, else its checked state and which kind of radio it is, if any. A native radio can be selected but never cleared
+    // by a click. An ARIA radio is clicked like any control, as Playwright does: its script decides what a click does. A custom control reads
+    // its own aria-checked, never the native box of its label.
+    public const string CheckedState = """
+        (control) => {
+          if (!control.isConnected) return "detached";
+          if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) {
+            return { checked: control.checked, radio: control.type === "radio" ? "native" : null };
+          }
+          const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
+          const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+            ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ?? "";
+          if (role === "") return "uncheckable";
+          return { checked: (attr(control, "aria-checked") ?? "").toLowerCase() === "true", radio: role === "radio" ? "aria" : null };
+        }
+        """;
+
+    // The control a check or uncheck acts on (upstream's checkControl, actions.ts): the node itself for a form control, else its nearest button or
+    // checkbox-like ancestor, else the control of its label.
+    public const string CheckControl = """
         (node) => {
-          if (node instanceof HTMLInputElement && node.type === "radio") return "native";
-          return node.getAttribute("role") === "radio" ? "aria" : null;
+          const matches = (element, selector) => Element.prototype.matches.call(element, selector);
+          const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
+          const closest = (element, selector) => Element.prototype.closest.call(element, selector);
+          const role = (element) =>
+            (attr(element, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+              ["button", "checkbox", "link", "radio", "switch"].includes(token)) ?? "";
+          const editable = (element) => element instanceof HTMLElement && element.isContentEditable;
+          const parentGetter = Object.getOwnPropertyDescriptor(Node.prototype, "parentElement")?.get;
+          const parentOf = (element) => (parentGetter === undefined ? element.parentElement : parentGetter.call(element));
+          let control = node;
+          if (!matches(control, "input, textarea, select") && !editable(control)) {
+            for (let at = control; at !== null; at = parentOf(at)) {
+              if (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(role(at))) {
+                control = at;
+                break;
+              }
+            }
+          }
+          if (matches(control, "a, input, textarea, button, select, option, optgroup") || editable(control)) return control;
+          if (["link", "button", "checkbox", "switch", "radio"].includes(role(control))) return control;
+          const label = closest(control, "label");
+          return label instanceof HTMLLabelElement ? (label.control ?? control) : control;
+        }
+        """;
+
+    // Reports the state a native checkbox or radio ends in, from the trusted change event it fires, before its page closes (upstream's
+    // watchChange, actions.ts). Returns null for any other control. The entry's promise resolves with the box's checked state, or null at `ms`
+    // or when stopped. The event is listened for on the window, or on the shadow root of a box inside one, with the timers the page's clock keeps.
+    public const string WatchChange = """
+        (control, ms) => {
+          if (!(control instanceof HTMLInputElement)) return null;
+          const input = control;
+          const root = input.getRootNode();
+          const scope = root instanceof ShadowRoot ? root : window;
+          const timers = window.__pwClock?.builtins ?? window;
+          let resolve = () => undefined;
+          const promise = new Promise((r) => {
+            resolve = r;
+          });
+          const done = (state) => {
+            scope.removeEventListener("change", changed);
+            timers.clearTimeout(timer);
+            resolve(state);
+          };
+          const changed = (event) => {
+            if (event.isTrusted && event.target === input) done(input.checked);
+          };
+          scope.addEventListener("change", changed);
+          const timer = timers.setTimeout(() => done(null), ms);
+          return { promise, stop: () => done(null) };
         }
         """;
 
@@ -638,8 +1358,8 @@ internal static class PageScript
         """;
 
     // Whether the focused element of this document, followed into shadow roots, takes keystrokes (upstream's requireEditableFocus): a text
-    // field, a contenteditable host, or any other focusable element the app made focusable. The body, a button, a link, a select, a
-    // frame, and a non-text input discard them.
+    // field, a contenteditable host, or any other focusable element the app made focusable. The body (unless it is editable, as an iframe
+    // editor's is), a button, a link, a select, a frame, and a non-text input discard them.
     public const string HasEditableFocus = """
         () => {
           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
@@ -650,7 +1370,11 @@ internal static class PageScript
             if (leaf === undefined || leaf === null) break;
             active = leaf;
           }
-          if (active === null || active === document.body || active === document.documentElement) return false;
+          if (active === null) return false;
+          // Keys to the page itself are lost, unless the page is being edited: the body of an iframe editor is its editing host.
+          // A frame focus never entered, or has left, keeps its body as its active element, so the body counts only while
+          // the frame's document holds focus.
+          if (active === document.body || active === document.documentElement) return active instanceof HTMLElement && active.isContentEditable && document.hasFocus();
           if (active instanceof HTMLInputElement) {
             return !active.disabled && !active.readOnly && !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(active.type);
           }
@@ -660,17 +1384,6 @@ internal static class PageScript
             return false;
           }
           return true;
-        }
-        """;
-
-    // The computed values of the requested properties of one element, or null when it left its document (upstream's readStyle in
-    // web/src/surface.ts). The owning document's view computes them, so an element of a frame or a shadow root reads its own.
-    public const string ComputedStyle = """
-        (element, names) => {
-          const view = element.ownerDocument.defaultView;
-          if (!element.isConnected || view === null) return null;
-          const computed = view.getComputedStyle(element);
-          return Object.fromEntries(names.map((name) => [name, computed.getPropertyValue(name)]));
         }
         """;
 
@@ -713,6 +1426,15 @@ internal static class PageScript
         () => globalThis.__pwClock?.controller.now()
         """;
 
+    // Runs in a frame: clears a fixed time on the page clock without moving it, so pauseAt at a later time advances it
+    // (Playwright 1.65's in-page clock keeps isFixedTime across pauseAt; upstream's in-page clock clears it, e2e-inc/e2e#3286).
+    public const string ClearClockFixedTime = """
+        () => {
+          const controller = globalThis.__pwClock?.controller;
+          if (controller !== undefined) controller.setSystemTime(controller.now());
+        }
+        """;
+
     // The ref an iframe element carries, so the host can hang that frame's
     // observation under the iframe node.
     public const string RefOf = """
@@ -724,28 +1446,17 @@ internal static class PageScript
         (els) => els.map((el) => el.tagName === "IFRAME" || el.tagName === "FRAME")
         """;
 
-    // Where an iframe element's content box, the box its document's viewport
-    // fills, sits inside its border box: past the border and the padding.
-    public const string FrameInset = """
-        (el) => {
-          const style = getComputedStyle(el);
-          const left = Number.parseFloat(style.paddingLeft) || 0;
-          const top = Number.parseFloat(style.paddingTop) || 0;
-          const right = Number.parseFloat(style.paddingRight) || 0;
-          const bottom = Number.parseFloat(style.paddingBottom) || 0;
-          return {
-            x: el.clientLeft + left,
-            y: el.clientTop + top,
-            width: Math.max(0, el.clientWidth - left - right),
-            height: Math.max(0, el.clientHeight - top - bottom),
-          };
-        }
-        """;
-
-    // The selector that re-enters one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
-    // names the element, else positional from body. Takes the test id attribute, which names an element like name does.
+    // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
+    // names the element, else positional from body. It can be positional or local to a shadow root, so a recorder must verify it against
+    // the observed frame before using it in a test. Takes the test id attribute, which names an element like name does. A selector
+    // stops at a shadow root, so an iframe inside one is found through its host: the host's path in the document, then the positions
+    // from that root down, joined by " >>> ".
     public const string FrameSelector = """
         (el, testIdAttribute) => {
+          // A form answers `children` with its control of that name, so the walks ask the prototype's own getter.
+          const elementChildren = Object.getOwnPropertyDescriptor(Element.prototype, "children")?.get;
+          const childrenOf = (parent) =>
+            Array.from(parent instanceof Element && elementChildren !== undefined ? elementChildren.call(parent) : parent.children);
           const namedSelectorOf = (e) => {
             for (const attribute of [testIdAttribute, "name"]) {
               const value = e.getAttribute(attribute);
@@ -761,20 +1472,36 @@ internal static class PageScript
             }
             return null;
           };
-          const named = namedSelectorOf(el);
-          if (named !== null) return named;
-          const parts = [];
-          let current = el;
-          while (current !== null && current.tagName.toLowerCase() !== "html") {
-            const parent = current.parentElement;
-            if (parent === null) break;
-            const index = Array.prototype.indexOf.call(parent.children, current) + 1;
-            parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
-            const anchor = namedSelectorOf(parent);
-            if (anchor !== null) return `${anchor} > ${parts.join(" > ")}`;
-            current = parent;
+          const pathTo = (el) => {
+            const named = namedSelectorOf(el);
+            if (named !== null) return named;
+            const parts = [];
+            let current = el;
+            while (current !== null && current.tagName.toLowerCase() !== "html") {
+              const parent = current.parentElement;
+              if (parent === null) break;
+              const index = childrenOf(parent).indexOf(current) + 1;
+              parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${index})`);
+              const anchor = namedSelectorOf(parent);
+              if (anchor !== null) return `${anchor} > ${parts.join(" > ")}`;
+              current = parent;
+            }
+            return parts.join(" > ");
+          };
+          if (typeof registry === "undefined") return pathTo(el);
+          const segments = [];
+          let at = el;
+          for (let root = at.getRootNode(); root instanceof ShadowRoot; root = at.getRootNode()) {
+            const steps = [];
+            for (let current = at; current !== null; current = current.parentElement) {
+              const siblings = current.parentElement === null ? childrenOf(root) : childrenOf(current.parentElement);
+              steps.unshift(`${current.tagName.toLowerCase()}:nth-child(${siblings.indexOf(current) + 1})`);
+            }
+            segments.unshift(steps.join(" > "));
+            at = root.host;
           }
-          return parts.join(" > ");
+          segments.unshift(pathTo(at));
+          return segments.join(" >>> ");
         }
         """;
 

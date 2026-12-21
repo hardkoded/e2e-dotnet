@@ -2,7 +2,7 @@
 
 The `E2E.NUnit` package holds `E2E.NUnit.E2ETest`, an NUnit base class.
 Topic `writing-tests` covers what both frameworks share: locators, reads,
-expectations, agent steps, and the `Browser` member.
+expectations, agent steps, and the `WebContext` member.
 
 ## Contents
 
@@ -46,7 +46,7 @@ public sealed class BillingTests : E2ETest
   there. Your `[TearDown]` runs before the base class's. A check there after
   a failure verifies nothing, so it never lets an act be recorded.
 - The members are protected properties of the base class: `App`, `Agent`,
-  `Screen`, `Browser`, `Secrets`, and `Context`. `Expect` and `Credentials`
+  `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
 - Settings come from `e2e.config.json`. Override a virtual member to change
   one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`,
@@ -61,6 +61,7 @@ public sealed class BillingTests : E2ETest
   skip it.
 - `Assert.Ignore(reason)` or `Assume.That(...)` skips a test from inside its body.
 - `[Property("E2E.Fail", "reason")]` marks a test as expected to fail (upstream's `test.fail`; `NUnitSessionTestRunner.ExpectedFailureProperty` is the name). A product failure or a timeout passes the test, and the report keeps the reason and the error under `expectedFailure`. A test that passes fails with `UNEXPECTED_PASS`. A group is a fixture: `[Property("E2E.Fail", "reason")]` on a fixture class marks every test in it, as upstream's `describe(title, { fail: 'reason' }, fn)`; `[DescribeFail]` on a fixture class marks every test in it with `expected to fail`, as upstream's `describe.fail(title, fn)` (it takes no reason, as `describe.fail` takes no `fail` option; `[Property("E2E.Fail", "")]` is the same mark). Each test is judged on its own. Any layer that marks marks the test, the innermost reason wins (a blank reason keeps an outer one), and a fixture or test with no property does not unmark. A `[Serial]` fixture marked, inside a marked fixture, or holding a marked test is a `COLLECTION_ERROR` when the tests are collected (a filtered run), and fails the test with it when an unfiltered run starts it, as upstream refuses `fail` on, inside, or around a serial group. A `fail` that is not a reason string (`[Property("E2E.Fail", 1)]`) is a `COLLECTION_ERROR` too. A skip, an infrastructure error, a blocked agent verdict, or a hook failure still decides the test, as unmarked. NUnit has no expected-failure outcome, so the run shows the test as passed. A test can also mark itself in its body or a `[SetUp]` with `Fail(condition, reason)` on `E2ETest` (upstream's `test.fail(condition, reason)`): the body runs on, a blank reason becomes `expected to fail`, and a mark from a `[TearDown]`, a `[E2ESetup]` test, or a `[Serial]` member throws `INVALID_ARGUMENT`. `Fixme(condition, reason)` on `E2ETest` (upstream's `test.fixme(condition, reason)`) skips the running test from its body or a `[SetUp]`, ending the method like `Assert.Ignore`: the report's skip has the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank; a false condition skips nothing; a failure (a throwing `[TearDown]`, say) outranks the skip, and the attempt keeps the skip beside the failed status (cause `fixme` for `Fixme`, `explicit` for `Assert.Ignore`, whose reason NUnit lists beside the failure); a call from an `[E2ESetup]` test throws `INVALID_ARGUMENT`, and one outside a test throws `InvalidOperationException` where upstream collects a `COLLECTION_ERROR`. The xUnit v3 and TUnit `E2ETest` have `Fixme(condition, reason)` too, ending the test with their own skip.
+- `[FailOnAppError]` or `[FailOnAppError(false)]` on a test method or class sets upstream's `failOnAppError` test and describe option. It overrides the target's and the config's `failOnAppError`, the closest attribute wins (method, class, enclosing or base class), and each member of a `[Serial]` fixture keeps its own. A test that turns it on for a target whose engine reports no errors fails with `UNSUPPORTED_CAPABILITY` as its session opens.
 - `[Fixme]` or `[Fixme("reason")]` on a test method registers it fixme (upstream's `test.fixme(title, fn)`). The test is reported skipped with the cause `fixme` and the reason `fixme`, or `fixme: <reason>` for a reason that is not blank, and its body never runs. It starts no session: the host reports it from collection, skipped and selected with `attempts: []` (a filter that also excludes it reports it unselected, with the cause `filtered`), as upstream's registered test is. It is a `COLLECTION_ERROR` on a test of a `[Serial]` fixture, which skips as one unit: skip the fixture with `[Ignore]` instead.
 - `[Only]` on a test method or a fixture class focuses it (upstream's `test.only` and `describe.only`). When any selected test is focused, the run executes the focused tests, those of a focused fixture and of the fixtures nested in it included, and reports every other test as skipped with the cause `filtered`. A CI run (`CI` set) refuses a focused test with `ONLY_IN_CI`, exit 2. A test that is both `[Fixme]` and `[Only]` stays focused (a skipped test stays focused, as upstream): it reports its skip, and a CI run refuses its `[Only]` too.
 - `SetTimeout(TimeSpan)` on `E2ETest` (upstream's `test.setTimeout`) changes the running test's timeout from its body or a `[SetUp]`. The new timeout counts from the start of the attempt, like the configured `timeout`, and replaces it for this attempt (each member of a `[Serial]` group is an attempt of its own, counted from its own start), so a value shorter than the time already spent times the test out at once. As for the configured timeout, it cuts the calls the test awaits (a step, a locator wait), not a plain `Task.Delay`. A value that is not a positive whole number of milliseconds, or one above 2147483647, a call from a `[TearDown]`, a session that `host.OpenSessionAsync` opened (it runs no test; pass `Timeout` there), and code the test left running after it ended fail with `INVALID_ARGUMENT`; a call outside a test throws `InvalidOperationException`. There is no way to ask for no timeout. Not ported: the `beforeAll` form (NUnit owns `[OneTimeSetUp]`).
@@ -82,11 +83,11 @@ public sealed class Dashboard : E2ETest
     public async Task Authenticate()
     {
         var admin = Credentials.User("admin");
-        await App.OpenAsync("/login");
+        await Screen.NavigateAsync("/login");
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await SaveSessionAsync("admin");
     }
 
@@ -94,7 +95,7 @@ public sealed class Dashboard : E2ETest
     [E2ESession("admin")]
     public async Task Opens_the_dashboard_directly()
     {
-        await App.OpenAsync("/dashboard");
+        await Screen.NavigateAsync("/dashboard");
     }
 }
 ```
@@ -130,7 +131,7 @@ public sealed class Dashboard : E2ETest
 - `Expect.Soft(locator)` and `Expect.Soft(screen)` record each failure on the NUnit result, as inside
   `Assert.EnterMultipleScope`. The test body runs on, and the test fails
   when it ends, with every failure listed.
-- `Expect.That(value, "message")` checks a plain value at once (`ToBeGreaterThanOrEqual`, `ToBeCloseTo`, `ToBeOK` on a `WebResponse`,
+- `Expect.That(value, "message")` checks a plain value at once (`ToBeGreaterThanOrEqual`, `ToBeCloseTo`, `ToBeOK` on a `Response` or `WebResponse`,
   `ToEqual`, `ToStrictEqual`, `ToContainEqual`, `ToBeInstanceOf`, `ToThrow`, and the rest, as upstream's `expect(value)`;
   `Expect.CloseTo` for a number inside `ToEqual`; `await Expect.That(task).Rejects.ToThrowAsync()` and `.Resolves` run them on a `Task`), and `Expect.Soft(Screen, value)` keeps its failure
   as `Expect.Soft(locator)` does. Topic `writing-tests` lists the matchers.
@@ -154,7 +155,7 @@ public sealed class LedgerTests : E2ETest
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
         await Screen.GetByRole("heading", "Dashboard").WaitForAsync();
 
         await Screen.GetByRole("link", "Transactions").ClickAsync();
@@ -166,7 +167,7 @@ public sealed class LedgerTests : E2ETest
     [Category("RealModel")]
     public async Task An_agent_filters_the_register_by_category()
     {
-        await App.OpenAsync("/transactions");
+        await Screen.NavigateAsync("/transactions");
 
         await Agent.ActAsync("filter the register to show only the Groceries category");
 

@@ -52,6 +52,7 @@ public sealed class DeviceFixtureTests
             await device.SetAppearanceAsync(Appearance.Dark);
             await session.StartVideoAsync(CancellationToken.None);
             await session.ClearStateAsync(CancellationToken.None);
+            await session.RestartAsync(CancellationToken.None);
 
             // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
             await device.ForegroundAppAsync();
@@ -79,7 +80,7 @@ public sealed class DeviceFixtureTests
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
-            ("apps.open", "{" + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
             ("sessions.close", "null")

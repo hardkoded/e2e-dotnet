@@ -14,7 +14,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     [Test, Category(Recordings.Live)]
     public async Task Cart_totals_a_judgment_catches_the_stale_order_summary()
     {
-        await App.OpenAsync("/e/cart-totals");
+        await Screen.NavigateAsync("/e/cart-totals");
         var caught = await CaughtTheBugAsync(async () =>
         {
             await Agent.ActAsync("increase the quantity of the first item in the cart by two");
@@ -26,7 +26,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     [Test]
     public async Task Checkout_review_a_judgment_catches_the_broken_copy()
     {
-        await App.OpenAsync("/e/checkout-review");
+        await Screen.NavigateAsync("/e/checkout-review");
         // The Blazor page renders its content once the circuit connects, after App.OpenAsync returns, so wait for the greeting before the judge reads the screen.
         await Expect.That(Screen.GetByTestId("checkout-greeting")).ToBeVisibleAsync();
         var caught = await CaughtTheBugAsync(() =>
@@ -40,7 +40,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     [Test, Category(Recordings.Live)]
     public async Task Wishlist_a_judgment_catches_the_lost_saved_items()
     {
-        await App.OpenAsync("/e/wishlist");
+        await Screen.NavigateAsync("/e/wishlist");
         var caught = await CaughtTheBugAsync(async () =>
         {
             await Agent.ActAsync("save the first product to the wishlist, then open the wishlist tab");
@@ -57,7 +57,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     [Test]
     public async Task Profile_settings_a_judgment_catches_the_name_that_was_never_stored_and_passes_the_time_zone_that_was()
     {
-        await App.OpenAsync("/e/profile-settings");
+        await Screen.NavigateAsync("/e/profile-settings");
         await Expect.That(Screen.GetByLabel("Display name")).ToBeEnabledAsync();
         await Screen.GetByLabel("Display name").FillAsync("Jordan Rivera");
         await Screen.GetByRole("button", "Save changes").TapAsync();
@@ -71,7 +71,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
         Assert.That(caught, Is.True);
 
         // The healthy view: the time zone does save, so the same judge must pass it.
-        await App.OpenAsync("/e/profile-settings");
+        await Screen.NavigateAsync("/e/profile-settings");
         await Expect.That(Screen.GetByLabel("Display name")).ToBeEnabledAsync();
         await Screen.GetByLabel("Time zone").SelectOptionAsync(new SelectOption { Value = "Asia/Tokyo" });
         await Screen.GetByRole("button", "Save changes").TapAsync();
@@ -85,7 +85,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
     {
         const string Judgment =
             "the events are numbered #47 (newest) down to #1, and this page lists exactly the events its footer range names, none missing";
-        await App.OpenAsync("/e/audit-log");
+        await Screen.NavigateAsync("/e/audit-log");
         var rows = Screen.GetByRole("table", "Audit log").GetByRole("row");
         await Screen.GetByRole("button", "Next").TapAsync();
         await Expect.That(Screen.GetByTestId("page-range")).ToHaveTextAsync("Showing 11-20 of 47 · page 2 of 5");
@@ -95,7 +95,7 @@ public sealed class PlantedBugsTests : TestsAgentTest
         Assert.That(caught, Is.True);
 
         // The healthy view: page 4 lists what its footer names, so the same judge must pass it.
-        await App.OpenAsync("/e/audit-log");
+        await Screen.NavigateAsync("/e/audit-log");
         for (var page = 2; page <= 4; page += 1)
         {
             await Screen.GetByRole("button", "Next").TapAsync();

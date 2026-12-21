@@ -12,10 +12,14 @@ using E2E.Internal;
 namespace E2E.Cli.SessionTools;
 
 /// <summary>A catalog tool that refused or failed. The message is the whole text the agent reads, code first.</summary>
-internal sealed class ToolFailedException(string message, string? code = null) : Exception(message)
+internal sealed class ToolFailedException(string message, string? code = null, Exception? cause = null)
+    : Exception(message, cause)
 {
     /// <summary>The runner code the action failed with, when it has one.</summary>
     public string? Code { get; } = code;
+
+    /// <summary>The failure behind the tool outcome, when it carried one, for its category.</summary>
+    public Exception? Cause { get; } = cause;
 }
 
 /// <summary>What a catalog tool needs of the live session it belongs to.</summary>
@@ -117,7 +121,8 @@ internal sealed class SessionCatalog
         string? platform = null,
         Action<string>? warn = null,
         IReadOnlyList<ExecutorSecret>? secretHandles = null,
-        bool hasAgent = false
+        bool hasAgent = false,
+        SessionGateway gateway = SessionGateway.Mcp
     )
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -134,6 +139,7 @@ internal sealed class SessionCatalog
             {
                 Newest = () => context.Session.Agent.Feed.Latest?.Tree.ToList(),
                 Tab = () => context.Session.Agent.Feed.Latest?.Tabs?.Active,
+                IsPrimary = token => IsPrimaryAsync(context.Session, token),
                 Resolve = () => LineResolver(context.Session),
                 Redact = context.Session.Redactor.Redact,
                 // The point tools read their points off the screenshot the presenter last sent, scaled as the step scales them.
@@ -142,19 +148,12 @@ internal sealed class SessionCatalog
                         ? PointTap.ImagePointToViewport(new Point(x, y), shot, viewport)
                         : null,
                 HitTest = (point, token) => context.Session.Agent.HitTestAsync(point, token),
-                BarePointVerbs = verbs
-                    .Where(verb =>
-                        verb
-                            is ExecutorVerb.TapAt
-                                or ExecutorVerb.HoverAt
-                                or ExecutorVerb.DragAt
-                                or ExecutorVerb.SwipeAt
-                    )
-                    .ToHashSet(),
+                Verbs = verbs.ToHashSet(),
                 AppBase = appBase,
                 Fills = fills ?? new TestLineFills([], secrets),
                 TestRan = testRan,
                 HasAgent = hasAgent,
+                Gateway = gateway,
             }
         );
         var tools = new List<KeyValuePair<string, CatalogTool>>();
@@ -401,7 +400,7 @@ internal sealed class SessionCatalog
                     screen,
                     "scroll",
                     "scroll",
-                    "Scroll the viewport, or one scrollable node when a target is given, by a screen or a few.",
+                    "Scroll the target node by half its size, or scroll the screen by half when a target is omitted.",
                     Schema(OptionalTarget, ("direction", Direction, true), ("times", TimesProperty, false))
                 )
             );
@@ -513,7 +512,7 @@ internal sealed class SessionCatalog
         // When the engine records video, start_recording and stop_recording follow locate, as upstream's catalog lists them.
         if (recorder is not null && capabilities.HasFlag(EngineCapabilities.Video))
         {
-            tools.AddRange(Recording.RecordingTools(recorder));
+            tools.AddRange(Recording.RecordingTools(recorder, gateway));
         }
 
         Add("test_lines", lines.Tool());
@@ -531,7 +530,11 @@ internal sealed class SessionCatalog
             if (tools.Any(entry => entry.Key == name))
             {
                 warn?.Invoke(
-                    "project tool \"" + name + "\" is not served over MCP: the name belongs to a built-in session tool"
+                    "project tool \""
+                        + name
+                        + "\" is not served "
+                        + SessionHints.For(gateway).ServedIn
+                        + ": the name belongs to a built-in session tool"
                 );
                 continue;
             }
@@ -938,8 +941,6 @@ internal sealed class SessionCatalog
                                     : new ExecutorObservation(text);
                             },
                             tool.Mutates,
-                            (target, options, readToken) =>
-                                context.Session.Agent.ReadNodeAsync(target, options, readToken),
                             context.AttachScreenshotAsync
                         ),
                         token
@@ -1055,7 +1056,7 @@ internal sealed class SessionCatalog
         }
         catch (E2EException ex)
         {
-            throw new ToolFailedException(Failure(label, ex.Code, ex.Message), ex.Code);
+            throw new ToolFailedException(Failure(label, ex.Code, ex.Message), ex.Code, ex);
         }
 
         if (!outcome.Succeeded)
@@ -1066,7 +1067,7 @@ internal sealed class SessionCatalog
                         ? outcome.Content["failed: ".Length..]
                         : outcome.Content
                 );
-            throw new ToolFailedException(Failure(label, outcome.Code, message), outcome.Code);
+            throw new ToolFailedException(Failure(label, outcome.Code, message), outcome.Code, outcome.Cause);
         }
 
         return outcome;
@@ -1124,9 +1125,9 @@ internal sealed class SessionCatalog
     }
 
     /// <summary>
-    /// Saves the engine's masked screenshot, the one <c>app.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
-    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, a path outside the project or
-    /// under a hidden directory is <c>POLICY_DENIED</c>.
+    /// Saves the engine's masked screenshot, the one <c>Screen.ScreenshotAsync</c> keeps, to <paramref name="file"/> resolved against the project root,
+    /// and returns the absolute path (upstream's <c>saveScreenshot</c> in <c>session-tools/catalog.ts</c>). As with <c>upload</c>, the path is checked as the filesystem spells it
+    /// (<c>Paths.ProjectEntry</c>) and the file is written to that spelling; a path outside the project or under a hidden directory is <c>POLICY_DENIED</c>.
     /// </summary>
     private static async Task<string> SaveScreenshotAsync(
         ISessionContext context,
@@ -1137,32 +1138,48 @@ internal sealed class SessionCatalog
     )
     {
         var redactor = context.Session.Redactor;
-        var destination = Path.GetFullPath(file, projectRoot);
-        var relative = Paths.RelativeToProjectRoot(projectRoot, destination)
-            ?? throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file)) + " is outside the project root; screenshots are saved inside the project"
-            );
-        if (
-            relative
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                .Any(segment => segment.StartsWith('.'))
-        )
+        var found = Paths.ProjectEntry(projectRoot, Path.GetFullPath(file, projectRoot));
+        switch (found.Kind)
         {
-            throw new ConfigurationException(
-                "POLICY_DENIED",
-                redactor.Redact(Quote(file))
-                    + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
-            );
+            case ProjectEntryKind.Outside:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is outside the project root; screenshots are saved inside the project"
+                );
+            case ProjectEntryKind.Unresolvable:
+                throw new ConfigurationException(
+                    "INVALID_ARGUMENT",
+                    redactor.Redact(Quote(file))
+                        + " cannot be resolved under the project root (a symlink loop, an unreadable directory, or a malformed name)"
+                );
+            case ProjectEntryKind.Hidden:
+                throw new ConfigurationException(
+                    "POLICY_DENIED",
+                    redactor.Redact(Quote(file))
+                        + " is a hidden file or sits under a hidden directory; screenshots are never saved there"
+                );
         }
 
+        var destination = found.OnDisk;
         var label = Path.GetFileNameWithoutExtension(destination);
+        if (token.IsCancellationRequested)
+        {
+            throw new InfrastructureException(EngineErrorCodes.Cancelled, "operation cancelled");
+        }
+
         var source = ArtifactPaths.ArtifactFile(
             attemptDir,
             await context
                 .Session.TargetSession.Artifacts.ScreenshotAsync(label, OperationContext.Agent with { Signal = token })
                 .ConfigureAwait(false)
         );
+        if (token.IsCancellationRequested)
+        {
+            File.Delete(source);
+            throw new InfrastructureException(EngineErrorCodes.Cancelled, "operation cancelled");
+        }
+
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
@@ -1229,6 +1246,20 @@ internal sealed class SessionCatalog
         };
     }
 
+    /// <summary>Whether the action targets the pinned screen; null when the engine does not address screens. Upstream's <c>isPrimary</c>.</summary>
+    private static async Task<bool?> IsPrimaryAsync(E2ESession session, CancellationToken token)
+    {
+        var windows = session.TargetSession.Windows;
+        if (!windows.Addressable)
+        {
+            return null;
+        }
+
+        var screens = await windows.ListAsync(OperationContext.Agent with { Signal = token }).ConfigureAwait(false);
+        // A windowless desktop app or a navigation with no open screens targets the pinned screen; failed actions on closed web tabs already emit no line.
+        return screens.Count == 0 || screens.Any(screen => screen.First && screen.Active);
+    }
+
     /// <summary>
     /// Resolves the locators of one test line. An engine that locates binds only the matches, so the observation's ids stay valid for
     /// the action about to run; a plain observe would renew them, and a device would then refuse the agent's id as stale. Any other
@@ -1238,19 +1269,12 @@ internal sealed class SessionCatalog
         E2ESession session
     )
     {
-        // A session locates through its target session, which mints the refs the nodes are read back by.
+        // A session locates through its target session, which mints the refs of the nodes it answers.
         var target = session.TargetSession;
         return async (expression, token) =>
         {
             var operation = OperationContext.Agent with { Signal = token, Timeout = LineLocateBudget };
-            var refs = await target.LocateAsync(expression, operation).ConfigureAwait(false);
-            var nodes = new List<SemanticNode>(refs.Count);
-            foreach (var reference in refs)
-            {
-                nodes.Add(await target.ReadAsync(reference, operation).ConfigureAwait(false));
-            }
-
-            return nodes;
+            return await target.LocateNodesAsync(expression, operation).ConfigureAwait(false);
         };
     }
 

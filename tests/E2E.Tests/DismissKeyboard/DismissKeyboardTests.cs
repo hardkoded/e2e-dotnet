@@ -47,7 +47,7 @@ public sealed class DismissKeyboardTests
                 TestTitle = "dismiss the keyboard",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "hide the keyboard",
             new ActOptions
@@ -106,7 +106,7 @@ public sealed class DismissKeyboardTests
                 TestTitle = "no dismissal",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("look");
         session.Complete();
         Assert.DoesNotContain("dismiss_keyboard", tools);

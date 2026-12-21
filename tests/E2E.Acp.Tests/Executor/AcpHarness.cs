@@ -268,7 +268,7 @@ internal static class AcpHarness
                 Config = config,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         return session;
     }
 }

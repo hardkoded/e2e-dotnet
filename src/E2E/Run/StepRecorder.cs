@@ -23,7 +23,7 @@ internal sealed record CapturedAttachment(string? StepId, Action<string> Attach)
 /// Work a step starts is attributed to it through an <see cref="AsyncLocal{T}"/>, so overlapping steps and nested ones keep their
 /// own events and artifacts. Not ported yet: the turns of an agent step.
 /// </summary>
-internal sealed class StepRecorder
+internal sealed class StepRecorder : IStepReport
 {
     /// <summary>Characters of a step label an error message quotes before clipping it.</summary>
     private const int MaxQuotedLabelChars = 80;
@@ -38,15 +38,17 @@ internal sealed class StepRecorder
     private readonly Action<StepProgress, StepRecord>? _mirror;
     private readonly string? _projectRoot;
     private readonly Func<string, string>? _redact;
+    private readonly Func<string, string>? _redactCut;
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
     private readonly bool _cancelsOnTestTimeout;
     private readonly Func<Exception?>? _reason;
     private Exception? _timedOutWith;
     private IPhaseTimeout? _phaseTimeout;
-    private readonly AiTraceScope? _aiTrace;
+    private readonly Func<string?, AiTraceActiveScope?>? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
+    private readonly Func<bool>? _testFailed;
     private readonly Lock _gate = new();
     private readonly List<StepRecord> _steps = [];
     private readonly AsyncLocal<StepRecord?> _scope = new();
@@ -74,6 +76,18 @@ internal sealed class StepRecorder
     // The tasks of abandoned steps, for the wait before teardown.
     private readonly List<Task> _abandonedTasks = [];
 
+    // What held steps and pauses wait at; null never waits (upstream's `hold`).
+    private readonly RecorderHold? _hold;
+
+    // Step calls waiting at their hold, in call order (upstream's `held`).
+    private readonly List<HeldCall> _held = [];
+
+    // Pauses waiting at the hold, ordered by when they were called (upstream's `pauses`).
+    private readonly List<HeldPause> _pauses = [];
+
+    // Whether a top-level step started now waits at the hold, and whether a pause may wait at all (upstream's `holdable`).
+    private bool _holdable;
+
     // What each step named by NameRunning fails with once the cancellation it was named for reaches it.
     private readonly Dictionary<string, Exception> _named = [];
 
@@ -83,14 +97,33 @@ internal sealed class StepRecorder
     // Completes with a step's name when NameRunning reaches it, so a step whose work ignores the cancellation is cut at once.
     private readonly Dictionary<string, TaskCompletionSource<Exception>> _cutsOnClose = [];
 
+    // The steps staged recordings are tracked by, until each step passes (upstream's ActiveStep.completion).
+    private readonly Dictionary<string, TraceStep> _completions = [];
+
+    // Where the steps of this recorder count when a test's record counts them (a made context's), or null when this recorder is the report.
+    private readonly IStepReport? _report;
+
+    // A failure and an action can finish in either order without another step starting between them.
+    private int _completedAgents;
+
     // Highest timeline index among passed verification steps, or -1 when none has.
     private int _lastVerified = -1;
 
     // Upstream's lastVerifiedAtFailure (run/execute.ts): the index of the last verification when the test first failed, or when its teardown began.
     private int _lastVerifiedAtFailure = int.MinValue;
 
-    // What the app logged this attempt, within AppLogLimits.
+    // What the app logged this attempt, within AppLogLimits: redacted when it arrived, and cut only to KeptAppLogChars, so AppLog() can redact it again before its own cut.
     private readonly List<AppLogRecord> _logged = [];
+
+    /// <summary>What <c>app.Logs</c> and <c>app.Errors</c> read: the console entries and errors, whole, apart from the trace's app log (upstream's <c>appLogs</c>).</summary>
+    public AppLogStore AppLogs { get; }
+
+    /// <summary>
+    /// Characters of an app log line the trace keeps until it is read (upstream's <c>KEPT_APP_LOG_CHARS</c>): far past the cut the report makes,
+    /// so a secret learned later that starts before that cut is still whole when it redacts again, and bounded, so an app that logs megabytes
+    /// holds no more than this per line.
+    /// </summary>
+    private const int KeptAppLogChars = 4_096;
 
     // App log entries of each kind AppLogLimits counts, kept so far: errors and warnings, then info.
     private int _loggedErrorsAndWarnings;
@@ -115,6 +148,8 @@ internal sealed class StepRecorder
         _mirror = options.Mirror;
         _projectRoot = options.ProjectRoot;
         _redact = options.Redact;
+        _redactCut = options.RedactCut ?? options.Redact;
+        AppLogs = new AppLogStore(RedactText, text => _redactCut?.Invoke(text) ?? text);
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
@@ -122,6 +157,19 @@ internal sealed class StepRecorder
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
+        _testFailed = options.TestFailed;
+        _hold = options.Hold;
+        _report = options.Report;
+    }
+
+    /// <summary>
+    /// Whether a top-level step started now waits at the hold: in <c>beforeEach</c> and the body, never in launch or teardown. A pause
+    /// fails outside these parts of the attempt, and after the body ends. Upstream's <c>holdable</c>.
+    /// </summary>
+    internal bool Holdable
+    {
+        get => Volatile.Read(ref _holdable);
+        set => Volatile.Write(ref _holdable, value);
     }
 
     /// <summary>
@@ -158,8 +206,46 @@ internal sealed class StepRecorder
     /// <summary>The step currently executing, when inside <see cref="RunAsync{T}"/>.</summary>
     public string? CurrentStepId => Current()?.Id;
 
-    /// <summary>Timeline index of the currently executing step.</summary>
-    public int? CurrentStepIndex => Current()?.Index;
+    /// <summary>
+    /// A staged trace outlives the step. Until it passes, no check can confirm it. Upstream's <c>trackCompletion</c>. Null when no step is running.
+    /// </summary>
+    public TraceStep? TrackCompletion()
+    {
+        var record = Current();
+        if (record is null)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            if (!_completions.TryGetValue(record.Id, out var step))
+            {
+                step = new TraceStep { Index = record.Index };
+                _completions[record.Id] = step;
+            }
+
+            return step;
+        }
+    }
+
+    /// <summary>Agent steps that have passed across this report's sessions. Upstream's <c>completedAgentSteps</c>.</summary>
+    public int CompletedAgentSteps => _report?.CompletedAgentSteps ?? Volatile.Read(ref _completedAgents);
+
+    /// <summary>Steps opened so far: the next step's index.</summary>
+    public int Opened
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _opened;
+            }
+        }
+    }
+
+    /// <summary>Counts one more passed agent step, and returns how many have passed.</summary>
+    public int CompleteAgentStep() => Interlocked.Increment(ref _completedAgents);
 
     /// <summary>Highest timeline index among passed verification steps, or -1 when none has.</summary>
     public int LastVerifiedStepIndex => Volatile.Read(ref _lastVerified);
@@ -176,6 +262,18 @@ internal sealed class StepRecorder
     /// <summary>Freezes <see cref="LastVerifiedAtFailure"/> at the last verification so far; the first call wins.</summary>
     public void FreezeLastVerified() =>
         Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue);
+
+    // A check that passes after the test has already failed proves nothing: freeze the boundary where the failure met it.
+    private void MarkVerified(int index)
+    {
+        if (_testFailed?.Invoke() == true)
+        {
+            FreezeLastVerified();
+            return;
+        }
+
+        InterlockedMax(ref _lastVerified, index);
+    }
 
     /// <summary>Replaces secret values in text the way every record is redacted; the text as it is without a redactor.</summary>
     public string RedactText(string text) => _redact?.Invoke(text) ?? text;
@@ -210,8 +308,6 @@ internal sealed class StepRecorder
     {
         StepRecord record;
         var group = EnclosingGroup();
-        // The test's own call the session's step began inside, such as an `agent.act` whose `onAction` drives the session.
-        var enclosing = Current();
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
@@ -235,11 +331,7 @@ internal sealed class StepRecorder
             record.Index,
             () =>
             {
-                // As a check nested in one of the test's own calls: it confirms what came before that call, never the call.
-                InterlockedMax(
-                    ref _lastVerified,
-                    enclosing is not null && enclosing.Kind != StepKind.Step ? enclosing.Index : record.Index
-                );
+                MarkVerified(record.Index);
             },
             artifactId =>
             {
@@ -318,10 +410,21 @@ internal sealed class StepRecorder
     {
         options ??= new StepRunOptions();
 
-        // A step the body starts after its own timeout cut the signal is refused, and not recorded.
-        if (Refused<T>() is { } refused)
+        if (RefuseInAbortedRead<T>() is { } refused)
         {
             return refused;
+        }
+
+        // A body (not a suite hook) that calls after its phase was cut reaches the engine with the ended signal, as upstream's does, and fails with the cut's reason;
+        // the timeline keeps the steps that ran, so the call is not recorded.
+        // A closed context or session is not a cut phase: a step called on it is recorded as cancelled, as upstream records it.
+        if (
+            (PollScopes.LeftRunning() || TestTimeout.CurrentSuiteHook() is null)
+            && Volatile.Read(ref _closeReason) is null
+            && ReadSignal() is { IsCancellationRequested: true } cut
+        )
+        {
+            return RunLeftRunning(body, cut);
         }
 
         // The label is published, reported, and traced as is: a secret the test spelled into an instruction or a locator stops here, once.
@@ -330,7 +433,196 @@ internal sealed class StepRecorder
         // Every step pays the capture, since the failing one is not known until it fails, and a report that names the line is worth it.
         var stack = new StackTrace(1, fNeedFileInfo: true);
 
+        // A step inside another (an `onAction` hook's) or inside an `expect.poll` read or a `toPass` block is part of what holds it, so only a top-level step waits.
+        if (_hold is { Steps: true } && Holdable && Current() is null && !PollScopes.InsidePollRead())
+        {
+            return RunHeldAsync(kind, api, label, stack, body, options, group);
+        }
+
         return Start(kind, api, label, stack, body, options, group);
+    }
+
+    /// <summary>
+    /// Waits at each <c>screen.pause()</c> call until the hold releases it. Without a hold, as in a program or an MCP session, it
+    /// returns right away. With one, the call fails outside a holdable part of the attempt or inside another step or an
+    /// <c>expect.poll</c> read or a <c>toPass</c> block. Upstream's <c>pause</c>.
+    /// </summary>
+    public async Task PauseAsync(CancellationToken cancellationToken = default)
+    {
+        if (_hold is null)
+        {
+            return;
+        }
+
+        var stack = new StackTrace(1, fNeedFileInfo: true);
+        var source = _projectRoot is null ? null : Source.Locate(stack, _projectRoot);
+        var pause = new HeldPause
+        {
+            Owner = Owner,
+            Stack = stack,
+            Cancel = new CancellationTokenSource(),
+        };
+
+        try
+        {
+            // Teardown's separate timer would count time spent paused.
+            // Code the test didn't await would pause a test that has ended.
+            if (!Holdable)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    TextRules.WithHint(
+                        "screen.pause() was called after the test body ended (in an afterEach hook, a fixture teardown, or code the test did not await)",
+                        "call it in fixture setup, a beforeEach hook, or the test body, and await it"
+                    )
+                );
+            }
+
+            // Another step or an `expect.poll` read or a `toPass` block has a separate timer that counts the pause.
+            if (Current() is not null || PollScopes.InsidePollRead())
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    TextRules.WithHint(
+                        "screen.pause() was called inside another step (an onAction hook or a project tool), an expect.poll read, or a toPass block",
+                        "call it between steps in fixture setup, a beforeEach hook, or the test body"
+                    )
+                );
+            }
+
+            lock (_gate)
+            {
+                _pauses.Add(pause);
+            }
+
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(pause.Cancel.Token, cancellationToken);
+            pause.Promise = _hold.Ask(
+                new StepHoldRequest(StepHoldKind.Pause, 0, "screen.pause", "", source),
+                linked.Token
+            );
+            await pause.Promise.ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            AbandonedWork.RelocateStack(cause, stack);
+
+            // Only `AbandonRunning` cancels a pause and records its failure.
+            if (pause.Cancel.IsCancellationRequested)
+            {
+                AbandonedWork.MarkRejection(cause);
+            }
+
+            throw;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _pauses.Remove(pause);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits at the hold, then starts the step as if it were called now: its index, start, and verification boundary are those of its
+    /// release, so steps called together keep their call order. Upstream's <c>runHeld</c>.
+    /// </summary>
+    private Task<T> RunHeldAsync<T>(
+        StepKind kind,
+        string api,
+        string label,
+        StackTrace stack,
+        Func<Task<T>> body,
+        StepRunOptions options,
+        ActiveGroup? group
+    )
+    {
+        var source = _projectRoot is null ? null : Source.Locate(stack, _projectRoot);
+        var call = new HeldCall
+        {
+            Kind = kind,
+            Api = api,
+            Label = label,
+            Stack = stack,
+            Options = options,
+            Group = group,
+            Cancel = new CancellationTokenSource(),
+        };
+        int number;
+        lock (_gate)
+        {
+            _held.Add(call);
+            number = _opened + _held.Count;
+        }
+
+        var promise = HeldAsync();
+        call.Promise = promise;
+        RunsInside(group, promise);
+        return promise;
+
+        async Task<T> HeldAsync()
+        {
+            try
+            {
+                await _hold!
+                    .Ask(new StepHoldRequest(StepHoldKind.Step, number, api, label, source), call.Cancel.Token)
+                    .ConfigureAwait(false);
+                // Released in the same turn the body abandoned it: it must not run.
+                call.Cancel.Token.ThrowIfCancellationRequested();
+            }
+            catch (Exception cause)
+            {
+                // Only `AbandonRunning` cancels a call: its failure is recorded, so whatever wrapped the call must not reach the worker as a stray.
+                if (call.Cancel.IsCancellationRequested)
+                {
+                    AbandonedWork.MarkRejection(cause);
+                }
+
+                throw;
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _held.Remove(call);
+                }
+            }
+
+            return await Start(kind, api, label, stack, body, options, group).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A step call waiting at its hold, kept so a body that returns without awaiting it still fails as <c>STEP_NOT_AWAITED</c>. Upstream's <c>HeldCall</c>.</summary>
+    private sealed class HeldCall
+    {
+        public required StepKind Kind { get; init; }
+
+        public required string Api { get; init; }
+
+        public required string Label { get; init; }
+
+        public required StackTrace Stack { get; init; }
+
+        public required StepRunOptions Options { get; init; }
+
+        public required ActiveGroup? Group { get; init; }
+
+        public required CancellationTokenSource Cancel { get; init; }
+
+        public Task? Promise { get; set; }
+    }
+
+    /// <summary>A pause waiting at the hold. If the body returns without awaiting it, the test fails with <c>STEP_NOT_AWAITED</c>. Upstream's <c>HeldPause</c>.</summary>
+    private sealed class HeldPause
+    {
+        /// <summary>The <c>Owner</c> the pause was started by.</summary>
+        public required string Owner { get; init; }
+
+        public required StackTrace Stack { get; init; }
+
+        public required CancellationTokenSource Cancel { get; init; }
+
+        public Task? Promise { get; set; }
     }
 
     /// <summary>
@@ -341,13 +633,13 @@ internal sealed class StepRecorder
     public Task<T> GroupAsync<T>(string rawTitle, Func<Task<T>> body, StepGroupOptions? options = null)
     {
         options ??= new StepGroupOptions();
-        if (Refused<T>() is { } refused)
+        if (RefuseInAbortedRead<T>() is { } refused)
         {
             return refused;
         }
 
         var stack = new StackTrace(1, fNeedFileInfo: true);
-        var signal = _signal?.Invoke() ?? default;
+        var signal = ReadSignal();
         var enclosing = EnclosingGroup();
         var record = Open(
             StepKind.Step,
@@ -383,6 +675,9 @@ internal sealed class StepRecorder
             options
         );
 
+    /// <summary>The running phase's signal now (upstream's <c>budget.signal</c>), which a fixture call reads before it starts its code.</summary>
+    internal CancellationToken PhaseSignal => ReadSignal();
+
     // The running phase's signal. A phase that ended for a reason of its own (a closed session) has no signal to give: it reads as cancelled, and the step the
     // body starts fails with that reason when it reads the signal itself, recorded as cancelled (upstream's closed-session signal is an aborted one).
     private CancellationToken ReadSignal()
@@ -397,31 +692,25 @@ internal sealed class StepRecorder
         }
     }
 
-    // The rejection of a step started after the running phase's signal cut, or null when the step may start: the attempt has ended by then, so the
-    // timeline keeps the steps that ran.
-    private Task<T>? Refused<T>()
+    // The rejection of a step called in an expect.poll read or a toPass block that already ended, or null when the step may start. A hook or test may
+    // set a provider key after the session opened, so a step that starts takes them in before its label is redacted. Upstream's refuseInAbortedRead.
+    private Task<T>? RefuseInAbortedRead<T>()
     {
-        CancellationToken token;
-        try
+        if (PollScopes.PollReadSignal() is { IsCancellationRequested: true } reading)
         {
-            token = _signal?.Invoke() ?? default;
-        }
-        catch (E2EException) when (_closeReason is not null)
-        {
-            // A session that was closed has no signal to give: the step starts all the same, fails at once with the close's reason, and is recorded as cancelled
-            // (upstream refuses only a step called in an expect.poll read or a toPass block that already ended).
-            Secrecy.RegisterProviderKeys();
-            return null;
+            var error = new TestException(ErrorSerializer.Cancelled, "operation cancelled");
+            AbandonedWork.MarkRejection(error);
+            return Task.FromException<T>(error);
         }
 
-        if (token is not { IsCancellationRequested: true } cut)
-        {
-            // Upstream's refuseInAbortedRead ends with registerProviderKeys(process.env) when the step may start.
-            Secrecy.RegisterProviderKeys();
-            return null;
-        }
+        Secrecy.RegisterProviderKeys();
+        return null;
+    }
 
-        // The close's abort carries its reason, as upstream's signal does; any other abort is a plain cancellation.
+    private Task<T> RunLeftRunning<T>(Func<Task<T>> body, CancellationToken cut)
+    {
+        var work = body();
+        Observe(work);
         Exception? reason;
         lock (_gate)
         {
@@ -695,6 +984,27 @@ internal sealed class StepRecorder
         : cause is AgentException { Blocked: true } ? StepStatus.Blocked
         : StepStatus.Failed;
 
+    // Upstream's modelFailure (run/steps.ts): a failed model call, rebuilt as this copy's own agent error with its code, blocked flag, and
+    // screenshot path redacted, and no cause. The provider SDK's error fields are not reachable by redaction, and a provider may quote the key
+    // back in them. Every other error is left to the caller. .NET-only: there is one copy of the assembly, so there is no foreign brand;
+    // AgentException is the only agent error. The rebuilt error carries no stack: a .NET exception gets the runtime's when thrown.
+    internal Exception? ModelFailure(Exception cause)
+    {
+        if (
+            cause is not AgentException agent
+            || agent.Code is not ("MODEL_PROVIDER_FAILED" or "CONTEXT_OVERFLOW" or "MODEL_OUTPUT_INVALID")
+        )
+        {
+            return null;
+        }
+
+        var redact = _redact ?? OpenSession.Redact;
+        return new AgentException(agent.Code, redact(agent.Explanation), agent.Blocked)
+        {
+            Screenshot = agent.Screenshot is null ? null : redact(agent.Screenshot),
+        };
+    }
+
     /// <summary>Records the step as started now and runs its body (upstream's <c>start</c>); <paramref name="group"/> is the <c>Step</c> it runs inside.</summary>
     private Task<T> Start<T>(
         StepKind kind,
@@ -786,6 +1096,21 @@ internal sealed class StepRecorder
             options
         );
 
+    // The step recorder fills in the status after the body settles, including cancellation.
+    private static AiTraceVerdict AiTraceVerdictOf(StepRecord record) =>
+        new(
+            record.Status switch
+            {
+                StepStatus.Passed => "passed",
+                StepStatus.Failed => "failed",
+                StepStatus.Blocked => "blocked",
+                StepStatus.TimedOut => "timed-out",
+                _ => "cancelled",
+            },
+            record.Error?.Code,
+            record.Error?.Message
+        );
+
     private async Task<T> ExecuteAsync<T>(
         StepRecord record,
         Func<Task<T>> body,
@@ -795,14 +1120,21 @@ internal sealed class StepRecorder
     )
     {
         var started = Stopwatch.GetTimestamp();
+        AiTraceActiveScope? stepTrace = null;
         try
         {
             // The change stays with this call and what it starts: the caller's own context is restored when the call yields.
             _scope.Value = record;
             // Model calls made inside the body are attributed to this step.
-            var work = _aiTrace is { } attempt
-                ? AiTraceScopes.WithAiTraceScope(attempt with { Agent = options.Agent ?? attempt.Agent }, () =>
-                    AiTraceScopes.WithAiTraceStep(record.Api, record.Label, body)
+            var work = _aiTrace?.Invoke(options.Agent) is { } attempt
+                ? AiTraceScopes.WithAiTraceScope(attempt, () =>
+                    AiTraceScopes.WithAiTraceStep(
+                        record.Api,
+                        record.Label,
+                        body,
+                        () => AiTraceVerdictOf(record),
+                        scope => stepTrace = scope
+                    )
                 )
                 : body();
             var result = await CutAsync(work, record, signal).ConfigureAwait(false);
@@ -812,27 +1144,50 @@ internal sealed class StepRecorder
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            TraceStep? completion;
+            lock (_gate)
+            {
+                _completions.Remove(record.Id, out completion);
+            }
+
+            if (completion is not null)
+            {
+                var report = _report ?? this;
+                completion.FirstCheck = report.Opened;
+                completion.CompletionOrder = report.CompleteAgentStep();
+            }
+
             if (options.Verifies)
             {
-                InterlockedMax(ref _lastVerified, record.Index);
+                MarkVerified(record.Index);
             }
 
             return result;
         }
         catch (Exception thrown)
         {
+            // A step the runner cut is over for the trace too, whatever its detached body does next.
+            stepTrace?.EndMs ??= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Secrecy.RegisterProviderKeys();
             // A step that failed on its own keeps that failure: only the cancellation a close caused is replaced by the name.
             var cause = NamedFailure(record, thrown);
+            var failure = ModelFailure(cause);
             if (IsAbandoned(record))
             {
-                AbandonedWork.MarkRejection(cause);
-                if (ReferenceEquals(cause, thrown))
+                var rejection = failure ?? cause;
+                AbandonedWork.MarkRejection(rejection);
+                if (ReferenceEquals(rejection, thrown))
                 {
                     throw;
                 }
 
-                ExceptionDispatchInfo.Throw(cause);
+                ExceptionDispatchInfo.Throw(rejection);
+            }
+
+            // A failed step never completes, so its tracker is dropped: the failure settles its recording by the step's index.
+            lock (_gate)
+            {
+                _completions.Remove(record.Id);
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
@@ -857,7 +1212,11 @@ internal sealed class StepRecorder
                 cut =
                     !_cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut
                         ? timedOut
-                        : new TestException(ErrorSerializer.Cancelled, "operation cancelled", cause);
+                        : new InfrastructureException(
+                            ErrorSerializer.Cancelled,
+                            "operation cancelled",
+                            failure ?? cause
+                        );
                 recorded = cut;
             }
 
@@ -870,8 +1229,19 @@ internal sealed class StepRecorder
             );
             if (cut is not null)
             {
-                Rethrown(group, cut);
-                ExceptionDispatchInfo.Throw(cut);
+                // A cut is built here, so it is copied as any other error a program with no report around it reads.
+                var onward =
+                    _redactThrown && _redact is not null && cut is E2EException
+                        ? OpeningRedaction.RedactedCopy(cut, _redact)
+                        : cut;
+                Rethrown(group, onward);
+                ExceptionDispatchInfo.Throw(onward);
+            }
+
+            if (failure is not null)
+            {
+                Rethrown(group, failure);
+                ExceptionDispatchInfo.Throw(failure);
             }
 
             if (!ReferenceEquals(cause, thrown))
@@ -886,20 +1256,14 @@ internal sealed class StepRecorder
                 throw;
             }
 
-            // A .NET exception's message is read-only, so one that carries a secret is rebuilt with the redacted text, keeping its type and code.
-            var safe = ErrorRedaction.Cause(cause, _redact)!;
-            if (ReferenceEquals(safe, cause))
+            // A cancellation stays one; any other error is rebuilt from its sanitized fields, classified, with its text redacted and without its cause.
+            if (cause is OperationCanceledException)
             {
-                // Classified too: an error with no code is a test failure with code ERROR, as ErrorSerializer.Classify reads it.
-                if (cause is E2EException or OperationCanceledException)
-                {
-                    Rethrown(group, thrown);
-                    throw;
-                }
-
-                safe = new TestException(record.Error.Code, cause.Message, cause);
+                Rethrown(group, thrown);
+                throw;
             }
 
+            var safe = OpeningRedaction.RedactedCopy(cause, _redact);
             Rethrown(group, safe);
             ExceptionDispatchInfo.Throw(safe);
             throw safe;
@@ -914,6 +1278,7 @@ internal sealed class StepRecorder
                 _pending.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
+                _completions.Remove(record.Id);
 
                 // An abandoned step reported its end when the body returned; what it did since is not the test's.
                 wasAbandoned = _abandoned.Remove(record.Id);
@@ -928,6 +1293,20 @@ internal sealed class StepRecorder
                 SettleScreen(record);
                 PublishEnd(record);
             }
+        }
+    }
+
+    /// <summary>Window reads leave no step record, but their failures still reach the caller. Upstream's <c>unrecorded</c>.</summary>
+    public async Task<T> UnrecordedAsync<T>(Func<Task<T>> read)
+    {
+        try
+        {
+            return await read().ConfigureAwait(false);
+        }
+        catch (Exception cause) when (_redactThrown && _redact is not null && cause is not OperationCanceledException)
+        {
+            Secrecy.RegisterProviderKeys();
+            throw OpeningRedaction.RedactedCopy(cause, _redact);
         }
     }
 
@@ -949,7 +1328,11 @@ internal sealed class StepRecorder
         var cut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var own = _cancellation.Register(() => cut.TrySetResult());
         using var session = signal.Register(() => cut.TrySetResult());
-        var first = await Task.WhenAny(work, cut.Task, closed?.Task ?? cut.Task).ConfigureAwait(false);
+        // A step called after the cut fails with it however fast its work ended, as upstream's `withAbort` over an aborted signal does.
+        var cutAtCall = signal.IsCancellationRequested;
+        var first = cutAtCall
+            ? cut.Task
+            : await Task.WhenAny(work, cut.Task, closed?.Task ?? cut.Task).ConfigureAwait(false);
         if (first == work)
         {
             return await work.ConfigureAwait(false);
@@ -958,9 +1341,28 @@ internal sealed class StepRecorder
         Observe(work);
 
         // A close names the step and cuts it, though its work never looks at the cancellation.
-        throw closed is { Task.IsCompletedSuccessfully: true }
-            ? await closed.Task.ConfigureAwait(false)
-            : ReadReason() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
+        if (closed is { Task.IsCompletedSuccessfully: true })
+        {
+            throw await closed.Task.ConfigureAwait(false);
+        }
+
+        // A step called after a close cut the signal fails with the close's own reason, as upstream's signal carries it.
+        Exception? reason = null;
+        if (cutAtCall)
+        {
+            lock (_gate)
+            {
+                reason = _closeReason;
+            }
+        }
+
+        // A caller's own cancel before the call surfaces as cancellation, as it did when such a step was refused.
+        if (cutAtCall && (reason ?? ReadReason()) is null)
+        {
+            throw new OperationCanceledException(signal);
+        }
+
+        throw reason ?? ReadReason() ?? new TestException(ErrorSerializer.Cancelled, record.Api + " cancelled");
     }
 
     /// <summary>
@@ -1034,14 +1436,67 @@ internal sealed class StepRecorder
     /// </summary>
     public TestException? AbandonRunning()
     {
+        List<HeldCall> held;
+        List<HeldPause> pauses;
+        lock (_gate)
+        {
+            held = [.. _held];
+            _held.Clear();
+            pauses = [.. _pauses];
+            _pauses.Clear();
+        }
+
+        // A step still held never ran: it is recorded here, at its call, so it fails like one the body left running, and its hold is let go.
+        var heldRecords = new List<StepRecord>();
+        foreach (var call in held)
+        {
+            call.Cancel.Cancel();
+            var record = Open(call.Kind, call.Api, call.Label, call.Stack, call.Options, call.Group);
+            if (call.Promise is not null)
+            {
+                lock (_gate)
+                {
+                    _pending[record.Id] = call.Promise;
+                }
+            }
+
+            heldRecords.Add(record);
+        }
+
+        // A pause doesn't record a step, so it's cancelled here.
+        foreach (var pause in pauses)
+        {
+            pause.Cancel.Cancel();
+            if (pause.Promise is not null)
+            {
+                lock (_gate)
+                {
+                    _abandonedTasks.Add(pause.Promise);
+                }
+            }
+        }
+
         List<StepRecord> running;
         lock (_gate)
         {
             running = [.. _steps.Where(step => _running.Contains(step.Id) && !_abandoned.Contains(step.Id))];
         }
 
-        var count = running.Count;
+        var count = running.Count + pauses.Count;
         TestException? first = null;
+        if (pauses.Count > 0)
+        {
+            var pause = pauses[0];
+            var more = count > 1 ? " and " + (count - 1).ToString(CultureInfo.InvariantCulture) + " more" : "";
+            first = new TestException(
+                "STEP_NOT_AWAITED",
+                TextRules.WithHint(
+                    $"{pause.Owner} returned before screen.pause(){more} finished",
+                    "put `await` in front of screen.pause()"
+                )
+            );
+            AbandonedWork.RelocateStack(first, pause.Stack);
+        }
         foreach (var step in running)
         {
             var more =
@@ -1086,6 +1541,19 @@ internal sealed class StepRecorder
             }
 
             PublishEnd(step);
+        }
+
+        // No body runs for a held step, so nothing else ends what it started.
+        lock (_gate)
+        {
+            foreach (var record in heldRecords)
+            {
+                _running.Remove(record.Id);
+                _owners.Remove(record.Id);
+                _pending.Remove(record.Id);
+                _named.Remove(record.Id);
+                _cutsOnClose.Remove(record.Id);
+            }
         }
 
         return first;
@@ -1218,8 +1686,20 @@ internal sealed class StepRecorder
                 FileNavigation(target!, went.Line, when);
                 break;
             case AppEvent.Log { Entry: var entry }:
-                // Redacted before it is cut, so no cut leaves the head of a secret behind.
-                var text = TextRules.Bound(RedactText(TextRules.Normalize(entry.Text)), MaxEventDetailChars);
+                AppLogs.Push(entry, when);
+                // The report's app log has no debug level: debug entries are for app.Logs alone.
+                if (entry.Level == AppLogLevel.Debug)
+                {
+                    return;
+                }
+
+                // Redacted now, while a session beside this one still shares its secrets, and cut only to KeptAppLogChars until read.
+                var line = TextRules.Normalize(entry.Text);
+                var raw = entry is { Source: AppLogSource.Console, Location: { Url.Length: > 0 } place }
+                    ? $"{line} (at {place.Url}{(place.Line is { } number ? ":" + number.ToString(CultureInfo.InvariantCulture) : "")})"
+                    : line;
+                Secrecy.RegisterProviderKeys();
+                var text = TextRules.Bound(RedactText(raw), KeptAppLogChars);
                 var info = entry.Level == AppLogLevel.Info;
                 lock (_gate)
                 {
@@ -1247,13 +1727,28 @@ internal sealed class StepRecorder
         }
     }
 
-    /// <summary>What the app logged this attempt, oldest first.</summary>
+    /// <summary>
+    /// What the app logged this attempt, oldest first. Redacted again with what the attempt has learned since each line arrived, before it is
+    /// cut, so no cut leaves the head of a secret behind.
+    /// </summary>
     public IReadOnlyList<AppLogRecord> AppLog()
     {
+        AppLogRecord[] logged;
         lock (_gate)
         {
-            return [.. _logged];
+            logged = [.. _logged];
         }
+
+        Secrecy.RegisterProviderKeys();
+        return
+        [
+            .. logged.Select(record =>
+                record with
+                {
+                    Text = TextRules.Bound(RedactText(record.Text), MaxEventDetailChars),
+                }
+            ),
+        ];
     }
 
     private void FileEarlyNavigations(StepRecord record)
@@ -1638,7 +2133,7 @@ internal sealed class ActiveGroup(StepRecord record, ActiveGroup? group)
     /// <summary>What the steps that failed inside it threw. Each is that step's error, which this one does not record again.</summary>
     public HashSet<object> Rethrown { get; } = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>The calls still running directly inside it, a <c>Launch</c> session's included.</summary>
+    /// <summary>The calls still running directly inside it, a made context's included.</summary>
     public HashSet<Task> Inside { get; } = [];
 }
 

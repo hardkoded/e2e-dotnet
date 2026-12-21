@@ -356,6 +356,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         var stopped = false;
         string? noticed = null;
         var shrunkOnce = false;
+        // Every turn of this loop is one generation of the AI trace, as one generateText call is upstream; it ends when the loop exits.
+        using var traceGeneration = new AiTraceGeneration(context.Host?.Scope.AiTrace);
         var noticedLowClock = false;
         // Upstream's LoopRun.noticedWindDown: a turn asked again (a refused forced choice, an overflow) resends the request that already carries the notice.
         var noticedWindDown = false;
@@ -609,6 +611,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                                 turnToolChoice,
                                 context,
                                 redactor,
+                                traceGeneration.Key,
                                 token
                             )
                             .ConfigureAwait(false);
@@ -711,15 +714,24 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     )
                 )
                 {
+                    // Out of turns, no request follows: the step ends as STEP_NO_CONCLUSION and the turn log claims no retry.
+                    var outOfTurns = turns.Used >= maxCalls;
                     toolChoice = FreeToolChoiceRetry(
                         model,
                         options.ProviderOptions ?? context.ProviderOptions,
                         ForcedToolChoiceRefusal.Options,
                         turns,
-                        "turn "
-                            + turn.Index.ToString(CultureInfo.InvariantCulture)
-                            + " answered without the forced tool call: retrying with auto"
+                        outOfTurns
+                            ? null
+                            : "turn "
+                                + turn.Index.ToString(CultureInfo.InvariantCulture)
+                                + " answered without the forced tool call: retrying with auto"
                     );
+                    if (outOfTurns)
+                    {
+                        break;
+                    }
+
                     continue;
                 }
 
@@ -832,10 +844,11 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                         return (ToolOutcome.Fail(toolCall.Name + " did not run: the step is stopping."), DidNotRun);
                     }
 
-                    await traced
-                        .ExecuteToolAsync(async () =>
-                            outcome = await RunToolAsync(toolCall, tools, verdictTool, context, token)
-                                .ConfigureAwait(false)
+                    outcome = await traced
+                        .ExecuteToolAsync(
+                            toolCall,
+                            () => RunToolAsync(toolCall, tools, verdictTool, context, token),
+                            result => result.Content
                         )
                         .ConfigureAwait(false);
                     problem = isVerdict ? null : CallProblem(toolCall.Name, outcome);
@@ -1000,16 +1013,20 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
     // Upstream's LoopRun.freeToolChoiceRetry: a model that refuses a forced tool choice (an HTTP 400 naming tool_choice), or answers a
     // forced turn in prose, is asked again with auto on the same turn budget. The instructions already hold the tool-calls-only rule, so
     // nothing else in the request changes. The refusal is remembered: for the whole model when its message names the model, else for these
-    // providerOptions, so later steps that match start in auto.
+    // providerOptions, so later steps that match start in auto. Out of turns there is no retry to note: the step ends as STEP_NO_CONCLUSION.
     private static ModelToolChoice FreeToolChoiceRetry(
         IAgentModel model,
         IReadOnlyDictionary<string, JsonElement>? providerOptions,
         ForcedToolChoiceRefusal refusal,
         TurnLog turns,
-        string note
+        string? note
     )
     {
-        turns.Note(note);
+        if (note is not null)
+        {
+            turns.Note(note);
+        }
+
         ToolChoice.RememberAutoToolChoice(model, providerOptions, refusal);
         return ModelToolChoice.Auto;
     }
@@ -1110,6 +1127,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         ModelToolChoice toolChoice,
         StepExecutorContext context,
         Redactor redactor,
+        object generation,
         CancellationToken token
     )
     {
@@ -1131,7 +1149,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                         MarkLatest = true,
                         Redactor = redactor,
                     },
-                    token
+                    token,
+                    generation
                 ))
             .ConfigureAwait(false);
         try

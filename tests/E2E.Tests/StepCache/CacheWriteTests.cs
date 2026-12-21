@@ -41,7 +41,7 @@ public sealed class CacheWriteTests
     {
         var directory = BillingSession.TempCache();
         await using var session = await BillingSession.StartAsync(directory, () => { }, attempt: 1);
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         session.Complete();
 
@@ -56,7 +56,7 @@ public sealed class CacheWriteTests
         await BillingSession.RecordAsync(directory);
 
         await using var session = await BillingSession.StartAsync(directory, () => { }, attempt: 1);
-        await session.App.OpenAsync("/settings/billing");
+        await session.Screen.NavigateAsync("/settings/billing");
         await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
         var error = await Assert.ThrowsAsync<TestException>(() =>
             Expect
@@ -90,7 +90,7 @@ public sealed class CacheWriteTests
                 TestTitle = "changes nothing",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("tap the button that does nothing");
         session.Complete();
 

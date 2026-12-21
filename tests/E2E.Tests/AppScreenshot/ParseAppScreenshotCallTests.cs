@@ -88,10 +88,22 @@ public sealed class ParseAppScreenshotCallTests
         );
     }
 
-    /// <summary>Never run: it compiles only while a literal <c>null</c> label still binds to the label overloads, as before options.</summary>
-    internal static async Task LiteralNullLabelsStayUnambiguousAsync(App app)
+    [Fact]
+    public void Names_screen_screenshot_in_option_errors()
     {
-        await app.ScreenshotAsync(null);
-        await app.ScreenshotAsync(null, CancellationToken.None);
+        var thrown = Assert.Throws<TestException>(() =>
+            AppScreenshots.ParseAppScreenshotCall(
+                null,
+                new AppScreenshotOptions { Clip = new ScreenshotClip(0, double.NaN, 10, 10) }
+            )
+        );
+        Assert.StartsWith("screen.screenshot()", thrown.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Never run: it compiles only while a literal <c>null</c> label still binds to the label overloads, as before options.</summary>
+    internal static async Task LiteralNullLabelsStayUnambiguousAsync(Screen screen)
+    {
+        await screen.ScreenshotAsync(null);
+        await screen.ScreenshotAsync(null, CancellationToken.None);
     }
 }

@@ -125,7 +125,7 @@ public sealed class SelectorElementsTests
                 TestTimeout = TimeSpan.FromSeconds(30),
             }
         );
-        await session.App.OpenAsync(path);
+        await session.Screen.NavigateAsync(path);
         if (ready is null)
         {
             await Expect.That(session.Screen.GetByRole("link", "Open about")).ToBeVisibleAsync();

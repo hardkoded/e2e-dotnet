@@ -39,7 +39,7 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var failing = await StartAsync("shop > pays", 1))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
@@ -51,13 +51,13 @@ public sealed class ReportFileTests : IDisposable
 
         await using (var passing = await StartAsync("shop > pays", 2))
         {
-            await passing.App.OpenAsync("/");
+            await passing.Screen.NavigateAsync("/");
             passing.Complete();
         }
 
         await using (var other = await StartAsync("shop > browses", 1))
         {
-            await other.App.OpenAsync("/");
+            await other.Screen.NavigateAsync("/");
             other.Complete();
         }
 
@@ -107,7 +107,7 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var session = await StartAsync("quiet > passes", 1, RecordingMode.Off))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete();
         }
 
@@ -175,7 +175,7 @@ public sealed class ReportFileTests : IDisposable
 
         await using (var session = await StartAsync("shop > browses", 1))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete();
         }
 
@@ -219,7 +219,7 @@ public sealed class ReportFileTests : IDisposable
         );
         await using (var session = await StartAsync("shop > browses", 1))
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete();
         }
 
@@ -247,7 +247,7 @@ public sealed class ReportFileTests : IDisposable
             )
         )
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             session.Complete();
         }
 
@@ -256,7 +256,7 @@ public sealed class ReportFileTests : IDisposable
         // A later session that holds no config leaves the digest the run has.
         await using (var other = await StartAsync("shop > browses", 1))
         {
-            await other.App.OpenAsync("/");
+            await other.Screen.NavigateAsync("/");
             other.Complete();
         }
 
@@ -280,7 +280,7 @@ public sealed class ReportFileTests : IDisposable
             )
         )
         {
-            await started.App.OpenAsync("/");
+            await started.Screen.NavigateAsync("/");
             started.Complete();
         }
 
@@ -497,13 +497,13 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var failing = await StartAsync("shop > pays", 1))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
         await using (var retry = await StartAsync("shop > pays", 2))
         {
-            await retry.App.OpenAsync("/");
+            await retry.Screen.NavigateAsync("/");
             retry.Complete(new OperationCanceledException(), new CancellationToken(canceled: true));
         }
 
@@ -518,7 +518,7 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var failed = await StartAsync("shop > pays", 1))
         {
-            await failed.App.OpenAsync("/");
+            await failed.Screen.NavigateAsync("/");
             failed.Complete(
                 new TestException("TEST_FAILED", "The test failed."),
                 new CancellationToken(canceled: true)
@@ -535,13 +535,13 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var failing = await StartAsync("shop > pays", 1))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
         await using (var retry = await StartAsync("shop > pays", 2))
         {
-            await retry.App.OpenAsync("/");
+            await retry.Screen.NavigateAsync("/");
             retry.Complete(new OperationCanceledException("an HTTP call timed out"));
         }
 
@@ -555,7 +555,7 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var interrupted = await StartAsync("shop > pays", 1))
         {
-            await interrupted.App.OpenAsync("/");
+            await interrupted.Screen.NavigateAsync("/");
             interrupted.Complete(new OperationCanceledException(), new CancellationToken(canceled: true));
         }
 
@@ -563,7 +563,7 @@ public sealed class ReportFileTests : IDisposable
 
         await using (var rerun = await StartAsync("shop > pays", 1))
         {
-            await rerun.App.OpenAsync("/");
+            await rerun.Screen.NavigateAsync("/");
             rerun.Complete();
         }
 
@@ -608,13 +608,13 @@ public sealed class ReportFileTests : IDisposable
     {
         await using (var failing = await StartAsync("shop > pays", 1))
         {
-            await failing.App.OpenAsync("/");
+            await failing.Screen.NavigateAsync("/");
             failing.Complete(new TestException("TEST_FAILED", "nope"));
         }
 
         await using (var retry = await StartAsync("shop > pays", 2))
         {
-            await retry.App.OpenAsync("/");
+            await retry.Screen.NavigateAsync("/");
             retry.Complete(new TestException("TEST_TIMEOUT", "too slow"));
         }
 

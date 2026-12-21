@@ -14,7 +14,7 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
         var failed = false;
         await using (var session = await BillingSession.StartAsync(directory, () => { }, attempt: 1, () => failed))
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
             failed = true;
 
@@ -38,7 +38,7 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
         var calls = 0;
         await using (var session = await BillingSession.StartAsync(directory, () => calls++, attempt: 1))
         {
-            await session.App.OpenAsync("/settings/billing");
+            await session.Screen.NavigateAsync("/settings/billing");
             await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
             var error = await Assert.ThrowsAsync<TestException>(() =>
                 Expect
@@ -68,7 +68,7 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
                 )
             )
             {
-                await session.App.OpenAsync("/settings/billing");
+                await session.Screen.NavigateAsync("/settings/billing");
                 await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
                 await Expect.That(session.Screen).ToHaveScreenshotAsync("billing.png");
                 session.Complete();

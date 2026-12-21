@@ -53,21 +53,6 @@ public required App App { get; init; }
 
 **Value:** [App](/api/E2E/App/)
 
-<a id="E2E_TestContext_Browser_"></a>
-<a id="E2E_TestContext_Browser"></a>
-
-### Browser
-
-
-```csharp
-public required Browser Browser { get; init; }
-```
-
-
-The browser fixture. Its members fail with `UNSUPPORTED_CAPABILITY` on an engine without a browser.
-
-**Value:** [Browser](/api/E2E/Browser/)
-
 <a id="E2E_TestContext_CancellationToken_"></a>
 <a id="E2E_TestContext_CancellationToken"></a>
 
@@ -112,6 +97,22 @@ The engine platform, such as `web` or `document`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_TestContext_Request_"></a>
+<a id="E2E_TestContext_Request"></a>
+
+### Request
+
+
+```csharp
+public required APIRequest Request { get; init; }
+```
+
+
+The `request` fixture: HTTP calls from the test, each one a step bounded by the attempt's budget (upstream's `request`
+fixture, `run/fixtures.ts`). A path resolves against the target's app URL.
+
+**Value:** [APIRequest](/api/E2E/APIRequest/)
+
 <a id="E2E_TestContext_Screen_"></a>
 <a id="E2E_TestContext_Screen"></a>
 
@@ -140,6 +141,23 @@ The values the config's services yielded, keyed by name (upstream's `services` f
 config has none. A test runs in the process that started the services, so a value is the object the service yielded, not a copy.
 
 **Value:** [ServiceValues](/api/E2E/ServiceValues/)
+
+<a id="E2E_TestContext_Storage_"></a>
+<a id="E2E_TestContext_Storage"></a>
+
+### Storage
+
+
+```csharp
+public ContextStorage Storage { get; }
+```
+
+
+The test's persisted storage: cookies and local storage on a browser, app data on a device. `SetAsync` and
+[ClearAsync(CancellationToken)](/api/E2E/ContextStorage/#E2E_ContextStorage_ClearAsync_System_Threading_CancellationToken_) close the app and leave it closed: call `App.OpenAsync()` to load it. Upstream's
+`context.storage`, on the test's own context, [Context](#E2E_TestContext_Context).
+
+**Value:** [ContextStorage](/api/E2E/ContextStorage/)
 
 ## Methods
 

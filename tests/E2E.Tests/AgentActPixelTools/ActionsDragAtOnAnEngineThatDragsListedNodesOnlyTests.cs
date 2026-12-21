@@ -69,7 +69,7 @@ public sealed class ActionsDragAtOnAnEngineThatDragsListedNodesOnlyTests
                 TestTitle = "moves the card to done",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync(
             "move the card to done",
             new ActOptions

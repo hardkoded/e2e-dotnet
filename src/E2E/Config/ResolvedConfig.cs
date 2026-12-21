@@ -51,8 +51,17 @@ internal sealed record ResolvedTarget(
     /// <summary>The target's <c>video</c> mode and where it was set (upstream's <c>video</c>).</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
 
-    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle; null when it returned none, or the target holds none.</summary>
+    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle or a v2 engine; null when it returned none, or the target holds none.</summary>
     public string? AppIdentity { get; init; }
+
+    /// <summary>
+    /// The v2 engine definition the target runs, when it was set in code with <c>E2EConfig.WithTarget(string, Engine{TWorkerData})</c>.
+    /// Null for a target that holds no v2 engine.
+    /// </summary>
+    public IEngineDefinition? EngineDefinition { get; init; }
+
+    /// <summary>Whether a test on this target fails when the app threw an error nothing caught (upstream's <c>failOnAppError</c>).</summary>
+    public bool FailOnAppError { get; init; }
 }
 
 /// <summary>
@@ -82,7 +91,7 @@ internal sealed record ResolvedConfig
         new() { Timeout = TimeSpan.Zero, Intervals = ExpectRetry.DefaultIntervals };
 
     /// <summary>The tolerance a <c>ToHaveScreenshotAsync</c> call starts from: the config's <c>expect.toHaveScreenshot</c> over the defaults (upstream's <c>toHaveScreenshot</c>).</summary>
-    internal ImageTolerance ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
+    internal ScreenshotDefaults ToHaveScreenshot { get; init; } = ScreenshotTolerance.Default;
 
     public required IReadOnlyList<ResolvedTarget> Targets { get; init; }
 
@@ -110,6 +119,7 @@ internal sealed record ResolvedConfig
         // How two images compare never changes what a step records.
         "expect",
         "failOnSkippedFailure",
+        "failOnAppError",
         "ignoreSnapshots",
         "maxDuration",
         "filters",
@@ -285,18 +295,36 @@ internal sealed record ResolvedConfig
         new([
             .. targets.Select(target =>
             {
-                // The identity the handle's validate returned folds in, as upstream's digestTargetApp folds its facts: a handle target
+                // The identity the engine's validate returned folds in, as upstream's digestTargetApp folds its facts: an engine target
                 // was already validated at resolve, and validate is a pure check, so reading it again here names the same app.
-                var appIdentity = target.EngineHandle is { } handleForIdentity
-                    ? TargetApps.Validate(target.Name, handleForIdentity, target.App)
-                    : null;
+                string? appIdentity = null;
+                if (target.Engine is { } engineForIdentity)
+                {
+                    appIdentity = TargetApps.Validate(target.Name, engineForIdentity, target.App);
+                }
+                else if (target.EngineHandle is { } handleForIdentity)
+                {
+                    appIdentity = TargetApps.Validate(target.Name, handleForIdentity, target.App);
+                }
+
                 var digest = new JsonObject
                 {
                     ["name"] = target.Name,
                     ["platform"] = target.Platform,
                     ["app"] = TargetApps.DigestTargetApp(target.App, appIdentity),
                 };
-                if (target.EngineHandle is { } handle)
+                if (target.Engine is { } engine)
+                {
+                    var declaration = new JsonObject { ["name"] = engine.Name };
+                    if (!string.IsNullOrEmpty(engine.Version))
+                    {
+                        declaration["version"] = engine.Version;
+                    }
+
+                    declaration["platform"] = engine.Platform;
+                    digest["engine"] = declaration;
+                }
+                else if (target.EngineHandle is { } handle)
                 {
                     var declaration = new JsonObject { ["name"] = handle.Name };
                     if (!string.IsNullOrEmpty(handle.Version))
@@ -477,6 +505,7 @@ internal sealed record ResolvedConfig
 
         CheckEngineSecrets(targets, config.Secrets, config.Credentials);
         CheckBasicAuthSecrets(targets, config.Secrets, config.Credentials);
+        CheckTargetNeeds(config);
         return new ResolvedConfig
         {
             ProjectRoot = config.ProjectRoot,
@@ -493,10 +522,58 @@ internal sealed record ResolvedConfig
         };
     }
 
+    /// <summary>
+    /// Every target's <c>needs</c> names a service the config defines, so a typo fails at load instead of when the service is started (upstream's
+    /// needs check in <c>config/targets.ts</c>).
+    /// </summary>
+    internal static void CheckTargetNeeds(E2EConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        // The services' own `needs` and their startup order (upstream's `resolveServices` in `config/resolve-run.ts`).
+        ResolvedServices.Resolve(config.ServiceEntries);
+        var names = new HashSet<string>(config.ServiceEntries.Select(entry => entry.Name), StringComparer.Ordinal);
+        foreach (var target in config.Targets)
+        {
+            foreach (var needed in target.Needs)
+            {
+                if (!names.Contains(needed))
+                {
+                    throw new ConfigurationException(
+                        "INVALID_CONFIG",
+                        "target "
+                            + LocatorExpect.Quote(target.Name)
+                            + " needs "
+                            + LocatorExpect.Quote(needed)
+                            + ", which is not a service; the services are: "
+                            + (names.Count == 0 ? "none" : string.Join(", ", names))
+                    );
+                }
+            }
+        }
+    }
+
     /// <summary>The resolved form of one target: its engine, when it holds one, reduced to what selection and the secret check read.</summary>
     internal static ResolvedTarget ResolveTarget(TargetConfig target)
     {
         ArgumentNullException.ThrowIfNull(target);
+        if (target.Engine is { } engine)
+        {
+            // A v2 engine target: its definition's validate checks the app, and the slice it feeds selection and the secret check reads
+            // carries what the definition declares (its name, version, platform, and secrets).
+            var appIdentity = TargetApps.CheckTargetApp(target, engine);
+            return new ResolvedTarget(
+                target.Name,
+                target.Platform,
+                target.App,
+                new ResolvedEngine(engine.Name, NoCapabilities(), engine.Secrets, null, null)
+            )
+            {
+                AppIdentity = appIdentity,
+                EngineDefinition = engine,
+                FailOnAppError = target.FailOnAppError,
+            };
+        }
+
         if (target.EngineHandle is { } declared)
         {
             var appIdentity = TargetApps.CheckTargetApp(target, declared);
@@ -515,22 +592,18 @@ internal sealed record ResolvedConfig
             )
             {
                 AppIdentity = appIdentity,
+                FailOnAppError = target.FailOnAppError,
             };
         }
 
-        return new ResolvedTarget(target.Name, target.Platform, target.App, null);
+        return new ResolvedTarget(target.Name, target.Platform, target.App, null)
+        {
+            FailOnAppError = target.FailOnAppError,
+        };
     }
 
-    private static HashSet<string> CapabilityNames(EngineCapabilities capabilities) =>
-        [
-            .. Enum.GetValues<EngineCapabilities>()
-                .Where(flag => flag != EngineCapabilities.None && capabilities.HasFlag(flag))
-                .Select(flag =>
-                    flag == EngineCapabilities.ComputedStyle ? "computed-style"
-                    : flag == EngineCapabilities.ViewportIntersection ? "viewport-intersection"
-                    : char.ToLowerInvariant(flag.ToString()[0]) + flag.ToString()[1..]
-                ),
-        ];
+    /// <summary>The capability set of an engine definition: a v2 definition declares no capabilities; they are known from the handles its engine opens.</summary>
+    private static IReadOnlySet<string> NoCapabilities() => new HashSet<string>();
 
     /// <summary>
     /// Every secret an engine's options hold (a <c>Secrets.Get</c> the config evaluated before any run existed) names a configured secret, so a

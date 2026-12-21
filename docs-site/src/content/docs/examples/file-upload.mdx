@@ -3,7 +3,7 @@ title: File uploads
 description: "Test file upload and download in a .NET e2e test: pick a file, refuse the wrong type, fail an upload, and compare a download byte for byte."
 ---
 
-The app is [`tester-army/e2e-file-upload`](https://github.com/tester-army/e2e-file-upload): a Next.js page that uploads PNG, JPEG, and WebP images up to 4 MB to a private Vercel Blob store. The first three tests below need no Blob store and no model.
+The app is [`e2e-inc/e2e-file-upload`](https://github.com/e2e-inc/e2e-file-upload): a Next.js page that uploads PNG, JPEG, and WebP images up to 4 MB to a private Vercel Blob store. The first three tests below need no Blob store and no model.
 
 :::caution[Not run against the app]
 The snippets compile against the packages, but they have not been run against this app. No browser run was made against the Next.js app, and the download test was never run against a Blob store. Check the ids and texts against the app you build.
@@ -12,7 +12,7 @@ The snippets compile against the packages, but they have not been run against th
 ## Run the app
 
 ```bash
-git clone https://github.com/tester-army/e2e-file-upload
+git clone https://github.com/e2e-inc/e2e-file-upload
 cd e2e-file-upload
 npm install
 npm run dev        # http://localhost:3000
@@ -35,7 +35,7 @@ public sealed class UploadTests : E2ETest
     [Test]
     public async Task The_panel_is_ready_for_an_image()
     {
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Expect.That(Screen.GetByTestId("dropzone")).ToContainTextAsync("Drop an image here");
         await Expect.That(Panel.GetByRole("button", "Upload")).ToBeDisabledAsync();
@@ -56,7 +56,7 @@ public async Task An_image_over_4_MB_is_refused()
     {
         var big = Path.Combine(folder.FullName, "big.png");
         await File.WriteAllBytesAsync(big, new byte[5_000_000]);
-        await App.OpenAsync("/");
+        await Screen.NavigateAsync("/");
 
         await Screen.GetByLabel("Choose an image").SetInputFilesAsync(big);
 
@@ -83,7 +83,7 @@ public async Task A_failed_upload_says_so()
         Status = 500,
         Json = new { error = "Down for the test" },
     }));
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByLabel("Choose an image").SetInputFilesAsync("Files/photo.png");
     await Panel.GetByRole("button", "Upload").TapAsync();
 
@@ -101,7 +101,7 @@ This test uploads to the real store, so it needs `BLOB_READ_WRITE_TOKEN` in the 
 [Category("Blob")]
 public async Task The_download_returns_the_same_bytes()
 {
-    await App.OpenAsync("/");
+    await Screen.NavigateAsync("/");
     await Screen.GetByLabel("Choose an image").SetInputFilesAsync("Files/photo.png");
     await Panel.GetByRole("button", "Upload").TapAsync();
     await Expect.That(Screen.GetByTestId("file-name")).ToHaveTextAsync("photo.png");
@@ -110,7 +110,7 @@ public async Task The_download_returns_the_same_bytes()
 
     Assert.That(download.SuggestedFilename, Is.EqualTo("photo.png"));
     Assert.That(
-        await File.ReadAllBytesAsync(download.AbsolutePath),
+        await File.ReadAllBytesAsync(download.Path),
         Is.EqualTo(await File.ReadAllBytesAsync("Files/photo.png")));
 }
 ```

@@ -25,6 +25,9 @@ public sealed partial class WebEngine
         // What the attempt takes a finished download for its report; null when the attempt keeps no report.
         private volatile Func<EngineDownload, Task>? _download;
 
+        // Where the failures of the handlers nobody awaits go, as `error` events; null when the harness hears none.
+        private volatile Action<EngineEvent>? _onEvent;
+
         // One entry per navigation the engine has in flight: the app log leaves the tab's navigation to the step that asked for it, and
         // the entry is set to the URL of a document request a test route aborted during it.
         private readonly List<RouteAbortWatch> _navigationAborts = [];
@@ -36,12 +39,12 @@ public sealed partial class WebEngine
             _appLog = options.AppLog;
             _navigation = options.Navigation;
             _download = options.Download;
+            _onEvent = options.OnEvent;
             return this;
         }
 
         /// <summary>
-        /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it leaves an error
-        /// a handler latched for the test's next operation to throw.
+        /// The attempt's open page, or null, for a reader beside the test (the trace): unlike <see cref="Page"/>, it never throws.
         /// </summary>
         private IPage? OpenPage() =>
             (_scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page) is { IsClosed: false } page ? page : null;
@@ -69,20 +72,55 @@ public sealed partial class WebEngine
 
         /// <summary>
         /// Runs one navigation the engine itself makes, so the app log leaves it to the step that asked for it. Tells the trace what the
-        /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request failed because the
-        /// test aborted it: an action failure, not an engine fault.
+        /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request, or while the test
+        /// holds the browser offline, failed because of what the test did: an action failure, not an engine fault. With
+        /// <paramref name="openPage"/>, marks the tab the first navigation created as uncommitted until it succeeds; a tab whose first
+        /// navigation fails is closed (upstream's <c>needsNavigation</c>).
         /// </summary>
-        private async Task NavigatingAsync(Func<Task> work)
+        private async Task NavigatingAsync(
+            Func<Task> work,
+            bool openPage = false,
+            CancellationToken cancellationToken = default
+        )
         {
-            var watch = new RouteAbortWatch { Page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page };
+            var page = _scope.Value?.Page ?? _request.Value?.Target?.Page ?? _page;
+            var watch = new RouteAbortWatch { Page = page };
+            var uncommitted = openPage && _scope.Value?.Tab is { NeedsNavigation: true } tab ? tab : null;
             lock (_navigationAborts)
             {
                 _navigationAborts.Add(watch);
             }
 
+            void ClearPending()
+            {
+                if (page is not null)
+                {
+                    _pendingErrorPages.TryRemove(page, out _);
+                }
+            }
+
+            void MarkPending()
+            {
+                if (
+                    page is not null
+                    && _options.BrowserName == BrowserName.Chromium
+                    && _pendingErrorPages.TryAdd(page, true)
+                )
+                {
+                    page.Close += (_, _) => _pendingErrorPages.TryRemove(page, out _);
+                }
+            }
+
             try
             {
                 await work().ConfigureAwait(false);
+                if (uncommitted is not null)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    uncommitted.NeedsNavigation = false;
+                    uncommitted = null;
+                }
+
                 _trace?.TellEnvironment();
             }
             catch (Exception cause)
@@ -90,17 +128,52 @@ public sealed partial class WebEngine
                     && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
                 )
             {
+                ClearPending();
                 throw new TestException(
                     "ACTION_FAILED",
                     $"navigation failed: a route aborted the request for {url}: {WebErrors.Message(cause)}",
                     cause
                 );
             }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && NavigatedOffline(page)
+                )
+            {
+                MarkPending();
+                throw new TestException(
+                    "ACTION_FAILED",
+                    $"navigation failed: the browser is offline (context.setNetwork('offline')): {WebErrors.Message(cause)}",
+                    cause
+                );
+            }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && WebErrors.IsNavigationWithoutDocument(cause)
+                )
+            {
+                // A response that is no document (204 No Content, a download) leaves the page where it was: the test asked for a page
+                // that never came, not an engine fault.
+                ClearPending();
+                throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
+            }
+            catch (Exception cause)
+                when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))
+            {
+                MarkPending();
+                throw;
+            }
             finally
             {
                 lock (_navigationAborts)
                 {
                     _navigationAborts.Remove(watch);
+                }
+
+                // Chromium leaves its error document, or the blank page it opened on, in a tab whose first navigation committed no app document.
+                if (uncommitted is not null)
+                {
+                    await CloseTabAsync(uncommitted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
         }

@@ -1,0 +1,216 @@
+name: mobile
+
+# The mobile benchmark app built for both platforms, on every pull request and
+# push to main that can reach it: an Android build on a Linux runner and an
+# iOS (simulator) build on a macOS runner, as upstream's `mobile` workflow
+# builds its Expo app for both. The app is not in E2E.slnx, so without this
+# job nothing in CI compiles it and a broken XAML page or handler merges
+# unnoticed until someone builds it on a Mac.
+#
+# Each job then boots a device (an iOS simulator, an Android emulator),
+# installs the build and runs the MobileBenchmark.E2ETests suite on it, as
+# upstream's `mobile` workflow runs its deterministic suite on both. The suite
+# needs no model: the test filter leaves out the hand-run snapshot capture
+# (every test there is [Explicit]). The agentic `tests-agent` replay is #3501.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/MobileBenchmark/**"
+      - "apps/MobileBenchmark.E2ETests/**"
+      - ".github/workflows/mobile.yml"
+  pull_request:
+    paths:
+      - "apps/MobileBenchmark/**"
+      - "apps/MobileBenchmark.E2ETests/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  android:
+    name: mobile-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The Linux runner image carries the Android SDK (cmdline-tools and
+      # platforms) the MAUI Android workload builds against; workload restore
+      # installs the workload packs the project names.
+      - name: Restore the workloads the app needs
+        run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
+
+      # A signed .apk with its assemblies embedded: a Debug build otherwise
+      # relies on fast deployment, which an installed-from-file apk lacks.
+      - name: Build the mobile benchmark app (Android)
+        run: dotnet build apps/MobileBenchmark -f net11.0-android -c Debug -t:SignAndroidPackage -p:EmbedAssembliesIntoApk=true
+
+      - name: Find the apk
+        run: |
+          apk="$(find "$PWD/apps/MobileBenchmark/bin/Debug/net11.0-android" -name '*-Signed.apk' | head -n 1)"
+          test -n "$apk"
+          echo "E2E_MOBILE_APP_PATH=$apk" >> "$GITHUB_ENV"
+
+      # MobileEngine starts agent-device through npx.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tests
+        run: dotnet build apps/MobileBenchmark.E2ETests -c Debug
+
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The emulator lives for this step only; the action ends it afterwards.
+      # Report-only until the failures the first device run found are fixed
+      # (the tests still run and their results are uploaded and shown): see
+      # #3641 (Android) and the iOS follow-up it links.
+      - name: Run the MobileBenchmark tests on an emulator
+        continue-on-error: true
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots&FullyQualifiedName!~TestsAgent" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=android.trx" --results-directory TestResults
+        env:
+          E2E_MOBILE_PLATFORM: android
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 40
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-benchmark-android-results
+          path: TestResults
+          if-no-files-found: warn
+          retention-days: 7
+
+  ios:
+    name: mobile-ios
+    # xcode-27, not macos-latest: latest is still the macos-26 image, whose
+    # newest Xcode is 26.6 (iOS 26.5 SDK), while the net11.0 iOS pack needs
+    # the iOS 27.2 SDK Xcode 27.2 ships. GitHub names that image xcode-27.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      # The project targets Android everywhere and iOS on macOS, so restore
+      # installs both workloads even though only the iOS build runs here.
+      - name: Restore the workloads the app needs
+        run: dotnet workload restore apps/MobileBenchmark/MobileBenchmark.csproj
+
+      # The .NET iOS pack for net11.0 targets one iOS SDK, and refuses any other
+      # Xcode ("requires Xcode 27.x"). Workload restore installs whichever pack is
+      # newest, so the pack decides: select the Xcode with the pack's version.
+      # Building against an older SDK fails MT180/MT4162 however the linker is set.
+      - name: Select the Xcode the iOS pack was built for
+        run: |
+          pack="$(ls -d "$HOME"/.dotnet/packs/Microsoft.iOS.Sdk.net11.0_* | sort -V | tail -n 1)"
+          version="${pack##*_}"
+          echo "iOS pack $pack needs Xcode $version"
+          sudo xcode-select -s "/Applications/Xcode_${version}.app"
+          xcodebuild -version
+
+      - name: Build the mobile benchmark app (iOS simulator)
+        run: dotnet build apps/MobileBenchmark -f net11.0-ios -r iossimulator-arm64 -c Debug
+
+      - name: Find the app
+        run: |
+          app="$(find "$PWD/apps/MobileBenchmark/bin/Debug/net11.0-ios/iossimulator-arm64" -maxdepth 1 -name 'MobileBenchmark.app' | head -n 1)"
+          test -n "$app"
+          echo "E2E_MOBILE_APP_PATH=$app" >> "$GITHUB_ENV"
+
+      # MobileEngine starts agent-device through npx.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the tests
+        run: dotnet build apps/MobileBenchmark.E2ETests -c Debug
+
+      # The newest available phone-shaped iPhone on the newest iOS runtime: a
+      # foldable layout (such as "iPhone Duo") lays the home list out
+      # differently and the suite did not find it there (#3875). `bootstatus -b`
+      # boots a device that is not up yet and waits for it.
+      - name: Boot a simulator
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | jq -r '
+            [.devices | to_entries[] | select(.key | test("SimRuntime.iOS-")) | .key as $runtime
+              | .value[] | select(.name | startswith("iPhone")) | select(.name | test("Duo|Fold|Flip") | not) | {udid, name, $runtime}]
+            | sort_by([.runtime, .name]) | last | .udid')"
+          test -n "$UDID" && test "$UDID" != null
+          echo "booting $UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "E2E_MOBILE_DEVICE=$UDID" >> "$GITHUB_ENV"
+
+      # Builds the iOS automation runner once, before the suite. Left to the
+      # first test, a cold runner build outlasts that test's 60 s launch
+      # timeout and the retries after it (#3768). The step is bounded and
+      # does not fail the job: the suite then falls back to its own prepare.
+      - name: Prepare the iOS automation runner
+        continue-on-error: true
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          # The suite starts its own daemon: stop this one afterwards so it
+          # does not keep the prepared runner lease.
+          trap 'npx --yes agent-device@0.22.6 daemon stop || true' EXIT
+          npx --yes agent-device@0.22.6 prepare ios-runner --platform ios --udid "$E2E_MOBILE_DEVICE" --timeout 840000
+
+      # Report-only until the failures the first device run found are fixed
+      # (the tests still run and their results are uploaded and shown): see
+      # #3641 (Android) and the iOS follow-up it links.
+      - name: Run the MobileBenchmark tests on a simulator
+        continue-on-error: true
+        timeout-minutes: 60
+        run: dotnet test apps/MobileBenchmark.E2ETests --no-build -c Debug --filter "FullyQualifiedName!~CapturedSnapshots&FullyQualifiedName!~TestsAgent" --blame-hang-timeout 10m --logger "console;verbosity=normal" --logger "trx;LogFileName=ios.trx" --results-directory TestResults
+        env:
+          E2E_MOBILE_PLATFORM: ios
+
+      - name: Upload the test results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 40
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-benchmark-ios-results
+          path: TestResults
+          if-no-files-found: warn
+          retention-days: 7

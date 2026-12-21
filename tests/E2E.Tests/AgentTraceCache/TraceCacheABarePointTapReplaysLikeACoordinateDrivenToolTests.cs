@@ -47,7 +47,7 @@ public sealed class TraceCacheABarePointTapReplaysLikeACoordinateDrivenToolTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/canvas");
+        await session.Screen.NavigateAsync("/canvas");
         var result = await session.Agent.ActAsync("pick the red pin on the map");
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("red");
         session.Complete();

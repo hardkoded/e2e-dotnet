@@ -1,6 +1,6 @@
 ---
 title: "Launch"
-description: "launch from @e2e-dev/core: drive a browser or a device from plain code, with no test runner, config file, or report. A host is one worker on one engine insta..."
+description: "launch from @e2e-dev/core: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares the engine, starts one worke..."
 editUrl: false
 prev: false
 next: false
@@ -19,9 +19,9 @@ public static class Launch
 ```
 
 
-`launch` from `@e2e-dev/core`: drive a browser or a device from plain code, with no test runner, config file, or report. A host is
-one worker on one engine instance: it prepares the engine, initializes it, and opens sessions on it one at a time. Parallel work is more hosts.
-Upstream's `core/launch.ts`.
+`launch` from `@e2e-dev/core`: drive a browser or a device from plain code, with no test runner, config file, or report. It prepares
+the engine, starts one worker, and opens the first context on it; [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) opens siblings beside it, any number
+at once, on the same worker. Each context closes alone; the engine ends with the last context to close. Upstream's `core/launch.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -36,14 +36,12 @@ Upstream's `core/launch.ts`.
 
 
 ```csharp
-public static Task<Host> LaunchAsync(EngineHandle engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
+public static Task<Context> LaunchAsync(EngineHandle engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
 Launches an engine handle ([DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_)), as upstream's `launch` takes the handle `defineEngine`
-returns: prepares it, initializes one worker, and returns the host that opens sessions on it. The handle's own hooks run, its
-[StartAttempt](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_StartAttempt) and [EndAttempt](/api/E2E.Engine/EngineHandle/#E2E_Engine_EngineHandle_EndAttempt) own each attempt, and a failed start still ends its
-attempt. Hosts may share one handle: each starts a worker of its own.
+returns: see `LaunchAsync`.
 
 **Parameters**
 
@@ -53,7 +51,7 @@ attempt. Hosts may share one handle: each starts a worker of its own.
 | `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;Host&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Launch_LaunchAsync_E2E_Engine_IEngine_E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
 
@@ -61,12 +59,14 @@ attempt. Hosts may share one handle: each starts a worker of its own.
 
 
 ```csharp
-public static Task<Host> LaunchAsync(IEngine engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
+public static Task<Context> LaunchAsync(IEngine engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
-Launches `engine`: prepares it (a first-run browser download, a device lease), initializes one worker, and returns the host that
-opens sessions on it. Hosts may share one engine instance: each starts a worker of its own.
+Launches `engine`: prepares it (a first-run browser download, a device lease), starts one worker scope, and opens the first
+[Context](/api/E2E/Context/) on it. [CreateAsync(ContextOptions)](/api/E2E/Context/#E2E_Context_CreateAsync_E2E_ContextOptions_) opens more beside it, any number at once, on the same worker. Contexts may share one
+engine instance across calls: each call starts its own scope. Close the context with [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), even inside a test:
+each context closes alone, and the last one to close ends the engine. Its steps and videos stay out of the report. Upstream's `launch`.
 
 **Parameters**
 
@@ -76,7 +76,37 @@ opens sessions on it. Hosts may share one engine instance: each starts a worker 
 | `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;Host&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Launch_LaunchAsync__1_E2E_Engine_Engine___0__E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
+
+### `LaunchAsync<TWorkerData>(Engine<TWorkerData>, LaunchOptions?, CancellationToken)`
+
+
+```csharp
+public static Task<Context> LaunchAsync<TWorkerData>(Engine<TWorkerData> engine, LaunchOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Launches a v2 engine (`Engine<T>`), as upstream's `launch` takes the `Engine` a target declares: see
+`LaunchAsync`. Its `Prepare` runs first, its `Start` opens one worker for the
+contexts, and each context is a handle that worker opens.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `Engine<TWorkerData>` |  |
+| `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Launch_LaunchAsync__1_E2E_Engine_IEngine___0__E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
 
@@ -84,12 +114,12 @@ opens sessions on it. Hosts may share one engine instance: each starts a worker 
 
 
 ```csharp
-public static Task<Host<TFixtures>> LaunchAsync<TFixtures>(IEngine<TFixtures> engine, LaunchOptions? options = null, CancellationToken cancellationToken = default) where TFixtures : class
+public static Task<Context> LaunchAsync<TFixtures>(IEngine<TFixtures> engine, LaunchOptions? options = null, CancellationToken cancellationToken = default) where TFixtures : class
 ```
 
 
-Launches an engine that contributes fixtures (`IEngine&lt;T&gt;`), so each session of the host holds them as `Fixtures`.
-Upstream's `launch<Fixtures>`.
+Launches an engine that contributes fixtures (`IEngine<T>`), so each context it opens holds them as
+`Members<T>`: upstream's `launch<Engine>`, whose context carries the engine's fixtures.
 
 **Type parameters**
 
@@ -101,8 +131,8 @@ Upstream's `launch<Fixtures>`.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `engine` | `IEngine&lt;TFixtures&gt;` |  |
+| `engine` | `IEngine<TFixtures>` |  |
 | `options` | [LaunchOptions](/api/E2E/LaunchOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;Host&lt;TFixtures&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

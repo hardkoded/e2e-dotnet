@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Engine;
 
@@ -22,6 +23,7 @@ internal sealed record Fake(
     string? Placeholder = null,
     double Y = 0,
     bool Hidden = false,
+    IReadOnlyList<string>? FramePath = null,
     params Fake[] Children
 )
 {
@@ -34,6 +36,7 @@ internal sealed record Fake(
             TestId: TestId,
             States: new SemanticNodeStates(Hidden: Hidden),
             Rect: new BoundingBox(0, Y, 100, 20),
+            FramePath: FramePath,
             Children: [.. Children.Select(child => child.ToNode())],
             Attributes: Placeholder is null ? null : new Dictionary<string, string> { ["placeholder"] = Placeholder }
         );
@@ -57,8 +60,10 @@ internal sealed class TestLineHarness
         bool observed = true,
         string? testRan = null,
         bool hasAgent = false,
-        IReadOnlyCollection<ExecutorVerb>? barePointVerbs = null,
-        Func<int?>? tab = null
+        IReadOnlyCollection<ExecutorVerb>? verbs = null,
+        Func<int?>? tab = null,
+        Func<Task<bool?>>? isPrimary = null,
+        Func<LocatorExpression, IReadOnlyList<SemanticNode>>? resolve = null
     )
     {
         var listed = new Fake("root", "document", "Page", Children: [.. screen]).ToNode();
@@ -72,6 +77,7 @@ internal sealed class TestLineHarness
             {
                 Newest = () => observed ? [listed] : null,
                 Tab = tab,
+                IsPrimary = isPrimary is null ? null : _ => isPrimary(),
                 Redact = text => text.Replace("sk-live-0000", "<secret:apiKey>", StringComparison.Ordinal),
                 AppBase = new Uri("http://127.0.0.1:4100/"),
                 Fills = new TestLineFills(
@@ -100,12 +106,14 @@ internal sealed class TestLineHarness
                         )
                     );
                 },
-                BarePointVerbs = barePointVerbs?.ToHashSet(),
+                Verbs = (verbs ?? Enum.GetValues<ExecutorVerb>()).ToHashSet(),
                 Resolve = () =>
                     (expression, _) =>
                     {
                         _resolves++;
-                        return Task.FromResult(LocatorResolver.Resolve(seen, expression));
+                        return Task.FromResult(
+                            resolve is null ? LocatorResolver.Resolve(seen, expression) : resolve(expression)
+                        );
                     },
             }
         );

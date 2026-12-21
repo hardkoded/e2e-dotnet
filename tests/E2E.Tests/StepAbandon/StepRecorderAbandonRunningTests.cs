@@ -116,7 +116,7 @@ public sealed class StepRecorderAbandonRunningTests
         steps.Owner = "the fixture \"account\" setup";
         var inFixture = steps.RunAsync(StepKind.App, "app.reload", "", () => left.Task);
         steps.Owner = "the test body";
-        await steps.RunAsync(StepKind.App, "app.back", "", () => Task.CompletedTask);
+        await steps.RunAsync(StepKind.App, "screen.back", "", () => Task.CompletedTask);
 
         Assert.Equal(NotAwaited("the beforeEach hook", "app.open \"/\" and 1 more"), steps.AbandonRunning()?.Message);
         Assert.Equal(

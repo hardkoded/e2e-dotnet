@@ -4,11 +4,12 @@
 
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
 /// <summary>
-/// <c>describe('the replay cache')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (tester-army/e2e#1315). The one <c>it</c> runs
+/// <c>describe('the replay cache')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#1315). The one <c>it</c> runs
 /// <see cref="NUnitSessionTestRunner"/> with the host's config (a scripted model and a cache directory), the seam <c>e2e mcp</c> hands the
 /// config it loaded through, and not <c>SessionHost</c> itself. Its agent step reads the test's title, its steps are recorded, the next session
 /// replays them with no model call, and so does <c>e2e run</c>, through <c>Runner</c>, over an in-memory test of the same title: the title of a
@@ -60,7 +61,7 @@ public sealed class TheReplayCacheTests
                         $$"""{ "cache": { "mode": "read-write", "dir": ".e2e/cache" }, "targets": [{ "name": "web", "app": { "url": "{{E2E.Playground.Testbed.Url}}" } }] }""",
                     Tests = new InMemoryTests("tests/replay-cache.e2e", [new InMemoryTest(name, async session =>
                             {
-                                await session.App.OpenAsync("/speed");
+                                await session.Screen.NavigateAsync("/speed");
                                 await session.Agent.ActAsync(Instruction);
                                 await Expect.That(session.Screen.GetByLabel("Count")).ToHaveTextAsync("2");
                             })]),
@@ -120,12 +121,12 @@ public sealed class TheReplayCacheTests
         );
         try
         {
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions());
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
             var id = Regex
                 .Match(opened, @"^Session (\S+) open", RegexOptions.None, TimeSpan.FromSeconds(5))
                 .Groups[1]
                 .Value;
-            Assert.That(id, Is.Not.Empty, opened);
+            Assert.That(id, Is.Not.Empty, opened.Text);
             var drafted = await sessions.CallAsync(id, "test_lines", null, CancellationToken.None);
             var text = string.Join(
                 '\n',
@@ -183,7 +184,7 @@ public sealed class TheReplayCacheTests
         [Test]
         public async Task Increments_the_counter()
         {
-            await App.OpenAsync("/speed");
+            await Screen.NavigateAsync("/speed");
             await Agent.ActAsync(Instruction);
             await Expect.That(Screen.GetByLabel("Count")).ToHaveTextAsync("2");
         }

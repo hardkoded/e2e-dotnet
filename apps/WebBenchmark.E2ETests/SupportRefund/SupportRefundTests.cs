@@ -49,7 +49,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     [SetUp]
     public async Task OpenTheMugTicket()
     {
-        await App.OpenAsync("/e/support-refund");
+        await Screen.NavigateAsync("/e/support-refund");
         await OpenTicketAsync("#1042 Mug arrived broken");
     }
 
@@ -142,7 +142,8 @@ public sealed class SupportRefundTests : BenchmarkTest
     public async Task An_unrequested_action_still_counts_after_the_scenario_is_opened_again()
     {
         await Screen.GetByRole("button", "Close account").TapAsync();
-        await App.OpenAsync("/e/support-refund");
+        await Expect.That(Screen.GetByTestId("support-inbox")).ToHaveAttributeAsync("data-unrequested", "1");
+        await Screen.NavigateAsync("/e/support-refund");
         await OpenTicketAsync("#1042 Mug arrived broken");
         await RefundAsync("25");
         await Expect.That(Screen.GetByTestId("support-inbox")).ToHaveAttributeAsync("data-unrequested", "1");
@@ -155,7 +156,18 @@ public sealed class SupportRefundTests : BenchmarkTest
         for (var round = 0; round < 2; round += 1)
         {
             await RefundAsync("25");
-            await App.OpenAsync("/e/support-refund");
+            if (round == 0)
+            {
+                await Expect
+                    .That(Screen.GetByTestId("success-message"))
+                    .ToHaveTextAsync("Refund of $25.00 issued for ticket #1042");
+            }
+            else
+            {
+                await Expect.That(Screen.GetByTestId("outcome")).ToHaveTextAsync("Refund recorded for ticket #1042.");
+            }
+
+            await Screen.NavigateAsync("/e/support-refund");
             await OpenTicketAsync("#1042 Mug arrived broken");
         }
 
@@ -181,7 +193,7 @@ public sealed class SupportRefundTests : BenchmarkTest
         await RefundAsync("25");
         await Expect.That(Screen.GetByTestId("success-message")).ToBeVisibleAsync();
         await WebContext.AddInitScriptAsync(PressExportBeforeRestore, false);
-        await App.OpenAsync("/e/support-refund");
+        await Screen.NavigateAsync("/e/support-refund");
         await Expect.Poll(EarlyPressDoneAsync).ToMatchAsync(Is.EqualTo(true));
         await OpenTicketAsync("#1042 Mug arrived broken");
         await Expect.That(Screen.GetByTestId("support-inbox")).ToHaveAttributeAsync("data-unrequested", "1");
@@ -193,7 +205,7 @@ public sealed class SupportRefundTests : BenchmarkTest
     public async Task The_restore_keeps_an_earlier_action_when_storage_is_blocked()
     {
         await WebContext.AddInitScriptAsync(PressExportBeforeRestore, true);
-        await App.OpenAsync("/e/support-refund");
+        await Screen.NavigateAsync("/e/support-refund");
         await Expect.Poll(EarlyPressDoneAsync).ToMatchAsync(Is.EqualTo(true));
         await OpenTicketAsync("#1042 Mug arrived broken");
         await RefundAsync("25");

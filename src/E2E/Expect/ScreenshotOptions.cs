@@ -4,6 +4,16 @@
 
 namespace E2E;
 
+/// <summary>Pixel density of a <c>ToHaveScreenshotAsync</c> capture: <see cref="Css"/> for one image pixel per CSS pixel or coordinate unit, <see cref="Device"/> for native device pixels.</summary>
+public enum ScreenshotScale
+{
+    /// <summary>One image pixel per CSS pixel or coordinate unit.</summary>
+    Css,
+
+    /// <summary>Native device pixels, without downscaling.</summary>
+    Device,
+}
+
 /// <summary>Options of <c>ToHaveScreenshotAsync</c>.</summary>
 public sealed class ScreenshotOptions
 {
@@ -24,6 +34,9 @@ public sealed class ScreenshotOptions
 
     /// <summary>Assertion budget. Defaults to the assertion timeout. Zero sets no deadline of its own: the test timeout bounds it. A negative value is <c>INVALID_ARGUMENT</c>.</summary>
     public TimeSpan? Timeout { get; init; }
+
+    /// <summary>Pixel density of the captured image: <see cref="ScreenshotScale.Css"/> captures one image pixel per CSS pixel or coordinate unit, <see cref="ScreenshotScale.Device"/> keeps native device pixels without downscaling. Default <see cref="ScreenshotScale.Css"/>.</summary>
+    public ScreenshotScale? Scale { get; init; }
 }
 
 /// <summary>A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's <c>ScreenshotClip</c>.</summary>
@@ -33,7 +46,7 @@ public sealed class ScreenshotOptions
 /// <param name="Height">Height, above 0.</param>
 public sealed record ScreenshotClip(double X, double Y, double Width, double Height);
 
-/// <summary>The part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>AppScreenshotOptions</c>.</summary>
+/// <summary>The part of the screen <c>Screen.ScreenshotAsync</c> takes. Upstream's <c>AppScreenshotOptions</c>.</summary>
 public sealed class AppScreenshotOptions
 {
     /// <summary>
@@ -53,7 +66,7 @@ public sealed class AppScreenshotOptions
 
 /// <summary>
 /// Options of <c>Expect.That(screen).ToHaveScreenshotAsync</c>: those of a locator's (<see cref="ScreenshotOptions"/>, which converts to this
-/// type), and the part of the screen <c>App.ScreenshotAsync</c> takes. Upstream's <c>ScreenScreenshotOptions</c>.
+/// type), and the part of the screen <c>Screen.ScreenshotAsync</c> takes. Upstream's <c>ScreenScreenshotOptions</c>.
 /// </summary>
 public sealed class ScreenScreenshotOptions
 {
@@ -75,6 +88,9 @@ public sealed class ScreenScreenshotOptions
     /// <inheritdoc cref="ScreenshotOptions.Timeout"/>
     public TimeSpan? Timeout { get; init; }
 
+    /// <inheritdoc cref="ScreenshotOptions.Scale"/>
+    public ScreenshotScale? Scale { get; init; }
+
     /// <inheritdoc cref="AppScreenshotOptions.FullPage"/>
     public bool? FullPage { get; init; }
 
@@ -94,5 +110,6 @@ public sealed class ScreenScreenshotOptions
                 Mask = options.Mask,
                 MaskColor = options.MaskColor,
                 Timeout = options.Timeout,
+                Scale = options.Scale,
             };
 }

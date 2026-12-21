@@ -54,7 +54,7 @@ public sealed class FailingDerivedTeardownFixture : SessionFixtureBase
     [ExpectedVerdict(typeof(TestException), "teardown broke")]
     public async Task Passes_before_its_teardown_fails()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 
     [After(HookType.Test)]
@@ -72,7 +72,7 @@ public sealed class CancelledSettleFixture : SessionFixtureBase
     [ExpectedVerdict(typeof(OperationCanceledException))]
     public async Task Passes_while_the_run_is_cancelled()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
     }
 }
 
@@ -86,7 +86,7 @@ public sealed class SoftEvidenceFixture : SessionFixtureBase
     [Test, Explicit]
     public async Task Soft_failure_then_the_body_returns()
     {
-        await App.OpenAsync("/browser");
+        await Screen.NavigateAsync("/browser");
         await Expect
             .Soft(Screen.GetByLabel("Loads"))
             .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));
@@ -94,6 +94,26 @@ public sealed class SoftEvidenceFixture : SessionFixtureBase
 
     [After(HookType.Test)]
     public void RecordLooks() => Console.WriteLine("looks before teardown: " + Engine.Observed);
+}
+
+/// <summary>.NET-only: a body that passed while the app threw an uncaught error is failed by <see cref="E2E.FailOnAppErrorAttribute"/>.</summary>
+public sealed class AppErrorFixture : BrowserTest
+{
+    [Test, Explicit, FailOnAppError]
+    public async Task Throws()
+    {
+        await Screen.NavigateAsync(
+            "/content?html="
+                + Convert
+                    .ToBase64String(
+                        System.Text.Encoding.UTF8.GetBytes("<script>throw new Error('failed /boom');</script>")
+                    )
+                    .TrimEnd('=')
+                    .Replace('+', '-')
+                    .Replace('/', '_')
+        );
+        await Expect.That(async () => Expect.That((await App.Errors.SnapshotAsync()).Count).ToBe(1)).ToPassAsync();
+    }
 }
 
 /// <summary>
@@ -116,6 +136,16 @@ public sealed class E2ETestVerdictTests
         var (results, _) = await NestedSessionRun.RunAsync(typeof(CancelledSettleFixture));
         var result = results[nameof(CancelledSettleFixture.Passes_while_the_run_is_cancelled)];
         await Assert.That(result.Result).IsEqualTo("Passed").Because(result.Message);
+    }
+
+    [Test]
+    public async Task A_body_that_passed_while_the_app_threw_is_failed_with_APP_ERROR()
+    {
+        var (results, _) = await NestedSessionRun.RunAsync(typeof(AppErrorFixture));
+        var result = results[nameof(AppErrorFixture.Throws)];
+        await Assert.That(result.Result).IsEqualTo("Failed");
+        await Assert.That(result.Message).Contains("APP_ERROR");
+        await Assert.That(result.Message).Contains("failed /boom");
     }
 
     [Test]

@@ -22,14 +22,14 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
 .NET-only (removed with [IEngine](/api/E2E.Engine/IEngine/), #2341 and #2790): the Electron engine as the in-tree [IEngine](/api/E2E.Engine/IEngine/) contract the test
 base classes (`ElectronTest`) run, over the same `ElectronSurface` that [Create(ElectronOptions)](/api/E2E.Electron/ElectronEngine/#E2E_Electron_ElectronEngine_Create_E2E_Electron_ElectronOptions_) hands to the
 handle. Upstream has the handle only: its harness calls the surface's methods and the `electron` fixture factory itself. It contributes
-the [Electron](/api/E2E.Electron/Electron/) fixture the way the web engine contributes `Browser`. A test launches the app with `app.open()`, on an
-empty user-data directory of its attempt's own; `app.restart()` relaunches it on the same data, `app.clearState()` on empty data,
-and every test ends with the app quit. Its windows are the tabs the agent and a window's [ActivateAsync(CancellationToken)](/api/E2E.Electron/ElectronWindow/#E2E_Electron_ElectronWindow_ActivateAsync_System_Threading_CancellationToken_) switch
+the `Electron` fixture the way the web engine contributes `Browser`. A test launches the app with `app.open()`, on an
+empty user-data directory of its attempt's own; `app.restart()` relaunches it on the same data, `context.storage.clear()` quits it and empties the data, leaving it closed until the next `app.open()`,
+and every test ends with the app quit. Its windows are the tabs the agent and a window's [ActivateAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) switch
 between. The session each attempt gets is [ElectronSession](/api/E2E.Electron/ElectronSession/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** `IEngine&lt;ElectronFixtures&gt;`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
+**Implements:** `IEngine<ElectronFixtures>`, [IDoctorEngine](/api/E2E.Engine/IDoctorEngine/), [IPreparableEngine](/api/E2E.Engine/IPreparableEngine/), [IEngine](/api/E2E.Engine/IEngine/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/ElectronEngineAdapter.cs)
 
@@ -128,8 +128,8 @@ public EngineCapabilities Capabilities { get; }
 
 
 The capabilities of a Chromium window driven over the DevTools protocol: observation, actions, location, a keyboard, the window swipe,
-history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, computed styles, viewport intersection, and windows
-as tabs.
+history, screenshots and video, tap modifiers, a pinned app (a launch, no URL), upload, viewport intersection, windows
+as tabs, and the logs and errors of the windows and the main process.
 
 **Value:** [EngineCapabilities](/api/E2E.Engine/EngineCapabilities/)
 
@@ -225,24 +225,24 @@ public string Version { get; }
 ## Methods
 
 <a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_"></a>
-<a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Session_"></a>
+<a id="E2E_Electron_ElectronEngineAdapter_CreateFixtures_E2E_Engine_IEngineSession_E2E_Context_"></a>
 
-### CreateFixtures(IEngineSession, Session)
+### CreateFixtures(IEngineSession, Context)
 
 
 ```csharp
-public ElectronFixtures CreateFixtures(IEngineSession session, Session controls)
+public ElectronFixtures CreateFixtures(IEngineSession session, Context context)
 ```
 
 
-The fixtures of a session on this engine: its [Electron](/api/E2E.Electron/Electron/). A session no Electron engine started is a `WORKER_PROTOCOL` failure.
+The fixtures of a session on this engine: nothing of its own. A session no Electron engine started is a `WORKER_PROTOCOL` failure.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `session` | [IEngineSession](/api/E2E.Engine/IEngineSession/) |  |
-| `controls` | [Session](/api/E2E/Session/) |  |
+| `context` | [Context](/api/E2E/Context/) |  |
 
 **Returns:** [ElectronFixtures](/api/E2E.Electron/ElectronFixtures/)
 

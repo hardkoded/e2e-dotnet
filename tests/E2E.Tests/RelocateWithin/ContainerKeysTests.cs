@@ -80,6 +80,30 @@ public sealed class ContainerKeysTests
     }
 
     [Fact]
+    public void Masks_a_secret_learned_after_the_look_that_the_keys_length_limit_would_cut_and_replay_still_finds_the_row_by_it()
+    {
+        const string token = "tok_live_9f8e7d6c5b4a3210fedcba9876543210";
+        var cell = Node("cell", text: "Deploy key " + new string('x', 61) + " " + token + " rotated");
+        var button = Node("button", "Delete");
+        var row = Node("row", null, null, cell, button);
+        var tree = Node("table", "Keys", null, row);
+        // Observed before the secret resolved: the tree holds it as the app shows it, and the cut at 80 falls 6 characters into it.
+        var parents = AgentActions.ParentsOf([tree]);
+        var within = AgentActions.ContainerText(button, parents, Redactor.None);
+        Assert.Contains(token, within, StringComparison.Ordinal);
+
+        var ledger = Redactor.For([Secret.Create("deployToken", token)]);
+        var target = Recorder.DescribeTarget(button, ledger, within);
+        Assert.Equal("Deploy key " + new string('x', 61) + " <secre…", target.Within);
+        // The twins were counted on the key as seen, so the recording that keeps this cannot replay (TraceRecorder).
+        Assert.True(AgentActions.Regrouped(within, ledger));
+        Assert.DoesNotContain(token[..6], System.Text.Json.JsonSerializer.Serialize(target), StringComparison.Ordinal);
+        // Replay reads the row with the secret known, and its key comes out the same.
+        var live = Screen(tree);
+        Assert.Equal(new RelocationResult.Found(button.Ref.Id), Relocate.RelocateDescriptor(target, live, ledger));
+    }
+
+    [Fact]
     public void Relocates_a_same_named_control_by_its_row_instead_of_diverging_as_ambiguous()
     {
         var (table, _, _, delete2) = Table();
@@ -93,6 +117,30 @@ public sealed class ContainerKeysTests
         Assert.Equal(2, E2E.Agent.Find(screen, "button", "Delete", null, null, Redactor.None).Count);
         // The row is gone: not found, never the other row's button.
         Assert.Empty(E2E.Agent.Find(screen, "button", "Delete", null, null, Redactor.None, "Offsite plan"));
+    }
+
+    [Fact]
+    public void Ignores_an_exact_test_id_in_another_row_before_falling_back_to_the_name()
+    {
+        var cell1 = Node("cell", text: "Budget draft");
+        var delete1 = Node("button", "Delete") with { TestId = "delete" };
+        var delete2 = Node("button", "Delete");
+        var row1 = Node("row", null, null, cell1, delete1);
+        var row2 = Node("row", null, null, Node("cell", text: "Vendor list"), delete2);
+        var screen = Screen(Node("table", "Documents", null, row1, row2));
+
+        var target = new RecordedTarget
+        {
+            Role = "button",
+            Name = "Delete",
+            TestId = "delete",
+            Within = "Vendor list",
+        };
+
+        Assert.Equal(
+            new RelocationResult.Found(delete2.Ref.Id),
+            Relocate.RelocateDescriptor(target, screen, Redactor.None)
+        );
     }
 
     [Fact]

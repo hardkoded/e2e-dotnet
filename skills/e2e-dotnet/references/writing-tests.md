@@ -9,11 +9,13 @@
 - Fixtures
 - Locators
 - Expect
+- API tests
 - Sign-in
 - Start near the screen under test
 - Popups and windows
-- The browser fixture
+- The web context
 - Scope a test to targets
+- App and screen logs
 - Habits
 
 ## Pick your framework
@@ -31,7 +33,7 @@ framework; read the guide for yours first:
 This topic covers what they share. A test body reads the same in each:
 
 ```csharp
-await App.OpenAsync("/todos");
+await Screen.NavigateAsync("/todos");
 
 // An exact interaction: an empty submit adds nothing.
 await Screen.GetByRole("button", "Add").ClickAsync();
@@ -139,7 +141,7 @@ Write every test so a failing name says what broke.
 - **Each test owns its starting state and passes alone.**
   - **Client vs. server state:** every test starts from a fresh browser
     context, so nothing the browser keeps leaks from an earlier test. On an
-    Android or iOS target, reset with `App.ClearStateAsync()` (topic
+    Android or iOS target, reset with `Context.Storage.ClearAsync()` and `App.OpenAsync()` (topic
     `mobile`).
   - **Server data:** create the records a test needs in the framework's
     setup with a run-unique name (`Guid.NewGuid()`), take the id from a 2xx
@@ -196,7 +198,7 @@ public sealed class TodosTests : E2ETest
     public async Task Marks_a_todo_as_done()
     {
         var todo = Screen.GetByRole("checkbox", Title);
-        await App.OpenAsync("/todos");
+        await Screen.NavigateAsync("/todos");
         await Agent.ActAsync(AddTodo, new ActOptions
         {
             Params = new Dictionary<string, object?> { ["title"] = Other },
@@ -227,7 +229,8 @@ is unchanged.
 
 For the replay cache (topic `agent`), a passing locator or engine matcher,
 `locator.WaitForAsync`, `Agent.AssertAsync`, or `Agent.WaitForAsync`
-confirms every `ActAsync` before it; `Expect.Poll` and a plain-value check
+confirms every `ActAsync` that finished before the check started, across all
+clients in the test (await concurrent actions before the final check); `Expect.Poll` and a plain-value check
 confirm nothing, so end with a locator check too. When the test fails,
 every goal after the last passing confirmation runs live again on the next
 run: the arrange block's closing wait keeps the setup goals cached while
@@ -302,26 +305,34 @@ Reread every file as its reviewer and fix what you find.
 
 Members of `E2ETest` in every framework:
 
-- `App`: `OpenAsync(path)`, `BackAsync`, `RestartAsync`, `ClearStateAsync`,
-  `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, `StartRecordingAsync`/`StopRecordingAsync`, and
+- `Screen` also has `BackAsync` (with an optional `ActionOptions` whose `Timeout` bounds the call), `ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`, and
+  `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
+  `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
+  (`UNSUPPORTED_CAPABILITY`).
+- `App`: `OpenAsync()` (opens the app at its target URL, or keeps a running app's page and brings its first tab or window forward; overlapping opens, closes, and first-screen navigations run in order; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage; `AppOpenOptions.Timeout` is the deadline of that open, the lifecycle timeout by default), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an Electron app quits and keeps its data for the next `OpenAsync()`; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
-  declares no `app.url`). A path resolves against the target URL. `OpenAsync`
+  declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
+  On the web, `NavigateAsync` and the initial navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them; `Screen.BackAsync()` and `WebContext.ReloadAsync()`/`ForwardAsync()` wait for `load`.
+  `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
-  cookies and storage, `ClearStateAsync` drops them, and both reopen the
-  target URL inside their own step, so the report shows `app.restart` or
-  `app.clearState` alone, with no `app.open` after it. `ClearStateAsync` is
-  `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint` or an
-  attempt-scoped `Browser` provider. `ScreenshotAsync(label)` returns the
+  cookies and storage and reopens the target URL inside its own step, so the
+  report shows `app.restart` alone, with no `app.open` after it.
+- `Context.Storage` (the test's own context, as on a launched one): `GetAsync()` reads the
+  storage as one `Blob`, `SetAsync(blob)` replaces it, and `ClearAsync()` drops it. `SetAsync` and `ClearAsync`
+  close the app and leave it closed, so call `App.OpenAsync()` to start again. Their steps are
+  `context.storage.set` and `context.storage.clear`. `ClearAsync` is
+  `UNSUPPORTED_CAPABILITY` with `Connect.ReconnectEndpoint`, an
+  attempt-scoped `Browser` provider, an engine with no reset, and on desktop (`macos`, `windows`). `Screen.ScreenshotAsync(label)` returns the
   absolute path of a redacted screenshot artifact under `screenshots/`; it
   masks secure fields only, after a `Secret` fill too, so a secret the app
   shows anywhere else is in the image. `FullPage = true` captures the whole
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`) sets the tolerance every call starts from; a call's `Threshold` replaces it, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
-  records one span of the screen and `StopRecordingAsync()` returns its videos
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`, `scale`) sets the tolerance and scale every call starts from; a call's `Threshold` and `Scale` replace them, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `Screen.StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  records one span of the screen and `Screen.StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second
   start, or a stop with none running, is `INVALID_ARGUMENT`), and none while the
@@ -330,9 +341,9 @@ Members of `E2ETest` in every framework:
 - `Agent`: `ActAsync`, `AssertAsync`, `WaitForAsync`, `ExtractAsync<T>`
   (topic `agent`).
 - `Screen`: the locators below.
-- `Expect`: `Expect.That(locator, message?)`, `Expect.That(Browser)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
-- `Browser`: URL, title, cookies, viewport, raw keyboard and mouse, and
-  responses (below).
+- `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
+- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
+  (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:
   an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`. Service code
   (`Define.DefineService`) reads both while it starts and while it stops:
@@ -359,9 +370,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `GetByRole("listitem").Filter(hasText: message)` or scope a
   `GetByText(message)` query to the right part of the screen.
 - For a collection check, start at the owning list or table and query only
-  its items or rows. When the requirement names the whole collection, check
-  every row in that container, duplicates included. If the order can change,
-  sort copies before comparing the complete observed and expected lists.
+  its items or rows. Wait for the list or table to finish loading before
+  reading it. When the requirement names the whole collection, check every
+  row in that container, duplicates included. Check order only when
+  required: if the order can change, sort copies before comparing the
+  complete observed and expected lists (see Reads and Expect below).
 - Text matches are **exact by default**. Pass `exact: false` for a
   case-insensitive substring, or a .NET `Regex`. On the web a `Regex` runs in
   the page as the JavaScript regular expression of the same pattern (its
@@ -371,7 +384,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   assertion pass, so check it positively.
 - `GetByText` returns the innermost match, so a container echoing its child
   does not count twice. `GetByLabel` does too wherever a node's name is its
-  label; on a web page, Electron, and BiDi it matches the `aria-label`,
+  label; on a web page and Electron it matches the `aria-label`,
   `aria-labelledby` target, and `<label>` text instead, skips a button named by
   its own text, and returns every node a label names, parent and child alike. On a web page, `GetByText` matches
   the DOM text only: the `<label>` answers, not the control it names, and a
@@ -388,7 +401,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   a tab holding `Inbox <span role="status">3</span>` is `Inbox`. A node with no
   name reports `Name` null.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
-  `Pressed`, and `Level`.
+  `Pressed`, and `Level`. A `Checked` or `Pressed` query skips a mixed node
+  (an indeterminate checkbox or radio under a checked role, or
+  `aria-checked`/`aria-pressed` of `mixed`) for either value.
 - Narrow with `Filter(text)` (a case-insensitive substring, unlike a query),
   `Filter(locator)`, or `Filter(hasText:, hasNotText:, has:, hasNot:)`, which
   needs at least one (an empty `Filter()` is `INVALID_LOCATOR`). Pick with
@@ -412,21 +427,28 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
   `visible`, `content-visibility: hidden`, a closed `details` body, and
-  everything inside a hidden `<iframe>`. An `aria-hidden` node that paints is
+  everything inside a hidden `<iframe>`. A `display: contents` element around a
+  `<slot>` is visible when an element assigned to the slot is, where Playwright
+  calls it hidden. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
-  agent never see it. On a device or a desktop app a role query skips every node
+  agent never see it. On the web, inert content, such as the page behind a
+  modal `<dialog>`, still matches a role query, as in Playwright, though
+  `Screen.TreeAsync()` leaves it out (see Inert content in
+  docs/reference/web.mdx). On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see
   Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still
   match it. Unlike upstream, a box with no size reads as visible.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
-  `FillAsync` work on it; an empty editor reads `""`. It is named by its
-  `aria-label`, `aria-placeholder`, or the `data-placeholder` its editor
-  paints. `GetByRole("textbox", name)` finds a host only with `role="textbox"`
-  on it, as upstream's does; reach a bare host with `GetByLabel` or
-  `GetByTestId`, since a name taken from `data-placeholder` goes once the
-  editor has content.
+  `FillAsync` work on it; an empty editor reads `""`. In observations, it is
+  named by its `aria-label`, `aria-placeholder`, or the `data-placeholder` its
+  editor paints. Strict `GetByRole()` queries ignore `aria-placeholder` and
+  `data-placeholder` (matching Playwright), so they read only `aria-label`,
+  `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
+  only with `role="textbox"` on it, as upstream's does; reach a bare host
+  with `GetByLabel` or `GetByTestId`, since a name taken from
+  `data-placeholder` goes once the editor has content.
 - `GetByDisplayValue` never matches a checkbox or radio.
 
 ### Actions
@@ -437,8 +459,24 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 `PressAsync`, `CheckAsync`, `UncheckAsync`, `ClearAsync`, `SelectOptionAsync`,
 `FocusAsync`, `BlurAsync` (web only), `SetInputFilesAsync`, and
 `ScrollIntoViewAsync`. Each waits up to the action timeout for exactly one
-enabled, visible match. `UncheckAsync` on a checked native radio fails with
-`ACTION_FAILED`.
+enabled, visible match. `UncheckAsync` on a checked native radio (on a device, any radio) fails with
+`ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
+`FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
+(`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
+an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
+`UncheckAsync` read the state again before the click and click nothing when the
+app already set it. When either closes its own popup tab, it succeeds on
+Chromium and WebKit for a native checkbox or radio that ends in the wanted state,
+and fails with `ACTION_FAILED` on Firefox, or on a custom ARIA `checkbox`,
+`switch`, or `radio` control in every browser: use `ClickAsync()` there. `PressSequentiallyAsync` types into the editable `<body>` of
+an iframe editor once its frame has focus. `ClickAsync` and `DblClickAsync` mark the action with
+`TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
+them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen
+emulation on a web or Electron target, `TapAsync()`, `DoubleTapAsync()`,
+`CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`,
+`SwipeAsync()`, and point touch actions send touch input; `DragToAsync()` and
+`SwipeAsync()` wait for the element to stop moving, split long swipes into
+drags of at most `0.65` of the target, and each drag takes `SwipeOptions.Duration`.
 
 More: docs/reference/test-behavior.mdx, "Actions details".
 
@@ -447,12 +485,25 @@ More: docs/reference/test-behavior.mdx, "Actions details".
 `TextContentAsync`, `InputValueAsync`, `GetAttributeAsync`, `IsEnabledAsync`,
 `IsDisabledAsync`, `IsCheckedAsync`, and `BoundingBoxAsync` wait for one match
 until the action timeout, then read once with no retry for a value.
+An attribute name matches in any letter case, as in a page:
+`GetAttributeAsync("tabIndex")` reads `tabindex`. A name the document keeps in
+mixed case, such as an SVG `viewBox`, has to be written that way.
+`ToHaveAttributeAsync` matches the name the same way.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
 `AllTextContentsAsync` answer from the current screen at once.
+`AllTextContentsAsync()` reads every current match's text without waiting;
+zero matches is an empty list, as for `AllAsync()`. Scope the read to the
+list or table you are checking: a single read covers the whole list only if
+all rows are present at once. Wait for the page to confirm that loading
+finished (`Screen.GetByText("Items loaded").WaitForAsync()`), since a single
+read can miss rows in a paginated or virtualized list. Use
+`ToHaveTextAsync([...])` when order matters; for a complete list of exact,
+normalized strings in any order, compare sorted copies with `ToEqual`, so
+every occurrence counts (see Expect below).
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
 returns the absolute path of the engine's screenshot cut to the part of its box
 inside the viewport (an attempt artifact under `screenshots/`, masked and at the
-same pixel density as `App.ScreenshotAsync`). Its box and the viewport must hold
+same pixel density as `Screen.ScreenshotAsync`). Its box and the viewport must hold
 still across the capture, and a match the page moves out is scrolled back. It
 fails with `LOCATOR_NOT_FOUND` for no visible match in the action timeout,
 `LOCATOR_AMBIGUOUS` for several, and `UNSUPPORTED_CAPABILITY` when the engine
@@ -478,12 +529,48 @@ negation, and fails when none does before the timeout. A negative
 `ToContainTextAsync` a substring or `Regex`. List forms:
 `ToHaveTextAsync(["Alpha", "Beta"])` needs exactly those matches in order;
 `ToContainTextAsync(["Alpha", "Beta"])` needs each entry in a distinct match,
-in order, extra matches allowed. On a device, a node whose centre the soft
+in order, extra matches allowed. Both list forms check order. To check a
+complete list of exact, normalized strings in any order, read every row in
+the intended list with `AllTextContentsAsync()` and compare sorted copies
+with `ToEqual`. Each string must appear the expected number of times; this
+comparison rejects extra rows and does not match substrings or regular
+expressions.
+
+`AllTextContentsAsync()` does not wait. Wait for the page to confirm that the
+current list finished loading: polling the rows alone can pass before the
+final batch arrives, and a single read can miss rows in a paginated or
+virtualized list.
+
+```csharp
+var rows = Screen.GetByRole("list", "Items").GetByRole("listitem");
+await Screen.GetByText("Items loaded").WaitForAsync();
+var actual = await rows.AllTextContentsAsync();
+Expect
+    .That(actual.Order(StringComparer.Ordinal))
+    .ToEqual(new[] { "Beta", "Alpha" }.Order(StringComparer.Ordinal));
+```
+
+On a device, a node whose centre the soft
 keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except the keyboard's
 own keys, suggestion bar, and dock, the focused field, and a container with a
 child still showing (topic `mobile`).
 
+In `ToMatchObject`, use `Expect.StringMatching(new Regex("^paid$"))` to test a
+string; a bare `Regex` there expects a `Regex` with the same pattern and
+options. You can reuse an `Expect.StringMatching(...)` across fields and
+`Expect.Poll` reads: each comparison starts at the beginning. `ToEqual`
+compares a dictionary (`Map`) or set (`Set`) entry by entry: each entry needs
+its own match in the other collection, in any order.
+
 More: docs/reference/test-behavior.mdx, "Expect details".
+
+## API tests
+
+`Request` on an `E2ETest` (or `Context.Request`) is the HTTP fixture: a path resolves against the target's `app.url`, an absolute `http`/`https` URL goes where it names, and each call is a `resource` step bounded by `actionTimeout` and the test or hook budget. `GetAsync`, `PostAsync`, `PutAsync`, `PatchAsync`, `DeleteAsync`, `HeadAsync`, and `FetchAsync` return a `Response` once the headers arrive, with `Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get()`, `Headers.GetSetCookie()`, `Body`, `Clone()`, `BytesAsync()`, `TextAsync()`, `JsonAsync<T>()`, `BlobAsync()`, and `FormDataAsync()` (urlencoded or multipart, with `FormDataEntry` values). Read the body once, or `Clone()` the response first; an unread body is cancelled when the attempt ends. Check a 2xx with `Expect.That(response).ToBeOK()`. It sends no browser cookies and keeps none between calls: pass a token or cookie in `Headers`.
+
+`APIRequestOptions` has `Json` (JSON-safe objects, with `content-type: application/json`), `Body` (an `HttpContent`: `StringContent`, `FormUrlEncodedContent`, `MultipartFormDataContent`, `ByteArrayContent`, or `StreamContent`; a stream is sent once and disposed when the call fails or is cancelled), `Headers` (a dictionary or ordered list of pairs; values are `RequestHeaderValue` — strings, integers, booleans, or default for `undefined`; a null header value does not compile; repeats join with `, ` or `; ` for cookie), `Params` (entries of `RequestParamValue`) or `Query` (a raw query string), `Timeout` (`TimeSpan`; zero means no own timeout), `Redirect` (`RequestRedirect.Follow`, `Manual`, or `Error`), `Referrer` and `ReferrerPolicy` (`RequestReferrerPolicy`), `Cache` (`RequestCache`), `Integrity` (a base64 digest list such as `sha256-<base64>`), `KeepAlive`, `Priority` (`RequestPriority`), and, on `FetchAsync`, `Method` (Fetch uppercases the six standard methods; other methods keep their case unless .NET's client would change them, such as `patch`). The optional `CancellationToken` is upstream's `signal`; cancelling it drops the connection and fails the call with `ACTION_FAILED`.
+
+`Request` is a test fixture: test bodies and `beforeEach`/`afterEach` get it, `beforeAll`/`afterAll` and worker fixtures do not. Full reference: docs/reference/request.mdx and docs/api-testing.mdx.
 
 ## Sign-in
 
@@ -505,8 +592,8 @@ context of the test on a handle of its own, with its own cookies, `App`,
 public async Task A_reviewer_sees_the_comment()
 {
     var reviewer = await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" });
-    await App.OpenAsync("/documents/42");
-    await reviewer.App.OpenAsync("/documents/42");
+    await Screen.NavigateAsync("/documents/42");
+    await reviewer.Screen.NavigateAsync("/documents/42");
     await Screen.GetByLabel("Comment").FillAsync("Ready for review");
     await Screen.GetByRole("button", "Post").TapAsync();
     await Expect.That(reviewer.Screen.GetByText("Ready for review")).ToBeVisibleAsync();
@@ -518,7 +605,11 @@ public async Task A_reviewer_sees_the_comment()
   context starts signed out.
 - `Name` labels the context's steps and video in the report: 1 to 64 letters,
   numbers, `_`, `-`, or `.`, unique in the test whatever the case, never
-  `default`, `video`, or `launch-<n>`.
+  `default` or `video`.
+- `Target` names another configured target the context opens on (its engine,
+  app, and permissions, on an engine worker of its own); left out, the test's
+  own target. That target may not declare `app.command`, and `Session` cannot
+  be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
 - Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
@@ -547,7 +638,7 @@ tabs or windows):
 
 ```csharp
 var context = (WindowContext)Context.Context!;
-await App.OpenAsync("/cart");
+await Screen.NavigateAsync("/cart");
 var checkout = await context.WaitForScreenAsync(() => Screen.GetByRole("button", "Pay").TapAsync());
 await checkout.GetByRole("button", "Confirm").TapAsync(); // every Screen query and action
 await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still the first tab
@@ -557,37 +648,46 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   opens; `ScreensAsync(new ScreenMatcher { Title = "..." })` lists the open ones,
   the first being `Screen`. `WaitForScreenAsync(new ScreenMatcher { Title = "..." })`
   waits for a screen the app opens on its own. `NewScreenAsync()` opens a blank
-  one where the engine can (`CanOpenScreens`).
+  one, and `NewScreenAsync("/path")` one at that path, where the engine can (`CanOpenScreens`).
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
-- On the BiDi engine, `screen.Members<BidiScreenMembers>()` adds `UrlAsync()`,
-  `GotoAsync()`, `EvaluateAsync()`, `Locator()` and `FrameLocator()`; the browser's
-  members are flat on `BidiContext` (see setup.md, BiDi targets).
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
-  `GotoAsync(url)`, `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
+  `WaitForURLAsync(url, timeout)`, `GotoAsync(url)`,
+  `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
   all on that screen's own tab whichever tab is active;
-  `context.Members<PageMembers>()` has the first three, on the tab shown.
+  `context.Members<PageMembers>()` has `UrlAsync()`, `GotoAsync(url)`, and
+  `EvaluateAsync<T>(expression, arg)`, on the tab shown.
 - `Screen.Keyboard.TypeAsync(text)` and `Screen.Keyboard.PressAsync(key)` send
-  keys to whatever has focus on that screen, on every engine. `DismissAsync()`
-  hides the on-screen keyboard where the engine has one (`CanDismiss`).
-- The agent and the engine fixtures (`Browser`, `Device`) act on the active
-  screen, which a popup does not become. Call `ActivateAsync()` on the popup
-  before an `Agent.ActAsync` that works in it.
+  keys to whatever has focus on that screen, on every engine. On a web target
+  the keyboard is a `WebKeyboard`:
+  `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = ... })`
+  types a character at a time on the test's budget (`screen.keyboard.type`).
+  On Electron, `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an
+  optional `TimeSpan` delay; a positive delay runs on the test's timeout.
+  `DismissAsync()` hides the on-screen keyboard where the engine has one
+  (`CanDismiss`).
+- The agent acts on the active screen, which a popup does not become. Call
+  `ActivateAsync()` on the popup before an `Agent.ActAsync` that works in it.
 - A device target has one screen: a plain `Context`, and none of the screen
   members.
 
 Full reference: docs/reference/context.mdx.
 
-## The browser fixture
+## The web context
 
-`Browser` works with `WebEngine` only; the document engine answers
-`UNSUPPORTED_CAPABILITY`. Prefer `App` and `Screen`; use `Browser` for what only
-a browser has.
+`WebContext` is the test's context on a web target (`E2ETest.WebContext`). The
+document engine has none. Prefer `App` and `Screen`; use `WebContext` for what
+only a browser has: URL, cookies, viewport, offline (`SetNetworkAsync`), raw
+keyboard and mouse. `WebContext.SetNetworkAsync(WebNetworkState.Offline)` cuts
+the network of every tab and service worker for the rest of the test;
+`WebNetworkState.Online` restores it. A request that reaches the network
+fails, a navigation to a page no cache holds is `ACTION_FAILED`, and a page its
+service worker cached still loads. Every test starts online.
 
-More: docs/reference/test-behavior.mdx, "The browser fixture details".
+More: docs/reference/test-behavior.mdx, "Web context details".
 
-Full reference: docs/api/E2E/Browser.md, docs/reference/web.mdx.
+Full reference: docs/reference/web.mdx.
 
 ## Scope a test to targets
 
@@ -610,7 +710,24 @@ public async Task TwoUsers() { /* ... */ }
 declare, or either attribute on a test or a class inside a `[Serial]` class (set
 it on the serial class, or one around it).
 
+## App and screen logs
+
+`App.Logs` collects what the app wrote to its console during the attempt across
+every tab or window, and `App.Errors` the uncaught errors, oldest first. On an
+engine with screens (the web engine), each `WindowScreen` has its own
+`Logs` and `Errors` for one tab or window. Both are a `LogStream<T>`:
+`SnapshotAsync()` returns the entries so far, and `Watch()` returns a stream of
+the entries arriving after the call. Entries are redacted and cut past 65,536
+characters, and each attempt, retry, serial group member, and `context.CreateAsync()` context starts
+with none. The web engine declares `EngineCapabilities.Logs` and `Errors`;
+other engines fail the read with `UNSUPPORTED_CAPABILITY`. Full reference:
+docs/reference/context.mdx.
+
 ## Habits
+
+- Do not rely on the test timeout to stop a body. A timed-out body may keep
+  running: its `App`, `WebContext`, and `Screen` calls are cancelled, including
+  while teardown runs, and its other code still runs.
 
 - Prefer `Agent.ActAsync` for user flows when a model is configured; one
   behavior and one goal per test, and end the test with a check of the
@@ -627,6 +744,7 @@ it on the serial class, or one around it).
 - Never add a sleep: wait for the condition with a matcher, a locator
   `WaitForAsync()`, or `Agent.WaitForAsync(...)`.
 - `await` every step, `Expect.Poll`, and `ToPassAsync`, else `STEP_NOT_AWAITED`.
+- A task you start and never await fails the test with its own error when it faults while the test runs or right after it returns (the first failure wins); after that it is a run error `UNHANDLED_REJECTION` naming the last test that finished.
 - Assert required literal fragments with a matcher such as
   `ToContainTextAsync`, and semantic outcomes where negation or phrasing can
   flip the meaning with `Agent.AssertAsync`.

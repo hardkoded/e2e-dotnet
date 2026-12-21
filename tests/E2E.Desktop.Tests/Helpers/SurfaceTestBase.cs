@@ -28,9 +28,6 @@ internal sealed record LaunchOptions
 
     public string? ProjectRoot { get; init; }
 
-    /// <summary>Whether the worker serves an <c>e2e mcp</c> session, as <c>init</c> receives it.</summary>
-    public bool LiveSession { get; init; }
-
     /// <summary>The OS the surface drives; macOS unless a test says otherwise.</summary>
     public string Platform { get; init; } = "macos";
 
@@ -112,6 +109,17 @@ public abstract class SurfaceTestBase : IAsyncLifetime
             }
 
             await Task.Delay(50);
+        }
+    }
+
+    /// <summary>Waits until <paramref name="condition"/> holds. Upstream's <c>vi.waitFor</c>.</summary>
+    internal static async Task WaitFor(Func<bool> condition, int ms = 3_000)
+    {
+        var until = LaunchOwnership.Now() + ms;
+        while (!condition())
+        {
+            Assert.True(LaunchOwnership.Now() < until, "the condition never held");
+            await Task.Delay(20);
         }
     }
 
@@ -272,7 +280,6 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                         ["E2E_PROBE_SECRET"] = "hunter2",
                     },
                 Headed = launch.RunHeaded,
-                LiveSession = launch.LiveSession,
                 TargetName = launch.Platform,
                 Log = Logs.Add,
             }

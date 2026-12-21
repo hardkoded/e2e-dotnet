@@ -150,7 +150,7 @@ public sealed class SecretsCutShortByObservationLimitsTests
         Exception? error = null;
         try
         {
-            await session.Context.App.OpenAsync("/");
+            await session.Context.Screen.NavigateAsync("/");
             await session.Context.Agent.ActAsync(
                 "fill the source with {password}",
                 new ActOptions

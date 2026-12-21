@@ -15,17 +15,19 @@ internal sealed record AttemptGuestOptions
     /// <summary>The attempt's own video rule, null when it records none: a session's video is kept, or dropped, by the same rule.</summary>
     public Keep? Keep { get; init; }
 
-    /// <summary>Goes before a video's file name. A serial group's members share one artifact directory and name their sessions alike, so each passes its own.</summary>
-    public string VideoPrefix { get; init; } = "";
+    /// <summary>The attempt's own trace rule, null when it keeps no trace: a context's app log file is written only when the attempt keeps its trace.</summary>
+    public Keep? Trace { get; init; }
 
-    /// <summary>How long closing one host or session may take, every phase of its own cleanup included.</summary>
+    /// <summary>Goes before a video's file name and an app log file's. A serial group's members share one artifact directory and name their sessions alike, so each passes its own.</summary>
+    public string FilePrefix { get; init; } = "";
+
+    /// <summary>How long closing one context may take, every phase of its own cleanup included.</summary>
     public TimeSpan CleanupTimeout { get; init; }
 }
 
 /// <summary>
-/// The hosts and sessions a test opened beside its own with <see cref="Launch"/>, as one attempt keeps them: their steps in its record, each under the
-/// session's name, the videos they recorded among its artifacts, and their end. What the test opened and left open is closed with it; a session opened
-/// outside every test only has its steps recorded. Upstream's <c>AttemptGuestSessions</c> (<c>run/guests.ts</c>).
+/// The contexts a test made beside its own with <see cref="Context.CreateAsync"/>, as one attempt keeps them: their steps in its record, each under the
+/// context's name, the videos they recorded among its artifacts, and their end. What the test made and left open is closed with it. Upstream's <c>AttemptGuestSessions</c> (<c>run/guests.ts</c>).
 /// </summary>
 internal sealed class AttemptGuestSessions
 {
@@ -35,7 +37,7 @@ internal sealed class AttemptGuestSessions
     // Where an attempt's screenshots go, beside its own; a report path, so POSIX.
     private const string ScreenshotDir = "screenshots";
 
-    // Where a session's `app.startRecording` recordings go, as the test's own do.
+    // Where a session's `screen.startRecording` recordings go, as the test's own do.
     private const string RecordingDir = "recordings";
 
     // Where a session's downloads go, as the test's own do.
@@ -49,8 +51,12 @@ internal sealed class AttemptGuestSessions
     // The sessions the test opened, which the attempt closes.
     private readonly List<IGuestSession> _sessions = [];
 
-    // The hosts the test launched, which the attempt closes.
-    private readonly List<IGuestHost> _hosts = [];
+    // The serial member each guest belongs to: a shared session keeps its earlier members' guests for cleanup, but the active member only reads its own app errors.
+    private readonly Dictionary<IGuestSession, int> _members = new(ReferenceEqualityComparer.Instance);
+
+    // The serial member the session is on; zero for a test that is not in a serial group.
+    private int _member;
+
     private readonly List<GuestMirror> _mirrors = [];
 
     // The openings in flight: seats reserved and not taken yet, by what cancels each, with the call it is.
@@ -72,6 +78,9 @@ internal sealed class AttemptGuestSessions
     private readonly Dictionary<object, Task> _closing = new(ReferenceEqualityComparer.Instance);
     private readonly List<HeldVideo> _videos = [];
 
+    // The sessions the test opened with the name each writes its app log file under, in the order they opened.
+    private readonly List<(IGuestSession Session, GuestName Name)> _logged = [];
+
     // Screenshot, recording, and download paths reserved under the attempt's artifacts so concurrent or repeated captures never collide.
     private readonly HashSet<string> _reserved = [];
 
@@ -85,14 +94,13 @@ internal sealed class AttemptGuestSessions
     private readonly List<(long Order, Exception Error)> _failures = [];
     private long _ticket;
 
-    // Sessions named so far: launch-1, launch-2, in the order they joined.
-    private int _named;
-
-    // Whether the attempt still takes hosts and sessions; false from the start of Settle.
+    // Whether the attempt still takes contexts; false from the start of Settle.
     private bool _taking = true;
 
     // Whether a session may still hand over a video: until the ones Settle closes have.
     private bool _holding = true;
+
+    private Task? _closingAll;
 
     /// <summary>Takes where the attempt registers what it keeps as a function, since the port makes the attempt's artifact directory on first use.</summary>
     public AttemptGuestSessions(StepRecorder steps, Func<IArtifactSink?> sinkOf, AttemptGuestOptions options)
@@ -103,7 +111,7 @@ internal sealed class AttemptGuestSessions
         Offer = new Offered(this);
     }
 
-    /// <summary>What the attempt publishes for <see cref="Launch"/> to find.</summary>
+    /// <summary>What the attempt hands the contexts the test makes (<see cref="MadeContexts"/>).</summary>
     public IAttemptGuests Offer { get; }
 
     /// <summary>
@@ -212,6 +220,75 @@ internal sealed class AttemptGuestSessions
         }
     }
 
+    /// <summary>What each client the test launched keeps of the app's console and errors, a disposed one's too: what <c>failOnAppError</c> reads beside the test's own (upstream's <c>appLogStores</c>).</summary>
+    public IReadOnlyList<AppLogStore> AppLogStores()
+    {
+        lock (_gate)
+        {
+            return
+            [
+                .. _sessions
+                    .Where(session => _members.TryGetValue(session, out var member) && member == _member)
+                    .Select(session => session.AppLogs),
+            ];
+        }
+    }
+
+    /// <summary>
+    /// Starts a later serial member on the same session: it may open contexts again, its final check closes them, and its app errors
+    /// exclude the guests an earlier member made.
+    /// </summary>
+    public void BeginSerialMember()
+    {
+        lock (_gate)
+        {
+            _member += 1;
+            _taking = true;
+            _closingAll = null;
+        }
+    }
+
+    /// <summary>Stop accepting contexts and wait for both open and opening ones to close (upstream's <c>closeAll</c>).</summary>
+    public Task CloseAllAsync()
+    {
+        lock (_gate)
+        {
+            return _closingAll ??= CloseAllOnceAsync();
+        }
+    }
+
+    private async Task CloseAllOnceAsync()
+    {
+        List<IGuestSession> open;
+        lock (_gate)
+        {
+            _taking = false;
+            open = [.. _sessions];
+        }
+
+        CancelOpenings();
+        List<KeyValuePair<Task, string>> unsettled;
+        lock (_gate)
+        {
+            unsettled = [.. _unsettled];
+        }
+
+        await Task.WhenAll(open.Select(CloseAsync)).ConfigureAwait(false);
+        await Task.WhenAll(
+                unsettled.Select(pair => WaitOutAsync(pair.Key, pair.Value, Interlocked.Increment(ref _ticket)))
+            )
+            .ConfigureAwait(false);
+
+        // An opening that took its seat before admission closed may have registered its session after the first snapshot.
+        List<IGuestSession> late;
+        lock (_gate)
+        {
+            late = [.. _sessions];
+        }
+
+        await Task.WhenAll(late.Select(CloseAsync)).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Stops what the body left in flight once it is over, however it ended: an opening still under way is cancelled, and a session the test opened with a
     /// step still running is closed, which cuts the step. A timeout or an interrupt cuts the test's own steps at once, and a session's must not go on
@@ -260,14 +337,6 @@ internal sealed class AttemptGuestSessions
             )
             .ConfigureAwait(false);
 
-        // A host closes its open session first, so that session's video is handed over before the copies are waited for.
-        List<IGuestHost> hosts;
-        lock (_gate)
-        {
-            hosts = [.. _hosts];
-        }
-
-        await Task.WhenAll(hosts.Select(CloseAsync)).ConfigureAwait(false);
         lock (_gate)
         {
             _holding = false;
@@ -304,6 +373,40 @@ internal sealed class AttemptGuestSessions
 
         var kept = _options.Keep is { } keep && RecordingModes.Keeps(keep, status);
         var sink = videos.Count == 0 ? null : _sinkOf();
+        // Written before the attempt releases the contexts' secrets, which `Lines` redacts with again.
+        List<(IGuestSession Session, GuestName Name)> logged;
+        lock (_gate)
+        {
+            logged = [.. _logged];
+        }
+
+        if (_options.Trace is { } trace && RecordingModes.Keeps(trace, status) && _sinkOf() is { } logSink)
+        {
+            foreach (var (session, name) in logged)
+            {
+                try
+                {
+                    await ArtifactPaths
+                        .WriteAppLogFileAsync(
+                            logSink,
+                            _options.FilePrefix + name.Key,
+                            session.AppLogs.Lines(),
+                            new ArtifactRegistration { Actor = name.Actor }
+                        )
+                        .ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // A file that cannot be written is the attempt's cleanup failure.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    lock (_gate)
+                    {
+                        _failures.Add((Interlocked.Increment(ref _ticket), cause));
+                    }
+                }
+            }
+        }
+
         foreach (var video in videos)
         {
             if (video.Url is not null)
@@ -340,20 +443,20 @@ internal sealed class AttemptGuestSessions
     }
 
     /// <summary>
-    /// Stops sharing the secrets of the hosts the test launched. Call it last, once the artifacts have settled: a download still being rewritten is
+    /// Stops sharing the secrets of the contexts the test made. Call it last, once the artifacts have settled: a download still being rewritten is
     /// redacted with them.
     /// </summary>
     public void Release()
     {
-        List<IGuestHost> hosts;
+        List<IGuestSession> sessions;
         lock (_gate)
         {
-            hosts = [.. _hosts];
+            sessions = [.. _sessions];
         }
 
-        foreach (var host in hosts)
+        foreach (var session in sessions)
         {
-            host.Release();
+            session.Release();
         }
     }
 
@@ -369,13 +472,6 @@ internal sealed class AttemptGuestSessions
         {
             opening.Cancel();
         }
-    }
-
-    // The next `launch()` session's name, which its files are named after too.
-    private GuestName NextLaunch()
-    {
-        var actor = $"launch-{Interlocked.Increment(ref _named).ToString(CultureInfo.InvariantCulture)}";
-        return new GuestName(actor, actor);
     }
 
     // Waits for an opening the attempt cancelled within the cleanup budget; one still closing past it is the attempt's cleanup failure.
@@ -527,7 +623,7 @@ internal sealed class AttemptGuestSessions
     {
         try
         {
-            var closing = what is IGuestSession session ? session.CloseAsync() : ((IGuestHost)what).CloseAsync();
+            var closing = ((IGuestSession)what).CloseAsync();
 
             // A close the timeout gives up on must not fault unobserved.
             _ = closing.ContinueWith(
@@ -607,7 +703,7 @@ internal sealed class AttemptGuestSessions
 
             // `~` is in no session's name, so a part's file is no other session's: one named `guest-part2` keeps `guest-part2.webm`.
             name =
-                _options.VideoPrefix
+                _options.FilePrefix
                 + key
                 + (earlier == 0 ? "" : $"~part{(earlier + 1).ToString(CultureInfo.InvariantCulture)}")
                 + Path.GetExtension(source.Path);
@@ -689,7 +785,7 @@ internal sealed class AttemptGuestSessions
             mirror
         );
 
-    // Takes a recording `app.startRecording` made in a session, whatever the test's `video` says: the test asked for this one by name. Copied for the
+    // Takes a recording `screen.startRecording` made in a session, whatever the test's `video` says: the test asked for this one by name. Copied for the
     // reason a screenshot is, and filed as the test's own recordings are.
     private Task HoldRecordingAsync(string actor, string key, GuestMirror mirror, SessionRecording capture) =>
         HoldFileAsync(
@@ -727,7 +823,7 @@ internal sealed class AttemptGuestSessions
             mirror
         );
 
-    // Takes a recording `app.startRecording` made in a session that a hosted service keeps, whatever the test's `video` says, as HoldRecordingAsync
+    // Takes a recording `screen.startRecording` made in a session that a hosted service keeps, whatever the test's `video` says, as HoldRecordingAsync
     // takes a file: linked on the attempt's sink under the session's actor and attached to the mirrored step that stopped it. Nothing is copied,
     // since the service keeps the video; a link that is not `http(s)` is refused.
     private Task HoldRecordingLinkAsync(string actor, GuestMirror mirror, SessionRecordingLink link)
@@ -744,7 +840,7 @@ internal sealed class AttemptGuestSessions
                 return Task.CompletedTask;
             }
 
-            var url = ProviderRecordings.HostedVideoUrl(link.Url);
+            var url = Urls.HostedVideoUrl(link.Url);
             if (url is null)
             {
                 _failures.Add(
@@ -890,7 +986,7 @@ internal sealed class AttemptGuestSessions
             extension.Length > 0 && safeBase.EndsWith(extension, StringComparison.Ordinal)
                 ? safeBase[..^extension.Length]
                 : safeBase;
-        var prefix = _options.VideoPrefix + key + "-" + stem;
+        var prefix = _options.FilePrefix + key + "-" + stem;
         var file = held.Dir + "/" + prefix + extension;
         for (var n = 2; _reserved.Contains(file) || File.Exists(Path.Combine(root, file)); n++)
         {
@@ -959,6 +1055,12 @@ internal sealed class AttemptGuestSessions
 
         public Task RecordingLinkAsync(SessionRecordingLink link) => recordingLink(link);
 
+        public int Opened => mirror.Report.Opened;
+
+        public int CompletedAgentSteps => mirror.Report.CompletedAgentSteps;
+
+        public int CompleteAgentStep() => mirror.Report.CompleteAgentStep();
+
         public void Verified(int index) => mirror.Verified(index);
 
         public int? Placed(int index) => mirror.Placed(index);
@@ -972,38 +1074,22 @@ internal sealed class AttemptGuestSessions
     {
         public bool Video => owner._options.Keep is not null;
 
-        public IGuestSeat<IGuestHost, bool> Host() => owner.SeatFor<IGuestHost, bool>("launch()", host =>
+        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest made)
+        {
+            var name = new GuestName(made.Name, made.Key);
+            return owner.SeatFor<IGuestSession, IGuestSteps>("context.CreateAsync()", session =>
             {
                 lock (owner._gate)
                 {
-                    owner._hosts.Add(host);
-                    owner._labels[host] = "the host the test opened with launch()";
+                    owner._sessions.Add(session);
+                    owner._members[session] = owner._member;
+                    owner._logged.Add((session, name));
+                    owner._labels[session] = $"the context \"{made.Name}\" the test made with context.CreateAsync()";
                 }
 
-                return true;
+                return owner.MirrorOf(name, session.Root);
             });
-
-        public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest? made = null)
-        {
-            var name = made is null ? owner.NextLaunch() : new GuestName(made.Name, made.Key);
-            return owner.SeatFor<IGuestSession, IGuestSteps>(
-                made is null ? "host.NewSessionAsync()" : "context.CreateAsync()",
-                session =>
-                {
-                    lock (owner._gate)
-                    {
-                        owner._sessions.Add(session);
-                        owner._labels[session] = made is null
-                            ? "the session the test opened with host.NewSessionAsync()"
-                            : $"the context \"{made.Name}\" the test made with context.CreateAsync()";
-                    }
-
-                    return owner.MirrorOf(name, session.Root);
-                }
-            );
         }
-
-        public IGuestSteps Visit(string root) => owner.MirrorOf(owner.NextLaunch(), root);
 
         public void GaveUp(Exception error) => AbandonedWork.MarkRejection(error);
 

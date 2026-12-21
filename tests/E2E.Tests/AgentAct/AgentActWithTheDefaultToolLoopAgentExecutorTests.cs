@@ -20,7 +20,7 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/");
+                await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.ActAsync(Instruction);
                 await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("1");
             },
@@ -44,7 +44,7 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
         );
         await GesturesSession.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync(Instruction);
         });
 
@@ -120,7 +120,7 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
         var result = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 act = await ctx.Agent.ActAsync("upgrade the workspace to the Pro plan");
                 await ctx.Agent.AssertAsync("the invoice preview shows a prorated amount");
             },
@@ -131,7 +131,7 @@ public sealed class AgentActWithTheDefaultToolLoopAgentExecutorTests
         var second = await RunAsync(
             async ctx =>
             {
-                await ctx.App.OpenAsync("/settings/billing");
+                await ctx.Screen.NavigateAsync("/settings/billing");
                 replayed = await ctx.Agent.ActAsync("upgrade the workspace to the Pro plan");
                 await ctx.Agent.AssertAsync("the invoice preview shows a prorated amount");
             },

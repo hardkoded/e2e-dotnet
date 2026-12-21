@@ -19,6 +19,7 @@ public class WindowScreen : Screen
         : base(screen, engine)
     {
         _id = id;
+        _logs = new Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)>(Streams);
     }
 
     /// <summary>The first screen of an attempt, which owns its state: <paramref name="engine"/> names <see cref="OperationContext.FirstScreen"/>.</summary>
@@ -26,24 +27,40 @@ public class WindowScreen : Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe
     )
         : base(engine, verified, softFailures, swipe)
     {
         _id = OperationContext.FirstScreen;
+        _logs = new Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)>(Streams);
     }
 
-    /// <summary>What the engine adds to this screen, set by the context that made it.</summary>
-    internal EngineMembers? EngineMembers { get; set; }
+    /// <summary>The engine's id for this screen, or <see cref="OperationContext.FirstScreen"/> for the pinned one.</summary>
+    internal string Id => _id;
 
     /// <summary>
-    /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/>), as <typeparamref name="T"/>, the type it declares: the web and Electron
-    /// engines' <c>url</c>, <c>locator</c>, and <c>evaluate</c> on this window. Every call names this screen, whichever one is active. Built on first read
-    /// and kept. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>addMembers</c> copies them onto the screen; a C# object takes
-    /// no members at run time.
+    /// What the app wrote to its console on this screen during the attempt, as <see cref="App.Logs"/> keeps it. A screen that has closed keeps its
+    /// entries. Needs an engine that declares <see cref="EngineCapabilities.Logs"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>screen.logs</c>.
     /// </summary>
-    public T Members<T>()
-        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
+    public LogStream<LogEntry> Logs => _logs.Value.Logs;
+
+    /// <summary>
+    /// The errors nothing caught on this screen during the attempt, as <see cref="App.Errors"/> keeps them. Needs an engine that declares
+    /// <see cref="EngineCapabilities.Errors"/>; any other fails with <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>screen.errors</c>.
+    /// </summary>
+    public LogStream<AppError> Errors => _logs.Value.Errors;
+
+    // Built on first read, once the attempt's step recorder and session are on the engine: the screen's views over the attempt's app log store,
+    // of one screen, named by the engine id or FIRST_SCREEN (upstream's windowMembers in run/context.ts).
+    private readonly Lazy<(LogStream<LogEntry> Logs, LogStream<AppError> Errors)> _logs;
+
+    private (LogStream<LogEntry> Logs, LogStream<AppError> Errors) Streams() =>
+        (Engine.Steps?.AppLogs ?? new AppLogStore(text => text, text => text)).Streams(
+            new LogViewParts("screen", _id, Engine.Steps, Engine.Session)
+        );
+
+    /// <inheritdoc/>
+    internal override App LifecycleOf(string api) => base.LifecycleOf(api).OnScreen(_id);
 
     private ISessionWindows Windows =>
         Engine.Windows
@@ -61,24 +78,32 @@ public class WindowScreen : Screen
             Signal = Engine.Token(cancellationToken),
         };
 
-    /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed.</summary>
-    public async Task<string> TitleAsync(CancellationToken cancellationToken = default)
+    /// <summary>The title as a user reads it: the document's, or the window's title bar. Throws <c>ACTION_FAILED</c> once the screen has closed, and <c>APP_NOT_OPEN</c> for the first screen while no app page is open.</summary>
+    public Task<string> TitleAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(() => ReadTitleAsync(cancellationToken));
+
+    private async Task<string> ReadTitleAsync(CancellationToken cancellationToken)
     {
-        var found = await FindAsync(cancellationToken).ConfigureAwait(false);
+        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        var found = listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
         return found?.Title
-            ?? throw new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones");
+            ?? throw (
+                _id == OperationContext.FirstScreen && listed.Count == 0
+                    ? new TestException("APP_NOT_OPEN", "no app page is open; call app.open() or context.goto() first")
+                    : new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones")
+            );
     }
 
     /// <summary>Whether the screen has closed.</summary>
-    public async Task<bool> IsClosedAsync(CancellationToken cancellationToken = default) =>
-        await FindAsync(cancellationToken).ConfigureAwait(false) is null;
+    public Task<bool> IsClosedAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(async () => await FindAsync(cancellationToken).ConfigureAwait(false) is null);
 
     /// <summary>Whether this is the active screen, the one an engine fixture and the agent act on. <see langword="false"/> once it has closed.</summary>
-    public async Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
-        (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true;
+    public Task<bool> IsActiveAsync(CancellationToken cancellationToken = default) =>
+        UnrecordedAsync(async () => (await FindAsync(cancellationToken).ConfigureAwait(false))?.Active == true);
 
     /// <summary>
-    /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: bidi and Electron bring
+    /// Makes this the active screen, the one an engine fixture and the agent act on. Whether it also comes to the front is the engine's: Electron brings
     /// it there.
     /// </summary>
     public Task ActivateAsync(CancellationToken cancellationToken = default) =>

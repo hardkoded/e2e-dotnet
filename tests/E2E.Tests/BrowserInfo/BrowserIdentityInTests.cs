@@ -11,7 +11,7 @@ namespace E2E.Tests.BrowserInfo;
 
 /// <summary>
 /// <c>describe.each(browsers)('browser identity in $name')</c> of upstream's <c>packages/web/tests/integration/browser-info.test.ts</c>
-/// (tester-army/e2e#2251). Firefox and WebKit run where Playwright's builds are installed; without one the test returns at once, as
+/// (e2e-inc/e2e#2251). Firefox and WebKit run where Playwright's builds are installed; without one the test returns at once, as
 /// upstream's <c>it.skipIf(!installed)</c> skips it.
 /// </summary>
 [Collection(BrowserCollection.Name)]

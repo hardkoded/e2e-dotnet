@@ -6,7 +6,6 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using E2E.Engine;
 using E2E.Mobile;
 using E2E.Mobile.Lease;
 
@@ -29,8 +28,11 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
 
     private static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
+    private static readonly AgentDevicePlugin Plugin = new("@agent-device/browserstack");
+
     private readonly BrowserStackDevicesOptions _options;
     private readonly IAgentDeviceLeases _leases;
+    private readonly IAgentDevicePlugin _plugin;
     private readonly HttpClient _http;
     private readonly bool _noResignApp;
     private readonly object _uploadGate = new();
@@ -47,13 +49,15 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
     internal BrowserStackDevices(
         BrowserStackDevicesOptions options,
         Func<AgentDeviceLeaseOptions, IAgentDeviceLeases> leases,
-        HttpClient http
+        HttpClient http,
+        IAgentDevicePlugin? plugin = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = Validated(options);
         _leases = leases(new AgentDeviceLeaseOptions { Provider = Provider, Label = "BrowserStack" });
         _http = http;
+        _plugin = plugin ?? Plugin;
         _noResignApp = options.NoResignApp == true;
     }
 
@@ -61,6 +65,7 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
 
     public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
     {
+        _plugin.AssertVersion(request.AgentDeviceVersion);
         if (request.AppPath is not null)
         {
             throw new InvalidOperationException(
@@ -111,6 +116,7 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
                     Selectors = selectors,
                     Summary =
                         $"{_options.Device}, {request.Platform.WireName()} {_options.OsVersion}; session {sessionName} reserved",
+                    PrepareHome = _plugin.PrepareHomeAsync,
                 },
                 cancellationToken
             )

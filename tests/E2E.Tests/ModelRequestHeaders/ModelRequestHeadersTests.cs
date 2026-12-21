@@ -108,7 +108,7 @@ public sealed class ModelRequestHeadersTests
             }
         );
 
-        await session.Context.App.OpenAsync("/settings/billing");
+        await session.Context.Screen.NavigateAsync("/settings/billing");
         await step(session.Context);
         session.Complete(null);
     }

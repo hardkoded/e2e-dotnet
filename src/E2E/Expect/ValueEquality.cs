@@ -114,7 +114,7 @@ internal static class ValueEquality
     }
 
     /// <summary>Whether the value has named members to read: not a string, a number, a sequence, or a value such as a date.</summary>
-    public static bool HasMembers(object value) => KindOf(value) is Kind.Bag or Kind.Map;
+    public static bool HasMembers(object value) => KindOf(value) is Kind.Bag or Kind.Map or Kind.Error;
 
     /// <summary>The members of a bag, or the string keys of a map, in declaration order.</summary>
     public static IEnumerable<KeyValuePair<string, object?>> Members(object value)
@@ -276,7 +276,8 @@ internal static class ValueEquality
         object? expected,
         bool subset,
         bool strict,
-        List<(object Actual, object Expected)> path
+        List<(object Actual, object Expected)> path,
+        CollectionEquality? collection = null
     )
     {
         if (expected is AsymmetricMatcher expectedMatcher)
@@ -345,6 +346,10 @@ internal static class ValueEquality
             case Kind.Value:
                 return actual.GetType() == expected.GetType() && actual.Equals(expected);
             case Kind.Regex:
+                // Upstream's regexpEquality tester, ahead of subsetEquality in toMatchObject: a RegExp has no enumerable
+                // keys, so a subset check alone would accept any value. Here the Regex kind is decided before the bag
+                // walk in subset mode too, and a non-Regex actual already failed the kind check above, so a bare Regex
+                // in the expected value matches only a Regex with the same pattern and options.
                 return actual is Regex left
                     && expected is Regex right
                     && left.ToString() == right.ToString()
@@ -359,10 +364,10 @@ internal static class ValueEquality
         {
             return kind switch
             {
-                Kind.Map => MapsEqual(actual, expected, subset, strict, path),
-                Kind.Set => SetsEqual(actual, expected, strict, path),
-                Kind.Sequence => SequencesEqual(actual, expected, subset, strict, path),
-                _ => BagsEqual(actual, expected, subset, strict, path),
+                Kind.Map => MapsEqual(actual, expected, subset, strict, path, collection ?? new CollectionEquality()),
+                Kind.Set => SetsEqual(actual, expected, strict, path, collection ?? new CollectionEquality()),
+                Kind.Sequence => SequencesEqual(actual, expected, subset, strict, path, collection),
+                _ => BagsEqual(actual, expected, subset, strict, path, collection),
             };
         }
         finally
@@ -402,9 +407,39 @@ internal static class ValueEquality
         object expected,
         bool subset,
         bool strict,
-        List<(object Actual, object Expected)> path
+        List<(object Actual, object Expected)> path,
+        CollectionEquality? collection
     )
     {
+        var leftOneShot = collection is not null && CollectionEquality.IsOneShot(actual);
+        var rightOneShot = collection is not null && CollectionEquality.IsOneShot(expected);
+        if (leftOneShot && rightOneShot && actual.GetType() != expected.GetType())
+        {
+            return false;
+        }
+
+        if (leftOneShot || rightOneShot)
+        {
+            var leftItems = leftOneShot ? collection!.ItemsOf(actual) : ((IEnumerable)actual).Cast<object?>().ToList();
+            var rightItems = rightOneShot
+                ? collection!.ItemsOf(expected)
+                : ((IEnumerable)expected).Cast<object?>().ToList();
+            if (leftItems.Count != rightItems.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < leftItems.Count; i++)
+            {
+                if (!Equal(leftItems[i], rightItems[i], subset, strict, path, collection))
+                {
+                    return false;
+                }
+            }
+
+            return !leftOneShot || !rightOneShot || OwnEntriesEqual(actual, expected, subset, strict, path, collection);
+        }
+
         var left = ((IEnumerable)actual).Cast<object?>().ToList();
         var right = ((IEnumerable)expected).Cast<object?>().ToList();
         if (left.Count != right.Count)
@@ -414,7 +449,38 @@ internal static class ValueEquality
 
         for (var i = 0; i < left.Count; i++)
         {
-            if (!Equal(left[i], right[i], subset, strict, path))
+            if (!Equal(left[i], right[i], subset, strict, path, collection))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The own members <c>toEqual</c> compares on a one-shot iterator, which upstream reads with <c>Object.entries</c>.</summary>
+    private static bool OwnEntriesEqual(
+        object actual,
+        object expected,
+        bool subset,
+        bool strict,
+        List<(object Actual, object Expected)> path,
+        CollectionEquality? collection
+    )
+    {
+        var left = Members(actual).ToList();
+        var right = Members(expected).ToList();
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (
+                !string.Equals(left[i].Key, right[i].Key, StringComparison.Ordinal)
+                || !Equal(left[i].Value, right[i].Value, subset, strict, path, collection)
+            )
             {
                 return false;
             }
@@ -427,14 +493,18 @@ internal static class ValueEquality
         object actual,
         object expected,
         bool strict,
-        List<(object Actual, object Expected)> path
+        List<(object Actual, object Expected)> path,
+        CollectionEquality collection
     )
     {
-        var left = ((IEnumerable)actual).Cast<object?>().ToList();
-        var right = ((IEnumerable)expected).Cast<object?>().ToList();
-        // Jest's Set rule: every actual entry needs some structurally equal expected entry, and one expected entry may serve several.
-        return left.Count == right.Count
-            && left.All(item => right.Any(candidate => Equal(item, candidate, subset: false, strict, path)));
+        var left = ((IEnumerable)actual).Cast<object?>().Select(item => ((object?)item, (object?)null)).ToList();
+        var right = ((IEnumerable)expected).Cast<object?>().Select(item => ((object?)item, (object?)null)).ToList();
+        return collection.Compare(
+            left,
+            right,
+            (first, second) => Same(first, second, subset: false, strict, path, collection),
+            (first, second) => Same(first, second, subset: false, strict, path, collection)
+        );
     }
 
     private static bool MapsEqual(
@@ -442,26 +512,37 @@ internal static class ValueEquality
         object expected,
         bool subset,
         bool strict,
-        List<(object Actual, object Expected)> path
+        List<(object Actual, object Expected)> path,
+        CollectionEquality collection
     )
     {
-        var left = Entries(actual)!;
-        var right = Entries(expected)!;
-        return left.Count == right.Count
-            && left.All(entry =>
-                right.Any(candidate =>
-                    Equal(entry.Key, candidate.Key, subset: false, strict, path)
-                    && Equal(entry.Value, candidate.Value, subset, strict, path)
-                )
-            );
+        var left = Entries(actual)!.Select(entry => ((object?)entry.Key, (object?)entry.Value)).ToList();
+        var right = Entries(expected)!.Select(entry => ((object?)entry.Key, (object?)entry.Value)).ToList();
+        return collection.Compare(
+            left,
+            right,
+            (first, second) => Same(first, second, subset: false, strict, path, collection),
+            (first, second) => Same(first, second, subset, strict, path, collection)
+        );
     }
+
+    /// <summary>Whether two values are the same reference, the same primitive, or structurally equal.</summary>
+    private static bool Same(
+        object? left,
+        object? right,
+        bool subset,
+        bool strict,
+        List<(object Actual, object Expected)> path,
+        CollectionEquality collection
+    ) => ObjectIs(left, right) || Equal(left, right, subset, strict, path, collection);
 
     private static bool BagsEqual(
         object actual,
         object expected,
         bool subset,
         bool strict,
-        List<(object Actual, object Expected)> path
+        List<(object Actual, object Expected)> path,
+        CollectionEquality? collection
     )
     {
         var left = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -499,7 +580,7 @@ internal static class ValueEquality
             {
                 // Jest's rule at a cycle: once the expected object comes round again, the pair is compared for full equality.
                 var cycle = path.Any(pair => ReferenceEquals(pair.Expected, wanted));
-                if (!Equal(found, wanted, subset: !cycle, strict, cycle ? [] : path))
+                if (!Equal(found, wanted, subset: !cycle, strict, cycle ? [] : path, collection))
                 {
                     return false;
                 }
@@ -507,7 +588,7 @@ internal static class ValueEquality
                 continue;
             }
 
-            if (!Equal(found, wanted, subset, strict, path))
+            if (!Equal(found, wanted, subset, strict, path, collection))
             {
                 return false;
             }

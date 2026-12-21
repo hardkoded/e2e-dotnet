@@ -254,7 +254,49 @@ Task ClearStateAsync(CancellationToken cancellationToken)
 ```
 
 
-Discards cookies, storage, and history, and opens a blank document.
+Discards cookies, storage, and history and leaves the app closed: the test opens it again with `App.OpenAsync()`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_"></a>
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### CloseAppAsync(OperationContext, CancellationToken)
+
+
+```csharp
+Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken)
+```
+
+
+[CloseAppAsync(CancellationToken)](#E2E_Engine_IEngineSession_CloseAppAsync_System_Threading_CancellationToken_) with `context`: upstream's `session.close`. The default drops the context (.NET-only).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_IEngineSession_CloseAppAsync_System_Threading_CancellationToken_"></a>
+
+### CloseAppAsync(CancellationToken)
+
+
+```csharp
+Task CloseAppAsync(CancellationToken cancellationToken)
+```
+
+
+Closes every tab and keeps the context, its storage, routes, and scripts: the next navigation opens a fresh first tab. Upstream's `closeApp`.
 
 **Parameters**
 
@@ -596,7 +638,7 @@ Task OpenLinkAsync(string url, OperationContext context, CancellationToken cance
 ```
 
 
-Opens a link in the app under test, as a deep link or a universal link would: `App.OpenAsync(path)` on a target that declares
+Opens a link in the app under test, as a deep link or a universal link would: `Screen.NavigateAsync(path)` on a target that declares
 `app.linkBase` lands here with the link joined and its scheme checked. Engines that declare [OpenLink](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_OpenLink)
 implement it. Upstream's `session.openLink`.
 
@@ -771,33 +813,6 @@ Sends a key to whatever holds focus. The harness has already validated the key.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IEngineSession_ReadStyleAsync_"></a>
-<a id="E2E_Engine_IEngineSession_ReadStyleAsync_E2E_Engine_SemanticNode_System_Collections_Generic_IReadOnlyList_System_String__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
-
-### `ReadStyleAsync(SemanticNode, IReadOnlyList<string>, OperationContext, CancellationToken)`
-
-
-```csharp
-Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(SemanticNode node, IReadOnlyList<string> properties, OperationContext context, CancellationToken cancellationToken)
-```
-
-
-Reads only the requested, allow-listed rendered properties ([ComputedStyleProperties](/api/E2E.Engine/ComputedStyles/#E2E_Engine_ComputedStyles_ComputedStyleProperties)) of a node this engine
-minted, without changing app state, and returns a string for every property requested. Throw `NODE_STALE` if the node no longer
-binds. The harness redacts the values before a tool sees them. Engines that declare [ComputedStyle](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_ComputedStyle)
-implement it; the default refuses with `UNSUPPORTED_CAPABILITY`. Upstream's `readStyle(ref, properties, operation)`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `node` | [SemanticNode](/api/E2E.Engine/SemanticNode/) |  |
-| `properties` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;IReadOnlyDictionary&lt;string, string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
 <a id="E2E_Engine_IEngineSession_ResizeAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ResizeAsync_E2E_Engine_TraceViewport_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -943,7 +958,8 @@ Task<string> ScreenshotArtifactAsync(string? label, EngineScreenshotOptions opti
 
 
 `ScreenshotArtifactAsync` of the whole page, cut to the clip when there is one:
-upstream's `artifacts.screenshot` with `options`. Only an engine that declares [FullPageScreenshots](/api/E2E.Engine/IEngine/#E2E_Engine_IEngine_FullPageScreenshots) receives it.
+upstream's `artifacts.screenshot` with `options`. An engine that cannot capture [FullPage](/api/E2E.Engine/EngineScreenshotOptions/#E2E_Engine_EngineScreenshotOptions_FullPage) throws
+`UNSUPPORTED_CAPABILITY`.
 
 **Parameters**
 
@@ -1137,6 +1153,31 @@ Task<EngineScreenshot> ScreenshotAsync(TimeSpan timeout, CancellationToken cance
 
 **Returns:** [Task&lt;EngineScreenshot&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_"></a>
+<a id="E2E_Engine_IEngineSession_ScreenshotBlobAsync_E2E_Engine_EngineScreenshotOptions_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### ScreenshotBlobAsync(EngineScreenshotOptions?, OperationContext, CancellationToken)
+
+
+```csharp
+Task<Blob?> ScreenshotBlobAsync(EngineScreenshotOptions? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+The redacted screenshot as a PNG [Blob](/api/E2E.Engine/Blob/), for the session to number, name, and write: upstream's `artifacts.screenshot(options, call)`.
+.NET-only member beside the path-returning overloads; null (the default) says the engine has only those, and the handle adapter reads the file
+they write instead.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [EngineScreenshotOptions](/api/E2E.Engine/EngineScreenshotOptions/) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_"></a>
 <a id="E2E_Engine_IEngineSession_ScrollToAsync_E2E_Engine_ScrollEdge_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
@@ -1195,10 +1236,10 @@ Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
 ```
 
 
-After the body has settled, and again after teardown, before the verdict, within the cleanup budget: report a failure that landed
-on a path no step awaited (a callback the session ran for the test: a request interceptor, a native dialog handler). Wait for one
-still running, then throw its error; the attempt fails with it the way a step would, an error already classified keeping its code.
-MUST report each failure once. Upstream's `settleAttempt`, whose `EngineCleanupContext` is the timeout and the token.
+After the body has settled, and again after teardown, before the verdict, within the cleanup budget: wait for the callbacks the
+session ran for the test (a request interceptor, a native dialog handler) that are still running. Report what one fails with as an
+[EngineEvent.Failure](/api/E2E.Engine/EngineEvent.Failure/) through [OnEvent](/api/E2E.Engine/EngineStartOptions/#E2E_Engine_EngineStartOptions_OnEvent) as it happens, which core holds for the next step
+or the settle; a failure thrown from here still fails the attempt, after a reported one. MUST report each failure once. Upstream's `settleAttempt`, whose `EngineCleanupContext` is the timeout and the token.
 
 **Parameters**
 
@@ -1241,10 +1282,10 @@ Task StartVideoAsync(CancellationToken cancellationToken)
 ```
 
 
-Starts recording the surface, once its page can be recorded. Engines that declare
-[Video](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Video) implement it. An attempt may start and stop more than once, never overlapping: the
-runner calls it for the attempt's video and for each `app.StartRecordingAsync()`, and moves the files a stop returns
-before the next start. Upstream's `startVideo`.
+Starts recording the surface. Engines that declare [Video](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Video) implement it. An attempt may
+start and stop more than once, never overlapping: the runner calls it for the attempt's video and for each
+`Screen.StartRecordingAsync()`, and moves the files a stop returns before the next start. A surface with nothing
+to show yet, such as one with no page open, may defer the capture until it does. Upstream's `startVideo`.
 
 **Parameters**
 
@@ -1299,13 +1340,13 @@ it. Upstream's `stopVideo`.
 **Returns:** [Task&lt;IReadOnlyList&lt;VideoSegment&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_SwipeAsync_"></a>
-<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, OperationContext, CancellationToken)
+### SwipeAsync(Swipe, OperationContext, CancellationToken)
 
 
 ```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext context, CancellationToken cancellationToken)
+Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken)
 ```
 
 
@@ -1316,54 +1357,30 @@ through `perform(root, swipe, operation)`. The default drops the context, as `Pe
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
-<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Nullable_E2E_Engine_Momentum__System_Threading_CancellationToken_"></a>
+<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_LocatorAction_Swipe_System_Threading_CancellationToken_"></a>
 
-### SwipeAsync(ScrollDirection, Momentum?, CancellationToken)
+### SwipeAsync(Swipe, CancellationToken)
 
 
 ```csharp
-Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken)
+Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken)
 ```
 
 
-`SwipeAsync` with the stride of the gesture: upstream's `swipe(direction,
-momentum)`. An engine that takes a momentum overrides it; the default drops it, so an engine with one stride swipes by that.
+Scrolls the viewport, or the scroll container under it: upstream's `session.swipe(action, operation)`, whose action is the
+distance and duration of the gesture. Engines that declare [Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
-| `momentum` | `Momentum?` |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Engine_IEngineSession_SwipeAsync_E2E_Engine_ScrollDirection_System_Threading_CancellationToken_"></a>
-
-### SwipeAsync(ScrollDirection, CancellationToken)
-
-
-```csharp
-Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken)
-```
-
-
-Scrolls the viewport about three quarters of a screen. Engines that declare
-[Scroll](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Scroll) implement it.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `direction` | [ScrollDirection](/api/E2E.Engine/ScrollDirection/) |  |
+| `swipe` | [LocatorAction.Swipe](/api/E2E.Engine/LocatorAction.Swipe/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

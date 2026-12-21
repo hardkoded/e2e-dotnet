@@ -154,7 +154,13 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            await SetContentAsync(session, "<div></div>");
+            await SetContentAsync(
+                session,
+                "<div></div><iframe srcdoc=\"<script>window.draft = { text: 'hello' }; window.saved = new Date(0);</script>\"></iframe>"
+            );
+            var draft = await session.Web().EvaluateAsync<Dictionary<string, string>>("frames[0].draft");
+            Assert.Equal(new Dictionary<string, string> { ["text"] = "hello" }, draft);
+            await AssertInvalidAsync(session, "frames[0].saved", "evaluate result must be JSON-safe");
             await AssertInvalidAsync(
                 session,
                 """() => document.querySelector("div").getBoundingClientRect()""",
@@ -216,13 +222,13 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     }
 
     [Fact]
-    public async Task Fails_a_later_evaluate_and_a_locate_as_EVALUATE_FAILED_once_the_page_replaced_Map()
+    public async Task Keeps_evaluating_and_fails_a_locate_as_EVALUATE_FAILED_once_the_page_replaced_Map()
     {
         await AttemptAsync(async session =>
         {
             await SetContentAsync(session, "<div>cart</div><script>window.Map = 1;</script>");
-            var evaluate = await Assert.ThrowsAsync<TestException>(() => session.Web().EvaluateAsync<int>("() => 1"));
-            Assert.Equal("EVALUATE_FAILED", evaluate.Code);
+            // Test code runs through a boundary that needs no page built-in; the reader does need Map.
+            Assert.Equal("number", await session.Web().EvaluateAsync<string>("() => typeof window.Map"));
             var locate = await Assert.ThrowsAsync<TestException>(() => session.Web().Locator("div").CountAsync());
             Assert.Equal("EVALUATE_FAILED", locate.Code);
         });
@@ -294,7 +300,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             Exception? error = null;
             try
             {
-                await session.App.OpenAsync("/");
+                await session.Screen.NavigateAsync("/");
                 await body(session);
             }
             catch (Exception ex)

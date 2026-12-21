@@ -102,7 +102,11 @@ mean a race), what the app logged, where the page went, the cache's decision
 for an agent step, and how the screen changed (`unchanged` after an action
 means no visible effect). Then `## App log`, `## Agent turns of step N`, and
 `## Screen at failure` (also `attempt-<n>/screen-at-failure.txt`). Text from the
-app is shown as code or escaped, and secrets are redacted. Add `.e2e/results/`
+app is shown as code or escaped, and secrets are redacted. A kept attempt also
+writes every console entry and uncaught error it kept (up to the stream limits), redacted, as one
+JSON object per line in `attempt-<n>/logs/default.jsonl`, and
+`logs/<name>.jsonl` for each context the test made; the `## App log` section
+links them, and the report lists each as a `log` artifact. Add `.e2e/results/`
 to `.gitignore`.
 
 Full reference: docs/features/debugging.md.
@@ -134,9 +138,13 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 
 - `LOCATOR_NOT_FOUND`: read the accessible name on the screen at failure;
   `exact: false`, a `Regex`, `screen.FrameLocator` for an iframe, or
-  `App.OpenAsync` first.
+  `App.OpenAsync` first. For a string role name or a `Filter("text")` the
+  message can end with `; did you mean "x"?`: up to three similar names.
 - `LOCATOR_AMBIGUOUS`: a name, a container scope, `Filter(...)`, `First()`, or
   `Nth(i)`.
+- `ACTION_FAILED` with `selectOption found no option` on web: check the
+  requested label, value, or zero-based index against the loaded options. A
+  string matches the label.
 - `ASSERTION_FAILED`: compare with the actual text in the message; do not loosen
   the expectation to pass.
 - `ASSERTION_INCONCLUSIVE`: reach the right screen first; make the statement
@@ -170,8 +178,16 @@ E2E_VIDEO=retain-on-failure dotnet test --filter ...    # keep the failures
 
 `video` is `off` by default: `E2E_VIDEO`, or `video` at the config root, on a
 target, or in a fixture's `Video` property (`off`, `on`, `retain-on-failure`,
-`on-first-retry`, `on-all-retries`). `App.StartRecordingAsync` and
-`App.StopRecordingAsync` record one span. A video masks nothing: secrets show.
+`on-first-retry`, `on-all-retries`). `Screen.StartRecordingAsync` and
+`Screen.StopRecordingAsync` record one span. A video masks nothing: secrets show.
+Automatic video starts without opening the app: on the web engine, the first page
+`App.OpenAsync()` opens begins the recording, and the page after
+`Context.Storage.ClearAsync()` starts a new segment.
+
+`Screen.PauseAsync()` (upstream's `screen.pause()`) is a no-op in the port: no
+runner sets a hold a pause could wait at, so it returns right away in a test
+and in a program alike. Use `E2E_HEADLESS=0` and your test framework's
+debugger to stop at a line.
 
 Full reference: docs/features/video.md.
 
@@ -183,12 +199,12 @@ Full reference: docs/features/video.md.
 | `"cache": { "mode": "off" }` | Rule out a stale replay, for one run, not every rerun. A failed run deletes the replay that ran into the failure and keeps the ones a check confirmed, so rerun with the cache on first. If the failure repeats after a kept replay and the `off` run passes, tighten the next check or wait after that goal so a stale replay fails it and is deleted |
 | `"actionTimeout": 5000` | A wrong locator fails in 5 s instead of 30 s (`assertionTimeout` for `Expect`). Keep it above the slowest screen load |
 | `E2E_VIDEO=retain-on-failure` | Watch the failed attempt |
-| `App.StartRecordingAsync()`, then `App.StopRecordingAsync()` | One transition as a video; fails while the test's `video` records |
+| `Screen.StartRecordingAsync()`, then `Screen.StopRecordingAsync()` | One transition as a video; fails while the test's `video` records |
 | `E2E_TRACE=on` | Keep a trace page for a passing attempt too |
 | `CI=1 dotnet test` | Reproduce CI-only behavior (`read-only` cache) |
 | `WebContext.WaitForResponseAsync`, `WebContext.WaitForRequestAsync` | Check what the app's API answered, or what the page sent |
 | `E2E_DEBUG=1 dotnet test` | Phase timings, including mobile waits, snapshots and swipes, plus agent step durations, model calls, cost and transcripts |
-| `E2E_AI_TRACE=1 dotnet test`, then `npx unbox-ai runs .e2e/ai-trace-<pid>.json` | What the model saw and called |
+| `E2E_AI_TRACE=1 dotnet test`, then query `.e2e/ai-trace-<pid>.json` with `jq` | What the model saw and called (OTLP spans) |
 
 Full reference: docs/reference/environment.mdx.
 
@@ -197,9 +213,17 @@ Full reference: docs/reference/environment.mdx.
 `E2E_DEBUG=1` prints phase timings and an agent step table to stderr and keeps
 each agent step's transcript (an ACP agent's transcript is saved as a `log`
 artifact of the step; `E2E_TRACE=on` keeps the trace). `E2E_AI_TRACE=1` writes every model round trip to
-`ai-trace-<pid>.json` next to the results directory; read it with
-`npx unbox-ai runs .e2e/ai-trace-<pid>.json`, never raw in your context. Add
-`.e2e/ai-trace-*.json` to `.gitignore`.
+`ai-trace-<pid>.json` next to the results directory as one line of OTLP JSON: an
+attempt span, a span per step (`agent.act "<label>"`), and under it
+`invoke_agent`, `step <n>`, `chat <model>`, and `execute_tool <tool>` spans.
+Query it with `jq` (list `.resourceSpans[].scopeSpans[].spans[]` by name and
+`.status.code`, then read one `chat` span's `gen_ai.output.messages`), never raw
+in your context. A failed attempt marks its attempt span with `status.code` 2
+and `error.type` as the error code; a provider failure sets `error.type` to the
+reply's HTTP status and `http.response.status_code`. Post it to an OTLP/HTTP
+receiver such as Jaeger
+(`http://localhost:4318/v1/traces`) to browse it. Add `.e2e/ai-trace-*.json` to
+`.gitignore`.
 
 Full reference: docs/features/debugging.md.
 

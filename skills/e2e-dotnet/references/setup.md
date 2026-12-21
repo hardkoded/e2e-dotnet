@@ -14,7 +14,6 @@
 - Windows targets
 - macOS targets
 - Electron targets
-- BiDi targets
 - Done when
 
 ## Requirements
@@ -180,6 +179,27 @@ framework owns both).
   that cannot. The port writes no trace page yet.
 - `output` (default `.e2e`) must be a directory inside the project, not the
   project root, and apart from the cache directory.
+- `failOnAppError` (default `false`) fails a test with `APP_ERROR` when the app
+  threw an error nothing caught and the test passed otherwise. Set it at the
+  config root or on a target; it counts the errors `app.errors` reads in the
+  test's context and every context it created with `Context.CreateAsync`
+  (`console.error` does not count). Config root `failOnAppError` is inherited
+  by targets whose own `failOnAppError` is unset; a test or class overrides it
+  with `[FailOnAppError]` or `[FailOnAppError(false)]` (see the framework
+  topics). Each member of a `[Serial]` class is checked on its own. It runs
+  after the body, hooks, and teardown, closes the contexts the test left open
+  first, and quotes the first three errors with secrets redacted. A test that
+  already failed, skipped, timed out, or was interrupted keeps that result; a
+  failure during the body captures the failure screen before teardown. A test
+  that turns it on for a target whose engine reports no errors (or creates a
+  context there) fails with `UNSUPPORTED_CAPABILITY` once the handle opens. In
+  the in-memory runner every configured target runs, and a test or class
+  `targets` option keeps it to the targets it names; the closest option wins
+  (a test's overrides its enclosing describe's, so a test naming B runs on B
+  even when its group names A).
+- `open_session {test}` in `e2e mcp` runs the test's `[TearDown]` and final app
+  error check at `close_session`, not when the test stops; their failures show
+  as `Cleanup (afterEach)` lines.
 - `failOnSkippedFailure` and `maxDuration` are checked and carried but not
   used: the port has no runner to act on them.
 - Tests that run in parallel share the app's server data: give each test
@@ -200,8 +220,8 @@ Full reference: docs/get-started/core-concepts.md.
 
 ## The app under test
 
-The target declares the app's `url`. `App.OpenAsync(path)` resolves a path
-against it. Without a URL, `App.OpenAsync` takes absolute URLs only on a
+The target declares the app's `url`. `Screen.NavigateAsync(path)` resolves a path
+against it. Without a URL, `Screen.NavigateAsync` takes absolute URLs only on a
 browser target; a device target with `app.linkBase` also opens a path.
 
 ### Let the config start the app
@@ -280,8 +300,13 @@ protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
 Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
-`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules
-(docs/reference/web.mdx, "WebEngine options"). To test without a browser or
+`Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
+gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
+Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
+`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
+(docs/reference/web.mdx, "WebEngine options"). On Electron,
+`ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
+frame for touch taps and gestures. To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.
 
@@ -297,7 +322,7 @@ Full reference: docs/reference/web.mdx.
 
 `reporters` in `e2e.config.json` lists `E2E.Reports.Reporter` types; they run
 after the last test with the run fixture (`E2ERunFixture`). `ctrf` is built in;
-`E2E.GitHub.GitHubReporter` posts a pull request comment. Details:
+`E2E.GitHub.GitHubReporter` posts a pull request comment. A reporter that shows the run in the terminal overrides `Interactive`; without one the run prints its run errors to stderr. Details:
 docs/reference/runner.mdx, "Reporters".
 
 Full reference: docs/docs/index.mdx, docs/integrations/github.mdx.
@@ -337,6 +362,10 @@ Node 22.12 or newer, and a simulator or emulator that no other
 agent-device session holds (agent-device boots a shut-down one when none is
 booted). For device selection, `MobileContext.UnstableRaw`,
 hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
+
+Raising `TransitionMilliseconds` gives moving controls longer to settle.
+Within one `Screen.ScrollUntilVisibleAsync` call, repeat swipes cap that wait
+at 500 ms. The first swipe and later taps keep the configured budget.
 
 Full reference: docs/get-started/mobile.mdx.
 
@@ -387,77 +416,18 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 `app.permissions` are refused.
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
-attempt's own; `App.RestartAsync()` keeps the data, `App.ClearStateAsync()`
-empties it. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`, `LaunchAsync`,
+attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`,
 `EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
 `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
+`ToHaveClassAsync`. `App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments, Env, Cwd })` adds arguments, variables, and a directory of the test's own to one launch (a running app refuses them without `Restart`; the next launch uses the target's defaults). With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; `Screen`
 stays on the first window while the context's calls and the agent follow the
 active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
-
-## BiDi targets
-
-`BidiEngine` in the `E2E.Bidi` project drives Chromium or Firefox over the W3C
-WebDriver BiDi protocol, with no Playwright, chromedriver or geckodriver. Install
-`E2E.Bidi.NUnit`, `E2E.Bidi.XUnit.V3`, or `E2E.Bidi.TUnit`, declare the app as
-`"targets": [{ "platform": "web", "app": { "url": "http://localhost:3000" } }]`,
-and derive from its `BidiTest`. Tests use the same `Screen`, `Expect` and agent
-APIs as the web engine. **BiDi support is experimental**: it covers fewer
-browser features than the web engine, and its options and behavior can change
-in any release, so pin the package to an exact version. For production suites
-use the web engine.
-
-The engine downloads its pinned browser build (Chrome for Testing or Firefox)
-the first time a run needs it, checks the SHA-256, and caches it per user, or in
-`E2E_BIDI_BROWSERS_PATH`. `e2e doctor` says whether it is installed. Chromium
-speaks BiDi through the chromium-bidi mapper, which the engine runs in a Node
-child process, so `node` and `npm` must be on the `PATH` once. Firefox speaks it
-natively. On Windows Mozilla ships Firefox as an installer only, so install it
-and set `BidiOptions.ExecutablePath`. A headless Chromium run uses
-`chrome-headless-shell`; `--headed` uses full Chrome.
-
-`BidiTest.CreateBidiOptions()` returns the `BidiOptions` (`BidiEngine.Create(options)`
-makes the engine for a host):
-
-| `BidiOptions` | Type | Default |
-| --- | --- | --- |
-| `Browser` | `BrowserName?` (`Chromium`, `Firefox`) | `Chromium` |
-| `ExecutablePath` | `string?`, absolute or from the project root | the pinned build |
-| `Args` | `IReadOnlyList<string>?`, extra browser arguments | none |
-| `Viewport` | `ViewportSize?`, CSS pixels | 1280 by 720 |
-| `TestIdAttribute` | `string?`, what `GetByTestId` reads | `data-testid` |
-| `Settle`, `SettleMilliseconds` | `bool`, `int?`, ms to wait after an agent action | `true`, `100` |
-
-`Args` cannot set the profile, the debugging endpoint or headless mode: the
-engine owns those, and a bad option throws `INVALID_CONFIG`. A failed launch is
-`BROWSER_LAUNCH_FAILED`. Each attempt gets its own user context, so it starts
-with no cookies, storage or tabs of another test. The test's context is a
-`BidiContext`, and the browser's members are flat on it: `GotoAsync`,
-`ReloadAsync`, `BackAsync`, `ForwardAsync`, `UrlAsync`, `TitleAsync`,
-`WaitForUrlAsync`, `EvaluateAsync`, `CookiesAsync`, `SetCookiesAsync`,
-`ClearCookiesAsync`, `OnDialogAsync`, `SetViewportAsync`, `Keyboard`
-(`PressAsync`, `DownAsync`, `UpAsync`, `TypeAsync`), `Mouse` (`MoveAsync`,
-`WheelAsync`, `DownAsync`, `UpAsync`), and `Metadata` (`BidiMetadata`: `Browser`,
-`Version`). `BidiContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync` and
-`ToHaveClassAsync`. Each tab is a screen: `ScreensAsync`, `WaitForScreenAsync`,
-`NewScreenAsync` and `CreateAsync` (a second user) work as on the web engine, and
-`screen.Members<BidiScreenMembers>()` has `UrlAsync`, `GotoAsync`, `EvaluateAsync`,
-`Locator` and `FrameLocator`. Sessions work: a saved session keeps the user
-context's cookies and each open origin's `localStorage`.
-
-Not supported yet: network interception (`route`), the clock, video and
-downloads; `app.permissions`, `app.basicAuth`, emulation (geolocation, locale,
-color scheme) and hosted browser providers; an HTML drag starts in the page, so
-its drag events are not trusted. On Firefox, `<input type="month">` and
-`type="week"` are plain text fields, the tap after one that opens a `<select>`
-only closes its list, and a key pressed with Alt held still types its character.
-
-Full reference: docs/get-started/bidi.mdx.
 
 ## Done when
 

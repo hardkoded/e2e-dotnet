@@ -42,6 +42,21 @@ public Func<OperationContext, Task>? Back { get; init; }
 
 **Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionSpec_Close_"></a>
+<a id="E2E_Engine_EngineSessionSpec_Close"></a>
+
+### Close
+
+
+```csharp
+public Func<OperationContext, Task>? Close { get; init; }
+```
+
+
+Closes every tab and keeps the context and its storage (upstream's `session.close`, the engine's `closeApp`).
+
+**Value:** [Func&lt;OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineSessionSpec_CloseTab_"></a>
 <a id="E2E_Engine_EngineSessionSpec_CloseTab"></a>
 
@@ -58,6 +73,24 @@ another, such as the tab that opened it. An index with no open tab, or the last 
 
 **Value:** [Func&lt;int, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineSessionSpec_Navigate_"></a>
+<a id="E2E_Engine_EngineSessionSpec_Navigate"></a>
+
+### Navigate
+
+
+```csharp
+public Func<EngineNavigateOptions, OperationContext, Task>? Navigate { get; init; }
+```
+
+
+Opens [Url](/api/E2E.Engine/EngineNavigateOptions/#E2E_Engine_EngineNavigateOptions_Url) as the test wrote it and takes the engine-specific
+[Options](/api/E2E.Engine/EngineNavigateOptions/#E2E_Engine_EngineNavigateOptions_Options) of `Screen.NavigateAsync(url, options)`. When set it replaces [Open](#E2E_Engine_EngineSessionSpec_Open) and
+[OpenLink](#E2E_Engine_EngineSessionSpec_OpenLink) as the engine's navigate; without it, `Options` is refused with `INVALID_ARGUMENT`, since the
+engine takes none. Upstream's `navigate` of the session handle.
+
+**Value:** [Func&lt;EngineNavigateOptions, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSessionSpec_Open_"></a>
 <a id="E2E_Engine_EngineSessionSpec_Open"></a>
 
@@ -71,6 +104,23 @@ public Func<string, OperationContext, Task>? Open { get; init; }
 
 **Value:** [Func&lt;string, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
 
+<a id="E2E_Engine_EngineSessionSpec_OpenApp_"></a>
+<a id="E2E_Engine_EngineSessionSpec_OpenApp"></a>
+
+### OpenApp
+
+
+```csharp
+public Func<object?, OperationContext, Task>? OpenApp { get; init; }
+```
+
+
+Launches or foregrounds the app for `App.OpenAsync(options)`: the options object is the test's options object (a
+[AppOpenOptions](/api/E2E/AppOpenOptions/) or an engine's subclass) and the hook handles restart, another app, or an engine's own options. Upstream's
+`openApp` of the session handle.
+
+**Value:** [Func&lt;object, OperationContext, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSessionSpec_OpenLink_"></a>
 <a id="E2E_Engine_EngineSessionSpec_OpenLink"></a>
 
@@ -82,7 +132,7 @@ public Func<string, OperationContext, Task>? OpenLink { get; init; }
 ```
 
 
-Opens a link in the app under test, as a deep link or a universal link would: `App.OpenAsync(path)` on a target that declares
+Opens a link in the app under test, as a deep link or a universal link would: `Screen.NavigateAsync(path)` on a target that declares
 `app.linkBase` lands here with the link joined and its scheme checked. A device engine's hook; a target whose engine lacks it
 cannot declare `linkBase`. Upstream's `session.openLink`.
 

@@ -151,8 +151,8 @@ protected virtual bool AiTrace { get; }
 
 
 `E2E_AI_TRACE`: when set to `1` or `true`, the port's counterpart of `--ai-trace`. Each test records every model call
-in the AI SDK devtools shape. The process writes them to `ai-trace-<process id>.json` next to the results directory
-(`.e2e` by default); read it with `npx unbox-ai`. Override to turn it on in code.
+as OpenTelemetry spans. The process writes them to `ai-trace-<process id>.json` next to the results directory
+(`.e2e` by default) as local OTLP JSON that OpenTelemetry backends read. Override to turn it on in code.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
@@ -227,19 +227,6 @@ protected virtual string? BaseUrl { get; }
 The `app.url` of the target.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_E2EFixture_Browser_"></a>
-<a id="E2E_E2EFixture_Browser"></a>
-
-### Browser
-
-
-```csharp
-protected Browser Browser { get; }
-```
-
-
-**Value:** [Browser](/api/E2E/Browser/)
 
 <a id="E2E_E2EFixture_CacheDirectory_"></a>
 <a id="E2E_E2EFixture_CacheDirectory"></a>
@@ -552,6 +539,21 @@ How long a replay waits for each recorded target and for the recorded end state.
 
 **Value:** [TimeSpan](https://learn.microsoft.com/dotnet/api/system.timespan)
 
+<a id="E2E_E2EFixture_Request_"></a>
+<a id="E2E_E2EFixture_Request"></a>
+
+### Request
+
+
+```csharp
+protected APIRequest Request { get; }
+```
+
+
+The `request` fixture: HTTP calls from the test, each one a step in the report (upstream's `request` fixture).
+
+**Value:** [APIRequest](/api/E2E/APIRequest/)
+
 <a id="E2E_E2EFixture_ResultsDirectory_"></a>
 <a id="E2E_E2EFixture_ResultsDirectory"></a>
 
@@ -656,6 +658,21 @@ The name of the target: the only one the config declares, and the target part of
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_E2EFixture_TargetScopedResults_"></a>
+<a id="E2E_E2EFixture_TargetScopedResults"></a>
+
+### TargetScopedResults
+
+
+```csharp
+protected virtual bool TargetScopedResults { get; }
+```
+
+
+Whether the result id and artifact directory include the target name (.NET-only: for a multi-target run).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_E2EFixture_TestTimeout_"></a>
 <a id="E2E_E2EFixture_TestTimeout"></a>
 
@@ -716,6 +733,23 @@ protected virtual ResolvedRecording Video { get; }
 `off`. Override to set it for one fixture.
 
 **Value:** [ResolvedRecording](/api/E2E/ResolvedRecording/)
+
+<a id="E2E_E2EFixture_WebContext_"></a>
+<a id="E2E_E2EFixture_WebContext"></a>
+
+### WebContext
+
+
+```csharp
+protected WebContext WebContext { get; }
+```
+
+
+The test's context on a web target, with the browser's members flat on it (`WebContext.GotoAsync`, `WebContext.Locator`). Throws
+[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) on a target that is not a web one. .NET-only: upstream's `context` narrows to the engine's
+context type, which a C# base class cannot do through [Context](#E2E_E2EFixture_Context).
+
+**Value:** [WebContext](/api/E2E/WebContext/)
 
 ## Methods
 

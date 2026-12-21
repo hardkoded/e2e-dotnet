@@ -2,9 +2,11 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using static E2E.Mobile.Tests.RawNodes;
 using static E2E.Mobile.Tests.Screens;
 
@@ -13,6 +15,186 @@ namespace E2E.Mobile.Tests.EngineDevice;
 /// <summary>Upstream's <c>describe('context apps and settings')</c> in packages/mobile/tests/unit/engine-device-apps.test.ts.</summary>
 public sealed class ContextAppsAndSettingsTests
 {
+    /// <summary>
+    /// Upstream's <c>puts the locator, keyboard, navigate, and back on screen and the builds on app, not on context</c>.
+    /// Partial: upstream passes an unread fake screen to <c>screen.locator</c> and expects <c>INVALID_LOCATOR</c>; the port's <see cref="Screen"/>
+    /// has internal constructors, so no screen outside e2e can exist and the selector is checked on a real screen.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Puts_the_locator_keyboard_navigate_and_back_on_screen_and_the_builds_on_app_not_on_context()
+    {
+        var harness = Harness.Create();
+        var handle = await Started(harness);
+        try
+        {
+            var session = Assert.Single(harness.Engine.ActiveSessions);
+            var screen = new Screen(
+                session.ObserveAsync,
+                session.PerformAsync,
+                () => CancellationToken.None,
+                () => { },
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(5),
+                locate: async (expression, timeout, token) =>
+                    (await session.LocateAsync(expression, timeout, token)).ToArray()
+            );
+            var step = new TestSteps();
+            var extension = handle.Extend!(step, screen);
+            var info = new EngineScreen(OperationContext.FirstScreen, "", false, true);
+
+            // The port reads the context's own type rather than a members object, since its flat members are MobileContext's public members.
+            var members = handle.Members!;
+            var fixture = new EngineFixtureContext(screen);
+            var init = new ContextInit(
+                "default",
+                "ios",
+                null!,
+                screen,
+                () => null!,
+                new EngineMembers("the context", members.Context, () => fixture)
+            );
+            var context = Assert.IsType<MobileContext>(members.ContextFactory!(init));
+            Assert.NotNull(
+                typeof(MobileContext).GetMethod("SetLocaleAsync", BindingFlags.Public | BindingFlags.Instance)
+            );
+            var contextMembers = context
+                .GetType()
+                .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .Select(method => method.Name)
+                .Concat(
+                    context
+                        .GetType()
+                        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .Select(property => property.Name)
+                )
+                .ToHashSet(StringComparer.Ordinal);
+            Assert.All(
+                new[]
+                {
+                    "ViewportAsync",
+                    "Locator",
+                    "Keyboard",
+                    "DismissKeyboardAsync",
+                    "IsKeyboardShownAsync",
+                    "BackAsync",
+                    "OpenLinkAsync",
+                    "OpenAppAsync",
+                    "CloseAppAsync",
+                    "InstallAppAsync",
+                    "UninstallAppAsync",
+                    "IsAppInstalledAsync",
+                },
+                moved => Assert.DoesNotContain(moved, contextMembers)
+            );
+
+            var app = Assert.IsType<MobileApp>(extension.App);
+            Assert.Equal(
+                ["InstallAsync", "IsInstalledAsync", "UninstallAsync"],
+                typeof(MobileApp)
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Select(method => method.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray()
+            );
+
+            var screenMembers = Assert.IsType<MobileScreenMembers>(extension.Screen!(screen, info, step));
+            Assert.Equal(
+                ["Locator", "ViewportAsync"],
+                typeof(MobileScreenMembers)
+                    .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Select(method => method.Name)
+                    .Order(StringComparer.Ordinal)
+                    .ToArray()
+            );
+            Assert.IsType<Locator>(screenMembers.Locator("id=ABOUT"));
+
+            // The keyboard keeps core's keys and adds isShown beside them.
+            var core = new global::E2E.Keyboard(screen);
+            var keyboard = Assert.IsType<MobileKeyboard>(extension.Keyboard!(core, info, step));
+            Assert.Contains("IsShownAsync", keyboard.GetType().GetMethods().Select(method => method.Name));
+            Assert.Equal(typeof(MobileKeyboard), typeof(MobileKeyboard).GetMethod("IsShownAsync")!.DeclaringType);
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("TypeAsync", [typeof(string), typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("PressAsync", [typeof(string), typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.Equal(
+                typeof(global::E2E.Keyboard),
+                typeof(MobileKeyboard)
+                    .GetMethod("DismissAsync", [typeof(ActionOptions), typeof(CancellationToken)])!
+                    .DeclaringType
+            );
+            Assert.NotNull(app);
+        }
+        finally
+        {
+            await Ended(handle);
+        }
+    }
+
+    private static async Task<EngineHandle> Started(Harness harness)
+    {
+        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        await handle.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?>(),
+                ProjectRoot = harness.Root,
+                Log = _ => { },
+            }
+        );
+        await handle.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "a1",
+                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
+                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        return handle;
+    }
+
+    private static async Task Ended(EngineHandle handle)
+    {
+        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        await handle.Dispose!(
+            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
+        );
+    }
+
+    private sealed class TestSteps : EngineStepFactory
+    {
+        private static EngineCall Call => new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => () => run(Call);
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => first => run(Call, first);
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => (first, second) => run(Call, first, second);
+    }
+
     private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
@@ -54,6 +236,7 @@ public sealed class ContextAppsAndSettingsTests
             await device.SetAppearanceAsync(Appearance.Dark);
             await session.StartVideoAsync(CancellationToken.None);
             await session.ClearStateAsync(CancellationToken.None);
+            await session.RestartAsync(CancellationToken.None);
 
             // These read the app the session has open: with a selection, Android would answer for the launcher after a closeApp.
             await device.ForegroundAppAsync();
@@ -74,14 +257,15 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls.Where(call => call.Method != DeviceMethods.RecordingRecord),
             before,
-            ("apps.close", "{" + selection + ",\"app\":\"com.apple.Preferences\"}"),
+            ("apps.close", "{" + selection + ",\"app\":\"Settings\"}"),
             ("settings.update", "{" + selection + ",\"setting\":\"reset-keychain\",\"state\":\"clear\"}"),
             ("settings.update", "{" + selection + ",\"setting\":\"appearance\",\"state\":\"dark\"}"),
             (
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
-            ("apps.open", "{" + selection + ",\"app\":\"Settings\",\"relaunch\":true}"),
+            ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}"""),
             ("sessions.close", "null")
@@ -203,7 +387,7 @@ public sealed class ContextAppsAndSettingsTests
             var refused = await Assert.ThrowsAsync<TestException>(() => device.InstallAppAsync(missing));
             Assert.Equal("INVALID_ARGUMENT", refused.Code);
             Assert.Equal(
-                $"context.installApp({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
+                $"app.install({JsonSerializer.Serialize(missing)}): no build at {Path.GetFullPath(missing, Harness.ProjectRoot)}; the path resolves against the project root",
                 refused.Message
             );
             var again = await Assert.ThrowsAsync<TestException>(() =>
@@ -275,6 +459,12 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "Settings",
             ["appBundleId"] = "com.apple.Preferences",
         });
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, args => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = args?["action"]?.GetValue<string>() == "lock" ? "locked" : "unlocked",
+            ["message"] = "done",
+        });
         h.Fake.Respond(DeviceMethods.CommandClipboard, args =>
             args?["action"]?.GetValue<string>() == "read"
                 ? new JsonObject { ["action"] = "read", ["text"] = "pasted" }
@@ -291,16 +481,17 @@ public sealed class ContextAppsAndSettingsTests
         await device.SetBiometricsAsync(BiometricSensor.FaceId, BiometricResult.Match);
         await device.SetBiometricsAsync(BiometricSensor.Fingerprint, BiometricResult.NonMatch);
         await device.EnrollBiometricsAsync(BiometricSensor.TouchId, true);
+        await device.BackAsync();
+        await device.DismissKeyboardAsync();
         await device.OpenAppAsync("Reminders", new OpenAppOptions { Relaunch = true });
         await device.CloseAppAsync();
         Assert.Equal(new ForegroundApp("Settings", "com.apple.Preferences"), await device.ForegroundAppAsync());
         await device.HomeAsync();
-        await device.BackAsync();
         await device.ShakeAsync();
         await device.LockAsync();
         await device.UnlockAsync();
+        Assert.False(await device.IsLockedAsync());
         await device.AlertAsync(AlertAction.Accept);
-        await device.DismissKeyboardAsync();
         Assert.Equal("pasted", await device.ClipboardAsync());
         await device.SetClipboardAsync("x");
         JsonAssert.Calls(
@@ -321,17 +512,19 @@ public sealed class ContextAppsAndSettingsTests
             ("settings.update", """{"platform":"ios","setting":"faceid","state":"match"}"""),
             ("settings.update", """{"platform":"ios","setting":"fingerprint","state":"nonmatch"}"""),
             ("settings.update", """{"platform":"ios","setting":"touchid","state":"enroll"}"""),
-            ("apps.open", """{"app":"Reminders","platform":"ios","relaunch":true}"""),
-            // The close names the app the session observed, so agent-device terminates it before the session ends.
-            ("apps.close", """{"platform":"ios","app":"com.apple.Preferences"}"""),
+            ("command.back", """{"settle":true,"settleQuietMs":150}"""),
+            ("command.keyboard", """{"action":"dismiss"}"""),
+            ("apps.open", """{"snapshot":false,"app":"Reminders","platform":"ios","relaunch":true}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
+            // The close names the pinned app, so agent-device terminates it before the session ends.
+            ("apps.close", """{"platform":"ios","app":"Settings"}"""),
             ("command.appState", "{}"),
             ("command.home", """{"platform":"ios"}"""),
-            ("command.back", """{"settle":true,"settleQuietMs":150}"""),
             ("command.shake", """{"platform":"ios"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"lock"}"""),
             ("command.lockScreen", """{"platform":"ios","action":"unlock"}"""),
+            ("command.lockScreen", """{"platform":"ios","action":"status"}"""),
             ("command.alert", """{"platform":"ios","action":"accept"}"""),
-            ("command.keyboard", """{"action":"dismiss"}"""),
             ("command.clipboard", """{"platform":"ios","action":"read"}"""),
             ("command.clipboard", """{"platform":"ios","action":"write","text":"x"}""")
         );
@@ -356,8 +549,12 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 """{"setting":"permission","permission":"microphone","state":"reset","platform":"ios","device":"iPhone 16e","app":"Settings"}"""
             ),
-            ("apps.open", """{"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""),
-            ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"com.apple.Preferences"}"""),
+            (
+                "apps.open",
+                """{"snapshot":false,"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""
+            ),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"Settings"}"""),
             (
                 "settings.update",
                 """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","device":"iPhone 16e","app":"Settings"}"""
@@ -491,8 +688,14 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            ("apps.open", """{"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42?token=abc"}"""),
-            ("apps.open", """{"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}""")
+            (
+                "apps.open",
+                """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42?token=abc"}"""
+            ),
+            (
+                "apps.open",
+                """{"snapshot":false,"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}"""
+            )
         );
         Assert.Equal("dev.e2e.benchmark / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
@@ -511,43 +714,92 @@ public sealed class ContextAppsAndSettingsTests
         var before = h.Fake.Calls.Count;
         await ((IEngineSession)session).OpenLinkAsync(
             "e2e-benchmark://orders/42",
-            OperationContext.Test,
+            OperationContext.Agent,
             CancellationToken.None
         );
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            ("apps.open", """{"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""")
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""")
         );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             ((IEngineSession)session).OpenLinkAsync(
                 "javascript:alert(1)",
-                OperationContext.Test,
+                OperationContext.Agent,
                 CancellationToken.None
             )
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
     }
 
+    [Theory]
+    [InlineData("myapp://reset?token=SECRET#HASH")]
+    [InlineData("/reset?token=SECRET#HASH")]
+    [InlineData("/reset#HASH")]
+    [InlineData("myapp://user:secret@example/test")]
+    [InlineData("/user:secret@example/test")]
+    public async Task Redacts_the_label_and_driver_failure_for_link(string link)
+    {
+        var h = Harness.Create(app: app => app with { LinkBase = "myapp://" });
+        var handle = await Started(h);
+        Assert.Equal(
+            link.Contains("example") ? "myapp://example/test" : "myapp://reset",
+            Urls.NavigationLabel(link, "myapp://")
+        );
+        // The cold start of the pinned app succeeds; only the link's open fails.
+        h.Fake.Respond(DeviceMethods.AppsOpen, args =>
+            args?["url"] is null
+                ? new JsonObject { ["session"] = "s", ["appName"] = "Settings" }
+                : throw new InvalidOperationException($"ECONNREFUSED {link}")
+        );
+        var error = await Record.ExceptionAsync(() =>
+            handle.Session!.Navigate!(new EngineNavigateOptions(link, null), OperationContext.Test)
+        );
+        var engine = Assert.IsType<EngineException>(error);
+        Assert.Equal("ENGINE_FAILURE", engine.Code);
+        Assert.Contains("ECONNREFUSED", error.ToString());
+        Assert.DoesNotMatch("(?i)secret|HASH|app\\.url|app\\.command", error.ToString());
+        Assert.Null(error.InnerException);
+        await Ended(handle);
+    }
+
     [Fact]
-    public async Task Navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
+    public async Task Screen_navigate_without_app_linkBase_opens_a_custom_deep_link_as_given()
+    {
+        var h = Harness.Create();
+        var session = (IEngineSession)await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["session"] = "s",
+            ["appName"] = "Benchmark",
+            ["appBundleId"] = "dev.e2e.benchmark",
+        });
+        await session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None);
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""",
+            h.Fake.LastArgs("apps.open")
+        );
+    }
+
+    [Fact]
+    public async Task Agent_navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
     {
         var h = Harness.Create();
         var session = (IEngineSession)await OpenAttempt(h);
         var before = h.Fake.Calls.Count;
         var path = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.OpenLinkAsync("/orders/42", OperationContext.Test, CancellationToken.None)
+            session.OpenLinkAsync("/orders/42", OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("APP_URL_REQUIRED", path.Code);
         Assert.Contains("app.linkBase", path.Message, StringComparison.Ordinal);
         var custom = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Test, CancellationToken.None)
+            session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("POLICY_DENIED", custom.Code);
         Assert.Equal(before, h.Fake.Calls.Count);
-        await session.OpenLinkAsync("https://example.com/verify", OperationContext.Test, CancellationToken.None);
+        await session.OpenLinkAsync("https://example.com/verify", OperationContext.Agent, CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
+            """{"snapshot":false,"platform":"ios","app":"Settings","url":"https://example.com/verify"}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -564,7 +816,10 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "myapp://orders/42",
         });
         await androidSession.Device.OpenLinkAsync("myapp://orders/42");
-        JsonAssert.Args("""{"platform":"android","app":"myapp://orders/42"}""", android.Fake.LastArgs("apps.open"));
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"android","app":"myapp://orders/42"}""",
+            android.Fake.LastArgs("apps.open")
+        );
         Assert.Equal("General", (await androidSession.ObserveAsync(CancellationToken.None)).Route);
         android.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
@@ -635,7 +890,12 @@ public sealed class ContextAppsAndSettingsTests
 
         Assert.Equal(before, h.Fake.Calls.Count);
         await device.OpenAppAsync("com.apple.mobilesafari");
-        JsonAssert.Calls(h.Fake.Calls, before, ("apps.open", """{"app":"com.apple.mobilesafari","platform":"ios"}"""));
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
+            ("apps.open", """{"snapshot":false,"app":"com.apple.mobilesafari","platform":"ios"}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}""")
+        );
     }
 
     [Theory]
@@ -726,13 +986,19 @@ public sealed class ContextAppsAndSettingsTests
 
         await selected.CloseAppAsync();
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         var reset = new JsonObject
         {
             ["setting"] = "clear-app-state",
             ["state"] = "clear",
             ["app"] = "com.example.app",
         };
-        var open = new JsonObject { ["app"] = "com.example.app", ["relaunch"] = true };
+        var open = new JsonObject
+        {
+            ["app"] = "com.example.app",
+            ["snapshot"] = false,
+            ["relaunch"] = true,
+        };
         foreach (var (key, value) in selection)
         {
             reset[key] = value!.DeepClone();
@@ -764,49 +1030,66 @@ public sealed class ContextAppsAndSettingsTests
             ["appName"] = "Example",
             ["appBundleId"] = "com.example.app",
         });
+        // The readiness snapshot after each open reports the app it saw, which is the one the session closes.
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Example";
+            snapshot["appBundleId"] = "com.example.app";
+            return snapshot;
+        });
         var session = await h.Boot();
         var device = session.Device;
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         await session.RestartAsync(CancellationToken.None);
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         await device.OpenAppAsync("com.example.app");
         await device.OpenAppAsync("com.other", new OpenAppOptions { Relaunch = true });
         await device.CloseAppAsync();
         await session.RestartAsync(CancellationToken.None);
 
-        static (string Method, string Args) Open(string extra) => ("apps.open", "{\"platform\":\"ios\"," + extra + "}");
+        static (string Method, string Args)[] Open(string extra) =>
+            [
+                ("apps.open", "{\"platform\":\"ios\"," + extra + "}"),
+                ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ];
         static (string Method, string Args) Permission(string name, string state) =>
             (
                 "settings.update",
                 $$"""{"setting":"permission","permission":"{{name}}","state":"{{state}}","platform":"ios","app":"com.example.app"}"""
             );
-        var fresh = Open("\"app\":\"com.example.app\",\"relaunch\":true,\"launchArgs\":[\"-e2e\",\"YES\"]");
+        var fresh = Open(
+            "\"app\":\"com.example.app\",\"snapshot\":false,\"relaunch\":true,\"launchArgs\":[\"-e2e\",\"YES\"]"
+        );
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            // The permissions name the app, so they go in before the first launch with no open to bind the session.
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            fresh,
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            fresh,
-            // A state clear resets the permissions with the data. They are put back before the relaunch.
-            (
-                "settings.update",
-                """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
-            ),
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            fresh,
-            // A foreground-only open, and another app, take none of the engine's options.
-            Open("\"app\":\"com.example.app\""),
-            Open("\"app\":\"com.other\",\"relaunch\":true"),
-            ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
-            Permission("camera", "grant"),
-            Permission("location", "deny"),
-            fresh
+            [
+                // The permissions name the app, so they go in before the first launch with no open to bind the session.
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                // A state clear resets the permissions with the data. They are put back before the relaunch.
+                (
+                    "settings.update",
+                    """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
+                ),
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+                // A foreground-only open, and another app, take none of the engine's options.
+                .. Open("\"app\":\"com.example.app\",\"snapshot\":false"),
+                .. Open("\"app\":\"com.other\",\"snapshot\":false,\"relaunch\":true"),
+                ("apps.close", """{"platform":"ios","app":"com.example.app"}"""),
+                Permission("camera", "grant"),
+                Permission("location", "deny"),
+                .. fresh,
+            ]
         );
     }
 
@@ -833,6 +1116,7 @@ public sealed class ContextAppsAndSettingsTests
         var before = h.Fake.Calls.Count;
         await session.RestartAsync(CancellationToken.None);
         await session.ClearStateAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         await device.OpenAppAsync("com.other", new OpenAppOptions { Relaunch = true, AllPermissions = true });
 
         // agent-device expands `all` itself: the app's declared permissions on Android, each privacy service on iOS.
@@ -841,20 +1125,69 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 $$"""{"setting":"permission","permission":"all","state":"grant","platform":"{{wire}}","app":"{{app}}"}"""
             );
-        var fresh = ("apps.open", $$"""{"platform":"{{wire}}","app":"com.example.app","relaunch":true}""");
+        (string Method, string Args)[] Open(string app) =>
+            [
+                ("apps.open", $$"""{"platform":"{{wire}}","app":"{{app}}","snapshot":false,"relaunch":true}"""),
+                ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ];
+        var fresh = Open("com.example.app");
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
-            All("com.example.app"),
-            fresh,
+            [
+                All("com.example.app"),
+                .. fresh,
+                (
+                    "settings.update",
+                    $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
+                ),
+                All("com.example.app"),
+                .. fresh,
+                All("com.other"),
+                .. Open("com.other"),
+            ]
+        );
+    }
+
+    [Fact]
+    public async Task Leaves_the_first_Android_launch_after_a_storage_clear_to_the_test_with_its_own_extras()
+    {
+        var h = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android },
+            app: app =>
+                app with
+                {
+                    BundleId = "dev.e2e.examples.maui",
+                    LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["deviceId"] = "default" },
+                }
+        );
+        var session = await h.Boot();
+        var before = h.Fake.Calls.Count;
+        await session.ClearStateAsync(CancellationToken.None);
+        JsonAssert.Calls(
+            h.Fake.Calls,
+            before,
             (
                 "settings.update",
-                $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
-            ),
-            All("com.example.app"),
-            fresh,
-            All("com.other"),
-            ("apps.open", $$"""{"platform":"{{wire}}","app":"com.other","relaunch":true}""")
+                """{"platform":"android","setting":"clear-app-state","state":"clear","app":"dev.e2e.examples.maui"}"""
+            )
+        );
+        await session.Surface.OpenRequestedAppAsync(
+            new MobileAppOpenOptions
+            {
+                LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>
+                {
+                    ["e2e"] = true,
+                    ["deviceId"] = "test-device",
+                },
+            },
+            OperationContext.Test,
+            CancellationToken.None
+        );
+        var launch = Assert.Single(h.Fake.Calls, call => call.Method == DeviceMethods.AppsOpen);
+        JsonAssert.Args(
+            """{"snapshot":false,"platform":"android","app":"dev.e2e.examples.maui","relaunch":true,"launchArgs":["--ez","e2e","true","--es","deviceId","test-device"]}""",
+            launch.Args
         );
     }
 
@@ -873,7 +1206,7 @@ public sealed class ContextAppsAndSettingsTests
         var session = await OpenAttempt(h);
         await session.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"android","app":"com.example.app","relaunch":true,"launchArgs":["--ez","e2e","true"]}""",
+            """{"snapshot":false,"platform":"android","app":"com.example.app","relaunch":true,"launchArgs":["--ez","e2e","true"]}""",
             h.Fake.LastArgs("apps.open")
         );
     }
@@ -936,18 +1269,22 @@ public sealed class ContextAppsAndSettingsTests
             ),
             (
                 "apps.open",
-                """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["--reset-onboarding"]}"""
+                """{"snapshot":false,"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["--reset-onboarding"]}"""
             ),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "apps.open",
-                """{"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["-AppleLocale","fr_FR","-resetOnboarding","YES"]}"""
+                """{"snapshot":false,"platform":"ios","app":"com.other","relaunch":true,"launchArgs":["-AppleLocale","fr_FR","-resetOnboarding","YES"]}"""
             ),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
             (
                 "settings.update",
                 """{"setting":"permission","permission":"photos","state":"reset","platform":"ios","app":"com.other"}"""
             ),
-            ("apps.open", """{"platform":"ios","app":"com.other"}"""),
-            ("apps.open", """{"platform":"ios","app":"com.other"}""")
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"com.other"}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}"""),
+            ("apps.open", """{"snapshot":false,"platform":"ios","app":"com.other"}"""),
+            ("capture.snapshot", """{"interactiveOnly":true}""")
         );
     }
 
@@ -969,7 +1306,7 @@ public sealed class ContextAppsAndSettingsTests
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
         Assert.Contains(
-            "context.openApp({ launchArguments }).AppleLocale is an iOS launch argument",
+            "app.open({ launchArguments }).AppleLocale is an iOS launch argument",
             refused.Message,
             StringComparison.Ordinal
         );
@@ -999,7 +1336,7 @@ public sealed class ContextAppsAndSettingsTests
             )
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
-        Assert.Contains("context.openApp({ permissions }) has unknown key \"42\"", refused.Message);
+        Assert.Contains("app.open({ permissions }) has unknown key \"42\"", refused.Message);
         Assert.Equal(before, h.Fake.Calls.Count);
     }
 
@@ -1243,6 +1580,160 @@ public sealed class ContextAppsAndSettingsTests
     }
 
     [Fact]
+    public async Task Reads_the_lock_state_through_lock_screen_status_on_Android_and_iOS()
+    {
+        // Android: the state starts unlocked, then locked.
+        var android = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android, Device = "emulator-5554" },
+            true,
+            app => app with { BundleId = "com.example.app" }
+        );
+        var androidSession = await OpenAttempt(android);
+        var locked = false;
+        android.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = locked ? "locked" : "unlocked",
+            ["message"] = $"Screen is {locked}",
+        });
+        var androidBefore = android.Fake.Calls.Count;
+        Assert.False(await androidSession.Device.IsLockedAsync());
+        locked = true;
+        Assert.True(await androidSession.Device.IsLockedAsync());
+        JsonAssert.Calls(
+            android.Fake.Calls,
+            androidBefore,
+            ("command.lockScreen", """{"platform":"android","serial":"emulator-5554","action":"status"}"""),
+            ("command.lockScreen", """{"platform":"android","serial":"emulator-5554","action":"status"}""")
+        );
+
+        // iOS: the simulator's state is locked.
+        var ios = Harness.Create(options => options with { Device = "iPhone 16e" });
+        var iosSession = await OpenAttempt(ios);
+        ios.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "locked",
+            ["message"] = "Screen is locked",
+        });
+        Assert.True(await iosSession.Device.IsLockedAsync());
+        JsonAssert.Args(
+            """{"platform":"ios","device":"iPhone 16e","action":"status"}""",
+            ios.Fake.LastArgs("command.lockScreen")
+        );
+    }
+
+    [Fact]
+    public async Task Maps_unsupported_devices_and_pre_0_21_47_daemons_on_isLocked_to_UNSUPPORTED_CAPABILITY_and_keeps_missing_sessions_as_INVALID_STATE()
+    {
+        (string Code, string Message, Dictionary<string, object?>? Details)[] unsupported =
+        [
+            (
+                "UNSUPPORTED_OPERATION",
+                "Runtime operation lock-screen status is unavailable",
+                new Dictionary<string, object?>
+                {
+                    ["reason"] = "unsupported-device-kind",
+                    ["hint"] = "lock-screen is supported on iPhone and iPad simulators only.",
+                }
+            ),
+            ("INVALID_ARGS", "lock-screen requires exactly one action: lock, unlock.", null),
+            (
+                "COMMAND_FAILED",
+                "lock-screen has no runtime execution on the generic route",
+                new Dictionary<string, object?> { ["reason"] = "generic-route-runtime-missing" }
+            ),
+        ];
+        foreach (var (code, message, details) in unsupported)
+        {
+            var h = Harness.Create();
+            var session = await OpenAttempt(h);
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(code, message, details));
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.IsLockedAsync());
+            Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+            Assert.Contains(message, failure.Message);
+        }
+
+        (string Code, string Message, Dictionary<string, object?>? Details)[] missingSession =
+        [
+            ("SESSION_NOT_FOUND", "No active session \"e2e-ios-0\". Run open with --session e2e-ios-0 first.", null),
+            (
+                "INVALID_ARGS",
+                "lock-screen requires an active session or an explicit device selector.",
+                new Dictionary<string, object?>
+                {
+                    ["reason"] = "session_or_device_selector_required",
+                    ["dispatched"] = "no",
+                }
+            ),
+        ];
+        foreach (var (code, message, details) in missingSession)
+        {
+            var h = Harness.Create();
+            var session = await OpenAttempt(h);
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(code, message, details));
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.IsLockedAsync());
+            Assert.Equal("INVALID_STATE", failure.Code);
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_other_INVALID_ARGS_refusals_on_isLocked_as_ENGINE_FAILURE_with_their_hint_such_as_a_session_selector_conflict()
+    {
+        var h = Harness.Create();
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
+                "INVALID_ARGS",
+                "Session \"e2e-ios-0\" is already bound to iPhone 16e, but this request selected device=iPhone 17 Pro.",
+                new Dictionary<string, object?>
+                {
+                    ["session"] = "e2e-ios-0",
+                    ["conflicts"] = new object[] { "device=iPhone 17 Pro" },
+                    ["hint"] = "To use the selected device, open it with a different --session name.",
+                }
+            ));
+        var conflict = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", conflict.Code);
+        Assert.Contains(
+            "but this request selected device=iPhone 17 Pro. Hint: To use the selected device, open it with a different --session name.",
+            conflict.Message
+        );
+    }
+
+    [Fact]
+    public async Task Reports_unreadable_or_unexpected_lock_screen_status_responses_as_ENGINE_FAILURE()
+    {
+        var h = Android("com.example.app");
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Unable to read the keyguard state of Pixel 9",
+                new Dictionary<string, object?> { ["reason"] = "lock-screen-state-unreadable", ["dispatched"] = "no" }
+            )
+        );
+        var unreadable = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", unreadable.Code);
+        Assert.Contains("Unable to read the keyguard state", unreadable.Message);
+
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject { ["action"] = "lock-screen" });
+        var noState = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", noState.Code);
+        Assert.Contains("reported no lock state", noState.Message);
+
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => new JsonObject
+        {
+            ["action"] = "lock-screen",
+            ["state"] = "unknown",
+        });
+        var unexpected = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
+        Assert.Equal("ENGINE_FAILURE", unexpected.Code);
+        Assert.Contains("unexpected lock state \"unknown\"", unexpected.Message);
+    }
+
+    [Fact]
     public async Task Measures_toBeInViewport_against_the_unfolded_screen_after_fold()
     {
         var h = Android("com.example.app");
@@ -1312,6 +1803,79 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(android.Fake.Calls, count, ("command.fold", """{"platform":"android","pose":"half-open"}"""));
     }
 
+    [Fact]
+    public async Task Fails_an_open_a_clear_state_and_a_permission_change_of_an_app_the_device_does_not_have_as_a_setup_error_in_e2e_words()
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "Settings" });
+        var session = await OpenAttempt(h);
+        var device = session.Device;
+        const string hint =
+            "Run apps --all for the exact bundle id or package name, or install the app, then retry with that id in --app.";
+        Func<JsonNode?> missing = () =>
+            throw new AgentDeviceError(
+                "APP_NOT_INSTALLED",
+                "No app found matching \"Settings\"",
+                new Dictionary<string, object?> { ["hint"] = hint }
+            );
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => missing());
+        var restart = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.RestartAsync(CancellationToken.None)
+        );
+        Assert.Equal("TEST_SETUP_FAILED", restart.Code);
+        Assert.StartsWith(
+            "open Settings failed: Settings is not installed on the device ",
+            restart.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("app.install(path)", restart.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "set the target's app.appPath and call app.install()",
+            restart.Message,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain(hint, restart.Message, StringComparison.Ordinal);
+        var open = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.OpenAppAsync("Settings", new OpenAppOptions { Relaunch = true })
+        );
+        Assert.Equal("TEST_SETUP_FAILED", open.Code);
+        Assert.StartsWith("open Settings failed: Settings is not installed", open.Message, StringComparison.Ordinal);
+        var link = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.OpenLinkAsync("https://example.com/verify", "Settings")
+        );
+        Assert.StartsWith("open Settings failed: Settings is not installed", link.Message, StringComparison.Ordinal);
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, _ => missing());
+        var permission = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            device.SetPermissionAsync(DevicePermission.Camera, PermissionState.Grant)
+        );
+        Assert.StartsWith(
+            "permission camera grant for Settings failed: Settings is not installed on the device ",
+            permission.Message,
+            StringComparison.Ordinal
+        );
+        var clear = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            session.ClearStateAsync(CancellationToken.None)
+        );
+        Assert.StartsWith(
+            "clear app state of Settings failed: Settings is not installed on the device ",
+            clear.Message,
+            StringComparison.Ordinal
+        );
+        // Any other launch failure is still the device's.
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Simulator device failed to launch com.example.missing.",
+                new Dictionary<string, object?>
+                {
+                    ["hint"] = "The app bundle is not installed on this simulator. Run install before open.",
+                }
+            )
+        );
+        var other = await Assert.ThrowsAsync<EngineException>(() => device.OpenAppAsync("com.example.missing"));
+        Assert.Equal("ENGINE_FAILURE", other.Code);
+        Assert.Contains("Run install before open.", other.Message, StringComparison.Ordinal);
+    }
+
     // Upstream reads the labels off the declared `openApp`, `openLink`, and `setClipboard` operations. The port records each fixture call as a step, so the labels are read off the steps.
     [Fact]
     public async Task Labels_openApp_and_openLink_steps_without_the_link_query_and_setClipboard_by_length_so_a_token_never_enters_the_report()
@@ -1364,6 +1928,13 @@ public sealed class ContextAppsAndSettingsTests
             await LabelOf(() => device.OpenLinkAsync("https://user:pw@app.example.com/magic?token=s3cret#frag"))
         );
         Assert.Equal("<link>", await LabelOf(() => device.OpenLinkAsync("verify?token=s3cret"), "INVALID_ARGUMENT"));
+        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("myapp://orders/42?ref=mail"));
+        Assert.Equal(
+            "https://app.example.com/magic",
+            Urls.NavigationLabel("https://user:pw@app.example.com/magic?token=s3cret#frag")
+        );
+        Assert.Equal("myapp://verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
+        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("/example-credential@orders/42", "myapp://"));
         // Clipboard text is often a code or token the test copied, never a configured secret the ledger would redact.
         Assert.Equal("6 chars", await LabelOf(() => device.SetClipboardAsync("482913")));
     }

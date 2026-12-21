@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 
@@ -183,6 +184,18 @@ public static partial class SnapshotProjection
         ["card-view"] = "group",
     };
 
+    /// <summary>
+    /// The roles of .NET MAUI controls whose iOS platform class names them. MAUI reports its <c>CheckBox</c> as a
+    /// <c>MauiCheckBox</c> (a <c>UIButton</c> subclass XCTest calls a button) and its <c>RadioButton</c> as a
+    /// <c>SemanticSwitchContentView</c> (a switch); without this map a role query finds neither as what the app made
+    /// them, where Android maps their material classes. Keyed by the normalized class name.
+    /// </summary>
+    private static readonly Dictionary<string, string> MauiIosRoleMap = new(StringComparer.Ordinal)
+    {
+        ["microsoft-maui-platform-maui-check-box"] = "checkbox",
+        ["microsoft-maui-platform-semantic-switch-content-view"] = "radio",
+    };
+
     /// <summary>Identifier suffixes of the view that carries an Android screen's title.</summary>
     private static readonly string[] AndroidTitleIds = [":id/collapsing_toolbar", ":id/action_bar", ":id/toolbar"];
 
@@ -217,12 +230,32 @@ public static partial class SnapshotProjection
     /// <summary>An element type without the <c>XCUIElementType</c> prefix a WebDriver-backed iOS snapshot may carry.</summary>
     private static string ElementType(string type) => XcuiElementTypePrefix().Replace(type, "");
 
+    /// <summary>The most raw types <see cref="NormalizeKind"/> keeps; one past that is normalized on every use.</summary>
+    private const int KindCacheLimit = 1024;
+
+    /// <summary>
+    /// Each raw type's kind, kept for the process. A capture of a thousand nodes holds a few dozen types, and the
+    /// projection reads each node's kind several times; the limit keeps a producer's arbitrary strings from growing it.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, string> NormalizedKinds = new();
+
     /// <summary>One element-type spelling for <c>NavigationBar</c>, <c>XCUIElementTypeNavigationBar</c>, <c>navigation-bar</c>, and <c>android.widget.NavigationBar</c> alike.</summary>
     private static string NormalizeKind(string type)
     {
+        if (NormalizedKinds.TryGetValue(type, out var kept))
+        {
+            return kept;
+        }
+
         var simple = ElementType(type[(type.LastIndexOf('.') + 1)..]);
         simple = WordBoundary().Replace(simple, "$1-$2");
-        return Separators().Replace(simple, "-").ToLowerInvariant();
+        var kind = Separators().Replace(simple, "-").ToLowerInvariant();
+        if (NormalizedKinds.Count < KindCacheLimit)
+        {
+            NormalizedKinds.TryAdd(type, kind);
+        }
+
+        return kind;
     }
 
     /// <summary>
@@ -300,6 +333,7 @@ public static partial class SnapshotProjection
             var role = EditableRole(
                 spelled?.Role
                     ?? DescribedRole(source, echoedTexts.Contains(position))
+                    ?? MauiIosRole(source, android)
                     ?? RoleOf(kind, android, ContainerKind(parent)),
                 source.Editable
             );
@@ -534,10 +568,18 @@ public static partial class SnapshotProjection
             return null;
         }
 
-        var left = boards.Min(rect => rect.X);
-        var right = boards.Max(rect => rect.X + rect.Width);
-        var top = boards.Min(rect => rect.Y);
-        var bottom = Math.Max((viewport ?? ViewportOf(nodes))?.Height ?? 0, boards.Max(rect => rect.Y + rect.Height));
+        var left = double.PositiveInfinity;
+        var right = double.NegativeInfinity;
+        var top = double.PositiveInfinity;
+        var bottom = (viewport ?? ViewportOf(nodes))?.Height ?? 0;
+        foreach (var rect in boards)
+        {
+            left = Math.Min(left, rect.X);
+            right = Math.Max(right, rect.X + rect.Width);
+            top = Math.Min(top, rect.Y);
+            bottom = Math.Max(bottom, rect.Y + rect.Height);
+        }
+
         return new Rect(left, top, right - left, bottom - top);
     }
 
@@ -672,11 +714,18 @@ public static partial class SnapshotProjection
     /// The visible screen's title. On iOS, the navigation bar's identifier when a text inside the bar shows
     /// it: UIKit and SwiftUI put the title in both, while the bar's label is the back button on a pushed
     /// screen and an untitled screen's identifier is a class name with no such text. On Android, the
-    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. Null
-    /// when the screen has no title bar, which is the honest answer for a launch screen, a full-screen
+    /// toolbar's own label, else the first text inside it. A toolbar's resource id is never a title. An iOS tree read
+    /// through the accessibility service (IDB, as Revyl's simulators report it) has no navigation bar: there the title is
+    /// its first heading (<see cref="TitleHeading"/>), an element XCTest never reports. The snapshot's viewport is the
+    /// screen its frames are measured against; a caller passes none when the frames are not screen positions, and then no
+    /// heading is read. Null when the screen has no title, which is the honest answer for a launch screen, a full-screen
     /// sheet, or Android's Settings home.
     /// </summary>
-    public static string? ScreenTitle(ProjectedSnapshot snapshot)
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform) =>
+        ScreenTitle(snapshot, platform, snapshot.Viewport);
+
+    /// <summary><see cref="ScreenTitle(ProjectedSnapshot, MobilePlatform)"/> with the screen its frames are measured against named by the caller, null where they are not screen positions (upstream's <c>{ ...projected, viewport }</c>).</summary>
+    public static string? ScreenTitle(ProjectedSnapshot snapshot, MobilePlatform platform, ViewportSize? viewport)
     {
         var bar = snapshot.Index.FirstOrDefault(entry => entry.Kind == "navigation-bar")
             ?? snapshot.Index.FirstOrDefault(entry =>
@@ -684,7 +733,7 @@ public static partial class SnapshotProjection
             );
         if (bar is null)
         {
-            return null;
+            return platform == MobilePlatform.Ios ? TitleHeading(snapshot, viewport)?.Raw.Label : null;
         }
 
         // Whitespace is not a title. Trimming stays here: the name of every node is read without it.
@@ -714,6 +763,50 @@ public static partial class SnapshotProjection
             ?.Raw.Label;
     }
 
+    /// <summary>
+    /// The heading that titles an iOS screen with no navigation bar: the first drawn heading in tree order, when it starts in the top
+    /// third of the screen. The first, not the first in that band: once a scroll moves the title above the screen, the subtitle heading
+    /// under it is no title, so the screen is untitled until the title comes back. A heading hidden from the user, without a frame, or
+    /// beside the screen (a carousel's other page) is not drawn on it, a web page's headings are its content, and an Android node whose
+    /// class happens to end in <c>Heading</c> is not one at all. Upstream's <c>titleHeading</c>.
+    /// </summary>
+    private static ProjectedNode? TitleHeading(ProjectedSnapshot snapshot, ViewportSize? screen)
+    {
+        if (screen is not { } viewport)
+        {
+            return null;
+        }
+
+        var first = snapshot.Index.FirstOrDefault(entry =>
+            entry.Kind == "heading"
+            && !IsAndroidClass(entry.Raw.Type)
+            && entry.Raw.Label is { } label
+            && label.Trim().Length > 0
+            && entry.Node.States?.Hidden != true
+            && entry.Raw.Rect is { } rect
+            && rect.Width > 0
+            && rect.Height > 0
+            && rect.X < viewport.Width
+            && rect.X + rect.Width > 0
+            && !InsideWebView(entry)
+        );
+        return first?.Raw.Rect is { } box && box.Y >= 0 && box.Y < viewport.Height / 3 ? first : null;
+    }
+
+    /// <summary>True when <paramref name="entry"/> sits inside a web view, whose headings belong to the page.</summary>
+    private static bool InsideWebView(ProjectedNode entry)
+    {
+        for (var current = entry.Parent; current is not null; current = current.Parent)
+        {
+            if (current.Kind == "web-view")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>True when <paramref name="entry"/> is a strict descendant of <paramref name="ancestor"/>.</summary>
     public static bool IsWithin(ProjectedNode entry, ProjectedNode ancestor)
     {
@@ -726,6 +819,92 @@ public static partial class SnapshotProjection
         }
 
         return false;
+    }
+
+    /// <summary>Android's <c>HorizontalScrollView</c>, which scrolls sideways only, so a vertical drag on it moves nothing.</summary>
+    private const string HorizontalScrollKind = "horizontal-scroll-view";
+
+    /// <summary>
+    /// Platform element types that scroll: <c>scroll-view</c> (iOS and Android <c>ScrollView</c>, React Native's <c>ScrollView</c>),
+    /// <c>table</c> and <c>collection-view</c> (iOS <c>UITableView</c> and <c>UICollectionView</c>, SwiftUI lists), and the Android lists
+    /// (<c>RecyclerView</c>, <c>ListView</c>, <c>GridView</c>, React Native's <c>FlatList</c>). Upstream's <c>SCROLL_KINDS</c>.
+    /// </summary>
+    private static readonly HashSet<string> ScrollKinds =
+    [
+        "scroll-view",
+        "horizontal-scroll-view",
+        "nested-scroll-view",
+        "table",
+        "collection-view",
+        "recycler-view",
+        "list-view",
+        "abs-list-view",
+        "grid-view",
+    ];
+
+    /// <summary>
+    /// Returns the nearest vertical scroll container at or above <paramref name="entry"/>, or null if none exists. Upstream's
+    /// <c>scrollBoxOf</c>.
+    /// </summary>
+    public static ScrollBox? ScrollBoxOf(ProjectedNode? entry)
+    {
+        for (var current = entry; current is not null; current = current.Parent)
+        {
+            var box = current.Kind == HorizontalScrollKind ? null : ScrollBoxOfEntry(current);
+            if (box is not null)
+            {
+                return box;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Returns the node's <see cref="ScrollBox"/> if it is a visible, non-empty scroll container in <see cref="ScrollKinds"/> or marked
+    /// scrollable by Android. Upstream's <c>scrollBox</c>.
+    /// </summary>
+    private static ScrollBox? ScrollBoxOfEntry(ProjectedNode entry)
+    {
+        var rect = entry.Node.Rect;
+        var scrolls = ScrollKinds.Contains(entry.Kind) || entry.Raw.Scrollable == true;
+        if (!scrolls || rect is not { } box || box.Width <= 0 || box.Height <= 0 || entry.Node.States?.Hidden == true)
+        {
+            return null;
+        }
+
+        return new ScrollBox(
+            box.X,
+            box.Y,
+            box.Width,
+            box.Height,
+            entry.Raw.HiddenContentAbove == true,
+            entry.Raw.HiddenContentBelow == true
+        );
+    }
+
+    /// <summary>
+    /// Returns the smallest scroll container containing <paramref name="point"/> that can scroll in <paramref name="direction"/>.
+    /// Upstream's <c>scrollBoxAt</c>.
+    /// </summary>
+    public static ScrollBox? ScrollBoxAt(IReadOnlyList<ProjectedNode> index, Point point, ScrollDirection direction)
+    {
+        var vertical = direction is ScrollDirection.Up or ScrollDirection.Down;
+        ScrollBox? found = null;
+        foreach (var entry in index)
+        {
+            var box = vertical && entry.Kind == HorizontalScrollKind ? null : ScrollBoxOfEntry(entry);
+            if (
+                box is { } candidate
+                && DeviceSupport.Contains(candidate.Rect, point)
+                && (found is not { } current || candidate.Width * candidate.Height < current.Width * current.Height)
+            )
+            {
+                found = candidate;
+            }
+        }
+
+        return found;
     }
 
     /// <summary>
@@ -807,6 +986,10 @@ public static partial class SnapshotProjection
 
         return node?.Kind;
     }
+
+    /// <summary>The role a .NET MAUI control's iOS platform class names, or null for any other node.</summary>
+    private static string? MauiIosRole(RawNode source, bool android) =>
+        android || source.Role is null ? null : MauiIosRoleMap.GetValueOrDefault(NormalizeKind(source.Role));
 
     /// <summary>
     /// Contract role for one platform element type. XCTest reports the items of a tab bar or segmented
@@ -1222,7 +1405,8 @@ public static partial class SnapshotProjection
             return false;
         }
 
-        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height;
+        // After agent-device's dp conversion, an edge-to-edge bar can end a floating-point rounding error short of the screen height.
+        return rect.Y <= 0 || rect.Y + rect.Height >= size.Height - 1e-6;
     }
 
     /// <summary>Quotes one selector term value the way agent-device's parser reads it back.</summary>

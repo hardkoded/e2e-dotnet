@@ -35,13 +35,15 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="AppIdentity">The identity the engine's <c>validate</c> returned: the app it pins, such as a bundle id or a build path; null when it returned none, or the app was resolved without an engine.</param>
 /// <param name="BundleId"><c>app.bundleId</c>.</param>
 /// <param name="AppPath"><c>app.appPath</c>.</param>
-/// <param name="LinkBase">The link base <c>App.OpenAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
-/// <param name="LaunchArguments"><c>app.launchArguments</c>, checked: a list of strings or an object of argument name to value.</param>
+/// <param name="LinkBase">The link base <c>Screen.NavigateAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
+/// <param name="LaunchArguments"><c>app.launchArguments</c> as a list of strings; the engine checks it.</param>
+/// <param name="LaunchArgumentValues"><c>app.launchArguments</c> as an object of argument name to value, with a null value left out; the engine checks it.</param>
 /// <param name="Permissions"><c>app.permissions</c> as a map of permission name to state.</param>
 /// <param name="AllPermissions"><c>app.permissions: 'all'</c>.</param>
 /// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
 /// <param name="ReadyUrl">Readiness probe for <paramref name="Command"/>; set whenever the command is.</param>
 /// <param name="BasicAuth">The target's <c>app.basicAuth</c>, as declared: a plain password the config registers as a secret, or a <c>Secrets.Get</c> handle.</param>
+/// <param name="UnreachableHint">The hint an <c>APP_UNREACHABLE</c> error words, from <paramref name="Command"/> (<c>unreachableHint</c>); null when the target has neither a base nor a command.</param>
 internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
     PortRequest? PortRequest,
@@ -51,13 +53,15 @@ internal sealed record ResolvedApp(
     string? BundleId,
     string? AppPath,
     string? LinkBase,
-    ResolvedLaunchArguments? LaunchArguments,
+    IReadOnlyList<string>? LaunchArguments,
+    IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues,
     IReadOnlyDictionary<string, AppPermissionState>? Permissions,
     bool AllPermissions,
     CommandConfig? Command,
     string? ReadyUrl,
     EngineBasicAuth? BasicAuth,
-    string? AppIdentity = null
+    string? AppIdentity = null,
+    string? UnreachableHint = null
 );
 
 /// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved on the port the run assigned when <c>app.url</c> asked for a free one.</summary>
@@ -80,7 +84,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
@@ -93,7 +96,7 @@ internal static partial class TargetApps
     /// a file by the harness's one reading of the URL. A throw is rethrown as a config error prefixed with the target's name, keeping a
     /// runner error's code.
     /// </summary>
-    internal static string? Validate(string targetName, IEngine engine, AppConfig app)
+    internal static string? Validate(string targetName, IEngine engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
@@ -103,7 +106,7 @@ internal static partial class TargetApps
         {
             result = engine.Validate(
                 declared,
-                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
         }
         catch (Exception cause)
@@ -118,8 +121,8 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
-    /// <summary><see cref="Validate(string, IEngine, AppConfig)"/> for an engine handle, whose validate a handle may leave out.</summary>
-    internal static string? Validate(string targetName, EngineHandle engine, AppConfig app)
+    /// <summary><see cref="Validate(string, IEngine, AppConfig, object?)"/> for an engine handle, whose validate a handle may leave out.</summary>
+    internal static string? Validate(string targetName, EngineHandle engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
@@ -129,7 +132,7 @@ internal static partial class TargetApps
         {
             result = engine.Validate?.Invoke(
                 declared,
-                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
         }
         catch (Exception cause)
@@ -175,6 +178,19 @@ internal static partial class TargetApps
         }
     }
 
+    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for a v2 engine definition.</summary>
+    internal static string? ValidateIdentity(string targetName, IEngineDefinition engine, AppConfig app)
+    {
+        try
+        {
+            return Validate(targetName, engine, app);
+        }
+        catch (ConfigurationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
     /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
@@ -203,7 +219,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckLaunchArgumentsFor(target.App, engine, where);
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
@@ -211,23 +226,39 @@ internal static partial class TargetApps
     }
 
     /// <summary>
-    /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine's
-    /// own <see cref="IEngine.Validate"/> is told <see cref="EngineValidateOptions.FileApp"/>, and refusing the file is its to say. Any other
-    /// URL passes without a validate. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.
+    /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for a v2 engine definition, the form upstream's <c>checkTargetApp</c> takes for
+    /// an engine target: the same checks, then the definition's <see cref="IEngineDefinition.Validate"/>, which a definition may leave
+    /// out. Returns the <c>appIdentity</c> it gave, or null when it gave none.
     /// </summary>
-    public static string? CheckFileAppUrl(EngineAppDeclaration app, IEngine engine, string targetName)
+    public static string? CheckTargetApp(TargetConfig target, IEngineDefinition engine)
     {
-        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
-        if (app.Url is not { } url || !Urls.NamesFile(url))
-        {
-            return null;
-        }
+        var where = $"target \"{target.Name}\" app";
+        CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
+        var file = target.App.Url is { } url && Urls.NamesFile(url);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
+        return Validate(target.Name, engine, target.App);
+    }
 
+    /// <summary><see cref="Validate(string, IEngineDefinition, AppConfig, object?)"/> for a v2 engine definition, whose validate a definition may leave out.</summary>
+    internal static string? Validate(
+        string targetName,
+        IEngineDefinition engine,
+        AppConfig app,
+        object? overrides = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        ArgumentNullException.ThrowIfNull(app);
+        var declared = EngineAppDeclarationOf(targetName, app);
         EngineValidateResult? result;
         try
         {
-            result = engine.Validate(app, new EngineValidateOptions { FileApp = true });
+            result = engine.Validate?.Invoke(
+                declared,
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
+            );
         }
         catch (Exception cause)
         {
@@ -241,8 +272,17 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
-    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for an engine handle, whose validate it may leave out.</summary>
-    public static string? CheckFileAppUrl(EngineAppDeclaration app, EngineHandle engine, string targetName)
+    /// <summary>
+    /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine's
+    /// own <see cref="IEngine.Validate"/> is told <see cref="EngineValidateOptions.FileApp"/>, and refusing the file is its to say. Any other
+    /// URL passes without a validate. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.
+    /// </summary>
+    public static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        IEngine engine,
+        string targetName,
+        object? overrides = null
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
@@ -254,7 +294,71 @@ internal static partial class TargetApps
         EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true });
+            result = engine.Validate(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
+        }
+        catch (Exception cause)
+        {
+            throw new ConfigurationException(
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"target \"{targetName}\": {cause.Message}",
+                cause
+            );
+        }
+
+        return AppIdentityOf(targetName, engine.Name, result);
+    }
+
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for an engine handle, whose validate it may leave out.</summary>
+    public static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        EngineHandle engine,
+        string targetName,
+        object? overrides = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(engine);
+        if (app.Url is not { } url || !Urls.NamesFile(url))
+        {
+            return null;
+        }
+
+        EngineValidateResult? result;
+        try
+        {
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
+        }
+        catch (Exception cause)
+        {
+            throw new ConfigurationException(
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"target \"{targetName}\": {cause.Message}",
+                cause
+            );
+        }
+
+        return AppIdentityOf(targetName, engine.Name, result);
+    }
+
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for a v2 engine definition, whose validate may leave out.</summary>
+    internal static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        IEngineDefinition engine,
+        string targetName,
+        object? overrides = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(engine);
+        if (app.Url is not { } url || !Urls.NamesFile(url))
+        {
+            return null;
+        }
+
+        EngineValidateResult? result;
+        try
+        {
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -315,48 +419,6 @@ internal static partial class TargetApps
     }
 
     /// <summary>
-    /// Checks that the engine takes the form <c>app.launchArguments</c> was declared in: an object only on an engine that declares
-    /// <see cref="IEngine.LaunchArgumentValues"/>. Upstream's refusal in <c>checkTargetApp</c>.
-    /// </summary>
-    public static void CheckLaunchArgumentsFor(AppConfig? app, IEngine engine, string where)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        CheckLaunchArgumentsFor(app, engine.Name, engine.LaunchArgumentValues, where);
-    }
-
-    /// <summary><see cref="CheckLaunchArgumentsFor(AppConfig?, IEngine, string)"/> for an engine handle, which takes the object form when it declares <see cref="EngineHandle.LaunchArgumentValues"/>.</summary>
-    public static void CheckLaunchArgumentsFor(AppConfig? app, EngineHandle engine, string where)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        CheckLaunchArgumentsFor(app, engine.Name, engine.LaunchArgumentValues == true, where);
-    }
-
-    private static void CheckLaunchArgumentsFor(AppConfig? app, string engineName, bool takesObject, string where)
-    {
-        ArgumentNullException.ThrowIfNull(where);
-        if (app is null)
-        {
-            return;
-        }
-
-        var launchArguments = LaunchArgumentRules.CheckLaunchArguments(
-            where + ".launchArguments",
-            app.LaunchArguments,
-            app.LaunchArgumentValues
-        );
-        if (launchArguments?.Values is not null && !takesObject)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + ".launchArguments is an object, and engine \""
-                    + engineName
-                    + "\" takes only a list of strings: write the arguments as a list, or use an engine version that supports the object syntax"
-            );
-        }
-    }
-
-    /// <summary>
     /// Refuses <c>app.permissions: 'all'</c> on an engine that does not grant it: an engine that predates <c>'all'</c> would read the string as a map
     /// of names. Upstream's check in <c>checkTargetApp</c>.
     /// </summary>
@@ -373,7 +435,7 @@ internal static partial class TargetApps
         CheckAllPermissions(allPermissions, engine.Name, engine.GrantsAllPermissions == true, where);
     }
 
-    private static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
+    internal static void CheckAllPermissions(bool allPermissions, string engineName, bool grants, string where)
     {
         if (allPermissions && !grants)
         {
@@ -455,6 +517,18 @@ internal static partial class TargetApps
     /// <summary>The secret a plain-string <c>app.basicAuth.password</c> registers as: <c>web.basicAuth.password</c> on target <c>web</c> (upstream's <c>basicAuthSecretName</c>).</summary>
     internal static string BasicAuthSecretName(string target) => target + ".basicAuth.password";
 
+    /// <summary>Refuses an <c>app.environment</c> that is not <c>test</c>, <c>staging</c>, or <c>production</c> (the check at the top of upstream's <c>checkTargetApp</c>).</summary>
+    internal static void CheckEnvironment(string targetName, string? environment)
+    {
+        if (environment is not null && environment is not ("test" or "staging" or "production"))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{targetName}\" app.environment must be one of test, staging, production, got \"{environment}\""
+            );
+        }
+    }
+
     /// <summary>
     /// Resolves one target's app from its declaration. <paramref name="port"/> is the free port the run assigned to a URL declared with
     /// port 0: it replaces the 0 in the base URL and the default readiness probe. <c>{port}</c> in the command and its readiness URL
@@ -527,6 +601,8 @@ internal static partial class TargetApps
         }
 
         var hostname = baseUrl is null || file ? null : new Uri(baseUrl.Href).Host;
+        // A target that has neither a base URL nor a command has no app to open, so no hint; upstream's unreachableHint is set when the target has a base or a command.
+        var unreachableHint = command is not null || baseUrl is not null ? UnreachableHint(command) : null;
         return new ResolvedApp(
             baseUrl,
             portRequest,
@@ -542,24 +618,38 @@ internal static partial class TargetApps
             app.BundleId,
             app.AppPath,
             app.LinkBase,
-            LaunchArgumentRules.CheckLaunchArguments(
-                where + " app.launchArguments",
-                app.LaunchArguments,
-                app.LaunchArgumentValues
-            ),
+            app.LaunchArguments,
+            LaunchArgumentsJson.WithoutNulls(app.LaunchArgumentValues),
             app.Permissions,
             app.AllPermissions,
             command,
             command is null ? null : readyUrl,
             basicAuth,
-            appIdentity
+            appIdentity,
+            unreachableHint
         );
+    }
+
+    /// <summary>A reused process may have no output in the command log. Upstream's <c>unreachableHint</c>: the hint an <c>APP_UNREACHABLE</c> error words, which the target's app command decides (a target with a base but no command gets the no-command hint).</summary>
+    internal static string UnreachableHint(CommandConfig? command)
+    {
+        if (command is null)
+        {
+            return "start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it";
+        }
+
+        if (command.ReuseExisting == true)
+        {
+            return "check that the process serving the target's app.url still runs. With reuseExisting the runner may use a process it did not start, and app.command.log captures only a command the runner started";
+        }
+
+        return "check the target's app.command output and app.url. Set app.command.log if output is not captured";
     }
 
     /// <summary>
     /// The target's app as the engine reads it at config load (upstream's <c>EngineAppDeclaration</c>): the declaration, and the site its URL
     /// names. The site is a URL's registrable domain, as <see cref="Urls.SiteOf"/> reads it, and null for an app without a URL.
-    /// The launch arguments are checked here, so a target built in code is held to what <c>e2e.config.json</c> is.
+    /// The launch arguments go as declared: the engine's own check reads them (<c>E2E.Desktop</c>, <c>E2E.Mobile</c>).
     /// </summary>
     public static EngineAppDeclaration EngineAppDeclarationOf(string targetName, AppConfig app)
     {
@@ -569,13 +659,6 @@ internal static partial class TargetApps
             app.Url is { } url && !Urls.NamesFile(url) && Uri.TryCreate(url, UriKind.Absolute, out var uri)
                 ? Urls.SiteOf(uri.Host)
                 : null;
-        var (launchArguments, launchArgumentValues) = LaunchArgumentRules.EngineLaunchArguments(
-            LaunchArgumentRules.CheckLaunchArguments(
-                "target \"" + targetName + "\" app.launchArguments",
-                app.LaunchArguments,
-                app.LaunchArgumentValues
-            )
-        );
         return new EngineAppDeclaration
         {
             Url = app.Url,
@@ -584,8 +667,8 @@ internal static partial class TargetApps
             Site = site,
             BundleId = app.BundleId,
             AppPath = app.AppPath,
-            LaunchArguments = launchArguments,
-            LaunchArgumentValues = launchArgumentValues,
+            LaunchArguments = app.LaunchArguments,
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(app.LaunchArgumentValues),
             Permissions = app.Permissions,
             AllPermissions = app.AllPermissions,
         };
@@ -601,7 +684,6 @@ internal static partial class TargetApps
         ArgumentNullException.ThrowIfNull(app);
         var unassigned = app.PortRequest is { Port: null };
         var resolvable = unassigned ? null : app.Base;
-        var (launchArguments, launchArgumentValues) = LaunchArgumentRules.EngineLaunchArguments(app.LaunchArguments);
         return new EngineAppInfo
         {
             Base = resolvable,
@@ -610,8 +692,8 @@ internal static partial class TargetApps
             Site = app.Site,
             BundleId = app.BundleId,
             AppPath = app.AppPath,
-            LaunchArguments = launchArguments,
-            LaunchArgumentValues = launchArgumentValues,
+            LaunchArguments = app.LaunchArguments,
+            LaunchArgumentValues = app.LaunchArgumentValues,
             Permissions = app.Permissions,
             AllPermissions = app.AllPermissions,
         };

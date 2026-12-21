@@ -138,7 +138,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await session.Screen.GetByRole("button", "Open inside").TapAsync();
             await Expect.That(session.Screen.GetByRole("status")).ToContainTextAsync("open clicked");
             await session.Screen.GetByRole("button", "Closed inside").TapAsync();
@@ -167,7 +167,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             // A plain query does not enter an iframe, as upstream's (a frame locator does): the stitched tree is the agent's.
             Assert.Equal(0, await session.Screen.GetByRole("button", "Pay").CountAsync());
             var checkout = session.Web().FrameLocator("iframe[title=Checkout]");
@@ -244,7 +244,7 @@ public sealed class WebSemanticsTests
         var session = await StartSessionAsync(site.Url);
         await RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             Assert.Equal("Order $42.00 due", await session.Screen.GetByTestId("item").TextContentAsync());
             Assert.Equal("hello", await session.Screen.GetByTestId("wrap").TextContentAsync());
         });
@@ -303,13 +303,14 @@ public sealed class WebSemanticsTests
     }
 
     [Fact]
-    public async Task Chromium_waits_for_the_load_event_when_it_opens_a_page()
+    public async Task Chromium_opens_a_page_at_dom_content_loaded_before_its_stylesheet_loads()
     {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var site = await TinySite.StartAsync(async context =>
         {
             if (context.Request.Url!.AbsolutePath == "/slow.css")
             {
-                await Task.Delay(700);
+                await release.Task;
                 var css = Encoding.UTF8.GetBytes("p{}");
                 context.Response.ContentType = "text/css";
                 await context.Response.OutputStream.WriteAsync(css);
@@ -333,9 +334,16 @@ public sealed class WebSemanticsTests
                 """
             );
         });
-        await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var observation = await session.ObserveAsync(CancellationToken.None);
-        Assert.Equal("loaded", Assert.Single(observation.Roots, node => node.Role == "status").Name);
+        try
+        {
+            await using var session = await OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+            var observation = await session.ObserveAsync(CancellationToken.None);
+            Assert.Equal("loading", Assert.Single(observation.Roots, node => node.Role == "status").Name);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
     }
 
     [Fact]

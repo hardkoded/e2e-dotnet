@@ -23,7 +23,11 @@ public abstract record PointerAction
 {
     private PointerAction() { }
 
-    public sealed record Tap : PointerAction;
+    /// <summary>
+    /// A tap at the point. <see cref="Pointer"/> is <see cref="TapPointer.Mouse"/> when the test called <c>click({ position })</c> rather than
+    /// <c>tap({ position })</c> or <c>screen.tapAt()</c>. Upstream's <c>pointer?: 'mouse'</c>.
+    /// </summary>
+    public sealed record Tap(TapPointer? Pointer = null) : PointerAction;
 
     public sealed record DoubleTap : PointerAction;
 
@@ -39,8 +43,11 @@ public abstract record PointerAction
 
     public sealed record DragTo(Point Target) : PointerAction;
 
-    /// <summary>A scroll gesture started at the point, as far as <paramref name="Momentum"/> says.</summary>
-    public sealed record Swipe(ScrollDirection Direction, Momentum? Momentum = null) : PointerAction;
+    /// <summary>
+    /// A scroll gesture started at the point: <paramref name="Distance"/> of the nearest scroll container under the point along
+    /// <paramref name="Direction"/>, run for <paramref name="Duration"/> on a touch engine and ignored by a wheel engine.
+    /// </summary>
+    public sealed record Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration) : PointerAction;
 }
 
 /// <summary>
@@ -75,7 +82,7 @@ public static class EngineActionKinds
     /// Every action kind this version understands: <see cref="Locator"/>, the kinds of SPI v1, and the newer ones listed after it. What a
     /// manifest's <c>actions</c> is checked against. Upstream's <c>KNOWN_LOCATOR_ACTION_KINDS</c>.
     /// </summary>
-    public static IReadOnlyList<string> KnownLocator { get; } =
+    internal static IReadOnlyList<string> KnownLocator { get; } =
     [.. Locator, "blur", "setInputFilePayloads", "multiTap", "scrollTo"];
 
     /// <summary>Every kind of <see cref="PointerAction"/>.</summary>

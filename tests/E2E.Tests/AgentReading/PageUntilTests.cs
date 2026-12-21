@@ -77,7 +77,7 @@ public sealed class PageUntilTests
                 TestTitle = "reading",
             }
         );
-        await session.App.OpenAsync("/ledger");
+        await session.Screen.NavigateAsync("/ledger");
         await session.Agent.ActAsync("reach Row 333");
         session.Complete();
         return engine;
@@ -125,7 +125,7 @@ public sealed class PageUntilTests
                 TestTitle = "reading shape",
             }
         );
-        await session.App.OpenAsync("/products");
+        await session.Screen.NavigateAsync("/products");
         await session.Agent.ActAsync("reach the golden product");
         session.Complete();
         return (result ?? "", swipes);

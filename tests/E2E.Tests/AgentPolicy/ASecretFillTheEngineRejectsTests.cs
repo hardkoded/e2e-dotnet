@@ -51,7 +51,7 @@ public sealed class ASecretFillTheEngineRejectsTests
                 TestTitle = "fills a token the engine rejects",
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             session.Agent.ActAsync(

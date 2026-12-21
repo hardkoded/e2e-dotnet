@@ -81,6 +81,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     internal async Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var device = runtime.Pool.LaunchDevice(context.Overrides);
         if (_surface is not null || _disposal is not null)
         {
             throw new EngineException(
@@ -100,7 +101,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         {
             _slot = _init?.WorkerSlot ?? 0;
             Bind(
-                await StartSurfaceAsync(context, await UnpreparedAsync(context).ConfigureAwait(false), context.Signal)
+                await StartSurfaceAsync(
+                        context,
+                        await UnpreparedAsync(context, device).ConfigureAwait(false),
+                        context.Signal
+                    )
                     .ConfigureAwait(false),
                 context.AttemptId
             );
@@ -114,7 +119,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         }
 
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, parent._closing.Token);
-        var open = OpenAnotherAsync(context, opening.Token);
+        var open = OpenAnotherAsync(context, device, opening.Token);
         if (!parent.Track(open))
         {
             // Disposed between the check above and here: the open stops on the closing token, and nothing waits for it.
@@ -133,10 +138,25 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     }
 
     /// <summary>
+    /// The device ids another worker or target reserved, as the worker's start reads them. Upstream's <c>getReservedResources</c> called with the
+    /// start's signal and normalized through <see cref="DevicePool.Reservations"/>; empty when the host passes no reader.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> ReservedDevicesAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> ids = _init?.GetReservedResources is { } read
+            ? await read(cancellationToken).ConfigureAwait(false)
+            : [];
+        return runtime.Pool.Reservations(ids);
+    }
+
+    /// <summary>
     /// A worker without <c>prepare</c>'s data: the first free device the pool may drive, under the first slot's session of a run id of
     /// its own. Null for a prepared worker, which drives the device <c>prepare</c> bound. Upstream's <c>startUnprepared</c>.
     /// </summary>
-    private async Task<(SlotBinding Binding, string Session)?> UnpreparedAsync(EngineAttemptContext context)
+    private async Task<(SlotBinding Binding, string Session)?> UnpreparedAsync(
+        EngineAttemptContext context,
+        string? device
+    )
     {
         var env = _init?.Env ?? new Dictionary<string, string?>();
         var owner = new SessionOwner(_target, _init?.HostId, null);
@@ -145,22 +165,52 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             return null;
         }
 
+        // An open session the target attaches to is the user's: this worker drives it in place of a device of its own.
+        if (runtime.Pool.DrivesLocalDevices)
+        {
+            var attached = await MobileAttach
+                .AttachTargetAsync(
+                    runtime,
+                    context.Signal,
+                    new AttachContext
+                    {
+                        ReservedDevices = await ReservedDevicesAsync(context.Signal).ConfigureAwait(false),
+                        TargetName = _target,
+                        Env = env,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (attached is not null)
+            {
+                (_init?.Log ?? (static _ => { }))(
+                    $"running inside agent-device session \"{attached.Requested}\" on {attached.DeviceName}, which stays open when this worker ends"
+                );
+                return (MobileAttach.AttachedBinding(attached), attached.Address);
+            }
+        }
+
         var session = runtime.Pool.Session(owner, 0);
+        IReadOnlySet<string> skip = runtime.Pool.DrivesLocalDevices
+            ? await ReservedDevicesAsync(context.Signal).ConfigureAwait(false)
+            : new HashSet<string>(StringComparer.Ordinal);
         var binding = await runtime
             .Pool.AcquireAsync(
                 owner,
                 env,
                 session,
-                new HashSet<string>(StringComparer.Ordinal),
-                new AcquireOptions { Primary = true },
+                skip,
+                new AcquireOptions { Primary = true, Device = device },
                 _init?.Log ?? (static _ => { }),
                 context.Signal
             )
             .ConfigureAwait(false);
+        var attach = runtime.Pool.DrivesLocalDevices
+            ? "; to drive a device a session you opened holds, run inside it with `AGENT_DEVICE_SESSION=<name>`"
+            : "";
         return binding is null
             ? throw new EngineException(
                 "ENGINE_FAILURE",
-                $"no free {runtime.Options.Platform.WireName()} device for this worker: every device the target may drive is held by another session, or a device provider leases only when the run prepares the target",
+                $"no free {runtime.Options.Platform.WireName()} device for this worker: every device the target may drive is held by another session, or a device provider leases only when the run prepares the target{attach}",
                 retryable: false
             )
             : (binding, session);
@@ -196,7 +246,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private static EngineException DisposedWorker() =>
         new("INVALID_STATE", "this mobile worker was disposed while a context opened on it", retryable: false);
 
-    private async Task OpenAnotherAsync(EngineAttemptContext context, CancellationToken cancellationToken)
+    private async Task OpenAnotherAsync(
+        EngineAttemptContext context,
+        string? device,
+        CancellationToken cancellationToken
+    )
     {
         try
         {
@@ -206,7 +260,9 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             MobileSurface surface;
             while (true)
             {
-                var another = await parent!.AcquireAnotherAsync(this, refused, cancellationToken).ConfigureAwait(false);
+                var another = await parent!
+                    .AcquireAnotherAsync(this, refused, device, cancellationToken)
+                    .ConfigureAwait(false);
                 _slot = runtime.NextContextSlot();
                 try
                 {
@@ -215,11 +271,13 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 }
                 catch (Exception cause)
                     when (DeviceErrors.DeviceHolder(cause) is { } holder
-                        && DeviceBindings.DeviceKey(another.Binding) is { } device
-                        && refused.Add(device)
+                        && DeviceBindings.DeviceKey(another.Binding) is { } refusedDevice
+                        && refused.Add(refusedDevice)
                     )
                 {
-                    _init?.Log($"{device} is held by agent-device session \"{holder}\"; trying the next free device");
+                    _init?.Log(
+                        $"{refusedDevice} is held by agent-device session \"{holder}\"; trying the next free device"
+                    );
                 }
             }
 
@@ -259,6 +317,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private async Task<(SlotBinding Binding, string Session)> AcquireAnotherAsync(
         MobileWorkerScope other,
         IReadOnlySet<string> refused,
+        string? device,
         CancellationToken cancellationToken
     )
     {
@@ -266,7 +325,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         var env = _init?.Env ?? new Dictionary<string, string?>();
         var owner = new SessionOwner(_target, _init?.HostId, _init?.RunId);
         var skip = runtime.DrivenDevices();
-        skip.UnionWith(runtime.Pool.ReservedDevices(owner, env));
+        if (runtime.Pool.DrivesLocalDevices)
+        {
+            skip.UnionWith(await ReservedDevicesAsync(cancellationToken).ConfigureAwait(false));
+        }
+
         skip.UnionWith(refused);
         var session = runtime.Pool.ContextSessionFor(surface.SessionName);
         var binding = await runtime
@@ -275,11 +338,24 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 env,
                 session,
                 skip,
-                new AcquireOptions { Reserve = device => runtime.Reserve(device, skip, other._reserved) },
+                new AcquireOptions
+                {
+                    Device = device,
+                    Reserve = deviceName => runtime.Reserve(deviceName, skip, other._reserved),
+                },
                 _init?.Log ?? (static _ => { }),
                 cancellationToken
             )
             .ConfigureAwait(false);
+        if (binding is null && device is not null)
+        {
+            throw new EngineException(
+                "UNSUPPORTED_CAPABILITY",
+                $"device {device} is already in use or reserved for another worker",
+                retryable: false
+            );
+        }
+
         return binding is null
             ? throw new EngineException(
                 "UNSUPPORTED_CAPABILITY",
@@ -307,6 +383,8 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                     AttemptId = context.AttemptId,
                     ProjectRoot = _init?.ProjectRoot ?? Directory.GetCurrentDirectory(),
                     Env = _init?.Env ?? new Dictionary<string, string?>(),
+                    Overrides = context.Overrides,
+                    ReadReservedDevices = _init?.GetReservedResources is null ? null : ReservedDevicesAsync,
                     Log = _init?.Log ?? (static _ => { }),
                     ArtifactsDir = context.ArtifactsDir,
                     // A screen the engine reports for the trace is display-only: its refs are never kept, so none can be acted on.

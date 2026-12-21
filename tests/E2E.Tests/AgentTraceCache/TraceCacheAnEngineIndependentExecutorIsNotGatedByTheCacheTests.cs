@@ -49,7 +49,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
             return Passed("the screen already matches");
         });
         await using var session = await StartAsync(engine.Handle, executor, directory);
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync(Instruction);
         session.Complete();

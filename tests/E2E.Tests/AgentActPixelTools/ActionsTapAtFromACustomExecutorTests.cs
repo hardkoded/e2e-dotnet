@@ -55,7 +55,7 @@ public sealed class ActionsTapAtFromACustomExecutorTests
                 TestTimeout = TimeSpan.FromSeconds(60),
             }
         );
-        await session.App.OpenAsync("/canvas");
+        await session.Screen.NavigateAsync("/canvas");
         await session.Agent.ActAsync("pick the red pin, then reset");
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("reset");
         session.Complete();

@@ -60,7 +60,8 @@ public string? LinkBase { get; init; }
 ```
 
 
-The link base `app.open(path)` joins a path to on a device target, as declared; see `app.linkBase`. Core passes it through unchecked: the engine that opens links checks it in `Validate`, and one that opens none refuses it there.
+The link base `app.open(path)` joins a path to on a device target, as declared; see `app.linkBase`. Core passes it through
+unchecked: the engine that opens links checks it in `Validate`, and one that opens none refuses it there.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

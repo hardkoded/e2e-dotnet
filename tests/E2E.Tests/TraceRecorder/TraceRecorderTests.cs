@@ -182,6 +182,26 @@ public sealed class TraceRecorderTests
         Assert.Contains("Row <secret:token>", serialized, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Poisons_a_trace_whose_container_key_holds_a_secret_learned_after_the_look_since_the_twins_were_counted_without_it()
+    {
+        const string token = "tok_live_9f8e7d6c5b4a3210";
+        var icon = new SemanticNode(new NodeRef("i", "r1"), Role: "button", Name: "Delete");
+        var learned = MakeRecorder(Secret.Create("deployToken", token));
+        learned.Record("tap", icon, within: "Deploy key " + token);
+        var trace = Finalize(learned);
+        Assert.True(trace?.Truncated);
+        Assert.DoesNotContain(token, JsonSerializer.Serialize(trace, Relaxed), StringComparison.Ordinal);
+        // A key the look already redacted holds the marker, which redacts to itself.
+        var known = MakeRecorder(Secret.Create("deployToken", token));
+        known.Record("tap", icon, within: "Deploy key <secret:deployToken>");
+        Assert.Null(Finalize(known)?.Truncated);
+        // A secret past the key's 80 characters leaves the key replay compares as it was.
+        var past = MakeRecorder(Secret.Create("deployToken", token));
+        past.Record("tap", icon, within: "Deploy key " + new string('x', 80) + " " + token);
+        Assert.Null(Finalize(past)?.Truncated);
+    }
+
     /// <summary>Partial port of "omits an oversized recorded provider" and "omits an oversized recorded model": the port records one model name.</summary>
     [Fact]
     public void Omits_an_oversized_recorded_model_and_keeps_one_at_the_limit()

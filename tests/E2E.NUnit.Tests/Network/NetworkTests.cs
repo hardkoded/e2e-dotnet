@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
+
 namespace E2E.NUnit.Tests.Network;
 
 /// <summary>
@@ -43,5 +45,20 @@ public sealed class NetworkTests : E2ETest
         Assert.That((int)response.StatusCode, Is.EqualTo(200));
         using var users = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.That(users.RootElement.GetArrayLength(), Is.EqualTo(3));
+    }
+
+    [Test]
+    public async Task Calls_the_API_through_the_request_fixture()
+    {
+        var response = await Request.GetAsync("/api/users");
+        Assert.That(response.Status, Is.EqualTo(200));
+        Expect.That(response).ToBeOK();
+        Assert.That(response.Headers.Get("content-type"), Is.EqualTo("application/json"));
+        var users = await response.JsonAsync<JsonArray>();
+        Assert.That(
+            users?.Select(user => user?["name"]?.GetValue<string>()).ToArray(),
+            Is.EqualTo(new[] { "Ada", "Grace", "Margaret" })
+        );
+        Assert.That((await Request.GetAsync("/api/missing")).Status, Is.EqualTo(404));
     }
 }

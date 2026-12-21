@@ -55,7 +55,7 @@ public const string FixtureName = "electron"
 ```
 
 
-The name of the fixture the engine contributes, [Electron](/api/E2E.Electron/Electron/). Upstream's `fixtures: { electron }`.
+The name of the fixture the engine contributes, `Electron`. Upstream's `fixtures: { electron }`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -101,7 +101,7 @@ public static EngineHandle Create(ElectronOptions? options = null)
 
 
 Creates one Electron engine. A test launches the app with `app.open()`, on an empty user-data directory of its attempt's own;
-`app.restart()` relaunches it on the same data, `app.clearState()` on empty data, and every test ends with the app quit.
+`app.restart()` relaunches it on the same data, `context.storage.clear()` quits it and empties the data, leaving it closed until the next `app.open()`, and every test ends with the app quit.
 Its windows are the tabs the agent and a window's `activate()` switch between, and the screens of a test's `context`: `screen` stays
 on the first, whichever one is active. Upstream's `electron()`.
 
@@ -125,7 +125,9 @@ public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineVal
 
 
 An Electron target names the app the Electron binary runs, `app.appPath` (its directory or main script), unless
-`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's `validate`.
+`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
+is the declared `appPath`, relative and with `/` separators; a packaged app gets none, so declare `app.identity` to tell
+two packaged apps of one target apart. Upstream's `validate`.
 
 **Parameters**
 
@@ -133,6 +135,6 @@ An Electron target names the app the Electron binary runs, `app.appPath` (its di
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
 | `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
-
-**Returns:** [EngineValidateResult?](/api/E2E.Engine/EngineValidateResult/)
 | `executablePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)

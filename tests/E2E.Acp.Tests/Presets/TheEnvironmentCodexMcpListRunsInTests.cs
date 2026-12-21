@@ -7,7 +7,7 @@ using E2E.Acp.Tests.Executor;
 
 namespace E2E.Acp.Tests.Presets;
 
-/// <summary>Ports <c>describe('the environment `codex mcp list` runs in')</c> of tester-army/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
+/// <summary>Ports <c>describe('the environment `codex mcp list` runs in')</c> of e2e-inc/e2e <c>packages/acp/tests/presets.test.ts</c>.</summary>
 [Collection(WorkingDirectoryCollection.Name)]
 public sealed class TheEnvironmentCodexMcpListRunsInTests : PresetsTestBase
 {

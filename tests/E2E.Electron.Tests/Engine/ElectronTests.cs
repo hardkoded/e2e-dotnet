@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.Versioning;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.Engine;
@@ -35,7 +36,6 @@ public sealed class ElectronTests
 
         Assert.Contains("setInputFiles", engine.Actions!);
         Assert.Contains("setInputFilePayloads", engine.Actions!);
-        Assert.Contains("computed-style", engine.Capabilities);
         Assert.Contains("viewport-intersection", engine.Capabilities);
         Assert.NotNull(engine.Artifacts?.StartVideo);
         Assert.NotNull(engine.Artifacts?.StopVideo);
@@ -50,6 +50,44 @@ public sealed class ElectronTests
         Assert.Null(engine.Screens?.Open);
         Assert.NotNull(engine.Members?.Screen);
         Assert.Null(engine.Members?.Context);
+        // The windows' console and uncaught errors reach `app.logs`, `app.errors`, and each window screen's.
+        Assert.True(engine.Logs);
+        Assert.True(engine.Errors);
+    }
+
+    [Fact]
+    public async Task Rejects_unsupported_launch_options_before_opening_a_handle()
+    {
+        var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
+        try
+        {
+            var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                engine.StartAsync(
+                    new EngineStartOptions
+                    {
+                        ProjectRoot = root.FullName,
+                        ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
+                        Overrides = new WebLaunchOptions { Locale = "fr" },
+                    },
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void Includes_touchscreen_in_ReplayProfile_only_when_enabled()
+    {
+        Assert.Null(ElectronEngine.Create().ReplayProfile!(null));
+        var profile = ElectronEngine.Create(new ElectronOptions { Touchscreen = true }).ReplayProfile!(null);
+        Assert.NotNull(profile);
+        Assert.Equal("""{"touchscreen":true}""", profile.ToJsonString());
     }
 
     [Fact]
@@ -175,7 +213,7 @@ public sealed class ElectronTests
                     )
                     .Select(m => m.Name)
                     .ToHashSet(StringComparer.Ordinal);
-                Assert.Contains("LaunchAsync", names);
+                Assert.DoesNotContain("LaunchAsync", names);
                 foreach (var deprecated in new[] { "Windows", "Locator" })
                 {
                     Assert.DoesNotContain(deprecated, names);
@@ -194,6 +232,43 @@ public sealed class ElectronTests
         finally
         {
             root.Delete(true);
+        }
+    }
+
+    // Partial: the port has no runtime that opens handles, so there is no `released` callback to check.
+    [FactSkipOnWindowsOrRoot]
+    [UnsupportedOSPlatform("windows")]
+    public async Task Partial_Still_removes_its_scratch_directory_when_its_data_directory_cannot_be_removed()
+    {
+        var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
+        await surface.StartAttemptAsync(
+            new EngineAttemptContext
+            {
+                AttemptId = "a1",
+                ArtifactsDir = Path.GetTempPath(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
+        var scratch = surface.Scratch();
+        // Stands in for a file a Chromium helper still holds open past the retries.
+        var stuck = Path.Combine(surface.DataDirectory(), "Default");
+        Directory.CreateDirectory(stuck);
+        File.WriteAllText(Path.Combine(stuck, "Cookies"), "");
+        File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() =>
+                surface.DisposeAsync(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) })
+            );
+            Assert.False(Directory.Exists(scratch));
+        }
+        finally
+        {
+            File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(Path.GetDirectoryName(stuck)!, true);
         }
     }
 }

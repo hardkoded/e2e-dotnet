@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Cli.SessionTools;
 
@@ -42,7 +43,8 @@ internal sealed partial class SessionRecorder(
     string attemptDir,
     string outDir,
     TimeSpan timeout,
-    Func<bool> tainted
+    Func<bool> tainted,
+    string closeName = "close_session"
 ) : IRecordingControls, IDisposable
 {
     private readonly SemaphoreSlim _queue = new(1, 1);
@@ -76,7 +78,7 @@ internal sealed partial class SessionRecorder(
                 }
 
                 _active = new ActiveRecording(++_count, name, DateTimeOffset.UtcNow);
-                return $"{Describe(_active.Index, _active.Name)} started. Act as usual; stop_recording saves the video, and close_session saves one still running.";
+                return $"{Describe(_active.Index, _active.Name)} started. Act as usual; stop_recording saves the video, and {closeName} saves one still running.";
             },
             cancellationToken
         );
@@ -209,7 +211,7 @@ internal sealed partial class SessionRecorder(
     {
         if (segment is SessionVideoSegmentLink link)
         {
-            return ProviderRecordings.HostedVideoUrl(link.Url)
+            return Urls.HostedVideoUrl(link.Url)
                 ?? throw new EngineException(
                     EngineErrorCodes.EngineFailure,
                     "the engine returned a video link that is not an http(s) URL: "
@@ -254,7 +256,10 @@ internal sealed partial class SessionRecorder(
 internal static partial class Recording
 {
     /// <summary>The session's <c>start_recording</c> and <c>stop_recording</c> tools (upstream's <c>recordingTools</c>).</summary>
-    public static IReadOnlyList<KeyValuePair<string, CatalogTool>> RecordingTools(IRecordingControls recorder) =>
+    public static IReadOnlyList<KeyValuePair<string, CatalogTool>> RecordingTools(
+        IRecordingControls recorder,
+        SessionGateway gateway = SessionGateway.Mcp
+    ) =>
         [
             new(
                 "start_recording",
@@ -292,7 +297,9 @@ internal static partial class Recording
                             // The argument check ignores a schema's pattern, so the name is checked here, worded as the call's own argument errors are.
                             throw new ConfigurationException(
                                 "INVALID_ARGUMENT",
-                                "call start_recording: name: letters, digits, \"-\", and \"_\" only, starting with a letter or digit, up to 64; tools {tool: \"start_recording\"} shows its arguments"
+                                "call start_recording: name: letters, digits, \"-\", and \"_\" only, starting with a letter or digit, up to 64; "
+                                    + SessionHints.For(gateway).ToolDetailExample("start_recording")
+                                    + " shows its arguments"
                             );
                         }
 

@@ -39,7 +39,8 @@ internal static partial class Capture
         DevTools devtools,
         WindowRead raw,
         EngineSnapshot snapshot,
-        bool fullPage = false
+        bool fullPage = false,
+        ScreenshotScale scale = ScreenshotScale.Css
     )
     {
         // The pixels are of the document the snapshot describes, or the observation is taken again.
@@ -49,7 +50,7 @@ internal static partial class Capture
                         devtools,
                         raw.Window,
                         await UnmaskableAsync(devtools, raw.Window).ConfigureAwait(false),
-                        Scale.Css,
+                        scale,
                         fullPage ? new EngineScreenshotOptions(true) : null
                     )
                     .ConfigureAwait(false)
@@ -100,7 +101,7 @@ internal static partial class Capture
                 devtools,
                 window,
                 await UnmaskableAsync(devtools, window).ConfigureAwait(false),
-                Scale.Device,
+                ScreenshotScale.Device,
                 region
             )
             .ConfigureAwait(false);
@@ -168,7 +169,7 @@ internal static partial class Capture
         DevTools devtools,
         AppWindow window,
         int? unmaskableBefore,
-        Scale scale,
+        ScreenshotScale scale,
         EngineScreenshotOptions? region
     )
     {
@@ -197,7 +198,7 @@ internal static partial class Capture
         DevTools devtools,
         AppWindow window,
         int? unmaskableBefore,
-        Scale scale,
+        ScreenshotScale scale,
         EngineScreenshotOptions? region
     )
     {
@@ -303,11 +304,11 @@ internal static partial class Capture
     }
 
     /// <summary>The window's viewport as a PNG: one image pixel per CSS pixel, or per device pixel. Upstream's <c>captureViewport</c>.</summary>
-    private static async Task<Shot> CaptureViewportAsync(AppWindow window, Scale scale)
+    private static async Task<Shot> CaptureViewportAsync(AppWindow window, ScreenshotScale scale)
     {
         var page = window.Page;
         object? clip = null;
-        if (scale == Scale.Css)
+        if (scale == ScreenshotScale.Css)
         {
             var metrics = page.Session.SendAsync("Page.getLayoutMetrics");
             var size = page.EvaluateAsync<Size>(NodeOps.ViewportSize);
@@ -349,7 +350,11 @@ internal static partial class Capture
     /// window. A fixed element, the masks among them, lands where it shows at the current scroll, the same place in the page as the element it
     /// covers. Upstream's <c>capturePage</c>.
     /// </summary>
-    private static async Task<Shot> CapturePageAsync(AppWindow window, Scale scale, EngineScreenshotOptions region)
+    private static async Task<Shot> CapturePageAsync(
+        AppWindow window,
+        ScreenshotScale scale,
+        EngineScreenshotOptions region
+    )
     {
         var page = window.Page;
         var metricsTask = page.Session.SendAsync("Page.getLayoutMetrics");
@@ -384,7 +389,7 @@ internal static partial class Capture
         }
 
         // Past this many image pixels on a side, Chromium repeats the start of the page instead of painting the rest.
-        var factor = scale == Scale.Css ? 1 : ratio;
+        var factor = scale == ScreenshotScale.Css ? 1 : ratio;
         var outputWidth = kept.Width * factor;
         var outputHeight = kept.Height * factor;
         if (Math.Max(outputWidth, outputHeight) > MaxCapturePixels)
@@ -409,28 +414,55 @@ internal static partial class Capture
             y = kept.Y * zoom,
             width = kept.Width * zoom,
             height = kept.Height * zoom,
-            scale = scale == Scale.Css ? 1 / ratio : 1,
+            scale = scale == ScreenshotScale.Css ? 1 / ratio : 1,
         };
-        var data = await page.CapturedAsync(() =>
-                page.Session.SendAsync(
-                    "Page.captureScreenshot",
-                    new
-                    {
-                        format = "png",
-                        clip,
-                        captureBeyondViewport = true,
-                    }
+        try
+        {
+            var data = await page.CapturedAsync(() =>
+                    page.Session.SendAsync(
+                        "Page.captureScreenshot",
+                        new
+                        {
+                            format = "png",
+                            clip,
+                            captureBeyondViewport = true,
+                        }
+                    )
                 )
-            )
-            .ConfigureAwait(false);
-        return new Shot(
-            Convert.FromBase64String(data.GetProperty("data").GetString()!),
-            new PageShot(
-                kept.Width,
-                scrolled.GetProperty("pageX").GetDouble(),
-                scrolled.GetProperty("pageY").GetDouble()
-            )
-        );
+                .ConfigureAwait(false);
+            return new Shot(
+                Convert.FromBase64String(data.GetProperty("data").GetString()!),
+                new PageShot(
+                    kept.Width,
+                    scrolled.GetProperty("pageX").GetDouble(),
+                    scrolled.GetProperty("pageY").GetDouble()
+                )
+            );
+        }
+        finally
+        {
+            // Chromium can reset touch emulation on `captureBeyondViewport: true`, so re-apply it after full-page screenshots.
+            // The screenshot stands either way: a window that refuses fails its next step instead.
+            if (page.EmulatesTouch && !page.IsClosed())
+            {
+                try
+                {
+                    await DevTools.EmulateTouchAsync(page.Session).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Upstream's .catch(...): a window that refuses fails its next step instead.
+                catch (Exception cause)
+#pragma warning restore CA1031
+                {
+                    if (!ElectronErrors.ClosedWindow(cause) && !page.IsClosed())
+                    {
+                        page.FailTouchEmulation(
+                            TouchEmulationScope.Window,
+                            DevTools.TouchEmulationError(TouchEmulationScope.Window, cause)
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>The part of <paramref name="box"/> inside <paramref name="bounds"/>; null when none of it is. Upstream's <c>overlap</c>.</summary>
@@ -441,13 +473,6 @@ internal static partial class Capture
         var width = Math.Min(box.X + box.Width, bounds.X + bounds.Width) - x;
         var height = Math.Min(box.Y + box.Height, bounds.Y + bounds.Height) - y;
         return width > 0 && height > 0 ? new Box(x, y, width, height) : null;
-    }
-
-    /// <summary>Whether a capture is in CSS pixels or in device pixels. Upstream's <c>'css' | 'device'</c>.</summary>
-    private enum Scale
-    {
-        Css,
-        Device,
     }
 
     private sealed class Turns

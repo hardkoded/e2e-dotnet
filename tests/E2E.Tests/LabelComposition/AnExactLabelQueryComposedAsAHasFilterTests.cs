@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+using E2E.Tests.Visibility;
+
 namespace E2E.Tests.LabelComposition;
 
 /// <summary>
@@ -109,6 +112,34 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
         });
     }
 
+    [Fact]
+    public async Task Reads_no_labels_from_a_labels_property_an_app_keeps_on_another_element()
+    {
+        using var site = await TinySite.StartAsync(
+            """
+            <issue-card id="card">Fix login</issue-card>
+            <script>document.getElementById('card').labels = ['urgent'];</script>
+            <input aria-label="Assignee" data-testid="assignee">
+            """
+        );
+        await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        var matched = await session.LocateAsync(
+            new LocatorExpression
+            {
+                Kind = "label",
+                Value = "Assignee",
+                Exact = true,
+            },
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None
+        );
+        Assert.Equal(["assignee"], matched.Select(node => node.TestId).ToList());
+        var observed = await session.ObserveAsync(CancellationToken.None);
+        Assert.Contains(VisibilitySupport.Flatten(observed.Roots), node =>
+            (node.Text ?? "").Contains("Fix login", StringComparison.Ordinal)
+        );
+    }
+
     private static Locator RowsWith(Screen screen, Locator has) => screen.GetByRole("listitem").Filter(has);
 
     private static async Task WithRowsAsync(Func<Screen, Task> body)
@@ -117,7 +148,7 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/");
+            await session.Screen.NavigateAsync("/");
             await body(session.Screen);
         });
     }

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using E2E.Reports;
 using E2E.Tests.Core;
 
@@ -31,15 +32,15 @@ public sealed class TheRunCommandThroughTheCliTests
                     AssertionTimeout = 300,
                     Tests = [new("taps a button that is not there", async session =>
                         {
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                             await session.Screen.GetByRole("button", "Submit now").TapAsync();
                         }), new("expects a heading that is not there", async session =>
                         {
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                             await Expect.That(session.Screen.GetByRole("heading", "Welcome")).ToBeVisibleAsync();
                         }), new("taps with its own timeout", async session =>
                         {
-                            await session.App.OpenAsync("/");
+                            await session.Screen.NavigateAsync("/");
                             await session
                                 .Screen.GetByRole("button", "Submit now")
                                 .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1_500) });
@@ -75,6 +76,85 @@ public sealed class TheRunCommandThroughTheCliTests
             Assert.Equal("LOCATOR_NOT_FOUND", own.Error?.Code);
             Assert.True(own.Error?.Details?.WaitedMs >= 1_500);
             Assert.True(own.Step.DurationMs < 5_000);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Partial_Shares_live_device_reservations_and_capacity_between_two_worker_processes()
+    {
+        var prepares = new List<IReadOnlyList<string>>();
+        var phoneEngine = new CoreFakeEngine
+        {
+            OnPrepare = info =>
+            {
+                lock (prepares)
+                {
+                    prepares.Add([.. info.ReservedResources]);
+                }
+            },
+            OnPrepareResult = info => new EnginePrepareResult
+            {
+                ReservedResources = [new[] { "A", "B", "C" }.First(id => !info.ReservedResources.Contains(id))],
+            },
+        };
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new("checkout", async session =>
+                        {
+                            var context = session.Context.Context!;
+                            var buyer = context.CreateAsync(new ContextOptions { Name = "buyer", Target = "phone" });
+                            var seller = context.CreateAsync(new ContextOptions { Name = "seller", Target = "phone" });
+                            foreach (var opened in await Task.WhenAll(buyer, seller))
+                            {
+                                await opened.CloseAsync();
+                            }
+
+                            var guest = await context.CreateAsync(
+                                new ContextOptions { Name = "guest", Target = "phone" }
+                            );
+                            await guest.CloseAsync();
+                        }) { Targets = ["site"] }, new("reserve phone", session => session.App.OpenAsync()) { Targets = ["phone"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
+                        ["phone"] = new(Engine: phoneEngine),
+                    },
+                    Config = """
+                    {
+                      "cache": "off",
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" } },
+                        { "name": "phone", "app": { "url": "https://counter.test" } }
+                      ]
+                    }
+                    """,
+                    BaseUrl = "https://counter.test",
+                }
+            );
+
+            Assert.Equal(0, outcome.ExitCode);
+            var checkout = RunProject.ResultByTitle(outcome, "checkout").Attempts[0];
+            Assert.True(checkout.Status == AttemptStatus.Passed, checkout.Error?.Code + ": " + checkout.Error?.Message);
+            // The phone's run-level prepare (before any target runs) saw nothing; the two live guest hosts saw its A, the second also the first's B;
+            // the later guest saw A again once both closed. Partial: no worker processes, no capacity limit, and the guests' metadata is not read.
+            Assert.Equal(
+                [
+                    [],
+                    ["A"],
+                    ["A", "B"],
+                    ["A"],
+                ],
+                prepares
+            );
         }
         finally
         {

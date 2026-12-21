@@ -38,6 +38,51 @@ var config = E2EConfig.Load("e2e.config.json").WithService("mail", Services.Mail
 
 Services start in the order you add them and stop in reverse order. A name set twice keeps its place and takes the later service. A `null` service starts nothing. A service is not part of the config digest, so adding one keeps the replay cache.
 
+## Start a service for some targets
+
+Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value. A run starts only the services its targets that have tests to run see or need; an app command for another target still starts with the services it sees among those.
+
+```csharp
+var payments = Define.DefineService(Start, null, null, false);
+var config = E2EConfig.Parse(
+    """
+    { "targets": [ { "name": "shop", "app": { "url": "http://localhost:3000" }, "needs": { "payments": true } } ] }
+    """,
+    dir,
+    _ => null
+).WithService("payments", payments);
+```
+
+A target without the service in its `needs` does not see the service's value. A `needs` name that is not a service fails the config load.
+
+## Use a service in another service
+
+If a service uses other services, pass them as `needs` to `Define.DefineService`: a dictionary keyed by the names the services have in the config. e2e starts them first, even with `autoStart: false`, and stops them after the service that needs them. `start` gets their values in `context.Services`:
+
+```csharp
+var backend = Define.DefineService(StartBackend, autoStart: false);
+var seed = Define.DefineService(
+    context => StartSeed(context),
+    autoStart: false,
+    needs: new Dictionary<string, Service> { ["backend"] = backend }
+);
+
+static async IAsyncEnumerable<Seed> StartSeed(ServiceStartContext context)
+{
+    var backend = context.Services.Get<Backend>("backend");
+    yield return new Seed(await backend.CreateUser("ada"));
+}
+
+var config = E2EConfig
+    .Parse(json, dir, _ => null)
+    .WithService("backend", backend)
+    .WithService("seed", seed);
+```
+
+Each key must be the name the service has in the config, and each value the same object the config has under that name: a second `DefineService` call with the same options is a different service. A key or value that does not match, a service that is not in the config, and services that need each other in a cycle fail with `INVALID_CONFIG` before any service starts. Services start in key order, each after the ones it needs.
+
+A service with `autoStart: false` starts when a target that runs tests lists it in `needs`, or when a service that starts needs it. A target sees every `autoStart: true` service plus the ones it lists in `needs`: with `needs: { "seed": true }`, `shop` tests read `seed`, while `backend` is not there because `shop` does not list it. In .NET a service is in the process that started it, so `start` gets the objects the other services yielded, not copies.
+
 ## Pass the service to the app
 
 `app.command.env` can be a function of the services. A config file holds only an object, so set the function in code with `WithCommandEnv`:
@@ -56,7 +101,7 @@ config = config.WithCommandEnv(
 );
 ```
 
-The run calls the function once, even when you give the same function to several targets, after the services start and before the app command starts, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
+The run calls the function once for each distinct set of services its targets see, after the services start and before the app command starts, even when several targets share the same function, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
 
 - An `E2EException` the function throws keeps its code. Any other error is `INVALID_CONFIG`.
 - A function that does not return within the command's `startupTimeout` fails with `APP_UNREACHABLE`, and the services stop.
@@ -101,4 +146,4 @@ The [error reference](/reference/errors) lists the failure codes:
 
 ## Services in `e2e mcp` and `E2EHost.OpenAsync`
 
-`e2e mcp` starts a config file's services with the first session on it, shares them with the next ones, and stops them after the last one closes. Each host `E2EHost.OpenAsync` opens starts its own service instance, and `Close` stops the app, then the services. A session reads the values through its test context.
+`e2e mcp` starts each service that a session's target sees or needs with the first session that needs it, shares that service with the sessions that need it, and stops it after the last one closes. A service with `autoStart: false` starts when the first session opens for a target that lists it in `needs`, and stops when the last session using it closes. A session's opening text names only the services it sees. An app command holds the services its `env` function read until the command stops, so closing a session never stops a service a command running for another session still uses. If you edit the config while sessions are open, the running services don't change: a new session joins a running service as it is, and your changes to it apply after the last session using it closes and a new one opens. Each host `E2EHost.OpenAsync` opens starts its own service instance, and `Close` stops the app, then the services. A session reads the values through its test context.

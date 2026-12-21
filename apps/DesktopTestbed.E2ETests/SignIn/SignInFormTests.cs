@@ -206,7 +206,7 @@ public sealed class SignInFormTests : TestbedTest
         var beside = await Screen.GetByRole("textbox", "Username").BoundingBoxAsync();
         Assert.That(field, Is.Not.Null);
         Assert.That(beside, Is.Not.Null);
-        var file = await App.ScreenshotAsync("filled");
+        var file = await Screen.ScreenshotAsync("filled");
         // The window is 420 points wide: the capture's width over that is its scale.
         using var image = SKBitmap.Decode(file);
         var scale = image.Width / 420.0;

@@ -7,17 +7,14 @@ using Microsoft.Playwright;
 namespace E2E.Engine;
 
 /// <summary>
-/// An attempt's video as its session drives it: armed once the attempt's page is open, told when pages open and close,
+/// An attempt's video as its session drives it: armed before or after the first page opens, told when pages open and close,
 /// stopped for its segments when the attempt collects its video, and abandoned when the attempt ends without collecting.
 /// <see cref="VideoRecorder"/> is the screencast; <see cref="ProviderVideo"/> is the browser provider's own recording.
 /// Upstream's <c>AttemptVideo</c>.
 /// </summary>
 internal interface IAttemptVideo
 {
-    /// <summary>True while pages the attempt opens start segments of their own.</summary>
-    bool IsArmed { get; }
-
-    Task ArmAsync(IPage page, CancellationToken cancellationToken);
+    Task ArmAsync(IPage? page, CancellationToken cancellationToken);
 
     Task PageOpenedAsync(IPage page);
 
@@ -34,7 +31,7 @@ internal interface IAttemptVideo
 
 /// <summary>
 /// The attempt's recording on the Playwright surface. A screencast belongs to one page, so a recording is a series of
-/// segments: one per page the attempt shows. <see cref="ArmAsync"/> starts the first segment on the attempt's page; a page
+/// segments: one per page the attempt shows. <see cref="ArmAsync"/> starts the first segment on the attempt's page when one is open; a page
 /// about to close (a restart, a context replaced by a state reset) ends its segment first, since Playwright writes nothing
 /// for a screencast whose page closed under it, and the next page the attempt opens starts the next segment. A tab the app
 /// opens starts a segment as it is shown, and the tab it returns to starts another. A tab that closed itself keeps its
@@ -70,13 +67,10 @@ internal sealed class VideoRecorder(string artifactsDir, WebScreencastOptions? o
     /// <summary>The first segment whose stop failed and left no file; <see cref="StopAsync"/> reports it.</summary>
     private (string Relative, Exception Cause)? _lost;
 
-    /// <summary>True between <see cref="ArmAsync"/> and <see cref="StopAsync"/>: a page the attempt opens then starts a segment.</summary>
-    public bool IsArmed => _armed;
-
     /// <summary>Starts the recording on <paramref name="page"/>, unless a segment already records, and arms it.</summary>
-    public async Task ArmAsync(IPage page, CancellationToken cancellationToken = default)
+    public async Task ArmAsync(IPage? page, CancellationToken cancellationToken = default)
     {
-        if (_current is null)
+        if (page is not null && _current is null)
         {
             await BeginAsync(page).ConfigureAwait(false);
         }

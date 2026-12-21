@@ -215,17 +215,6 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
             _engine.PerformAtAsync(point, action, Stamp(context), cancellationToken)
         );
 
-    public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-        SemanticNode node,
-        IReadOnlyList<string> properties,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) => Guard("computed styles", cancellationToken, () =>
-        {
-            RejectSuperseded(node);
-            return _engine.ReadStyleAsync(node, properties, Stamp(context), cancellationToken);
-        });
-
     public bool MeasuresViewport => _engine.MeasuresViewport;
 
     /// <summary>
@@ -341,7 +330,7 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     ) => expression.Visible ? nodes.Where(node => node.States?.Hidden != true).ToArray() : nodes;
 
     /// <summary>
-    /// Records the nodes one locate answered, newest last, as the resolution <see cref="ReadAsync"/> answers from (upstream's <c>located</c>
+    /// Records the nodes one locate answered, newest last, as the resolution a later locate supersedes (upstream's <c>located</c>
     /// map). A node's revision upstream is the instance here: a node of an older locate is no longer the one held under its id.
     /// </summary>
     private IReadOnlyList<SemanticNode> Mint(IReadOnlyList<SemanticNode> located)
@@ -392,44 +381,11 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
     private static EngineException Stale(SemanticNode node) =>
         new(EngineErrorCodes.NodeStale, $"node {node.Ref.Id} is stale; re-resolve", retryable: true);
 
-    /// <summary>
-    /// Reads one located node from the resolution that minted it (upstream's <c>session.read</c>), failing with <c>NODE_STALE</c> when a
-    /// later locate superseded it, which the locator engine treats as retryable.
-    /// </summary>
-    internal Task<SemanticNode> ReadAsync(
-        SemanticNode node,
-        OperationContext context,
-        CancellationToken cancellationToken
-    )
-    {
-        if (cancellationToken.IsCancellationRequested)
-        {
-            return Task.FromCanceled<SemanticNode>(cancellationToken);
-        }
+    public Task SwipeAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
+        Guard("actions", cancellationToken, () => _engine.SwipeAsync(swipe, cancellationToken));
 
-        lock (_locatedLock)
-        {
-            return _located.TryGetValue(node.Ref.Id, out var known) && ReferenceEquals(known, node)
-                ? Task.FromResult(known)
-                : Task.FromException<SemanticNode>(Stale(node));
-        }
-    }
-
-    public Task SwipeAsync(ScrollDirection direction, CancellationToken cancellationToken) =>
-        Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, cancellationToken));
-
-    public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, CancellationToken cancellationToken) =>
-        Guard("actions", cancellationToken, () => _engine.SwipeAsync(direction, momentum, cancellationToken));
-
-    public Task SwipeAsync(
-        ScrollDirection direction,
-        Momentum? momentum,
-        OperationContext context,
-        CancellationToken cancellationToken
-    ) =>
-        Guard("actions", cancellationToken, () =>
-            _engine.SwipeAsync(direction, momentum, Stamp(context), cancellationToken)
-        );
+    public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext context, CancellationToken cancellationToken) =>
+        Guard("actions", cancellationToken, () => _engine.SwipeAsync(swipe, Stamp(context), cancellationToken));
 
     public Task ScrollToAsync(ScrollEdge edge, OperationContext context, CancellationToken cancellationToken) =>
         Guard("actions", cancellationToken, () => _engine.ScrollToAsync(edge, Stamp(context), cancellationToken));
@@ -472,6 +428,12 @@ internal sealed class EngineSession : IEngineSession, IEngineFixtureHost
 
     public Task RestartAsync(OperationContext context, CancellationToken cancellationToken) =>
         Guard("app restart", cancellationToken, () => _engine.RestartAsync(Stamp(context), cancellationToken));
+
+    public Task CloseAppAsync(CancellationToken cancellationToken) =>
+        Guard("closing the app", cancellationToken, () => _engine.CloseAppAsync(cancellationToken));
+
+    public Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        Guard("closing the app", cancellationToken, () => _engine.CloseAppAsync(Stamp(context), cancellationToken));
 
     public Task ClearStateAsync(CancellationToken cancellationToken) =>
         Guard("app state reset", cancellationToken, () => _engine.ClearStateAsync(cancellationToken));

@@ -27,7 +27,8 @@ public partial class WebViewAccessibility : ContentPage
         </head>
         <body>
           <h1>Checkout coupon</h1>
-          <p>Your coupon code is <strong id="coupon">{{ExpectedCoupon}}</strong>.</p>
+          <p>Your coupon code is</p>
+          <p><strong id="coupon">{{ExpectedCoupon}}</strong></p>
           <label for="coupon-input">Coupon code</label>
           <input id="coupon-input" type="text" autocomplete="off" autocapitalize="characters" />
           <div class="checkbox-row">

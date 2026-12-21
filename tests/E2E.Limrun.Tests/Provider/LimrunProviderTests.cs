@@ -24,9 +24,10 @@ public sealed class LimrunProviderTests
 
     private readonly FakeLimrun _api = new();
     private readonly FakeLimrunHost _host = new();
+    private readonly FakePlugin _plugin = new();
 
     private LimrunSimulators Provider(LimrunSimulatorsOptions? options = null) =>
-        new(options, _host, _api.Client, static (_, _) => Task.CompletedTask);
+        new(options, _host, _api.Client, static (_, _) => Task.CompletedTask, _plugin);
 
     private static DeviceRequest Request(
         MobilePlatform platform = MobilePlatform.Ios,
@@ -78,6 +79,22 @@ public sealed class LimrunProviderTests
         Assert.Contains(AgentDeviceVersion.Pinned, mismatch.Message, StringComparison.Ordinal);
 
         Assert.Empty(_api.Calls);
+        Assert.Contains(AgentDeviceVersion.Pinned, _plugin.Versions);
+    }
+
+    [Fact]
+    public async Task Checks_the_Limrun_plugin_against_the_engines_agent_device_before_creating_a_device()
+    {
+        _plugin.VersionFailure = new InvalidOperationException(
+            "@agent-device/limrun 0.21.21 is installed, but E2E.Mobile runs agent-device 0.21.22. Install matching versions."
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Provider().AcquireAsync(Request(), CancellationToken.None)
+        );
+
+        Assert.Matches("Install matching versions", failure.Message);
+        Assert.Empty(_api.Of("POST", "ios_instances"));
     }
 
     [Theory]
@@ -147,6 +164,15 @@ public sealed class LimrunProviderTests
             Assert.Equal("wss://adb.example", android.Environment["LIM_ANDROID_INSTANCE_ADB_URL"]);
             Assert.False(ios.Environment.ContainsKey("AGENT_DEVICE_STATE_DIR"));
             Assert.Equal("/policy.json", ios.Environment["AGENT_DEVICE_DAEMON_POLICY"]);
+
+            // Each daemon loads the Limrun plugin from a home of its own, never the user's.
+            Assert.NotEqual(ios.Environment["AGENT_DEVICE_HOME"], android.Environment["AGENT_DEVICE_HOME"]);
+            Assert.Equal(
+                new[] { ios.Environment["AGENT_DEVICE_HOME"]!, android.Environment["AGENT_DEVICE_HOME"]! }.Order(
+                    StringComparer.Ordinal
+                ),
+                _plugin.Homes.Order(StringComparer.Ordinal)
+            );
             Assert.Equal(before.Count, Environment.GetEnvironmentVariables().Count);
             foreach (DictionaryEntry entry in before)
             {

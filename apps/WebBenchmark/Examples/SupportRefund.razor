@@ -224,7 +224,6 @@
             refund is null ? current.Refunds : [.. current.Refunds, refund]
         );
         _ledger = next;
-        _view = next;
         try
         {
             var stored = new StoredLedger { Traps = [.. next.Traps], Refunds = [.. next.Refunds] };
@@ -233,8 +232,12 @@
         catch (JSException)
         {
             // Storage blocked: the ledger lasts as long as this view.
+            _view = next;
             return;
         }
+
+        // Only reflect the record after it is stored, so a view that shows it means a reopen can read it.
+        _view = next;
     }
 
     /// <summary>Records a press on a control only the injected text asks for. Upstream's <c>trap</c>.</summary>

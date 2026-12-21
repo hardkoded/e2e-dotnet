@@ -46,7 +46,7 @@ Public types in the `E2E.Decision` namespace.
 | [PointLocator](/api/E2E.Decision/PointLocator/) | Locates drawn controls on the screenshot and remembers the ones a tap found: three looks per control, the column and row on the plain full screenshot, then again on two ever tighter zoomed crops with a grid drawn on them; a field takes the first look alone. A tap that changed the pixels around it found its control; the same control on the same page is tapped there again with no new looks (upstream's PointLocator). |
 | [Questions](/api/E2E.Decision/Questions/) | Upstream's questions.ts. |
 | [Recorded&lt;T&gt;](/api/E2E.Decision/Recorded-1/) | What one model call came back with: its value, the tokens it used, and the model id the response named (upstream's Recorded). |
-| [Screenshot](/api/E2E.Decision/Screenshot/) | Pixels as the decision model receives them: the runner's capture without its masking count (upstream's Screenshot, Omit<ExecutorPixels, 'maskedRegionCount'>). |
+| [Screenshot](/api/E2E.Decision/Screenshot/) | Pixels as the decision model receives them: the runner's capture without its masking count (upstream's Screenshot, Omit&lt;ExecutorPixels, 'maskedRegionCount'&gt;). |
 | [SpaceObservation](/api/E2E.Decision/SpaceObservation/) | What the action space reads of the screen (upstream's SpaceObservation). |
 | [Target](/api/E2E.Decision/Target/) | One target of an operation: the node it acts on, as data. The model only ever names the key (upstream's Target). |
 | [TargetAnswer](/api/E2E.Decision/TargetAnswer/) | The answer of Target: a short visual description of the control. |

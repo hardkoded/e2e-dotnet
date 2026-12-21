@@ -18,7 +18,7 @@ namespace E2E;
 public class Screen
 {
     private readonly Action _verified;
-    private readonly Func<ScrollDirection, Momentum?, CancellationToken, Task>? _swipe;
+    private readonly Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? _swipe;
     private readonly Screen? _scopeOf;
     private readonly Func<LocatorExpression, LocatorExpression>? _wrap;
     private ScreenshotContext? _screenshots;
@@ -29,6 +29,7 @@ public class Screen
     private Action _failed = static () => { };
     private string? _artifactsDir;
     private Action<string, string> _attachArtifact = static (_, _) => { };
+    private App? _lifecycle;
 
     internal Screen(
         Func<CancellationToken, Task<Observation>> observe,
@@ -40,7 +41,7 @@ public class Screen
         SoftFailures? softFailures = null,
         TimeProvider? clock = null,
         Func<LocatorExpression, TimeSpan, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? locate = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null,
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe = null,
         Func<TimeSpan, CancellationToken, Task<Observation>>? observeWithin = null,
         Func<Point, PointerAction, CancellationToken, Task>? performAt = null,
         Func<string, bool, OperationContext, CancellationToken, Task>? typeText = null,
@@ -83,7 +84,7 @@ public class Screen
         LocatorEngine engine,
         Action verified,
         SoftFailures? softFailures = null,
-        Func<ScrollDirection, Momentum?, CancellationToken, Task>? swipe = null
+        Func<LocatorAction.Swipe, OperationContext, CancellationToken, Task>? swipe = null
     )
     {
         Engine = engine;
@@ -116,10 +117,40 @@ public class Screen
         var root = screen.Root;
         _scopeOf = root;
         _wrap = wrap;
-        Engine = root.Engine;
+        // The engine of the screen the scope is made of, as upstream's createScopedScreen wraps that screen's own queries: a popup's frame is
+        // the popup's, not the first screen's.
+        Engine = screen.Engine;
         _verified = root._verified;
-        _swipe = root._swipe;
+        _swipe = screen._swipe;
         SoftFailures = root.SoftFailures;
+    }
+
+    /// <summary>
+    /// Opens <paramref name="url"/> as written on this screen: the engine's navigate resolves it against the app it drives and enforces its scheme
+    /// policy. After <c>App.CloseAsync</c> on the web it opens a fresh tab. Throws <c>APP_URL_REQUIRED</c> for a relative URL when the test declares no
+    /// base URL, <c>POLICY_DENIED</c> for a malformed URL or a scheme other than <c>http:</c> or <c>https:</c> (the exact <c>about:blank</c> is
+    /// admitted; when the app is a file, a <c>file:</c> URL for a file in the app file's directory or below it is admitted too), <c>APP_UNREACHABLE</c> when nothing answers there, and <c>ACTION_FAILED</c> when the response is <c>204 No Content</c> or starts a download. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that opens no URL or link
+    /// (Electron, desktop, or a device target with no <c>app.linkBase</c>): it launches the app and takes no path. Upstream's <c>screen.navigate</c>.
+    /// </summary>
+    /// <param name="url">The path or URL to open.</param>
+    /// <param name="cancellationToken">Cancels the navigation.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task NavigateAsync(string url, CancellationToken cancellationToken = default) =>
+        NavigateAsync(url, null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="NavigateAsync(string, CancellationToken)"/> with <paramref name="options"/>: <see cref="ActionOptions.Timeout"/> bounds the
+    /// call, and any member of an engine's own options type (such as the mobile engine's <c>app</c>) goes to the engine, which refuses
+    /// one it does not take with <c>INVALID_ARGUMENT</c>. Upstream's <c>screen.navigate(url, options)</c>.
+    /// </summary>
+    /// <param name="url">The path or URL to open.</param>
+    /// <param name="options">The options of the call, or null.</param>
+    /// <param name="cancellationToken">Cancels the navigation.</param>
+    public Task NavigateAsync(string url, ActionOptions? options, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        var lifecycle = LifecycleOf("screen.navigate");
+        return lifecycle.NavigateAsync(lifecycle.PinnedScreen, url, cancellationToken, options);
     }
 
     /// <summary>The attempt's locator engine, which the screen and every locator of it share (upstream's <c>engine</c>).</summary>
@@ -209,6 +240,14 @@ public class Screen
     }
 
     /// <summary>Creates a lazy role query. <c>img</c> is read as <c>image</c>. A role query never matches a hidden node.</summary>
+    /// <remarks>
+    /// A role query never matches a node hidden from the accessibility tree: one that does not render, or one under <c>aria-hidden</c>.
+    /// On the web, inert content, such as the page behind a modal <c>&lt;dialog&gt;</c>, still matches, as in Playwright, though
+    /// <see cref="TreeAsync"/> leaves it out (see Inert content in the web reference). On the other query kinds,
+    /// <see cref="TextMatchOptions.Visible"/> keeps only nodes that render, the same check <c>ToBeVisibleAsync()</c> makes, so an
+    /// <c>aria-hidden</c> node that still paints counts as visible. On a device or a desktop app a role query skips every node the engine
+    /// marks hidden, which can include one scrolled out of view.
+    /// </remarks>
     public Locator GetByRole(string role, TextMatch? name = null, bool exact = true)
     {
         return new Locator(this, Scoped(LocatorExpression.ForRole(role, name, new RoleOptions { Exact = exact })));
@@ -308,8 +347,49 @@ public class Screen
     public Task<string> TreeAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ReadTreeAsync("screen.tree", options, cancellationToken);
 
+    /// <summary>
+    /// Pauses at this line, with the app open, until it is resumed. Without a hold (a program, an MCP session), it returns right
+    /// away. Paused time doesn't count toward the test's timeout. Call it with <c>await</c> between steps in fixture setup, a
+    /// <c>BeforeEach</c> hook, or the test body. Upstream's <c>screen.pause</c>.
+    /// </summary>
+    public Task PauseAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsScoped)
+        {
+            // A frame refuses, since a pause stops the whole test.
+            throw new TestException("INVALID_ARGUMENT", "screen.pause() pauses the whole test; call it on screen");
+        }
+
+        return Steps is null ? Task.CompletedTask : Steps.PauseAsync(cancellationToken);
+    }
+
     /// <summary>Keys sent to this screen, to whatever holds focus on it. Upstream's <c>screen.keyboard</c>.</summary>
-    public Keyboard Keyboard => new(this);
+    public Keyboard Keyboard => _keyboard ??= KeyboardHook?.Invoke(new Keyboard(this)) ?? new Keyboard(this);
+
+    private Keyboard? _keyboard;
+
+    /// <summary>What the engine does to this screen's keyboard (<see cref="EngineExtension.Keyboard"/>), set by the context that made the screen.</summary>
+    internal Func<Keyboard, Keyboard>? KeyboardHook { get; set; }
+
+    /// <summary>What the engine adds to this screen, set by the context that made the screen.</summary>
+    internal EngineMembers? EngineMembers
+    {
+        get;
+        set
+        {
+            field = value;
+            KeyboardHook = value?.KeyboardHook;
+        }
+    }
+
+    /// <summary>
+    /// What the engine adds to this screen (<see cref="EngineMembersSpec.Screen"/> or <see cref="EngineExtension.Screen"/>) as <typeparamref name="T"/>,
+    /// the type it declares: the mobile engine's <c>viewport</c> and <c>locator</c>, the web and Electron engines' <c>url</c>, <c>locator</c>, and <c>evaluate</c>.
+    /// Built on first read and kept. Throws <c>UNSUPPORTED_CAPABILITY</c> when the engine adds none. Upstream's <c>addMembers</c> copies them onto the
+    /// screen; a C# object takes no members at run time.
+    /// </summary>
+    public T Members<T>()
+        where T : class => (EngineMembers ?? E2E.EngineMembers.None("each screen")).Get<T>("screen.Members");
 
     /// <summary>
     /// Prints <see cref="TreeAsync"/> to <see cref="Console.Out"/>, which NUnit and xUnit v2 capture into the test's output.
@@ -354,7 +434,8 @@ public class Screen
     }
 
     /// <summary>
-    /// Scrolls the viewport in a direction, <see cref="SwipeOptions.Momentum"/> deciding how far. Upstream's <c>screen.swipe({ direction })</c>.
+    /// Scrolls the viewport in a direction, <see cref="SwipeOptions.Distance"/> and <see cref="SwipeOptions.Duration"/> deciding how far and
+    /// how fast. Upstream's <c>screen.swipe({ direction })</c>.
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <see cref="ActionOptions.Timeout"/> is set: a viewport swipe has none, as upstream's options have no <c>timeout</c> key.</exception>
     public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken = default)
@@ -364,10 +445,18 @@ public class Screen
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "swipe options has no key \"timeout\"; a viewport swipe takes direction and momentum"
+                "swipe options has no key \"timeout\"; a viewport swipe takes direction, distance and duration"
             );
         }
 
+        var action = Swipe.Action(
+            "swipe",
+            options.Direction,
+            options.Distance,
+            options.Duration,
+            Swipe.DefaultDistance,
+            Swipe.DefaultDuration
+        );
         var swipe = _swipe
             ?? throw new EngineException(
                 EngineErrorCodes.UnsupportedCapability,
@@ -384,7 +473,9 @@ public class Screen
         return RunStepAsync(StepKind.Screen, "screen.swipe", DirectionName(options.Direction), async () =>
         {
             var token = Token(cancellationToken);
-            await AppNotOpen.GuardAsync(() => swipe(options.Direction, options.Momentum, token)).ConfigureAwait(false);
+            await AppNotOpen
+                .GuardAsync(() => swipe(action, Engine.OperationWithin(Engine.DeadlineFor()), token))
+                .ConfigureAwait(false);
         });
     }
 
@@ -438,7 +529,7 @@ public class Screen
         ArgumentNullException.ThrowIfNull(options);
         var from = RequireScreenPoint(options.From, "swipe from");
         var to = RequireScreenPoint(options.To, "swipe to");
-        var duration = ValidateSwipeDuration(options.Duration);
+        var duration = Swipe.ValidateSwipeDuration("swipe", options.Duration);
         return RunStepAsync(StepKind.Screen, "screen.swipe", DescribePoint(from) + " → " + DescribePoint(to), () =>
             Engine.PerformAtAsync(
                 from,
@@ -502,24 +593,6 @@ public class Screen
     /// <summary>A point as the report shows it, as written. Upstream's <c>describePoint</c>.</summary>
     internal static string DescribePoint(ScreenPoint point) => $"({point.X}, {point.Y})";
 
-    /// <summary>The shared swipe duration bound: whole milliseconds from 16 through 10000, none named leaving the gesture to the engine's default.</summary>
-    internal static TimeSpan? ValidateSwipeDuration(TimeSpan? duration)
-    {
-        if (duration is not { } length)
-        {
-            return null;
-        }
-
-        var milliseconds = length.TotalMilliseconds;
-        return milliseconds != Math.Floor(milliseconds) || milliseconds < 16 || milliseconds > 10_000
-            ? throw new TestException(
-                "INVALID_ARGUMENT",
-                "swipe duration must be an integer from 16 through 10000, got "
-                    + milliseconds.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            )
-            : length;
-    }
-
     private static string DirectionName(ScrollDirection direction) =>
         direction switch
         {
@@ -530,9 +603,10 @@ public class Screen
         };
 
     /// <summary>
-    /// Scrolls the viewport until <paramref name="target"/> is visible: polls the target and swipes between polls, down and slowly
-    /// unless <see cref="ScrollUntilVisibleOptions"/> say otherwise. Every swipe is bounded by the scroll's own deadline, not the
-    /// action timeout. Upstream's <c>screen.scrollUntilVisible</c>.
+    /// Scrolls until <paramref name="target"/> is visible: polls the target and swipes between polls, scrolling the container under the
+    /// screen's center when this is a screen, else the node the scope resolves to. Once found, the engine brings the node into view when it
+    /// supports <c>scrollIntoView</c>. Every swipe is bounded by the scroll's own deadline, not the action timeout. Upstream's
+    /// <c>screen.scrollUntilVisible</c>.
     /// </summary>
     /// <exception cref="TestException"><c>LOCATOR_NOT_FOUND</c> when the target did not become visible in time; <c>INVALID_LOCATOR</c> when it belongs to another screen or attempt.</exception>
     public Task ScrollUntilVisibleAsync(
@@ -553,13 +627,19 @@ public class Screen
         OwnLocator(target, "scrollUntilVisible");
         var timeout = options?.Timeout ?? ScrollUntilVisibleOptions.DefaultTimeout;
         ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero, "timeout");
-        var direction = options?.Direction ?? ScrollDirection.Down;
-        var momentum = options?.Momentum ?? Momentum.Slow;
+        var step = Swipe.Action(
+            "scrollUntilVisible",
+            options?.Direction ?? ScrollDirection.Down,
+            options?.Distance,
+            options?.Duration,
+            ScrollStep.Distance,
+            ScrollStep.Duration
+        );
         var token = Token(cancellationToken);
         var label = target.Query.Describe();
         await RunStepAsync(StepKind.Screen, "screen.scrollUntilVisible", label, async () =>
             {
-                var deadline = new Deadline(timeout, Clock);
+                var deadline = Engine.DeadlineFor(timeout);
                 var startedAt = Clock.GetTimestamp();
                 TestException NotVisible(Exception? cause)
                 {
@@ -572,49 +652,114 @@ public class Screen
 
                 var reads = Reads(deadline);
                 var sampled = false;
+                var swiped = false;
+                var stale = 0;
+                // When scrollIntoView gives up, run one more read to confirm the node is still visible. Give that read a fresh window even if
+                // the deadline expired during scrollIntoView.
+                Exception? gaveUp = null;
+                var hasGaveUp = false;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
+                    var window = !hasGaveUp ? reads : reads.Confirming(Time.PollInterval);
                     SemanticNode? node;
                     try
                     {
-                        node = await target.ResolveSingleAsync(token, reads).ConfigureAwait(false);
+                        node = await target.ResolveSingleAsync(token, window).ConfigureAwait(false);
+                        sampled = true;
                     }
-                    catch (Exception ex) when (sampled && reads.CutOff(ex))
+                    catch (Exception ex)
                     {
-                        throw NotVisible(ex);
+                        // If a confirmation read times out before the search deadline, the read itself hung, so surface its timeout instead of notVisible.
+                        if (
+                            sampled
+                            && (
+                                window.CutOff(ex)
+                                || (hasGaveUp && deadline.Expired(Clock.GetUtcNow()) && Time.IsOperationTimeout(ex))
+                            )
+                        )
+                        {
+                            throw NotVisible(hasGaveUp ? gaveUp : ex);
+                        }
+
+                        throw;
                     }
 
-                    sampled = true;
                     if (LocatorEngine.IsNodeVisible(node))
                     {
+                        // Bring the node into view even on the first read, since a visible row can still be clipped at a container edge or
+                        // below the fold. Act on the ref we just read so a device skips an extra capture, skip if the deadline is already
+                        // spent, and cap the scroll so a moving node can't consume the whole search timeout.
+                        if (Engine.Supports("scrollIntoView") && !deadline.Expired(Clock.GetUtcNow()) && !hasGaveUp)
+                        {
+                            try
+                            {
+                                var remaining = deadline.Remaining(Clock.GetUtcNow());
+                                await Engine
+                                    .SessionPerformAsync(
+                                        node!,
+                                        new LocatorAction.ScrollIntoView(),
+                                        new Deadline(
+                                            remaining < Swipe.ScrollIntoViewLimit
+                                                ? remaining
+                                                : Swipe.ScrollIntoViewLimit,
+                                            Clock
+                                        ),
+                                        token
+                                    )
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception cause)
+                            {
+                                if (token.IsCancellationRequested)
+                                {
+                                    throw new TestException(ErrorSerializer.Cancelled, "operation cancelled", cause);
+                                }
+
+                                // If the node left the screen before scrollIntoView ran, re-read to confirm it is still visible.
+                                if (cause is EngineException { Code: EngineErrorCodes.NodeStale, Retryable: true })
+                                {
+                                    if (
+                                        deadline.Expired(Clock.GetUtcNow())
+                                        || stale >= ErrorSerializer.MaxStaleRelocations
+                                    )
+                                    {
+                                        throw NotVisible(cause);
+                                    }
+
+                                    stale += 1;
+                                    continue;
+                                }
+
+                                // Don't fail the search if scrollIntoView times out or the engine rejects a moving node. Re-read once more
+                                // because the node may have left the screen since the last read.
+                                if (!Swipe.ScrollIntoViewGaveUp(cause))
+                                {
+                                    throw LocatorEngine.TranslateLocatorError(cause, target.Query);
+                                }
+
+                                gaveUp = cause;
+                                hasGaveUp = true;
+                                continue;
+                            }
+                        }
+
                         return;
                     }
 
                     if (deadline.Expired(Clock.GetUtcNow()))
                     {
-                        throw NotVisible(null);
+                        throw NotVisible(gaveUp);
                     }
 
-                    // Every swipe is bounded by the scroll's own deadline: the token a swipe runs under ends with it.
-                    using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    bounded.CancelAfter(deadline.Remaining(Clock.GetUtcNow()));
+                    hasGaveUp = false;
+                    gaveUp = null;
+
+                    // Every swipe is bounded by the scroll's own deadline: it runs inside the scroll's operation budget.
                     try
                     {
-                        await SwipeStepAsync(scope, direction, momentum, deadline, bounded.Token).ConfigureAwait(false);
-                    }
-                    catch (Exception ex) when (bounded.IsCancellationRequested && !token.IsCancellationRequested)
-                    {
-                        // The deadline ended the swipe: the scroll timed out, as an engine reporting a timeout on its budget would say.
-                        throw NotVisible(
-                            Time.IsOperationTimeout(ex)
-                                ? ex
-                                : new EngineException(
-                                    EngineErrorCodes.OperationTimeout,
-                                    "swipe exceeded the scroll timeout",
-                                    retryable: false
-                                )
-                        );
+                        await SwipeStepAsync(scope, step, deadline, swiped, token).ConfigureAwait(false);
+                        swiped = true;
                     }
                     catch (Exception ex)
                         when (!token.IsCancellationRequested
@@ -624,11 +769,14 @@ public class Screen
                                     Time.IsOperationTimeout(ex)
                                     && deadline.Remaining(Clock.GetUtcNow()) < Time.PollInterval
                                 )
+                                || Time.IsInputBudgetTimeout(ex)
                             )
                         )
                     {
                         // The engine's timer can wake a moment before this clock reads the deadline, so a swipe that ran out of its
                         // budget within a poll interval of the deadline is the deadline too, whichever timer fired first.
+                        // Treat an early refusal for insufficient remaining time, such as a device swipe that can't fit its drags, as
+                        // the search timing out.
                         throw NotVisible(ex);
                     }
                 }
@@ -636,18 +784,41 @@ public class Screen
             .ConfigureAwait(false);
     }
 
-    private Task SwipeStepAsync(
+    private async Task SwipeStepAsync(
         Locator? scope,
-        ScrollDirection direction,
-        Momentum momentum,
+        LocatorAction.Swipe step,
         Deadline deadline,
+        bool continuation,
         CancellationToken token
-    ) =>
-        scope is null
-            ? (
-                _swipe ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.")
-            ).Invoke(direction, momentum, token)
-            : scope.PerformUntilAsync(new LocatorAction.Swipe(direction, momentum), deadline, token);
+    )
+    {
+        if (scope is not null)
+        {
+            await scope.PerformUntilAsync(step, deadline, token).ConfigureAwait(false);
+            return;
+        }
+
+        var swipe = _swipe
+            ?? throw new EngineException("UNSUPPORTED_CAPABILITY", "scroll is not supported by this engine.");
+        try
+        {
+            await swipe(
+                    continuation ? step with { Continuation = true } : step,
+                    Engine.OperationWithin(deadline),
+                    token
+                )
+                .ConfigureAwait(false);
+        }
+        catch (EngineException ex)
+            when (ex.Code is EngineErrorCodes.NotActionable or EngineErrorCodes.ActionMayHaveCommitted
+                && !Time.IsInputBudgetTimeout(ex)
+            )
+        {
+            // A viewport swipe that failed for a reason other than the time left reaches the test as the action
+            // failure it is, as a locator swipe's does (upstream's step boundary translation).
+            throw (Exception)LocatorEngine.TranslateLocatorError(ex);
+        }
+    }
 
     /// <summary>
     /// Refuses a locator not made by this screen: one made elsewhere would be evaluated through this target's engine, so it is
@@ -752,6 +923,9 @@ public class Screen
         set => Engine.Steps = value;
     }
 
+    /// <summary>Runs a read that leaves no step record, redacting its failure as a step's is. Upstream's <c>steps.unrecorded</c>.</summary>
+    internal Task<T> UnrecordedAsync<T>(Func<Task<T>> read) => Steps is null ? read() : Steps.UnrecordedAsync(read);
+
     /// <summary>Runs one call that touches the app as a recorded step of the attempt, or as it is without a timeline.</summary>
     internal Task RunStepAsync(StepKind kind, string api, string label, Func<Task> body, bool verifies = false) =>
         Steps is null ? body() : Steps.RunAsync(kind, api, label, body, new StepRunOptions { Verifies = verifies });
@@ -790,6 +964,88 @@ public class Screen
         get => Root._attachArtifact;
         set => Root._attachArtifact = value;
     }
+
+    /// <summary>The app lifecycle the attempt's first screen runs <see cref="BackAsync(ActionOptions, CancellationToken)"/>, <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>, and the recording members on; null outside a session (upstream's <c>screenLifecycle</c> input).</summary>
+    internal App? Lifecycle
+    {
+        get => Root._lifecycle;
+        set => Root._lifecycle = value;
+    }
+
+    /// <summary>The lifecycle over this screen: the first screen's, or, on a window screen, the one that names it.</summary>
+    internal virtual App LifecycleOf(string api) =>
+        Lifecycle
+        ?? throw new EngineException(
+            EngineErrorCodes.InvalidState,
+            $"{api} outside an attempt: the screen has no app lifecycle"
+        );
+
+    /// <summary>
+    /// Goes back one entry in the history, using the action timeout. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has
+    /// no back, as the desktop does. Upstream's <c>screen.back</c>.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task BackAsync(CancellationToken cancellationToken = default) => BackAsync(null, cancellationToken);
+
+    /// <summary>
+    /// Goes back one entry in the history. Throws <c>UNSUPPORTED_CAPABILITY</c> where the engine has no back, as the desktop
+    /// does. Upstream's <c>screen.back(options)</c>.
+    /// </summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds the call; upstream's options have no key beyond <c>timeout</c>.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.back").BackAsync(options, cancellationToken);
+
+    /// <summary>
+    /// Captures a redacted evidence screenshot: secure fields are masked at the source. The file is an attempt artifact under
+    /// <c>screenshots/</c>, and the returned path is absolute (upstream's <c>screen.screenshot</c>). A screenshot taken while the page navigates
+    /// captures the document showing. Throws <c>UNSUPPORTED_CAPABILITY</c> on an engine that keeps no screenshots, and <c>POLICY_DENIED</c> on iOS
+    /// and Android when a secure field on screen has no bounds to mask.
+    /// </summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="options">The part of the screen to keep: the whole page with <see cref="AppScreenshotOptions.FullPage"/>, or the rectangle <see cref="AppScreenshotOptions.Clip"/> names.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task<string> ScreenshotAsync(
+        string? label = null,
+        AppScreenshotOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => LifecycleOf("screen.screenshot").ScreenshotAsync(label, options, cancellationToken);
+
+    /// <inheritdoc cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/>
+    public Task<string> ScreenshotAsync(AppScreenshotOptions options, CancellationToken cancellationToken = default) =>
+        ScreenshotAsync(null, options, cancellationToken);
+
+    /// <summary>Captures a redacted evidence screenshot of the viewport, as <see cref="ScreenshotAsync(string?, AppScreenshotOptions?, CancellationToken)"/> does.</summary>
+    /// <param name="label">Names the step and joins the file name.</param>
+    /// <param name="cancellationToken">Cancels the capture.</param>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task<string> ScreenshotAsync(string? label, CancellationToken cancellationToken) =>
+        ScreenshotAsync(label, null, cancellationToken);
+
+    /// <summary>
+    /// Starts recording the screen, until <see cref="StopRecordingAsync"/>. One recording at a time, and none while the test's
+    /// <c>video</c> records, since the engine has one recorder: set the test's video to <c>off</c>. A recording still running when the
+    /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>screen.startRecording</c>.
+    /// Throws <c>UNSUPPORTED_CAPABILITY</c> while the test's video records or when the engine records no video, and
+    /// <c>INVALID_ARGUMENT</c> when another recording is running or its stop is still finishing.
+    /// </summary>
+    /// <param name="options">Names the file: <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
+    public Task StartRecordingAsync(RecordingOptions? options = null, CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.startRecording").StartRecordingAsync(options, cancellationToken);
+
+    /// <summary>
+    /// Stops the recording and returns its videos, in play order: a file (absolute <c>Path</c>) under the attempt's <c>recordings/</c>,
+    /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
+    /// the web when the page was replaced while it recorded: then one per page. The step links each video in the trace. Never empty.
+    /// Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no recording is running and <c>ENGINE_FAILURE</c> when the
+    /// engine wrote no video.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the stop.</param>
+    public Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default) =>
+        LifecycleOf("screen.stopRecording").StopRecordingAsync(cancellationToken);
 }
 
 /// <summary>A query that resolves against a fresh observation every time it is used.</summary>
@@ -996,11 +1252,17 @@ public sealed class Locator
     public Task TapAsync(TapOptions? options, CancellationToken cancellationToken = default) =>
         TapAsync((ClickOptions?)options, cancellationToken);
 
-    /// <summary>Alias of <see cref="TapAsync(ActionOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="TapAsync(ActionOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse click for it. Upstream's <c>click()</c>.
+    /// </summary>
     public Task ClickAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ClickAsync(AsClick(options), cancellationToken);
 
-    /// <summary>Alias of <see cref="TapAsync(ClickOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="TapAsync(ClickOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse click for it.
+    /// </summary>
     public Task ClickAsync(ClickOptions? options, CancellationToken cancellationToken = default) =>
         TapWithAsync("click", options, cancellationToken);
 
@@ -1021,15 +1283,21 @@ public sealed class Locator
             cancellationToken
         );
 
-    /// <summary>Alias of <see cref="DoubleTapAsync(ActionOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="DoubleTapAsync(ActionOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse double-click for it. Upstream's <c>dblclick()</c>.
+    /// </summary>
     public Task DblClickAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         DblClickAsync(AsClick(options), cancellationToken);
 
-    /// <summary>Alias of <see cref="DoubleTapAsync(ClickOptions, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Alias of <see cref="DoubleTapAsync(ClickOptions, CancellationToken)"/>, marked with <see cref="TapPointer.Mouse"/> so an engine that
+    /// emulates a touchscreen sends a mouse double-click for it.
+    /// </summary>
     public Task DblClickAsync(ClickOptions? options, CancellationToken cancellationToken = default) =>
         ClickWithAsync(
             "dblclick",
-            static modifiers => new LocatorAction.DoubleTap(modifiers),
+            static modifiers => new LocatorAction.DoubleTap(modifiers, TapPointer.Mouse),
             options,
             cancellationToken
         );
@@ -1109,15 +1377,27 @@ public sealed class Locator
     }
 
     /// <summary>
-    /// Scrolls the node about three quarters of its extent along <see cref="SwipeOptions.Direction"/>, further or less far with
-    /// <see cref="SwipeOptions.Momentum"/>. The viewport swipe is the screen's.
+    /// Scrolls the node <see cref="SwipeOptions.Distance"/> of its extent along <see cref="SwipeOptions.Direction"/>, over
+    /// <see cref="SwipeOptions.Duration"/> on a touch device. The viewport swipe is the screen's.
     /// </summary>
     public Task SwipeAsync(SwipeOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return ActAsync(new LocatorAction.Swipe(options.Direction, options.Momentum), options, cancellationToken);
+        var action = Swipe.Action(
+            "swipe",
+            options.Direction,
+            options.Distance,
+            options.Duration,
+            Swipe.DefaultDistance,
+            Swipe.DefaultDuration
+        );
+        return ActAsync(action, options, cancellationToken);
     }
 
+    /// <summary>
+    /// Sets the value of a text field. On the web, calling it on a checkbox or entering nonnumeric text in a number input fails with
+    /// <c>ACTION_FAILED</c>.
+    /// </summary>
     public Task FillAsync(string value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
@@ -1132,6 +1412,19 @@ public sealed class Locator
     public Task FillAsync(Secret value, ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
+        if (value.IsReference)
+        {
+            // A Secrets.Get handle for a name the config lacks fails here, at the fill, not at the lookup.
+            try
+            {
+                value = value.Referent();
+            }
+            catch (Exception ex) when (ex is TestException or ConfigurationException)
+            {
+                return Task.FromException(ex);
+            }
+        }
+
         if (value.Provider is null)
         {
             _screen.MarkSecretFilled(value);
@@ -1210,17 +1503,33 @@ public sealed class Locator
     public Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default) =>
         ActAsync(new LocatorAction.Press(key), options, cancellationToken);
 
+    /// <summary>
+    /// Checks a checkbox, switch, or <c>role="radio"</c> with one click. On a device, give a toggle whose label or bounds change with its state
+    /// a unique test id so its new state can be confirmed, and <c>TapAsync()</c> a toggle that asks for confirmation before it changes. It fails
+    /// with <c>ACTION_FAILED</c> when the control's checked state did not change after the click or tap before the timeout. A device control that
+    /// stood among lookalikes, or that the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which
+    /// includes a lookalike or a control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails
+    /// with <c>UNSUPPORTED_CAPABILITY</c> before the tap, since it would flip blind.
+    /// </summary>
     public Task CheckAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         return ActAsync(new LocatorAction.Check(), options, cancellationToken);
     }
 
-    /// <summary>Unchecks a checkbox, switch, or <c>role="radio"</c> with one click. A checked native radio button fails with <c>ACTION_FAILED</c>: only another radio in its group clears it.</summary>
+    /// <summary>
+    /// Unchecks a checkbox, switch, or <c>role="radio"</c> with one click. A checked radio button (on the web, a native one; on a device, any
+    /// radio) fails with <c>ACTION_FAILED</c>: only another radio in its group clears it. It also fails with <c>ACTION_FAILED</c> when the
+    /// control's checked state did not change after the click or tap before the timeout. A device control that stood among lookalikes, or that
+    /// the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which includes a lookalike or a
+    /// control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails with
+    /// <c>UNSUPPORTED_CAPABILITY</c> before the tap, since it would flip blind.
+    /// </summary>
     public Task UncheckAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         return ActAsync(new LocatorAction.Uncheck(), options, cancellationToken);
     }
 
+    /// <summary>Empties a text field. On the web, calling it on a checkbox fails with <c>ACTION_FAILED</c>.</summary>
     public Task ClearAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
     {
         return ActAsync(new LocatorAction.Clear(), options, cancellationToken);
@@ -1256,7 +1565,7 @@ public sealed class Locator
     /// Sets the files of exactly one file input, or of a control that opens a file chooser; <paramref name="path"/> resolves from the project root.
     /// On the web it also takes a button that opens a file chooser. An empty list of paths clears the input and fires <c>input</c> and <c>change</c>. A button that opens none fails with <c>ACTION_FAILED</c>, caused by the engine's <c>NOT_ACTIONABLE</c>.
     /// </summary>
-    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked.</exception>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> on the web for a path that does not exist or sits under a directory the runner cannot search, before anything is clicked, or for several files given to an input without <c>multiple</c>.</exception>
     public Task SetInputFilesAsync(
         string path,
         ActionOptions? options = null,
@@ -1400,12 +1709,12 @@ public sealed class Locator
             );
     }
 
-    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
+    /// <summary>Waits up to the action timeout for one match, then reads one platform attribute once, or null when the node does not have it. The name matches in any letter case, as an HTML attribute name does in a page: <c>GetAttributeAsync("tabIndex")</c> reads <c>tabindex</c>. A name the document keeps in mixed case, such as an SVG <c>viewBox</c>, has to be written that way. Fails with <c>POLICY_DENIED</c> on a secure field.</summary>
     public async Task<string?> GetAttributeAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var node = await ResolveReadableAsync(cancellationToken).ConfigureAwait(false);
-        return node.Attributes?.GetValueOrDefault(name);
+        return LocatorEngine.AttributeOf(node, name);
     }
 
     /// <summary>Reads current visibility: true when exactly one visible node matches. More than one match fails.</summary>
@@ -1521,6 +1830,13 @@ public sealed class Locator
     /// Reads the whitespace-normalized rendered text of every current match, without waiting. Empty when nothing matches.
     /// Fails with <c>POLICY_DENIED</c> when any match is a secure field.
     /// </summary>
+    /// <remarks>
+    /// Scope the read to the list or table you are checking: a single read covers the whole list only if all rows are present at once.
+    /// Wait for the page to confirm that loading finished, such as <c>Screen.GetByText("Items loaded").WaitForAsync()</c>: this method does
+    /// not wait, and a single read can miss rows in a paginated or virtualized list. Use list-form <c>ToHaveTextAsync([...])</c> when order
+    /// matters; for a complete list of exact, normalized strings in any order, compare sorted copies with <see cref="ValueExpectation{T}.ToEqual(object?)"/>,
+    /// so every occurrence counts.
+    /// </remarks>
     public async Task<IReadOnlyList<string>> AllTextContentsAsync(CancellationToken cancellationToken = default)
     {
         var matches = await _screen
@@ -1582,16 +1898,6 @@ public sealed class Locator
                                 throw await _screen
                                     .Engine.AmbiguousAsync(Query, matches.Count, token)
                                     .ConfigureAwait(false);
-                            }
-
-                            // A read whose node a concurrent lookup superseded says nothing about it: sample again.
-                            (matches, var stale) = await _screen
-                                .Engine.ReadMatchesAsync(matches, token, reads)
-                                .ConfigureAwait(false);
-                            if (stale)
-                            {
-                                samples.Add("a node that went stale before it was read");
-                                return false;
                             }
 
                             absent = matches.Count == 0;
@@ -1727,6 +2033,7 @@ public sealed class Locator
         // Validation only, as for the other taps: the capability check waits for the step.
         var held = ActionDispatcher.RequireClickModifiers(options, api, EngineCapabilities.TapModifiers);
         var count = RequireTapCount((options as TapOptions)?.Count, api);
+        var pointer = api == "click" ? TapPointer.Mouse : (TapPointer?)null;
         if (options is not TapOptions { Position: { } position })
         {
             // Two taps are the doubleTap kind, so tap({ Count = 2 }) is DoubleTapAsync() on every engine; three or more are multiTap.
@@ -1734,20 +2041,20 @@ public sealed class Locator
             {
                 1 => ClickWithAsync(
                     api,
-                    static modifiers => new LocatorAction.Tap(modifiers),
+                    modifiers => new LocatorAction.Tap(modifiers, pointer),
                     options,
                     cancellationToken
                 ),
                 2 => ClickWithAsync(
                     api,
-                    static modifiers => new LocatorAction.DoubleTap(modifiers),
+                    modifiers => new LocatorAction.DoubleTap(modifiers, pointer),
                     options,
                     cancellationToken,
                     count
                 ),
                 _ => ClickWithAsync(
                     api,
-                    modifiers => new LocatorAction.MultiTap(count, modifiers),
+                    modifiers => new LocatorAction.MultiTap(count, modifiers, pointer),
                     options,
                     cancellationToken,
                     count
@@ -1776,7 +2083,7 @@ public sealed class Locator
             StepKind.Locator,
             "locator." + api,
             Query.Describe() + " at " + Screen.DescribePoint(offset),
-            () => PerformWithinAsync(offset, new PointerAction.Tap(), options.Timeout, cancellationToken)
+            () => PerformWithinAsync(offset, new PointerAction.Tap(pointer), options.Timeout, cancellationToken)
         );
     }
 
@@ -2003,11 +2310,19 @@ public sealed class SwipeOptions : ActionOptions
     /// <summary>Which way the content moves into view, as for <see cref="ScrollDirection"/>.</summary>
     public required ScrollDirection Direction { get; init; }
 
-    /// <summary>The stride of the gesture. Without one the engine strides as it does for a scroll.</summary>
-    public Momentum? Momentum { get; init; }
+    /// <summary>
+    /// Fraction of the target box to scroll along <see cref="Direction"/>, above 0 and up to 1. On a locator the box is the node itself; on
+    /// a screen the web and mobile engines target the scroll container under the screen's center. Defaults to 0.5.
+    /// </summary>
+    public double? Distance { get; init; }
+
+    /// <summary>
+    /// Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 400 ms.
+    /// </summary>
+    public TimeSpan? Duration { get; init; }
 }
 
-/// <summary>Options for <c>Screen.ScrollUntilVisibleAsync</c> and <c>Locator.ScrollUntilVisibleAsync</c>.</summary>
+/// <summary>Options for <c>Screen.ScrollUntilVisibleAsync</c> and <c>Locator.ScrollUntilVisibleAsync</c>. Upstream's <c>ScrollUntilVisibleOptions</c>.</summary>
 public sealed class ScrollUntilVisibleOptions
 {
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
@@ -2015,8 +2330,11 @@ public sealed class ScrollUntilVisibleOptions
     /// <summary>Which way to scroll. Defaults to <see cref="ScrollDirection.Down"/>.</summary>
     public ScrollDirection? Direction { get; init; }
 
-    /// <summary>The stride of each step. Defaults to <see cref="Momentum.Slow"/>.</summary>
-    public Momentum? Momentum { get; init; }
+    /// <summary>Fraction of the scroll container to scroll per step, above 0 and up to 1. Defaults to 0.65.</summary>
+    public double? Distance { get; init; }
+
+    /// <summary>Duration of each touch drag: whole milliseconds from 16 through 10000. Wheel engines ignore it. Defaults to 800 ms.</summary>
+    public TimeSpan? Duration { get; init; }
 
     /// <summary>How long to scroll before giving up, every swipe included. Defaults to 30 seconds.</summary>
     public TimeSpan? Timeout { get; init; }
@@ -2444,6 +2762,11 @@ internal static class LocatorResolver
         bool includeHidden = false
     )
     {
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, observation.Roots, includeHidden, false, null, null);
+        }
+
         var tree = new TreeIndex(observation.Roots);
         return Resolve(query, tree.Whole, tree, includeHidden);
     }
@@ -2458,11 +2781,96 @@ internal static class LocatorResolver
         CustomResolver? custom,
         bool textOnly = false,
         Func<SemanticNode, bool>? offTree = null,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
-        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels);
+        if (IsSingleQuery(query))
+        {
+            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels, mixed);
+        }
+
+        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels, mixed);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
+    }
+
+    /// <summary>A query with no scope and no combinator: one walk answers it, with no index of every subtree for later lookups.</summary>
+    private static bool IsSingleQuery(LocatorExpression query) =>
+        query.Parent is null && query.Kind is not ("union" or "filter" or "index" or "custom");
+
+    /// <summary>
+    /// Resolves a single query in one walk. Upstream's <c>queryTree</c>. A text or label query keeps only the innermost matches, as
+    /// <c>InnermostOnly</c> does: a match is dropped when a descendant in its own document also matched.
+    /// </summary>
+    private static List<SemanticNode> QueryTree(
+        LocatorExpression query,
+        IEnumerable<SemanticNode> roots,
+        bool includeHidden,
+        bool textOnly,
+        Func<SemanticNode, bool>? offTree,
+        Func<SemanticNode, IReadOnlyList<string>?>? labels,
+        Func<SemanticNode, bool>? mixed = null
+    )
+    {
+        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels, mixed);
+        var matches = new List<SemanticNode>();
+        void Collect(SemanticNode node)
+        {
+            if (matchesQuery(node))
+            {
+                matches.Add(node);
+            }
+
+            foreach (var child in node.Children ?? [])
+            {
+                Collect(child);
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            Collect(root);
+        }
+
+        var innermost = query.Kind == "text" || (query.Kind == "label" && labels is null);
+        if (!innermost)
+        {
+            return matches;
+        }
+
+        if (query.Kind == "text")
+        {
+            matches = BoxedFirst(matches);
+        }
+
+        var matched = new HashSet<SemanticNode>(matches, ReferenceEqualityComparer.Instance);
+        var contains = new Dictionary<SemanticNode, bool>(ReferenceEqualityComparer.Instance);
+
+        // Whether a match sits below the node in its own document: a frame's children are another document's.
+        bool HasMatchBelow(SemanticNode node)
+        {
+            if (contains.TryGetValue(node, out var known))
+            {
+                return known;
+            }
+
+            var found = false;
+            foreach (var child in node.Children ?? [])
+            {
+                if (!EntersFrame(node, child) && (matched.Contains(child) || HasMatchBelow(child)))
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            contains[node] = found;
+            return found;
+        }
+
+        return matches
+            .Where(node => (node.Children ?? []).Any(child => EntersFrame(node, child)) || !HasMatchBelow(node))
+            .ToList();
     }
 
     /// <summary>Every node of the trees, each before its children, in document order.</summary>
@@ -2554,13 +2962,38 @@ internal static class LocatorResolver
             case "custom" when tree.Custom is { } custom:
             {
                 // With a scope, the hook gets the descendants of the scope's matches in one call, even none, so it still reads the node.
-                var ranges = query.Parent is null
-                    ? [within]
-                    : tree.DescendantSpans(Resolve(query.Parent, within, tree, includeHidden), within);
-                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), inner =>
-                        Resolve(inner, within, tree, includeHidden)
-                    )
-                    .ToList();
+                var scopeMatches = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
+                var ranges = scopeMatches is null ? [within] : tree.DescendantSpans(scopeMatches, within);
+
+                // Over each scope match's own descendants, not `within` or merged ranges, so an inner index picks per scope match even when scopes nest.
+                IReadOnlyList<SemanticNode> ResolveInner(LocatorExpression inner)
+                {
+                    if (scopeMatches is null)
+                    {
+                        return Resolve(inner, within, tree, includeHidden);
+                    }
+
+                    var perScope = scopeMatches
+                        .Select(match => tree.DescendantSpan(match, within))
+                        .Where(span => span.Start < span.End)
+                        .ToList();
+
+                    // Resolve against an empty range when no scope descendants exist so unsupported nested selectors still fail loudly.
+                    if (perScope.Count == 0)
+                    {
+                        return Resolve(inner, new Span(within.Start, within.Start, within.Limit), tree, includeHidden);
+                    }
+
+                    if (perScope.Count == 1)
+                    {
+                        return Resolve(inner, perScope[0], tree, includeHidden);
+                    }
+
+                    var found = perScope.SelectMany(span => Resolve(inner, span, tree, includeHidden)).ToList();
+                    return tree.OrderedUnique(found, within);
+                }
+
+                return custom(query, ranges.SelectMany(tree.Candidates).ToList(), ResolveInner).ToList();
             }
 
             case "custom":
@@ -2580,7 +3013,14 @@ internal static class LocatorResolver
                 var scope = query.Parent is null ? null : Resolve(query.Parent, within, tree, includeHidden);
                 var pool = scope is null ? [within] : tree.DescendantSpans(scope, within);
                 var matches = new List<SemanticNode>();
-                var matchesQuery = CompileQueryMatcher(query, includeHidden, tree.TextOnly, tree.OffTree, tree.Labels);
+                var matchesQuery = CompileQueryMatcher(
+                    query,
+                    includeHidden,
+                    tree.TextOnly,
+                    tree.OffTree,
+                    tree.Labels,
+                    tree.Mixed
+                );
                 foreach (var span in pool)
                 {
                     foreach (var node in tree.Candidates(span))
@@ -2644,10 +3084,11 @@ internal static class LocatorResolver
         bool includeHidden,
         bool textOnly,
         Func<SemanticNode, bool>? offTree = null,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
-        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels);
+        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels, mixed);
         // A role query leaves out an off-tree node, as it leaves out a hidden one; every other kind still answers with it.
         if (query.Kind == "role" && offTree is not null)
         {
@@ -2662,7 +3103,8 @@ internal static class LocatorResolver
         LocatorExpression query,
         bool includeHidden,
         bool textOnly,
-        Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+        Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
         var value = query.Value;
@@ -2671,7 +3113,7 @@ internal static class LocatorResolver
         switch (query.Kind)
         {
             case "role":
-                return node => RoleMatches(node, query, matcher, includeHidden);
+                return node => RoleMatches(node, query, matcher, includeHidden, mixed);
             case "text":
                 return node => textOnly ? matcher!(node.Text) : TextQueryMatches(node, matcher!);
             case "label":
@@ -2704,7 +3146,8 @@ internal static class LocatorResolver
         SemanticNode node,
         LocatorExpression query,
         Func<string?, bool>? name,
-        bool includeHidden
+        bool includeHidden,
+        Func<SemanticNode, bool>? mixed = null
     )
     {
         if (
@@ -2717,6 +3160,12 @@ internal static class LocatorResolver
         }
 
         if (name is not null && !name(node.Name))
+        {
+            return false;
+        }
+
+        // A mixed node is neither checked nor unchecked, nor pressed nor unpressed, as a browser's role selector reads it.
+        if ((query.Checked is not null || query.Pressed is not null) && mixed?.Invoke(node) == true)
         {
             return false;
         }
@@ -2801,10 +3250,12 @@ internal static class LocatorResolver
             CustomResolver? custom = null,
             bool textOnly = false,
             Func<SemanticNode, bool>? offTree = null,
-            Func<SemanticNode, IReadOnlyList<string>?>? labels = null
+            Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
+            Func<SemanticNode, bool>? mixed = null
         )
         {
             Custom = custom;
+            Mixed = mixed;
             TextOnly = textOnly;
             OffTree = offTree;
             Labels = labels;
@@ -2823,6 +3274,9 @@ internal static class LocatorResolver
         /// <summary>The labels the reader found for a node, which a <c>label</c> query matches; null when no caller brought them.</summary>
         public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; }
 
+        /// <summary>Whether a node's <c>checked</c> or <c>pressed</c> state is mixed; null when no caller brought one.</summary>
+        public Func<SemanticNode, bool>? Mixed { get; }
+
         /// <summary>Every node of the tree.</summary>
         public Span Whole => new(0, _all.Count, int.MaxValue);
 
@@ -2839,6 +3293,26 @@ internal static class LocatorResolver
                     yield return _all[index];
                 }
             }
+        }
+
+        /// <summary>
+        /// The nodes in document order, then any outside the tree (from a nested custom hook), each once in encounter order. Upstream's
+        /// <c>orderedUnique</c>.
+        /// </summary>
+        public List<SemanticNode> OrderedUnique(IReadOnlyList<SemanticNode> nodes, Span within)
+        {
+            var wanted = new HashSet<SemanticNode>(nodes, ReferenceEqualityComparer.Instance);
+            var ordered = Candidates(within).Where(wanted.Contains).ToList();
+            var seen = new HashSet<SemanticNode>(ordered, ReferenceEqualityComparer.Instance);
+            foreach (var node in nodes)
+            {
+                if (seen.Add(node))
+                {
+                    ordered.Add(node);
+                }
+            }
+
+            return ordered;
         }
 
         /// <summary>

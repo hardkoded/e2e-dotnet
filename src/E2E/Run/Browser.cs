@@ -90,7 +90,7 @@ internal sealed class Browser
     /// <summary>
     /// Controls time in the attempt's pages, as Playwright's <c>page.clock</c> does: <c>Date</c>, timers, and <c>requestAnimationFrame</c>
     /// in every tab and frame, the ones the app opens included. It covers the whole browser, survives navigation, <c>App.RestartAsync</c>,
-    /// and <c>App.ClearStateAsync</c>, and ends with the attempt.
+    /// and <c>Context.Storage.ClearAsync</c>, and ends with the attempt.
     /// </summary>
     public BrowserClock Clock { get; }
 
@@ -143,6 +143,13 @@ internal sealed class Browser
     internal StepRecorder? Steps { get; set; }
 
     /// <summary>
+    /// The failures the engine reported as <c>error</c> events that no step threw yet. Null for a browser outside a session. Upstream wraps
+    /// every extend step in the session's pending tracker (<c>pendingFirst</c>, <c>withScreenSteps</c>); the port's browser steps do not run in
+    /// core yet (#3655), so each throws them here.
+    /// </summary>
+    internal PendingErrors? Pending { get; set; }
+
+    /// <summary>
     /// Runs one call that touches the app as a recorded step of the attempt. The step maps the engine error the call throws (upstream's
     /// fixture runtime); a browser outside a session runs the call as it is, like the bare surface upstream's engine tests call.
     /// </summary>
@@ -153,7 +160,7 @@ internal sealed class Browser
                 kind,
                 api,
                 label,
-                () => FixtureRecording.Translated(api, label, body),
+                () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
                 new StepRunOptions { Verifies = verifies }
             );
 
@@ -171,9 +178,50 @@ internal sealed class Browser
                 kind,
                 api,
                 label,
-                () => FixtureRecording.Translated(api, label, body),
+                () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
                 new StepRunOptions { Verifies = verifies }
             );
+
+    /// <summary>
+    /// Throws the failure the engine reported before the step starts, in place of the step's own failure (one reported while it ran is its
+    /// cause), and, in a step that verifies, in place of a result that matched while the app failed. Upstream's <c>pendingFirst</c>.
+    /// </summary>
+    private async Task<T> PendingFirstAsync<T>(Func<Task<T>> body, bool verifies)
+    {
+        if (Pending is not { } pending)
+        {
+            return await body().ConfigureAwait(false);
+        }
+
+        pending.ThrowFirst();
+        T result;
+        try
+        {
+            result = await body().ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            pending.ThrowOver(cause, _token());
+            throw;
+        }
+
+        if (verifies && !_token().IsCancellationRequested)
+        {
+            pending.ThrowFirst();
+        }
+
+        return result;
+    }
+
+    private Task PendingFirstAsync(Func<Task> body, bool verifies) =>
+        PendingFirstAsync(
+            async () =>
+            {
+                await body().ConfigureAwait(false);
+                return true;
+            },
+            verifies
+        );
 
     /// <summary>Tells the attempt that an assertion failed on the app. Nothing outside a session listens.</summary>
     internal Action Failed { get; set; } = static () => { };
@@ -686,7 +734,7 @@ internal sealed class Browser
 
     /// <summary>
     /// Emulates CSS media features on every open tab and every tab opened after them, the app's own included,
-    /// for the rest of the attempt, through <c>App.RestartAsync</c> and <c>App.ClearStateAsync</c>: the page's
+    /// for the rest of the attempt, through <c>App.RestartAsync</c> and <c>Context.Storage.ClearAsync</c>: the page's
     /// <c>@media</c> rules and <c>matchMedia</c> both read them. A feature left out keeps its value. It works
     /// before the first navigation, so the page loads with them.
     /// </summary>
@@ -703,6 +751,35 @@ internal sealed class Browser
             return Require("emulateMedia").EmulateMediaAsync(media, Token(cancellationToken));
         });
     }
+
+    /// <summary>
+    /// Takes the browser offline or back online for the rest of the attempt: every tab, every tab opened after, and the
+    /// page's service workers. Offline, a request that reaches the network fails as it does with no connection, and
+    /// <c>navigator.onLine</c> is <c>false</c>. A service worker can still answer from its cache. Every attempt starts online.
+    /// </summary>
+    public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default) =>
+        RunStepAsync(StepKind.Resource, "context.setNetwork", NetworkLabel(state), () =>
+        {
+            if (state is not (WebNetworkState.Online or WebNetworkState.Offline))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "context.setNetwork takes Online or Offline, got "
+                        + ((int)state).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                );
+            }
+
+            return Require("setNetwork").SetOfflineAsync(state == WebNetworkState.Offline, Token(cancellationToken));
+        });
+
+    /// <summary>Upstream's <c>String(state)</c> for the step label; a value outside the enum reads as its number.</summary>
+    private static string NetworkLabel(WebNetworkState state) =>
+        state switch
+        {
+            WebNetworkState.Online => "online",
+            WebNetworkState.Offline => "offline",
+            _ => ((int)state).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
 
     /// <summary>
     /// Registers a handler for native dialogs, of every tab, for the rest of the attempt, and returns its unsubscribe. The newest
@@ -1166,9 +1243,9 @@ public sealed record RouteMatcher
 }
 
 /// <summary>
-/// An HTTP response: what <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> and a route's <c>FetchAsync</c> return.
-/// A body reader fails with <c>ACTION_FAILED</c> if the body cannot be read. <c>WaitForResponseAsync</c> can return before the body
-/// finishes, so its readers may wait for it.
+/// A response from <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> or a route's <c>FetchAsync</c>.
+/// Its body readers are repeatable and may wait for the body to finish. A body reader fails with <c>ACTION_FAILED</c> if the body
+/// cannot be read.
 /// </summary>
 public class WebResponse
 {
@@ -1182,6 +1259,7 @@ public class WebResponse
     {
         Url = response.Url;
         Status = response.Status;
+        StatusText = response.StatusText;
         Headers = response.Headers;
         _body = response.Body;
         _bytes = response.BodyBytes;
@@ -1195,6 +1273,14 @@ public class WebResponse
 
     /// <summary>HTTP status.</summary>
     public int Status { get; }
+
+    /// <summary>
+    /// Whether <see cref="Status"/> is 2xx, 200 to 299: the statuses <c>toBeOK</c> passes on.
+    /// </summary>
+    public bool Ok => HttpStatus.IsOkStatus(Status);
+
+    /// <summary>The status text the server sent, such as <c>Not Found</c>; empty when it sent none, as over HTTP/2.</summary>
+    public string StatusText { get; }
 
     /// <summary>Response headers, with lower-cased names.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; }
@@ -1247,8 +1333,11 @@ public class WebResponse
     /// Parses the body as JSON. Throws <see cref="JsonException"/> (upstream's <c>SyntaxError</c>) if the body is not valid JSON, or
     /// fails with <c>ACTION_FAILED</c> if the body cannot be read, as <see cref="TextAsync"/> does.
     /// </summary>
-    public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default) =>
-        JsonSerializer.Deserialize<T>(await TextAsync(cancellationToken).ConfigureAwait(false), JsonDefaults.Options);
+    public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default)
+    {
+        var text = await TextAsync(cancellationToken).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<T>(text, JsonDefaults.Options);
+    }
 }
 
 /// <summary>What <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> returns and its predicate reads: a <see cref="WebResponse"/> and the request it answers.</summary>
@@ -1325,6 +1414,22 @@ public sealed class BrowserKeyboard
         _browser = browser;
     }
 
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>: a secret is filled into a field, never typed. Upstream's <c>guardKeyboard</c>.</summary>
+    public Task PressAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "press"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task DownAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "down"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task UpAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "up"));
+
+    /// <summary>Refuses a <see cref="Secret"/> with <c>POLICY_DENIED</c>, as <see cref="PressAsync(Secret, CancellationToken)"/> does.</summary>
+    public Task TypeAsync(Secret secret, CancellationToken cancellationToken = default) =>
+        Task.FromException(Keys.KeyboardRefusesSecret("browser", "type"));
+
     /// <summary>Sends one key, such as <c>Enter</c> or <c>Control+A</c>.</summary>
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -1336,7 +1441,7 @@ public sealed class BrowserKeyboard
         );
     }
 
-    /// <summary>Holds one key until <see cref="UpAsync"/>; a repeated down sends a repeat event.</summary>
+    /// <summary>Holds one key until <see cref="UpAsync(string, CancellationToken)"/>; a repeated down sends a repeat event.</summary>
     public Task DownAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
@@ -1424,11 +1529,13 @@ public sealed class BrowserMouse
 public sealed class FrameScreen : Screen
 {
     private readonly IReadOnlyList<string> _frames;
+    private readonly Screen _origin;
 
     internal FrameScreen(Screen screen, IReadOnlyList<string> frames)
         : base(screen, Scope(frames))
     {
         _frames = frames;
+        _origin = screen;
     }
 
     /// <summary>Creates a web-only CSS or XPath locator inside this frame.</summary>
@@ -1439,7 +1546,7 @@ public sealed class FrameScreen : Screen
     /// <summary>Creates a screen query scope inside an iframe nested in this frame.</summary>
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector) =>
-        new(Root, [.. _frames, RequireSelector("frameLocator", selector)]);
+        new(_origin, [.. _frames, RequireSelector("frameLocator", selector)]);
 
     /// <summary>
     /// The scope for the innermost of <paramref name="frames"/> (outermost first). Every query and both escape hatches compile through

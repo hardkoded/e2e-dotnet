@@ -23,7 +23,7 @@ public sealed class ModelReasoningOnStepEventsTests
                 CacheEnabled = false,
             }
         );
-        await session.App.OpenAsync("/");
+        await session.Screen.NavigateAsync("/");
         await run(session);
         return session
             .StepRecords.SelectMany(step => step.Events)

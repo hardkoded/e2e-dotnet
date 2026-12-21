@@ -247,7 +247,7 @@ public sealed class LocatorsInsideClosedShadowRootsTests
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);
         await WebSemanticsTests.RunAsync(session, async () =>
         {
-            await session.App.OpenAsync("/closed-form");
+            await session.Screen.NavigateAsync("/closed-form");
             await body(session);
         });
     }

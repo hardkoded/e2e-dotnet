@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Internal;
 
 namespace E2E.Cli.Tests.McpTestOutcome;
@@ -65,7 +66,7 @@ public sealed class TestOutcomeTests
     {
         var steps = Enumerable
             .Range(0, 20)
-            .Select(index => Step(index, "app.back", string.Empty, StepStatus.Passed))
+            .Select(index => Step(index, "screen.back", string.Empty, StepStatus.Passed))
             .Append(
                 Step(
                     20,
@@ -91,7 +92,7 @@ public sealed class TestOutcomeTests
         Assert.Contains("\nAt TestOutcomeTests.cs:1:1\n", text, StringComparison.Ordinal);
         Assert.Contains("\nSteps, the last 15 of 21:\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("  6. ", text, StringComparison.Ordinal);
-        Assert.Contains("  7. ✓ app.back\n", text, StringComparison.Ordinal);
+        Assert.Contains("  7. ✓ screen.back\n", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -144,6 +145,31 @@ public sealed class TestOutcomeTests
         Assert.Equal("Test \"A.B.C\" failed after 40ms; 0 steps ran.", lines[0]);
         Assert.Equal("Expected to fail: the database gap", lines[1]);
         Assert.Equal("HOOK_FAILED in beforeAll: beforeAll failed: database is down", lines[2]);
+    }
+
+    [Fact]
+    public void Tells_a_teardown_app_error_under_a_mark_as_failed_not_as_expected()
+    {
+        var failure = new TestException("APP_ERROR", "the app threw an error nothing caught");
+
+        var lines = TestOutcome
+            .Describe(
+                "A.B.C",
+                failure,
+                TimeSpan.FromMilliseconds(40),
+                [],
+                null,
+                text => text,
+                Root,
+                RunPhase.AfterEach,
+                null,
+                "planted bug"
+            )
+            .Split('\n');
+
+        Assert.Equal("Test \"A.B.C\" failed after 40ms; 0 steps ran.", lines[0]);
+        Assert.Equal("Expected to fail: planted bug", lines[1]);
+        Assert.Equal("APP_ERROR in afterEach: the app threw an error nothing caught", lines[2]);
     }
 
     [Fact]

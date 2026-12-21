@@ -11,8 +11,8 @@ namespace E2E.Mobile;
 internal static class Keyboard
 {
     /// <summary>
-    /// Roles no drag starts on, whether or not their children are listed: the ones a touch presses, toggles, or
-    /// focuses, and the bars, where a drag never reaches the content.
+    /// Roles to avoid even when their children are listed: the ones a touch presses, toggles, or focuses, and the bars, where a
+    /// drag never reaches the content.
     /// </summary>
     private static readonly HashSet<string> ControlRoles =
     [
@@ -55,10 +55,7 @@ internal static class Keyboard
     /// </summary>
     private const double ControlClearance = 8;
 
-    /// <summary>
-    /// The share of the screen a leaf covers past which it is content merged into one element (a flattened tree), not
-    /// a control: the tree shows nothing inside it to steer clear of.
-    /// </summary>
+    /// <summary>Beyond this share of the screen, an untyped leaf represents merged content and a navigation bar or toolbar represents its enclosing view.</summary>
     private const double MergedShare = 0.5;
 
     /// <summary>The share of each screen edge no drag starts in: the status bar, the home indicator, and the system edge gestures live there.</summary>
@@ -67,6 +64,9 @@ internal static class Keyboard
     /// <summary>How many candidate points the search lays across the screen's shorter side.</summary>
     private const int GridSteps = 40;
 
+    /// <summary>Where a keyboard-dismissing gesture starts, whether that point is on a list row, and whether the screen has a scroll view.</summary>
+    internal sealed record KeyboardDragPoint(Point Point, bool OnRow, bool InScrollView);
+
     /// <summary>
     /// Where a keyboard-dismissing drag starts: the point nearest the middle of the screen that is above the keyboard
     /// and clear of every control. When the screen has a scroll view the point must be inside one, since a scroll view
@@ -74,11 +74,19 @@ internal static class Keyboard
     /// on: one with a control role, or a leaf that is not plain content (text, an image), since a React Native
     /// <c>Pressable</c> with no role is an unnamed leaf like any other. A <c>Text</c> with its own <c>onPress</c> reads
     /// as plain text and is one this misses; a control inside a flattened tree, which shows as one leaf over most of
-    /// the screen, is the other. Null when no point qualifies: a drag there would press a control or do nothing.
+    /// the screen, is the other. A downward scroll can also start in the padding of a list row. A short horizontal drag
+    /// there could select the row or reveal its swipe actions. Null when no point qualifies: a drag there would press a
+    /// control or do nothing.
     /// </summary>
-    public static Point? KeyboardDragStart(ProjectedSnapshot projected, ViewportSize viewport, double keyboardTop)
+    public static KeyboardDragPoint? KeyboardDragStart(
+        ProjectedSnapshot projected,
+        ViewportSize viewport,
+        double keyboardTop,
+        MobilePlatform platform
+    )
     {
         List<BoundingBox> controls = [];
+        List<BoundingBox> rows = [];
         List<BoundingBox> scrollViews = [];
         var merged = viewport.Width * viewport.Height * MergedShare;
         foreach (var entry in projected.Index)
@@ -96,14 +104,30 @@ internal static class Keyboard
             if (ScrollKinds.Contains(entry.Kind))
             {
                 scrollViews.Add(rect);
+                continue;
             }
-            else if (
+
+            var oversized = rect.Width * rect.Height > merged;
+
+            // SwiftUI can report the entire NavigationStack as a bar. Its buttons still have their own frames.
+            if (platform == MobilePlatform.Ios && oversized && node.Role is "toolbar" or "navigation")
+            {
+                continue;
+            }
+
+            if (
+                platform == MobilePlatform.Ios
+                && node.Role == "listitem"
+                && SnapshotProjection.ScrollBoxOf(entry.Parent) is not null
+            )
+            {
+                rows.Add(Grow(rect, ControlClearance));
+                continue;
+            }
+
+            if (
                 (node.Role is not null && ControlRoles.Contains(node.Role))
-                || (
-                    (node.Children ?? []).Count == 0
-                    && !StaticRoles.Contains(node.Role ?? "")
-                    && rect.Width * rect.Height <= merged
-                )
+                || ((node.Children ?? []).Count == 0 && !StaticRoles.Contains(node.Role ?? "") && !oversized)
             )
             {
                 controls.Add(Grow(rect, ControlClearance));
@@ -118,7 +142,7 @@ internal static class Keyboard
 
         // The grid is anchored on the centre, so a screen with nothing there starts where a user's thumb would.
         var step = Math.Min(viewport.Width, viewport.Height) / GridSteps;
-        Point? best = null;
+        KeyboardDragPoint? best = null;
         var bestDistance = 0.0;
         for (var y = centre.Y - (Math.Floor((centre.Y - top) / step) * step); y <= bottom; y += step)
         {
@@ -136,9 +160,10 @@ internal static class Keyboard
                 }
 
                 var distance = Math.Sqrt(((x - centre.X) * (x - centre.X)) + ((y - centre.Y) * (y - centre.Y)));
-                if (best is null || distance < bestDistance)
+                var onRow = rows.Any(row => Contains(row, point));
+                if (best is null || (best.OnRow != onRow ? !onRow : distance < bestDistance))
                 {
-                    best = point;
+                    best = new KeyboardDragPoint(point, onRow, scrollViews.Count > 0);
                     bestDistance = distance;
                 }
             }
@@ -236,7 +261,7 @@ internal static class Keyboard
     private const string CannotTell = "cannot tell whether the keyboard is shown:";
 
     /// <summary>
-    /// Whether a capture shows the soft keyboard: the one rule behind <c>context.isKeyboardShown()</c>, the dismissing drag,
+    /// Whether a capture shows the soft keyboard: the one rule behind <c>screen.keyboard.isShown()</c>, the dismissing drag,
     /// and the keyboard state an action's target is bound with. An observation's <c>keyboardVisible</c> reports only what
     /// agent-device measured, not this answer. A visibility agent-device reported answers (a probe, or a rejected docked
     /// frame that still says), then a measured or derived frame (<c>true</c>) or a proven <c>absent</c> (<c>false</c>). A
@@ -324,7 +349,7 @@ internal static class Keyboard
 }
 
 /// <summary>
-/// Why a capture cannot say whether the keyboard is shown, as the error <c>context.isKeyboardShown()</c> fails with.
+/// Why a capture cannot say whether the keyboard is shown, as the error <c>screen.keyboard.isShown()</c> fails with.
 /// <paramref name="Settling"/> is set when the keyboard is moving, so a later capture can answer. Upstream's <c>KeyboardUnknown</c>.
 /// </summary>
 internal sealed record KeyboardUnknown(string Code, string Message, bool Settling = false);

@@ -827,6 +827,7 @@ internal sealed partial class ActTools(
             Succeeded = false,
             Code = error.Code,
             Error = error.Message,
+            Cause = error,
         };
     }
 
@@ -956,6 +957,19 @@ internal sealed partial class ActTools(
                     )
                 )
                 .ConfigureAwait(false);
+        }
+        catch (AgentException wrapped)
+            when (!token.IsCancellationRequested && wrapped.FromPlainFailure && wrapped.InnerException is not null)
+        {
+            var plain = wrapped.InnerException!;
+            // The phase translated a plain failure of the tool onto an agent error; the model reads the tool's own message.
+            return ToolOutcome.Fail(call.Name + " failed: " + plain.Message);
+        }
+        catch (AgentException cut) when (cut.FromPlainFailure && token.IsCancellationRequested)
+        {
+            // A caller's cancel that cut a tool short stays a cancel, not a failed result.
+            token.ThrowIfCancellationRequested();
+            throw;
         }
         catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex))
         {

@@ -166,6 +166,10 @@ internal sealed class FakeExecutorContext
 
         public bool TapModifiers => false;
 
+        public bool ReportsLogs => false;
+
+        public bool ReportsErrors => false;
+
         public bool MeasuresViewport => false;
 
         public ISessionKeyboard Keyboard => throw new NotSupportedException();
@@ -189,15 +193,8 @@ internal sealed class FakeExecutorContext
         public Task<SessionObservation> ObserveAsync(OperationContext operation, ObserveOptions? options = null) =>
             Task.FromResult(screen);
 
-        public Task<IReadOnlyList<NodeRef>> LocateAsync(LocatorExpression expression, OperationContext operation) =>
-            throw new NotSupportedException();
-
-        public Task<SemanticNode> ReadAsync(NodeRef reference, OperationContext operation) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyDictionary<string, string>> ReadStyleAsync(
-            NodeRef reference,
-            IReadOnlyList<string> properties,
+        public Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(
+            LocatorExpression expression,
             OperationContext operation
         ) => throw new NotSupportedException();
 
@@ -209,7 +206,7 @@ internal sealed class FakeExecutorContext
         public Task PerformAsync(NodeRef reference, LocatorAction action, OperationContext operation) =>
             throw new NotSupportedException();
 
-        public Task SwipeAsync(ScrollDirection direction, Momentum? momentum, OperationContext operation) =>
+        public Task SwipeAsync(LocatorAction.Swipe swipe, OperationContext operation) =>
             throw new NotSupportedException();
 
         public Task<NodeRef> RootRefAsync(OperationContext operation) => throw new NotSupportedException();
@@ -218,6 +215,8 @@ internal sealed class FakeExecutorContext
             throw new NotSupportedException();
 
         public Task SettleAsync(OperationContext operation) => Task.CompletedTask;
+
+        public void ThrowPending() { }
 
         public Task CloseAsync(OperationContext operation) => Task.CompletedTask;
     }

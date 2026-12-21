@@ -26,8 +26,8 @@ public sealed class Deadline(DateTimeOffset endsAt)
 
 /// <summary>
 /// The reads of one wait, as upstream's <c>ReadWindow</c>. Each engine read runs until the wait's deadline plus the longest read the
-/// wait has finished, capped by <c>cap</c> (the running phase's deadline), so a slow last read still finishes. Reads past the deadline
-/// share that extra time instead of each getting it again. Without a cap, reads end at the deadline.
+/// wait has had answered, an error included, capped by <c>cap</c> (the running phase's deadline), so a slow last read still finishes.
+/// Reads past the deadline share that extra time instead of each getting it again. Without a cap, reads end at the deadline.
 /// </summary>
 internal sealed class ReadWindow
 {
@@ -62,20 +62,51 @@ internal sealed class ReadWindow
     public void Starting(DateTimeOffset? now = null) =>
         _lastStartedWith = Deadline.Remaining(now ?? _clock.GetUtcNow());
 
-    /// <summary>Runs one engine read on <see cref="Timeout"/>, timing it when it answers.</summary>
+    /// <summary>Runs one engine read on <see cref="Timeout"/>, timing it when it answers, with an error too: only a timeout gave no answer.</summary>
     public async Task<T> ReadAsync<T>(Func<TimeSpan, Task<T>> call)
     {
         ArgumentNullException.ThrowIfNull(call);
         var startedAt = _clock.GetUtcNow();
         Starting(startedAt);
-        var value = await call(Timeout()).ConfigureAwait(false);
-        var took = _clock.GetUtcNow() - startedAt;
-        if (took > _slowest)
+        var answered = true;
+        try
         {
-            _slowest = took;
+            return await call(Timeout()).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            // A wait retries a read that keeps failing retryably: its next try takes as long, and needs that time past the deadline.
+            answered = !Time.IsOperationTimeout(cause);
+            throw;
+        }
+        finally
+        {
+            if (answered)
+            {
+                var took = _clock.GetUtcNow() - startedAt;
+                if (took > _slowest)
+                {
+                    _slowest = took;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Returns a window for one confirmation read that can extend past this deadline. It gives at least <paramref name="min"/>, the slowest
+    /// read seen so far, or the remaining time, whichever is longest, capped by the phase deadline. Upstream's <c>confirming</c>.
+    /// </summary>
+    public ReadWindow Confirming(TimeSpan min)
+    {
+        var now = _clock.GetUtcNow();
+        var length = _slowest > min ? _slowest : min;
+        var remaining = Deadline.Remaining(now);
+        if (remaining > length)
+        {
+            length = remaining;
         }
 
-        return value;
+        return new ReadWindow(new Deadline(now + length), _clock, _cap);
     }
 
     /// <summary>
@@ -206,7 +237,7 @@ public static class Time
     /// always a finite number of milliseconds, so only the sign is left to check). Zero means no step deadline: the step waits until the
     /// running phase's deadline (the test timeout in the body).
     /// </summary>
-    public static void CheckStepTimeout(TimeSpan? timeout, string api)
+    internal static void CheckStepTimeout(TimeSpan? timeout, string api)
     {
         if (timeout is { } given && given < TimeSpan.Zero)
         {
@@ -233,7 +264,13 @@ public static class Time
     )
     {
         CheckStepTimeout(timeout, api);
-        return timeout == TimeSpan.Zero ? phase ?? new Deadline(Never) : new Deadline(timeout ?? fallback, clock);
+        if (timeout == TimeSpan.Zero)
+        {
+            return phase ?? new Deadline(Never);
+        }
+
+        var step = new Deadline(timeout ?? fallback, clock);
+        return phase is null ? step : Deadline.Min(step, phase);
     }
 
     /// <summary>
@@ -300,6 +337,24 @@ public static class Time
     public static bool IsOperationTimeout(Exception cause) =>
         (cause as EngineException ?? cause.InnerException as EngineException)
             is { Code: EngineErrorCodes.OperationTimeout };
+
+    /// <summary>
+    /// Reports whether <paramref name="cause"/> is a timeout where the engine refused or cut off input for lack of time, such as a device
+    /// swipe's drags. Matches a bare or wrapped <c>OPERATION_TIMEOUT</c> or <c>ACTION_MAY_HAVE_COMMITTED</c> that has an
+    /// <c>OPERATION_TIMEOUT</c> cause. Upstream's <c>isInputBudgetTimeout</c>.
+    /// </summary>
+    public static bool IsInputBudgetTimeout(Exception cause)
+    {
+        var engine = cause as EngineException;
+        var failure = engine is null ? cause.InnerException as EngineException : engine;
+        if (failure is null)
+        {
+            return false;
+        }
+
+        return failure.Code is EngineErrorCodes.OperationTimeout or EngineErrorCodes.ActionMayHaveCommitted
+            && failure.InnerException is EngineException { Code: EngineErrorCodes.OperationTimeout };
+    }
 
     /// <summary>
     /// Polls a condition until a read sees it hold (or, when negated, until a read sees it not hold), throwing the

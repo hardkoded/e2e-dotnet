@@ -59,7 +59,7 @@ public sealed record ErrorDetails
 }
 
 /// <summary>A locator, expectation, or test failed.</summary>
-public sealed class TestException : E2EException
+public class TestException : E2EException
 {
     public TestException(string code, string message)
         : base(code, message) { }
@@ -91,6 +91,12 @@ public sealed class AgentException : E2EException
 
     /// <summary>The step's account of what happened. The same text as <see cref="Exception.Message"/>.</summary>
     public string Explanation => Message;
+
+    /// <summary>.NET-only: true when <see cref="AgentError.ToAgentError"/> made this error from a failure that was no e2e error, which stays its cause.</summary>
+    internal bool FromPlainFailure { get; init; }
+
+    /// <summary>.NET-only: true when <see cref="AgentError.ToAgentError"/> made this error from another one, whose cause it keeps; false for an agent error thrown as it is.</summary>
+    internal bool Translated { get; init; }
 
     /// <summary>The executor's summary of a failed or blocked verdict, which <see cref="Exception.Message"/> prefixes with the api and the status. The step keeps it as its explanation, as upstream's <c>settle</c> does.</summary>
     internal string? VerdictSummary { get; init; }
@@ -151,7 +157,7 @@ public sealed class EngineException : E2EException
     }
 
     /// <summary>Whether the caller may observe again and repeat the operation.</summary>
-    public bool Retryable { get; }
+    public bool Retryable { get; internal init; }
 
     /// <summary>
     /// True for an error the runner already named, such as <c>APP_UNREACHABLE</c>: <see cref="ErrorSerializer.TranslateEngineError"/> keeps it as it is.
@@ -191,11 +197,17 @@ public static class EngineErrorCodes
 
     public const string InvalidState = "INVALID_STATE";
 
+    /// <summary>
+    /// Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its
+    /// <c>app.url</c> / <c>app.command</c> recovery hint to it, so an engine does not word that hint itself.
+    /// </summary>
+    public const string AppUnreachable = "APP_UNREACHABLE";
+
     /// <summary>Any other engine failure.</summary>
     public const string EngineFailure = "ENGINE_FAILURE";
 
     /// <summary>Every engine error code, in the contract's order. Upstream's <c>ENGINE_ERROR_CODES</c>.</summary>
-    public static IReadOnlyList<string> All { get; } =
+    internal static IReadOnlyList<string> All { get; } =
     [
         NodeStale,
         FrameNotFound,
@@ -206,11 +218,12 @@ public static class EngineErrorCodes
         Cancelled,
         UnsupportedCapability,
         InvalidState,
+        AppUnreachable,
         EngineFailure,
     ];
 
     /// <summary>Whether <paramref name="code"/> describes a repeatable read and may be retried.</summary>
-    public static bool IsRetryable(string? code)
+    internal static bool IsRetryable(string? code)
     {
         return code is NodeStale or FrameNotFound;
     }

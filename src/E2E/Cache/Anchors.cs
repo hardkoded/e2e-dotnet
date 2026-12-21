@@ -184,7 +184,13 @@ internal static class Anchors
         var startKeys = start.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
         var endKeys = end.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
         var appeared = Side(end, start, anchor => startKeys.Contains(anchor.Key), routeMoved);
-        var gone = Side(start, end, anchor => endKeys.Contains(anchor.Key) || AnchorIn(anchor.Target, end), routeMoved);
+        var candidates = AnchorCandidates(end);
+        var gone = Side(
+            start,
+            end,
+            anchor => endKeys.Contains(anchor.Key) || AnchorIn(anchor.Target, candidates(anchor.Target)),
+            routeMoved
+        );
         static List<RecordedTarget> Pick(DeltaSide side, DeltaSide other)
         {
             var kept =
@@ -262,6 +268,101 @@ internal static class Anchors
             || entry.Gone.Any(anchor => Counted(anchor) && AnchorIn(anchor, baseline));
     }
 
+    /// <summary>
+    /// Upstream's <c>anchorCandidates</c>: on an exact-key miss, search the smallest group sharing a required field. A whole form can
+    /// share one value but have a different name for each input.
+    /// </summary>
+    private static Func<RecordedTarget, IReadOnlyList<AnchorNode>> AnchorCandidates(IReadOnlyList<AnchorNode> nodes)
+    {
+        var fields = new (string Name, Func<RecordedTarget, string?> Get)[]
+        {
+            ("value", target => target.Value),
+            ("name", target => target.Name),
+            ("text", target => target.Text),
+            ("placeholder", target => target.Placeholder),
+            ("testId", target => target.TestId),
+        };
+        var getters = new Dictionary<string, Func<RecordedTarget, string?>>(StringComparer.Ordinal);
+        foreach (var (name, get) in fields)
+        {
+            getters[name] = get;
+        }
+
+        var groups = new Dictionary<string, Dictionary<string, List<AnchorNode>>>(StringComparer.Ordinal);
+
+        // Build each index on demand so a unique value needs no other indexes.
+        Func<string, string, IReadOnlyList<AnchorNode>> group = (name, key) =>
+        {
+            if (!groups.TryGetValue(name, out var buckets))
+            {
+                buckets = new Dictionary<string, List<AnchorNode>>(StringComparer.Ordinal);
+                foreach (var node in nodes)
+                {
+                    if (getters[name](node.Target) is not { } value)
+                    {
+                        continue;
+                    }
+
+                    if (!buckets.TryGetValue(value, out var bucket))
+                    {
+                        buckets[value] = bucket = [];
+                    }
+
+                    bucket.Add(node);
+                }
+
+                groups[name] = buckets;
+            }
+
+            if (!buckets.TryGetValue(key, out var matched))
+            {
+                return [];
+            }
+
+            return matched;
+        };
+
+        return anchor =>
+        {
+            // Alerts match after masking volatile text, so raw text cannot narrow them.
+            if (IsAlert(anchor))
+            {
+                return nodes;
+            }
+
+            IReadOnlyList<AnchorNode> best = nodes;
+            foreach (var (name, get) in fields)
+            {
+                if (get(anchor) is not { } key)
+                {
+                    continue;
+                }
+
+                // A semantic match can survive a changed test id.
+                if (
+                    name == "testId"
+                    && Relocate.DescriptorTiers(anchor).Any(tier => tier.Kind == DescriptorTierKind.Semantic)
+                )
+                {
+                    continue;
+                }
+
+                var matches = group(name, key);
+                if (matches.Count <= 1)
+                {
+                    return matches;
+                }
+
+                if (matches.Count < best.Count)
+                {
+                    best = matches;
+                }
+            }
+
+            return best;
+        };
+    }
+
     /// <summary>One side of the delta in recording order, not yet capped: all of it, the part that is not volatile, and all but the text that never repeats.</summary>
     private sealed record DeltaSide(
         IReadOnlyList<RecordedTarget> All,
@@ -277,7 +378,18 @@ internal static class Anchors
         bool routeMoved
     )
     {
-        var otherShapes = other.Select(anchor => CountShape(anchor.Target)).ToHashSet(StringComparer.Ordinal);
+        HashSet<string>? otherShapes = null;
+        bool CountIsData(RecordedTarget count)
+        {
+            if (routeMoved)
+            {
+                return true;
+            }
+
+            otherShapes ??= other.Select(anchor => CountShape(anchor.Target)).ToHashSet(StringComparer.Ordinal);
+            return otherShapes.Contains(CountShape(count));
+        }
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var announcements = new List<RecordedTarget>();
         var leaves = new List<RecordedTarget>();
@@ -299,11 +411,7 @@ internal static class Anchors
         var all = announcements.Concat(leaves).Concat(containers).ToList();
         return new DeltaSide(
             all,
-            all.Where(anchor =>
-                    IsAlert(anchor)
-                    || !IsVolatile(anchor, count => routeMoved || otherShapes.Contains(CountShape(count)))
-                )
-                .ToList(),
+            all.Where(anchor => IsAlert(anchor) || !IsVolatile(anchor, CountIsData)).ToList(),
             all.Where(anchor => IsAlert(anchor) || !IsTextVolatile(anchor)).ToList()
         );
     }

@@ -442,14 +442,14 @@ public sealed class PerformTests
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "benchmark-list"),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
         );
         Assert.Equal([$"foreground {FakeWindowDriver.MainHandle}", "wheel 300,400 -6"], harness.Driver.Calls);
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             session.PerformAsync(
                 Harness.ByTestId(observation, "save-button"),
-                new LocatorAction.Swipe(ScrollDirection.Down),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
                 CancellationToken.None
             )
         );
@@ -465,7 +465,7 @@ public sealed class PerformTests
         harness.Driver.Faults["foreground"] = new WindowDriverException(DriverFault.ForegroundLost, "locked");
         await session.PerformAsync(
             Harness.ByTestId(observation, "benchmark-list"),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
         );
         Assert.Equal(
@@ -492,7 +492,7 @@ public sealed class PerformTests
         harness.Driver.Calls.Clear();
         await session.PerformAsync(
             Harness.ByTestId(observation, "benchmark-list"),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
         );
         Assert.Equal(["scroll list-items Down"], harness.Driver.Calls);
@@ -510,7 +510,11 @@ public sealed class PerformTests
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.Contains("the screen root takes swipe only, not tap", error.Message, StringComparison.Ordinal);
         harness.Driver.Calls.Clear();
-        await session.PerformAsync(root, new LocatorAction.Swipe(ScrollDirection.Down), CancellationToken.None);
+        await session.PerformAsync(
+            root,
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         Assert.Equal([$"foreground {FakeWindowDriver.MainHandle}", "wheel 300,400 -6"], harness.Driver.Calls);
     }
 
@@ -521,7 +525,10 @@ public sealed class PerformTests
         await using var _ = harness;
         harness.Driver.Calls.Clear();
         harness.Driver.Faults["foreground"] = new WindowDriverException(DriverFault.ForegroundLost, "locked");
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         Assert.Equal(
             ["scroll list-items Down"],
             harness.Driver.Calls.Where(call =>
@@ -538,7 +545,10 @@ public sealed class PerformTests
         await using var __ = harness;
         harness.Driver.Calls.Clear();
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.SwipeAsync(ScrollDirection.Right, CancellationToken.None)
+            session.SwipeAsync(
+                new LocatorAction.Swipe(ScrollDirection.Right, 0.5, TimeSpan.FromMilliseconds(400)),
+                CancellationToken.None
+            )
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.DoesNotContain(harness.Driver.Calls, call =>
@@ -554,13 +564,19 @@ public sealed class PerformTests
             tree: RawElements.Window("Plain", RawElements.Button("b", "Go"))
         );
         await using var __ = harness;
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         Assert.Equal(
             [$"windows {session.App!.ProcessId}", $"foreground {FakeWindowDriver.MainHandle}", "wheel 500,350 -6"],
             harness.Driver.Calls
         );
         harness.Driver.Calls.Clear();
-        await session.SwipeAsync(ScrollDirection.Up, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         Assert.Contains("wheel 500,350 6", harness.Driver.Calls);
     }
 
@@ -834,10 +850,13 @@ public sealed class PerformTests
         await using var _ = harness;
         await session.PerformAsync(
             Harness.ByTestId(observation, "benchmark-list"),
-            new LocatorAction.Swipe(ScrollDirection.Down),
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
         );
-        await session.SwipeAsync(ScrollDirection.Down, CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
         Assert.Equal(["scroll list-items Down", "scroll list-items Down"], harness.Driver.Calls);
 
         var (plain, plainSession, _) = await OpenAsync(
@@ -845,7 +864,10 @@ public sealed class PerformTests
         );
         await using var __ = plain;
         var error = await Assert.ThrowsAsync<EngineException>(() =>
-            plainSession.SwipeAsync(ScrollDirection.Down, CancellationToken.None)
+            plainSession.SwipeAsync(
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                CancellationToken.None
+            )
         );
         Assert.Equal(EngineErrorCodes.NotActionable, error.Code);
         Assert.Contains("needs the real pointer", error.Message, StringComparison.Ordinal);

@@ -1,6 +1,6 @@
 # E2E.Acp
 
-Runs `agent.act` and `agent.assert` steps of [`E2E`](https://www.nuget.org/packages/E2E) on any coding agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) on stdio, part of the community .NET port of the [e2e](https://github.com/tester-army/e2e) agentic testing framework. It ports `@e2e-dev/acp`. Not an official TesterArmy product.
+Runs `agent.act` and `agent.assert` steps of [`E2E`](https://www.nuget.org/packages/E2E) on any coding agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) on stdio, part of the community .NET port of the [e2e](https://github.com/e2e-inc/e2e) agentic testing framework. It ports `@e2e-dev/acp`. Not an official TesterArmy product.
 
 ```
 dotnet add package E2E.Acp

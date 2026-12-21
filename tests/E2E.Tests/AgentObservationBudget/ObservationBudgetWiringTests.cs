@@ -20,7 +20,7 @@ public sealed class ObservationBudgetWiringTests
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "ok"));
         await using var session = await StartAsync(judge: judge, maxObservationBytes: 1_024);
 
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.AssertAsync("a button is on the page");
         session.Complete(null);
 
@@ -37,7 +37,7 @@ public sealed class ObservationBudgetWiringTests
         var judge = new ScriptedModel(_ => ModelResponses.Done("passed", "ok"));
         await using var session = await StartAsync(judge: judge, maxInputTokens: 1);
 
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         var error = await Assert.ThrowsAsync<AgentException>(() =>
             session.Context.Agent.AssertAsync("a button is on the page")
         );
@@ -54,7 +54,7 @@ public sealed class ObservationBudgetWiringTests
         var actor = new ScriptedModel(_ => ModelResponses.Done("passed", "done"));
         await using var session = await StartAsync(actor: actor, maxObservationBytes: 1_024);
 
-        await session.Context.App.OpenAsync("/");
+        await session.Context.Screen.NavigateAsync("/");
         await session.Context.Agent.ActAsync("look at the page");
         session.Complete(null);
 
@@ -74,7 +74,7 @@ public sealed class ObservationBudgetWiringTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.DocumentEngine.Create(World()),
-                Model = actor,
+                Model = actor ?? judge,
                 Judge = judge,
                 MaxObservationBytes = maxObservationBytes ?? E2EDefaults.MaxObservationBytes,
                 MaxInputTokens = maxInputTokens ?? E2EDefaults.MaxInputTokens,
