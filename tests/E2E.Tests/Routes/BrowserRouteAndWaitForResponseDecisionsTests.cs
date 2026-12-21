@@ -922,6 +922,122 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
     }
 
+    [Fact]
+    public Task Does_not_abort_reload_when_a_second_navigation_triggers_a_dismissed_beforeunload_after_commit() =>
+        WithRoutesAsync(async routes =>
+        {
+            var imageReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await routes.Browser.RouteAsync("/reload-commit-then-beforeunload", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body = """
+                        <!doctype html>
+                        <title>Reload Committed</title>
+                        <input id="note" type="text">
+                        <img src="/slow-reload-pixel.png">
+                        <script>
+                          window.addEventListener('beforeunload', (event) => {
+                            event.preventDefault();
+                            event.returnValue = '';
+                          });
+                        </script>
+                        """,
+                    }
+                ));
+            var slowCount = 0;
+            await routes.Browser.RouteAsync("**/slow-reload-pixel.png", async route =>
+            {
+                if (Interlocked.Increment(ref slowCount) == 2)
+                {
+                    await imageReady.Task;
+                }
+                await route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Status = 200,
+                        ContentType = "image/png",
+                        Body = "",
+                    }
+                );
+            });
+            await routes.Browser.GotoAsync("/reload-commit-then-beforeunload");
+            var seen = new List<E2E.Engine.DialogType>();
+            var off = await routes.Browser.OnDialogAsync(async dialog =>
+            {
+                await dialog.DismissAsync();
+                // Recorded once dismissed: while the dialog is open the page answers no reads, so its title reads empty.
+                lock (seen)
+                {
+                    seen.Add(dialog.Type);
+                }
+            });
+            try
+            {
+                var reloading = routes.Browser.ReloadAsync();
+                await WaitUntilAsync(() => Volatile.Read(ref slowCount) == 2, "the reload requested its image twice");
+                // Trigger a user gesture and a second navigation while the committed reload is still waiting for load.
+                var input = Assert.Single(
+                    await routes.Engine.LocateAsync(
+                        new LocatorExpression
+                        {
+                            Kind = "role",
+                            Role = "textbox",
+                            Exact = true,
+                        },
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                await routes.Engine.PerformAsync(
+                    input,
+                    new LocatorAction.Fill("dirty", Sensitive: false),
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(5),
+                    },
+                    CancellationToken.None
+                );
+                await routes.Page.EvaluateAsync("() => { setTimeout(() => { location.href = '/other'; }, 0); }");
+                await WaitUntilAsync(
+                    () =>
+                    {
+                        lock (seen)
+                        {
+                            return seen.Count == 1;
+                        }
+                    },
+                    "the beforeunload dialog was answered"
+                );
+                lock (seen)
+                {
+                    Assert.Equal([E2E.Engine.DialogType.BeforeUnload], seen);
+                }
+                imageReady.TrySetResult();
+                await reloading;
+                Assert.Equal("Reload Committed", await routes.Browser.TitleAsync());
+            }
+            finally
+            {
+                imageReady.TrySetResult();
+                await off();
+            }
+        });
+
+    /// <summary>Polls <paramref name="condition"/> for up to ten seconds, as upstream's <c>vi.waitFor</c> does.</summary>
+    private static async Task WaitUntilAsync(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                Assert.Fail($"timed out waiting until {what}");
+            }
+            await Task.Delay(10);
+        }
+    }
+
     /// <summary>
     /// Runs <paramref name="body"/> against a counting server, in a session whose app
     /// is that server, with a configured header and a project root that holds
