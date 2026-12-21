@@ -141,6 +141,12 @@ public sealed class Response
                 return null;
             }
 
+            // A whole-body reader that already started owns the branch: a second reader would split the chunks between them.
+            if (_stream is null && BodyUsed)
+            {
+                throw new InvalidOperationException("Body is unusable: Body has already been read.");
+            }
+
             return _stream ??= new BodyStream(this);
         }
     }
@@ -290,6 +296,8 @@ public sealed class Response
         )
         {
             Interlocked.Exchange(ref owner._used, 1);
+            // A cancelled body fails the next read, also when the current chunk still has bytes.
+            owner._branch!.ThrowIfFailed();
             if (buffer.Length == 0 || _finished)
             {
                 return 0;
@@ -439,11 +447,17 @@ internal sealed class BodyTee
         }
     }
 
-    private Task Pull()
+    private Task Pull(Branch branch)
     {
         TaskCompletionSource pull;
         lock (_gate)
         {
+            // A pull that ended since the caller looked has already given this branch what it waits for.
+            if (branch.Queue.Count > 0 || _done || _failure is not null)
+            {
+                return Task.CompletedTask;
+            }
+
             if (_pulling is { } running)
             {
                 return running;
@@ -556,7 +570,19 @@ internal sealed class BodyTee
                     }
                 }
 
-                await tee.Pull().WaitAsync(cancellationToken).ConfigureAwait(false);
+                await tee.Pull(this).WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Throws what ended the body, when it ended with a failure.</summary>
+        internal void ThrowIfFailed()
+        {
+            lock (tee._gate)
+            {
+                if (tee._failure is { } failure)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+                }
             }
         }
 

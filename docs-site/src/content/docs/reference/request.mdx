@@ -136,7 +136,7 @@ var text = await copy.TextAsync();
 - `Body` is a forward-only `Stream`, or `null` on a response with no body, such as `HEAD`, 204, 205, and 304. Read a body once, through the stream or with `BytesAsync()`, `TextAsync()`, `JsonAsync<T>()`, or `FormDataAsync()`. A second read throws `InvalidOperationException`, and so does a whole-body read after you took `Body`. Check `BodyUsed` to see whether reading started.
 - Call `Clone()` before reading to get an independent copy. A copy nobody reads keeps the chunks the other one read, so avoid cloning large downloads. `Clone()` throws `InvalidOperationException` once the body was read.
 - A body that is still unread when the attempt ends is cancelled, and its connection closes. A broken connection after the headers arrive fails the read.
-- `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON; the error names the call (`the response body of GET /api/ok is not valid JSON`) and quotes nothing, on every clone. Nothing checks the parsed type: use `ToMatchSchema` or the value matchers to check it.
+- `JsonAsync<T>()` throws `JsonException` if the body is not valid JSON; the error names the call (`the response body of GET /api/ok is not valid JSON`) and quotes nothing, on every clone. The body is deserialized to `T`, and a shape that does not map to `T` fails. Use `ToMatchSchema` or the value matchers for constraints deserialization does not enforce.
 - `FormDataAsync()` parses an `application/x-www-form-urlencoded` body only. Another content type throws `InvalidOperationException`.
 - Check a 2xx status with `ToBeOK`, or an exact one with the value matchers: `Expect.That(response.Status).ToBe(201)`.
 

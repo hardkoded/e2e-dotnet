@@ -250,7 +250,7 @@ public sealed record APIRequestFetchOptions : APIRequestOptions
 /// <summary>
 /// The <c>request</c> fixture: HTTP calls from a test, each one a step in the report bounded by the test's budget (upstream's
 /// <c>APIRequest</c>, <c>core/types.ts</c>). A path resolves against the target's app URL; an absolute <c>http</c> or <c>https</c> URL goes
-/// where it names. Each call returns once the whole response body is read.
+/// where it names. Each call returns a <see cref="Response"/> once the response headers arrive, and the body is read later; with <c>Integrity</c>, it returns once the whole body matched.
 /// </summary>
 public interface APIRequest
 {
@@ -444,7 +444,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         };
 
     /// <summary>
-    /// Sends one request inside a <c>resource</c> step and returns its buffered response. A refused call still opens the step and fails inside it;
+    /// Sends one request inside a <c>resource</c> step and returns its response once the headers arrive. A refused call still opens the step and fails inside it;
     /// its label is <c>METHOD /path</c> once the method and URL passed, else empty, so nothing a refused URL holds is shown.
     /// </summary>
     private async Task<Response> SendAsync(
