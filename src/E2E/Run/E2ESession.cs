@@ -1112,7 +1112,7 @@ public sealed class E2ESession : IAsyncDisposable
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
             var request = new RequestFixture(
-                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout)
+                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout, scope.Ended.Token)
             );
             var context = new TestContext
             {

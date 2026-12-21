@@ -7732,12 +7732,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             var started = _seams.Clock.GetTimestamp();
+            // Read now: the operation's timeout signal is forgotten when its turn settles, which can be before the reconnect, still running, fails.
+            var timeoutSignal = TimeoutSignals.For(cancellationToken);
             Task recovery;
             lock (_recoveryLock)
             {
                 // Started on the pool, so the resolver, which is user code, never runs under the lock.
                 recovery = _recovery ??= Task.Run(
-                    () => ReconnectAsync(label, started, cancellationToken),
+                    () => ReconnectAsync(label, started, cancellationToken, timeoutSignal),
                     CancellationToken.None
                 );
             }
@@ -7771,7 +7773,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// observed ref is retired. A failure ends the attempt: a failed reconnect never
         /// quietly provisions another session.
         /// </summary>
-        private async Task ReconnectAsync(string label, long started, CancellationToken cancellationToken)
+        private async Task ReconnectAsync(
+            string label,
+            long started,
+            CancellationToken cancellationToken,
+            CancellationToken timeoutSignal
+        )
         {
             var acquired = false;
             try
@@ -7849,7 +7856,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 catch (OperationCanceledException)
                     when (cancellationToken.IsCancellationRequested || _lifetime.IsCancellationRequested)
                 {
-                    _failure = TimeoutSignals.For(cancellationToken).IsCancellationRequested
+                    _failure = timeoutSignal.IsCancellationRequested
                         ? new EngineException(EngineErrorCodes.OperationTimeout, label + " timed out", retryable: false)
                         : new EngineException(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
                     throw;
