@@ -459,7 +459,10 @@ enabled, visible match. `UncheckAsync` on a checked native radio (on a device, a
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
 an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
 `UncheckAsync` read the state again before the click and click nothing when the
-app already set it. `PressSequentiallyAsync` types into the editable `<body>` of
+app already set it. When either closes its own popup tab, it succeeds on
+Chromium and WebKit for a native checkbox or radio that ends in the wanted state,
+and fails with `ACTION_FAILED` on Firefox, or on a custom ARIA `checkbox`,
+`switch`, or `radio` control in every browser: use `ClickAsync()` there. `PressSequentiallyAsync` types into the editable `<body>` of
 an iframe editor once its frame has focus. `ClickAsync` and `DblClickAsync` mark the action with
 `TapPointer.Mouse`, so a touchscreen-emulating engine sends a mouse click for
 them while `TapAsync` and `DoubleTapAsync` send touch input. With touchscreen

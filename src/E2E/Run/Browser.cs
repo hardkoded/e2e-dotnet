@@ -1534,11 +1534,13 @@ public sealed class BrowserMouse
 public sealed class FrameScreen : Screen
 {
     private readonly IReadOnlyList<string> _frames;
+    private readonly Screen _origin;
 
     internal FrameScreen(Screen screen, IReadOnlyList<string> frames)
         : base(screen, Scope(frames))
     {
         _frames = frames;
+        _origin = screen;
     }
 
     /// <summary>Creates a web-only CSS or XPath locator inside this frame.</summary>
@@ -1549,7 +1551,7 @@ public sealed class FrameScreen : Screen
     /// <summary>Creates a screen query scope inside an iframe nested in this frame.</summary>
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector) =>
-        new(Root, [.. _frames, RequireSelector("frameLocator", selector)]);
+        new(_origin, [.. _frames, RequireSelector("frameLocator", selector)]);
 
     /// <summary>
     /// The scope for the innermost of <paramref name="frames"/> (outermost first). Every query and both escape hatches compile through

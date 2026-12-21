@@ -117,9 +117,11 @@ public class Screen
         var root = screen.Root;
         _scopeOf = root;
         _wrap = wrap;
-        Engine = root.Engine;
+        // The engine of the screen the scope is made of, as upstream's createScopedScreen wraps that screen's own queries: a popup's frame is
+        // the popup's, not the first screen's.
+        Engine = screen.Engine;
         _verified = root._verified;
-        _swipe = root._swipe;
+        _swipe = screen._swipe;
         SoftFailures = root.SoftFailures;
     }
 

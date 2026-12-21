@@ -3310,7 +3310,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
                     catch (Exception ex)
-                        when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex) && TabClosed(shown))
+                        when (action is not (LocatorAction.Check or LocatorAction.Uncheck)
+                            && WebErrors.IsPlaywright(ex)
+                            && WebErrors.DispatchedInput(ex)
+                            && TabClosed(shown)
+                        )
                     {
                         // The input went out and its own tab closed: closing was what it did.
                     }
@@ -3529,14 +3533,42 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
+                    var page = Page;
                     await InputAsync(
-                            () => DispatchPointerActionAsync(point, action, cancellationToken),
+                            budget => DispatchPointerActionClosingAsync(page, point, action, budget, cancellationToken),
                             label,
                             cancellationToken,
                             context.Timeout
                         )
                         .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// A mouse action at a point that may close its own tab (upstream's <c>performAt</c>, <c>surface.ts</c>): once the input is sent, a failure
+        /// of a page that closed as a tab does is the action done, whatever the browser says of the calls still in flight.
+        /// </summary>
+        private async Task DispatchPointerActionClosingAsync(
+            IPage page,
+            Point point,
+            PointerAction action,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var sent = false;
+            try
+            {
+                await DispatchPointerActionAsync(point, action, cancellationToken, () => sent = !page.IsClosed)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (sent && WebErrors.IsPlaywright(ex) && !cancellationToken.IsCancellationRequested)
+            {
+                if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false) || !TabClosed(page))
+                {
+                    throw;
+                }
+            }
+        }
 
         /// <summary>
         /// One touchscreen pointer action at a point (upstream's touch branches of <c>performAt</c>): taps, long presses, drags, swipes between
@@ -3631,12 +3663,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task DispatchPointerActionAsync(
             Point at,
             PointerAction action,
-            CancellationToken cancellationToken
+            CancellationToken cancellationToken,
+            Action? onInputSent = null
         )
         {
             var mouse = Page.Mouse;
             var x = (float)Math.Round(at.X, MidpointRounding.AwayFromZero);
             var y = (float)Math.Round(at.Y, MidpointRounding.AwayFromZero);
+            if (action is not PointerAction.Swipe)
+            {
+                onInputSent?.Invoke();
+            }
+
             switch (action)
             {
                 case PointerAction.Tap:
@@ -8169,91 +8207,319 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
         {
             var verb = @checked ? "check" : "uncheck";
-            if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+            IJSHandle? control = null;
+            IJSHandle? watch = null;
+            var settled = false;
+            try
             {
-                return;
-            }
+                control = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                var resolved = control;
+                async Task<(bool Checked, string? Radio)> ReadAsync()
+                {
+                    var state = await resolved
+                        .EvaluateAsync<System.Text.Json.JsonElement>(PageScript.CheckedState)
+                        .ConfigureAwait(false);
+                    if (state.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        throw state.GetString() == "detached"
+                            ? new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                verb + ": element is not attached to the DOM",
+                                retryable: true
+                            )
+                            : new EngineException(
+                                EngineErrorCodes.NotActionable,
+                                verb + ": Not a checkbox or radio button",
+                                retryable: false
+                            );
+                    }
 
-            var radio = @checked
-                ? null
-                : await element.EvaluateAsync<string?>(PageScript.RadioKind).ConfigureAwait(false);
-            if (radio == "native")
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    "uncheck cannot clear a radio button; select another radio in its group",
-                    retryable: false
-                );
-            }
+                    return (state.GetProperty("checked").GetBoolean(), state.GetProperty("radio").GetString());
+                }
 
-            if (_options.Touchscreen == true)
-            {
-                await WebTouch
-                    .TapNodeAsync(
-                        Page,
-                        element,
-                        1,
-                        null,
-                        budget,
-                        () => _dialogs.HasOpenDialog,
-                        async () => await element.IsCheckedAsync().ConfigureAwait(false) == @checked
-                    )
-                    .ConfigureAwait(false);
-            }
-            else
-            {
-                // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
-                // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
-                await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
-                if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
+                var (initialChecked, radio) = await ReadAsync().ConfigureAwait(false);
+                if (initialChecked == @checked)
                 {
                     return;
                 }
 
-                await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
-            }
-            var hint =
-                radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
-            EngineException Unchanged(string detail = "") =>
-                new(
-                    EngineErrorCodes.NotActionable,
-                    verb + " clicked the control but its checked state did not change" + detail + hint,
-                    retryable: false
+                if (!@checked && radio == "native")
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "uncheck cannot clear a radio button; select another radio in its group",
+                        retryable: false
+                    );
+                }
+
+                var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
+                    ?? throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        "element is detached from every frame",
+                        retryable: false
+                    );
+                var page = frame.Page;
+                var inChildFrame = frame != page.MainFrame;
+
+                // A native box reports the state it ends in from its change event, before its page can close under the click.
+                watch = await control
+                    .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
+                    .ConfigureAwait(false);
+                var report = ReadReportAsync(watch);
+                _ = report.ContinueWith(
+                    _ => settled = true,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
                 );
-            var firstRead = true;
-            while (true)
+
+                var hint =
+                    radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
+                EngineException Unchanged(string detail = "") =>
+                    new(
+                        EngineErrorCodes.NotActionable,
+                        verb + " clicked the control but its checked state did not change" + detail + hint,
+                        retryable: false
+                    );
+                async Task ClosedOutcomeAsync(Exception cause)
+                {
+                    var reported = await report.ConfigureAwait(false);
+                    if (reported == @checked)
+                    {
+                        return;
+                    }
+
+                    if (reported == !@checked)
+                    {
+                        throw Unchanged(" before its page closed");
+                    }
+
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        verb
+                            + " clicked the control, but its page closed before its checked state could be read"
+                            + hint,
+                        retryable: false,
+                        cause
+                    );
+                }
+
+                try
+                {
+                    if (_options.Touchscreen == true)
+                    {
+                        await WebTouch
+                            .TapNodeAsync(
+                                Page,
+                                element,
+                                1,
+                                null,
+                                budget,
+                                () => _dialogs.HasOpenDialog,
+                                async () => (await ReadAsync().ConfigureAwait(false)).Checked == @checked
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
+                        // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
+                        await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+
+                        await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex))
+                {
+                    if (!await ClosedUnderAsync(page, ex, budget).ConfigureAwait(false))
+                    {
+                        throw;
+                    }
+
+                    await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                    return;
+                }
+
+                var firstRead = true;
+                while (true)
+                {
+                    var first = firstRead;
+                    firstRead = false;
+                    try
+                    {
+                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
+                        {
+                            return;
+                        }
+                    }
+                    catch (Exception ex)
+                        when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
+                    {
+                        if (
+                            await ClosedUnderAsync(
+                                    page,
+                                    ex,
+                                    budget,
+                                    first && inChildFrame && WebErrors.IsNavigationRace(ex)
+                                )
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            if (!first)
+                            {
+                                throw Unchanged(" before its page closed");
+                            }
+
+                            await ClosedOutcomeAsync(ex).ConfigureAwait(false);
+                            return;
+                        }
+
+                        if (!WebErrors.IsDetached(ex) && !WebErrors.IsNavigationRace(ex))
+                        {
+                            throw;
+                        }
+
+                        if (first)
+                        {
+                            return;
+                        }
+
+                        throw Unchanged(" before the control was replaced");
+                    }
+
+                    // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
+                    var left = budget.PollWindowLeft;
+                    if (left <= TimeSpan.Zero)
+                    {
+                        throw Unchanged();
+                    }
+
+                    // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
+                    var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+                    await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                if (watch is not null)
+                {
+                    ReleaseWatch(watch, settled);
+                }
+
+                if (control is not null)
+                {
+                    WebSupport.DisposeQuietly(control);
+                }
+            }
+        }
+
+        /// <summary>The state the watch reports, or null when its box never changed in time, was not a native box, or the page is gone (upstream's <c>report</c>).</summary>
+        private static async Task<bool?> ReadReportAsync(IJSHandle watch)
+        {
+            try
+            {
+                return await watch
+                    .EvaluateAsync<bool?>("(entry) => (entry === null ? null : entry.promise)")
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>Releases the watch: one still waiting takes its listener off first.</summary>
+        private static void ReleaseWatch(IJSHandle watch, bool settled)
+        {
+            if (settled)
+            {
+                WebSupport.DisposeQuietly(watch);
+                return;
+            }
+
+            _ = StopAndDisposeAsync(watch);
+
+            static async Task StopAndDisposeAsync(IJSHandle handle)
             {
                 try
                 {
-                    if (await element.IsCheckedAsync().ConfigureAwait(false) == @checked)
-                    {
-                        return;
-                    }
+                    await handle.EvaluateAsync("(entry) => entry?.stop()").ConfigureAwait(false);
                 }
-                catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+                finally
                 {
-                    if (firstRead)
-                    {
-                        return;
-                    }
-
-                    throw Unchanged(" before the control was replaced");
+                    WebSupport.DisposeQuietly(handle);
                 }
-
-                firstRead = false;
-
-                // No sleep runs past the poll window, so the last read starts at its end and never sees a state that arrived later.
-                var left = budget.PollWindowLeft;
-                if (left <= TimeSpan.Zero)
-                {
-                    throw Unchanged();
-                }
-
-                // Rounded up to whole milliseconds, which is what Task.Delay waits, so the capped pause never wakes before the window ends.
-                var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
-                await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
             }
         }
+
+        /// <summary>
+        /// Whether <paramref name="page"/> closed as a tab does, with the browser still connected, after <paramref name="cause"/> failed an
+        /// action on it (upstream's <c>closedUnder</c>). A failure that says the target closed waits for the close event for up to a second,
+        /// and a failure in a child frame that may have left with its process (<paramref name="frameGone"/>) probes the page first.
+        /// </summary>
+        private static async Task<bool> ClosedUnderAsync(
+            IPage page,
+            Exception cause,
+            OperationBudget budget,
+            bool frameGone = false
+        )
+        {
+            var signal = budget.CancellationToken;
+            if (!page.IsClosed && !signal.IsCancellationRequested)
+            {
+                var waitForClose = WebErrors.IsTargetClosed(cause);
+                if (!waitForClose && frameGone)
+                {
+                    try
+                    {
+                        await page.EvaluateAsync("() => 0").ConfigureAwait(false);
+                        return false;
+                    }
+                    catch (Exception probe) when (WebErrors.IsPlaywright(probe))
+                    {
+                        waitForClose = WebErrors.IsTargetClosed(probe);
+                    }
+                }
+
+                if (!page.IsClosed && !signal.IsCancellationRequested && waitForClose)
+                {
+                    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void Done(object? sender, IPage closing) => closed.TrySetResult();
+                    page.Close += Done;
+                    try
+                    {
+                        if (!page.IsClosed)
+                        {
+                            var bound = TimeSpan.FromMilliseconds(
+                                Math.Min(Math.Max(1, budget.Left.TotalMilliseconds), CloseEventWait.TotalMilliseconds)
+                            );
+                            await Task.WhenAny(closed.Task, Task.Delay(bound, signal)).ConfigureAwait(false);
+                        }
+                    }
+                    catch (OperationCanceledException) when (signal.IsCancellationRequested) { }
+                    finally
+                    {
+                        page.Close -= Done;
+                    }
+                }
+            }
+
+            if (!page.IsClosed)
+            {
+                return false;
+            }
+
+            await Task.Delay(0).ConfigureAwait(false);
+            return page.Context.Browser?.IsConnected != false;
+        }
+
+        /// <summary>How long a failure that says its page closed waits for the close event (upstream's <c>CLOSE_EVENT_WAIT_MS</c>).</summary>
+        private static readonly TimeSpan CloseEventWait = TimeSpan.FromSeconds(1);
 
         // How long a long press holds the button when the action names no duration, as upstream's DEFAULT_LONG_PRESS_MS.
         private static readonly TimeSpan DefaultLongPress = TimeSpan.FromMilliseconds(500);
@@ -9098,6 +9364,9 @@ internal static partial class WebErrors
         );
     }
 
+    /// <summary>Whether Playwright's words for <paramref name="cause"/> say its page, context, or browser closed (upstream's <c>TARGET_CLOSED_PATTERN</c>).</summary>
+    public static bool IsTargetClosed(Exception cause) => TargetClosedPattern().IsMatch(Message(cause));
+
     /// <summary>Whether Playwright's words for <paramref name="cause"/> say the element left the DOM.</summary>
     public static bool IsDetached(Exception cause)
     {
@@ -9374,6 +9643,9 @@ internal static partial class WebErrors
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
     private static partial Regex AnsiPattern();
+
+    [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
+    private static partial Regex TargetClosedPattern();
 
     [GeneratedRegex("strict mode violation", RegexOptions.IgnoreCase)]
     private static partial Regex StrictModePattern();
