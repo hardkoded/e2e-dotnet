@@ -817,6 +817,7 @@ public sealed class ShimsTests : IDisposable
             call.StartsWith("forward start", StringComparison.Ordinal)
         );
         var logged = File.ReadAllText(Path.Combine(runner.Lease, "..", "shims.log"));
+        Assert.Contains("the runner's log stream exited", logged);
         Assert.Contains("authenticated with [ARGENT_CLOUD_API_KEY]", logged);
         Assert.DoesNotContain("sk-sentinel-key", logged);
     }

@@ -200,16 +200,7 @@ public sealed class AgentHistoryNavigationTests : IAsyncDisposable
                     null
                 )
             );
-        await DomReads.PollUntilAsync(
-            async () =>
-                DomReads.Text(
-                    await shown.EvaluateInPageAsync(
-                        "() => document.querySelector(\"iframe\").contentDocument?.readyState",
-                        null
-                    )
-                ),
-            state => state == "complete"
-        );
+        await FrameLoadedAsync(launched, new Regex(@"inner\.html$"), "inner.html");
         // A fragment the frame goes to is an entry of the window's history the page's own document never sees.
         await shown.EvaluateInPageAsync(
             "() => { document.querySelector(\"iframe\").contentWindow.location.hash = \"two\"; }",
@@ -240,19 +231,12 @@ public sealed class AgentHistoryNavigationTests : IAsyncDisposable
         var shown = launched.Windows.Require().Page;
         var browser = BrowserOf(launched);
         var root = browser.Root;
-        await DomReads.PollUntilAsync(
-            async () => (await FrameTargetAsync(root, _ => true))?.Url ?? "",
-            url => Regex.IsMatch(url, @"^http://localhost:\d+/inner$")
-        );
+        await FrameLoadedAsync(launched, new Regex(@"^http://localhost:\d+/inner$"), "/inner");
         var frame = await FrameTargetAsync(root, _ => true)
             ?? throw new InvalidOperationException("the frame is not in a renderer of its own");
         var attached = await root.SendAsync("Target.attachToTarget", new { targetId = frame.TargetId, flatten = true });
         var inner = browser.Session(attached.GetProperty("sessionId").GetString()!);
         async Task<string?> InnerHash() => await EvaluateValueAsync(inner, "location.hash");
-        await DomReads.PollUntilAsync(
-            () => EvaluateValueAsync(inner, "document.readyState"),
-            state => state == "complete"
-        );
         // A fragment the frame goes to is an entry of the window's history that neither the page's document nor its renderer sees.
         await inner.SendAsync("Runtime.evaluate", new { expression = "location.hash = \"two\"" });
         await DomReads.PollUntilAsync(InnerHash, hash => hash == "#two");
@@ -281,7 +265,7 @@ public sealed class AgentHistoryNavigationTests : IAsyncDisposable
         var shown = launched.Windows.Require().Page;
         var root = BrowserOf(launched).Root;
         async Task<string> FrameUrl() => (await FrameTargetAsync(root, _ => true))?.Url ?? "";
-        await DomReads.PollUntilAsync(FrameUrl, url => Regex.IsMatch(url, @"^http://localhost:\d+/inner$"));
+        await FrameLoadedAsync(launched, new Regex(@"^http://localhost:\d+/inner$"), "/inner");
         // The frame goes to another document: an entry of the window's history that neither the page's document nor its renderer sees.
         var frame = await shown.EvaluateInPageAsync("() => document.querySelector(\"iframe\").src", null);
         await shown.EvaluateInPageAsync(
@@ -318,20 +302,12 @@ public sealed class AgentHistoryNavigationTests : IAsyncDisposable
         var shown = launched.Windows.Require().Page;
         var browser = BrowserOf(launched);
         var root = browser.Root;
-        await DomReads.PollUntilAsync(
-            async () =>
-                (await FrameTargetAsync(root, url => url.EndsWith("/deep", StringComparison.Ordinal)))?.Url ?? "",
-            url => Regex.IsMatch(url, @"^http://127\.0\.0\.1:\d+/deep$")
-        );
+        await FrameLoadedAsync(launched, new Regex(@"\/deep$"), "/deep");
         var frame = await FrameTargetAsync(root, url => url.EndsWith("/deep", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("the innermost frame is not in a renderer of its own");
         var attached = await root.SendAsync("Target.attachToTarget", new { targetId = frame.TargetId, flatten = true });
         var deep = browser.Session(attached.GetProperty("sessionId").GetString()!);
         async Task<string?> DeepHash() => await EvaluateValueAsync(deep, "location.hash");
-        await DomReads.PollUntilAsync(
-            () => EvaluateValueAsync(deep, "document.readyState"),
-            state => state == "complete"
-        );
         // A fragment the innermost frame goes to is an entry of the window's history that neither the page's session nor the middle frame's sees.
         await deep.SendAsync("Runtime.evaluate", new { expression = "location.hash = \"two\"" });
         await DomReads.PollUntilAsync(DeepHash, hash => hash == "#two");
@@ -339,6 +315,46 @@ public sealed class AgentHistoryNavigationTests : IAsyncDisposable
         await surface.BackAsync(Operation(5000));
         Assert.Equal("", await DeepHash());
         Assert.Matches(@"/outer$", shown.Url());
+    }
+
+    /// <summary>The frames after the main one, in the window's first page (upstream's <c>frameUrls</c>).</summary>
+    private static async Task<string[]> FrameUrlsAsync(LaunchApp.Launched launched) =>
+        await launched.App.EvaluateAsync(
+            "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.slice(1).map((frame) => frame.url) ?? []",
+            null
+        )
+            is JsonElement { ValueKind: JsonValueKind.Array } array
+            ? [.. array.EnumerateArray().Select(item => item.GetString() ?? "")]
+            : [];
+
+    /// <summary>
+    /// Runs <paramref name="script"/> in the frame of the app's first window whose URL ends with <paramref name="suffix"/>, and returns
+    /// its value (upstream's <c>inFrame</c>).
+    /// </summary>
+    private static async Task<string?> InFrameAsync(LaunchApp.Launched launched, string suffix, string script) =>
+        DomReads.Text(
+            await launched.App.EvaluateAsync(
+                "async ({ BrowserWindow }, arg) => await BrowserWindow.getAllWindows()[0]?.webContents.mainFrame.framesInSubtree.find((frame) => frame.url.endsWith(arg.suffix))?.executeJavaScript(arg.script)",
+                new Dictionary<string, string> { ["suffix"] = suffix, ["script"] = script }
+            )
+        );
+
+    /// <summary>
+    /// Waits until the window's frames read as <paramref name="urls"/> and the frame whose URL ends with <paramref name="suffix"/> loaded
+    /// its document: until then, a navigation of the frame replaces its history entry instead of adding one. A cross-site frame starts a
+    /// renderer of its own, which a busy runner can take seconds to start (upstream's <c>frameLoaded</c>).
+    /// </summary>
+    private static async Task FrameLoadedAsync(LaunchApp.Launched launched, Regex urls, string suffix)
+    {
+        await DomReads.PollUntilAsync(
+            async () =>
+                (
+                    Urls: string.Join(' ', await FrameUrlsAsync(launched)),
+                    State: await InFrameAsync(launched, suffix, "document.readyState")
+                ),
+            seen => urls.IsMatch(seen.Urls) && seen.State == "complete",
+            timeoutMs: 15_000
+        );
     }
 
     /// <summary>Upstream's <c>Object.assign(surface, { app, windowList: windows, dialogs })</c>: a surface over the launched app's own parts.</summary>

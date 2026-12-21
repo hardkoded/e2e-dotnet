@@ -680,7 +680,7 @@ Starts recording the screen, until [StopRecordingAsync(CancellationToken)](#E2E_
 `video` records, since the engine has one recorder: set the test's video to `off`. A recording still running when the
 test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's `screen.startRecording`.
 Throws `UNSUPPORTED_CAPABILITY` while the test's video records or when the engine records no video, and
-`INVALID_ARGUMENT` when another recording is running.
+`INVALID_ARGUMENT` when another recording is running or its stop is still finishing.
 
 **Parameters**
 
