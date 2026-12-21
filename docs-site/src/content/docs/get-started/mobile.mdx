@@ -357,7 +357,7 @@ The target runs on one worker, on the session's device, and leaves the session o
 - `App.OpenAsync()` relaunches the app inside the session. If the session's owner is already recording video, starting video fails without stopping theirs.
 - A second context opened beside it still takes another free device, under a session of its own.
 - Only one target or session in a process can attach to a given open session at once. Across processes nothing stops a second one, so attach one run at a time.
-- Unlike agent-device's own CLI, the port reaches the daemon in `AGENT_DEVICE_STATE_DIR`, or `~/.agent-device/e2e-dotnet` when it isn't set. It only lists a daemon that already runs there, and never starts one to attach, so open the session on that daemon.
+- The target reaches the daemon agent-device's own CLI uses: one already running in `AGENT_DEVICE_STATE_DIR` (`~/.agent-device` when unset), over either transport it advertises (its socket or HTTP), or a remote daemon at `AGENT_DEVICE_DAEMON_BASE_URL` (with `AGENT_DEVICE_DAEMON_AUTH_TOKEN` when it wants one). It only reaches a daemon that already runs, and never starts one to attach, so open the session on that daemon.
 
 | Throws | When |
 | --- | --- |
