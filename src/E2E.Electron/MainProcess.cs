@@ -60,6 +60,26 @@ public sealed class MainProcess
         }
     }
 
+    /// <summary>Registers a runtime binding in the main process: <paramref name="handler"/> gets each payload the app sends to it. Upstream's <c>bind</c>.</summary>
+    public async Task BindAsync(string name, Action<string> handler)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        ArgumentNullException.ThrowIfNull(handler);
+        var root = _connection.Root;
+        root.On("Runtime.bindingCalled", @event =>
+        {
+            if (
+                @event.TryGetProperty("name", out var called)
+                && called.GetString() == name
+                && @event.TryGetProperty("payload", out var payload)
+            )
+            {
+                handler(payload.GetString() ?? "");
+            }
+        });
+        await root.SendAsync("Runtime.addBinding", new { name }).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Runs <paramref name="function"/> in the main process with its <c>electron</c> module and <paramref name="arg"/>, and returns what it
     /// returns as plain data (<see cref="Evaluate.PlainData"/>). The function is sent as source text (a function expression such as

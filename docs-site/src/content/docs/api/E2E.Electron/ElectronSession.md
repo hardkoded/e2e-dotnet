@@ -499,6 +499,29 @@ as [ObserveAsync(CancellationToken)](/api/E2E.Engine/IEngineSession/#E2E_Engine_
 
 **Returns:** [Task&lt;Observation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Electron_ElectronSession_OpenAppAsync_"></a>
+<a id="E2E_Electron_ElectronSession_OpenAppAsync_System_Object_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
+
+### OpenAppAsync(object?, OperationContext, CancellationToken)
+
+
+```csharp
+public Task OpenAppAsync(object? options, OperationContext context, CancellationToken cancellationToken)
+```
+
+
+Opens the app as `app.open(options)` does: a running app is kept unless `options` ask for a restart. Upstream's `openApp`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Electron_ElectronSession_OpenAsync_"></a>
 <a id="E2E_Electron_ElectronSession_OpenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 

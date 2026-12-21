@@ -89,6 +89,21 @@ One `notice`: a line of progress, streamed to the reporter.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EnginePrepareOptions_Overrides_"></a>
+<a id="E2E_Engine_EnginePrepareOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this prepare is for, as upstream's `EngineProvisionOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EnginePrepareOptions_ProjectRoot_"></a>
 <a id="E2E_Engine_EnginePrepareOptions_ProjectRoot"></a>
 

@@ -177,7 +177,8 @@ internal sealed class Harness
         CancellationToken cancellationToken = default,
         string? attemptId = null,
         string? hostId = null,
-        Action<string, double>? onTiming = null
+        Action<string, double>? onTiming = null,
+        object? overrides = null
     ) =>
         Engine.StartAsync(
             new MobileStartInfo
@@ -190,8 +191,9 @@ internal sealed class Harness
                 ProjectRoot = Root,
                 Env = env ?? new Dictionary<string, string?>(),
                 ArtifactsDir = artifactsDir,
-                ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,
                 OnTiming = onTiming,
+                Overrides = overrides,
+                ActionTimeout = actionTimeout ?? E2EDefaults.ActionTimeout,
             },
             cancellationToken
         );
@@ -203,7 +205,8 @@ internal sealed class Harness
         Action<string>? log = null,
         IReadOnlyDictionary<string, string?>? env = null,
         string? hostId = null,
-        IEnumerable<string>? reservedResources = null
+        IEnumerable<string>? reservedResources = null,
+        object? overrides = null
     ) =>
         new()
         {
@@ -216,6 +219,7 @@ internal sealed class Harness
             Env = env ?? new Dictionary<string, string?>(),
             App = App,
             Log = log ?? (_ => { }),
+            Overrides = overrides,
         };
 
     public static MobileFinishInfo FinishInfo(

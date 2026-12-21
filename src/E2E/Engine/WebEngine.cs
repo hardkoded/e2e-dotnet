@@ -10049,6 +10049,19 @@ internal static partial class WebErrors
             );
         }
 
+        // Playwright for .NET fails a call whose target closes under it at once, with its own wording, where upstream's Playwright times
+        // out and names the blocker the call log recorded. Classify that failure as the blocker's NOT_ACTIONABLE (a disabled box in a popup
+        // that closes itself), as the ported Firefox and WebKit rows expect.
+        if ((IsTargetClosed(rawCause) || PlaywrightClosedPattern().IsMatch(text)) && CallLogNamesBlocker(text))
+        {
+            return new EngineException(
+                EngineErrorCodes.NotActionable,
+                ActionabilitySummary(text, action),
+                retryable: false,
+                cause
+            );
+        }
+
         if (
             action is LocatorAction.SetInputFiles or LocatorAction.SetInputFilePayloads
             && text.Contains("Non-multiple file input can only accept single file", StringComparison.Ordinal)
@@ -10117,7 +10130,7 @@ internal static partial class WebErrors
                 return "selectOption found no option " + WantedOption(select) + ": " + text;
             }
 
-            var blocker = entry.StartsWith("- ", StringComparison.Ordinal) ? entry[2..] : entry;
+            var blocker = BlockerLine(lines[index]);
             if (BlockerPattern().IsMatch(blocker))
             {
                 return prefix + headline + " " + blocker;
@@ -10125,6 +10138,28 @@ internal static partial class WebErrors
         }
 
         return prefix + text;
+    }
+
+    // Whether Playwright's call log holds a line naming what kept the node from being acted on.
+    private static bool CallLogNamesBlocker(string text)
+    {
+        var lines = text.Split('\n');
+        for (var index = lines.Length - 1; index >= 1; index--)
+        {
+            if (BlockerPattern().IsMatch(BlockerLine(lines[index])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A call-log entry without its leading "- " bullet.
+    private static string BlockerLine(string line)
+    {
+        var entry = line.Trim();
+        return entry.StartsWith("- ", StringComparison.Ordinal) ? entry[2..] : entry;
     }
 
     // What `selectOption` was asked for, in the words of the headline: `labeled "Poland"`, `with value "pl"`, `at index 9`
@@ -10151,6 +10186,14 @@ internal static partial class WebErrors
 
     [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
     private static partial Regex TargetClosedPattern();
+
+    // Playwright for .NET's words for a target that closed under an action (Chromium and WebKit), where upstream's Playwright says its
+    // TARGET_CLOSED_PATTERN. .NET-only: Playwright for .NET reports these instead of a timeout while the box stays disabled.
+    [GeneratedRegex(
+        @"^\s*(?:Unable to adopt element handle from a different document|Frame has been detached\.)\s*$",
+        RegexOptions.Multiline
+    )]
+    private static partial Regex PlaywrightClosedPattern();
 
     [GeneratedRegex("strict mode violation", RegexOptions.IgnoreCase)]
     private static partial Regex StrictModePattern();

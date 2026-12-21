@@ -74,6 +74,21 @@ Unprompted events on this handle: what the app did, where it went, what failed. 
 
 **Value:** [Action&lt;EngineEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineOpenOptions_Overrides_"></a>
+<a id="E2E_Engine_EngineOpenOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings for this client alone, as upstream's `EngineLaunchOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EngineOpenOptions_Signal_"></a>
 <a id="E2E_Engine_EngineOpenOptions_Signal"></a>
 

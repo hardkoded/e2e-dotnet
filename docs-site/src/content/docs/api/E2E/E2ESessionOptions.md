@@ -616,6 +616,21 @@ on the session until [CloseSoftFailures()](/api/E2E/E2ESession/#E2E_E2ESession_C
 
 **Value:** [Action&lt;TestException&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_E2ESessionOptions_Overrides_"></a>
+<a id="E2E_E2ESessionOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this session opens, as upstream's `SessionOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_E2ESessionOptions_Permissions_"></a>
 <a id="E2E_E2ESessionOptions_Permissions"></a>
 
