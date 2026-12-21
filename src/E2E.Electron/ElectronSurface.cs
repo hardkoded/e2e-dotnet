@@ -89,9 +89,6 @@ internal sealed partial class ElectronSurface
     // Set when the attempt starts to end, ahead of the quit it waits for: a call queued behind that quit finds the handle closed, as upstream's `disposed`.
     private volatile bool _ending;
 
-    /// <summary>What <c>context.launch()</c> added to this attempt's launches.</summary>
-    private LaunchExtra _launchExtra = s_noExtra;
-
     /// <summary>Where the attempt's download copies are written, kept until the attempt ends.</summary>
     private string? _scratchDir;
 
@@ -240,7 +237,6 @@ internal sealed partial class ElectronSurface
         _dialogs.Reset();
         _attempt = context;
         _recordings = 0;
-        _launchExtra = s_noExtra;
         // The app's data lives here for the whole attempt: `app.restart()` keeps it, `context.storage.clear()` empties it.
         _userDataDir = Directory.CreateTempSubdirectory("e2e-electron-").FullName;
         _ending = false;
@@ -343,7 +339,7 @@ internal sealed partial class ElectronSurface
                 budget.Check();
                 await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
                     .ConfigureAwait(false);
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
+                await LaunchAsync(operation, budget, s_noExtra).ConfigureAwait(false);
                 return true;
             })
             .ConfigureAwait(false);
@@ -351,12 +347,21 @@ internal sealed partial class ElectronSurface
 
     /// <summary>
     /// <c>app.open()</c>: launches the app, or keeps the one that runs once its own quit, if one is under way, has ended or been cancelled
-    /// by the app. With <see cref="AppOpenOptions.Restart"/> it quits a running app and launches it again. Upstream's <c>openApp</c>.
+    /// by the app. With <see cref="AppOpenOptions.Restart"/> it quits a running app and launches it again. The arguments, variables, and directory
+    /// of <see cref="ElectronAppOpenOptions"/> apply to this launch only, so a running app refuses them without <c>Restart</c>. Upstream's <c>openApp</c>.
     /// </summary>
     public async Task OpenAppAsync(object? options, OperationContext operation)
     {
-        Internal.Options.RejectUnknownOptions("app.open", options, typeof(AppOpenOptions));
-        var restart = options is AppOpenOptions { Restart: true };
+        Internal.Options.RejectUnknownOptions("app.open", options, typeof(ElectronAppOpenOptions));
+        var (restart, extra) = ElectronOptionsResolver.CheckLaunchOptions(
+            options switch
+            {
+                ElectronAppOpenOptions electron => electron,
+                AppOpenOptions core => new ElectronAppOpenOptions { Restart = core.Restart, Timeout = core.Timeout },
+                _ => null,
+            },
+            _projectRoot
+        );
         using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
             {
@@ -368,6 +373,14 @@ internal sealed partial class ElectronSurface
 
                 if (_app.Running && !restart)
                 {
+                    if (extra is not null)
+                    {
+                        throw new TestException(
+                            "INVALID_ARGUMENT",
+                            "the app is already running; pass { restart: true } or call app.close() first"
+                        );
+                    }
+
                     return true;
                 }
 
@@ -377,7 +390,7 @@ internal sealed partial class ElectronSurface
                         .ConfigureAwait(false);
                 }
 
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
+                await LaunchAsync(operation, budget, extra ?? s_noExtra).ConfigureAwait(false);
                 return true;
             })
             .ConfigureAwait(false);
@@ -430,23 +443,6 @@ internal sealed partial class ElectronSurface
     public string DataDirectory() =>
         _userDataDir
         ?? throw ElectronErrors.InvalidState("electron.userDataDir is read inside a test: no attempt is running");
-
-    /// <summary><c>context.launch()</c>: a fresh launch as <c>app.open()</c> does, with <paramref name="extra"/> added to this and every later launch of the attempt. Upstream's <c>launchWith</c>.</summary>
-    public async Task LaunchWithAsync(LaunchExtra extra, OperationContext operation)
-    {
-        using var budget = new Budget(operation, "context.launch");
-        await _app.SerializedAsync(async () =>
-            {
-                budget.Check();
-                // Set in turn with the launches: one already under way starts with what it was asked for.
-                _launchExtra = extra;
-                await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
-                    .ConfigureAwait(false);
-                await LaunchAsync(operation, budget).ConfigureAwait(false);
-                return true;
-            })
-            .ConfigureAwait(false);
-    }
 
     // --- reading ---
 
@@ -1667,7 +1663,7 @@ internal sealed partial class ElectronSurface
             ? throw ElectronErrors.InvalidState("the context has closed")
             : _userDataDir ?? throw ElectronErrors.InvalidState("the context has closed");
 
-    private async Task LaunchAsync(OperationContext operation, Budget budget)
+    private async Task LaunchAsync(OperationContext operation, Budget budget, LaunchExtra extra)
     {
         if (_attempt is not { } attempt || _userDataDir is not { } userDataDir)
         {
@@ -1676,7 +1672,7 @@ internal sealed partial class ElectronSurface
 
         var executable = _executable ?? throw ElectronErrors.InvalidState("the electron engine was not initialized");
         await _app.LaunchAsync(
-                new LaunchSetup(executable, _projectRoot, _appInfo, _runEnv, userDataDir, attempt, _launchExtra),
+                new LaunchSetup(executable, _projectRoot, _appInfo, _runEnv, userDataDir, attempt, extra),
                 operation,
                 budget
             )

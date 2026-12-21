@@ -1,6 +1,6 @@
 ---
 title: "LaunchExtra"
-description: "The arguments and variables one attempt's launches add to the target's own. Upstream's LaunchExtra."
+description: "The arguments and variables one launch adds to the target's own. Upstream's LaunchExtra."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record LaunchExtra : IEquatable<LaunchExtra>
 ```
 
 
-The arguments and variables one attempt's launches add to the target's own. Upstream's `LaunchExtra`.
+The arguments and variables one launch adds to the target's own. Upstream's `LaunchExtra`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public LaunchExtra(IReadOnlyList<string> Args, IReadOnlyDictionary<string, strin
 ```
 
 
-The arguments and variables one attempt's launches add to the target's own. Upstream's `LaunchExtra`.
+The arguments and variables one launch adds to the target's own. Upstream's `LaunchExtra`.
 
 **Parameters**
 

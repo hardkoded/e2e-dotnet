@@ -378,6 +378,22 @@ Prepares the engine for a run. Returns what prepare learned that the run must ho
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_ReplayProfile_"></a>
+<a id="E2E_Engine_EngineSpec_ReplayProfile"></a>
+
+### ReplayProfile
+
+
+```csharp
+public Func<JsonObject?>? ReplayProfile { get; init; }
+```
+
+
+Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
+`replayProfile`; the port has no per-launch overrides, so it takes none.
+
+**Value:** [Func&lt;JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+
 <a id="E2E_Engine_EngineSpec_Screens_"></a>
 <a id="E2E_Engine_EngineSpec_Screens"></a>
 

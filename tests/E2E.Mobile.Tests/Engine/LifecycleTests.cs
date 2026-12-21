@@ -66,7 +66,12 @@ public sealed class LifecycleTests
         return handle;
     }
 
-    private static Task StartAttempt(EngineHandle handle, string id = "a1", CancellationToken signal = default) =>
+    private static Task StartAttempt(
+        EngineHandle handle,
+        string id = "a1",
+        CancellationToken signal = default,
+        object? overrides = null
+    ) =>
         handle.StartAttempt!(
             new EngineAttemptContext
             {
@@ -77,6 +82,7 @@ public sealed class LifecycleTests
                 AppLog = _ => { },
                 Navigation = _ => { },
                 Environment = _ => { },
+                Overrides = overrides,
             }
         );
 
@@ -248,10 +254,8 @@ public sealed class LifecycleTests
         await EndAttempt(root);
     }
 
-    // Not ported: the launch overrides half of upstream's `it` (open({ overrides: { device } })), since the port has no launch overrides
-    // (follow-up #4177).
     [Fact]
-    public async Task Partial_Keeps_worker_slots_reserved_and_rechecks_dedicated_clients_before_each_device_acquisition()
+    public async Task Keeps_worker_slots_reserved_and_rechecks_dedicated_clients_before_each_device_acquisition()
     {
         var h = Harness.Create(options => options with { Device = null, Devices = null });
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
@@ -261,9 +265,9 @@ public sealed class LifecycleTests
             Inventory(("ios", "A", "A", true), ("ios", "B", "B", true), ("ios", "C", "C", true))
         );
         var held = new List<string>([.. prepared.ReservedResources!, "C"]);
-        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
-        await root.Init!(
-            new EngineInitInfo
+
+        EngineInitInfo WorkerInfo() =>
+            new()
             {
                 RunId = "run-1",
                 TargetName = "ios",
@@ -272,29 +276,48 @@ public sealed class LifecycleTests
                 ProjectRoot = worker0.Root,
                 Log = _ => { },
                 GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
-            }
-        );
+            };
+
+        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
+        await root.Init!(WorkerInfo());
         await StartAttempt(root);
 
-        // Even if slot 1's device B appears unclaimed while slot 1 recycles, slot 0's context.create() skips it.
-        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+        async Task<EngineHandle> StartSiblingAsync(string id, object? overrides = null)
         {
-            var second = root.Sibling!();
-            await second.Init!(
-                new EngineInitInfo
-                {
-                    RunId = "run-1",
-                    TargetName = "ios",
-                    WorkerSlot = 0,
-                    Env = Harness.WorkerEnv(prepared),
-                    ProjectRoot = worker0.Root,
-                    Log = _ => { },
-                    GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
-                }
-            );
-            await StartAttempt(second, "a2");
-        });
+            var sibling = root.Sibling!();
+            await sibling.Init!(WorkerInfo());
+            await StartAttempt(sibling, id, overrides: overrides);
+            return sibling;
+        }
+
+        // Even if slot 1's device B appears unclaimed while slot 1 recycles, slot 0's context.create() skips it.
+        var refused = await Assert.ThrowsAsync<EngineException>(() => StartSiblingAsync("a2"));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+
+        // A launch naming a reserved device refuses it.
+        var reserved = await Assert.ThrowsAsync<EngineException>(() =>
+            StartSiblingAsync("a2", new MobileLaunchOptions { Device = "C" })
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", reserved.Code);
+
+        // The reservations change: C is free, D is now held.
+        held.Remove("C");
+        held.Add("D");
+        worker0.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(("ios", "D", "D", true), ("ios", "E", "E", true), ("ios", "C", "C", true))
+        );
+        var newlyReserved = await Assert.ThrowsAsync<EngineException>(() =>
+            StartSiblingAsync("a2", new MobileLaunchOptions { Device = "D" })
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", newlyReserved.Code);
+
+        // C is free again: the launch naming it takes it.
+        var opened = await StartSiblingAsync("a2", new MobileLaunchOptions { Device = "C" });
+        Assert.Equal(
+            new DeviceSelection(MobilePlatform.Ios, Udid: "C"),
+            Assert.Single(worker0.Engine.ActiveSessions, session => session.Selection.Udid == "C").Selection
+        );
+        await EndAttempt(opened);
         await EndAttempt(root);
     }
 

@@ -30,10 +30,16 @@ internal sealed partial class MobileRuntime
 
     private readonly Dictionary<(string Target, int Slot, string? Device), InflightCommands> _inflight = [];
 
-    // .NET-only: the device this engine's attempt leased from a shared configured pool, and the run id that keeps its session distinct.
+    // .NET-only: the device this engine's attempt leased from a shared configured pool, the run id that keeps its session distinct,
+    // what its coordinated prepare bound, and the in-flight prepare so an attempt that cannot start stops it before returning the device.
     private readonly Lock _leaseGate = new();
     private MobileDevicePoolCoordinator.Lease? _deviceLease;
     private string? _coordinatedRunId;
+    private MobilePrepareInfo? _coordinatedPrepare;
+    private TaskCompletionSource<bool>? _coordinatedPrepareDone;
+    private CancellationTokenSource? _coordinatedPrepareAbort;
+    private bool _coordinatedPrepareAbandoned;
+    private readonly HashSet<MobileDevicePoolCoordinator.Lease> _deferredLeases = [];
 
     /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
     internal MobileRuntime(MobileOptions options)
@@ -290,16 +296,20 @@ internal sealed partial class MobileRuntime
 
         try
         {
-            return await MobileSurface.StartAsync(this, info, cancellationToken).ConfigureAwait(false);
+            var surface = await MobileSurface.StartAsync(this, info, cancellationToken).ConfigureAwait(false);
+            lock (_leaseGate)
+            {
+                // The session started: its close or the run's finish gives the lease back from here on.
+                _coordinatedPrepare = null;
+            }
+
+            return surface;
         }
         catch
         {
-            // A start refused while another attempt runs keeps the device it drives; a start that never opened one gives its lease back.
-            if (ActiveSurfaces.Count == 0)
-            {
-                ReleaseDeviceLease();
-            }
-
+            // A start refused while another attempt runs keeps the device it drives; a start that never opened one gives it back,
+            // closing what prepare warmed so a parallel fixture can drive the device.
+            await ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -383,22 +393,16 @@ internal sealed partial class MobileRuntime
     /// </summary>
     private async Task<MobileDevicePoolCoordinator.Lease?> AcquireCoordinatedDeviceAsync(
         MobilePrepareInfo info,
+        MobileDevicePoolCoordinator? coordinator,
         CancellationToken cancellationToken
     )
     {
-        var coordinator = DevicePoolCoordinator;
-        if (
-            coordinator is null
-            || info.Slots == 0
-            || Options.Devices is not { Count: > 0 } devices
-            || Options.Device is not null
-            || Options.Provider is not null
-            || !string.IsNullOrWhiteSpace(info.Env.GetValueOrDefault(DevicePool.DeviceVariable))
-        )
+        if (coordinator is null || Options.Devices is not { Count: > 0 } devices)
         {
             return null;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_leaseGate)
         {
             if (_deviceLease is { } existing)
@@ -423,17 +427,16 @@ internal sealed partial class MobileRuntime
         }
     }
 
-    private static IReadOnlyDictionary<string, string?> WithDevice(
-        IReadOnlyDictionary<string, string?> env,
-        string device
-    )
-    {
-        var copy = new Dictionary<string, string?>(env, StringComparer.Ordinal)
-        {
-            [DevicePool.DeviceVariable] = device,
-        };
-        return copy;
-    }
+    private MobileDevicePoolCoordinator? CoordinatorFor(MobilePrepareInfo info) =>
+        DevicePoolCoordinator is { } coordinator && CanCoordinate(info) ? coordinator : null;
+
+    private bool CanCoordinate(MobilePrepareInfo info) =>
+        info.Slots != 0
+        && Options.Devices is { Count: > 0 }
+        && Options.Device is null
+        && Options.Provider is null
+        && info.Device is null
+        && string.IsNullOrWhiteSpace(info.Env.GetValueOrDefault(DevicePool.DeviceVariable));
 
     private string? CoordinatedRunId(string runId)
     {
@@ -447,14 +450,132 @@ internal sealed partial class MobileRuntime
     internal void ReleaseDeviceLease()
     {
         MobileDevicePoolCoordinator.Lease? lease;
+        MobileDevicePoolCoordinator.Lease[] deferred;
         lock (_leaseGate)
         {
             lease = _deviceLease;
             _deviceLease = null;
             _coordinatedRunId = null;
+            _coordinatedPrepare = null;
+            deferred = [.. _deferredLeases];
+            _deferredLeases.Clear();
         }
 
         lease?.Dispose();
+        foreach (var held in deferred)
+        {
+            held.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Gives back what a coordinated prepare bound for an attempt that never started a session: stops an in-flight prepare, closes the
+    /// sessions prepare warmed for the target and releases the device pool lease. .NET-only: parallel fixtures take one device per
+    /// attempt, so a start that failed before a session existed must not keep holding it until the run ends. Never throws.
+    /// </summary>
+    internal async Task ReleaseUnstartedAttemptAsync()
+    {
+        if (ActiveSurfaces.Count > 0)
+        {
+            return;
+        }
+
+        Task? preparing;
+        lock (_leaseGate)
+        {
+            preparing = _coordinatedPrepareDone?.Task;
+            // Abandoned even before a pending prepare registers: a cancellation that lands between starting a prepare and its
+            // lease acquisition must keep the prepare from acquiring a device later.
+            _coordinatedPrepareAbandoned = true;
+            _coordinatedPrepareAbort?.Cancel();
+        }
+
+        if (preparing is not null)
+        {
+            try
+            {
+                await preparing.WaitAsync(E2EDefaults.CleanupTimeout).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A preparation that outlives the budget keeps its reservation, and its own completion releases it.
+            catch (Exception)
+            {
+                return;
+            }
+#pragma warning restore CA1031
+        }
+
+        MobilePrepareInfo? prepared;
+        MobileDevicePoolCoordinator.Lease? lease;
+        lock (_leaseGate)
+        {
+            prepared = _coordinatedPrepare;
+            lease = _deviceLease;
+            _deviceLease = null;
+            _coordinatedRunId = null;
+            _coordinatedPrepare = null;
+        }
+
+        await ReleasePreparedAndLeaseAsync(prepared, lease).ConfigureAwait(false);
+    }
+
+    [SlopwatchSuppress("SW003", "A cleanup failure must not replace the start failure that is being reported")]
+    private static async Task ReleasePreparedAndLeaseAsync(
+        DevicePool pool,
+        MobilePrepareInfo? prepared,
+        MobileDevicePoolCoordinator.Lease? lease
+    )
+    {
+        try
+        {
+            if (prepared is not null)
+            {
+                await pool.FinishAsync(
+                        new MobileFinishInfo
+                        {
+                            RunId = prepared.RunId,
+                            TargetName = prepared.TargetName,
+                            HostId = prepared.HostId,
+                            Env = prepared.Env,
+                            Log = prepared.Log,
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                        },
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // A cleanup failure must not replace the start failure that is being reported.
+        catch (Exception) { }
+#pragma warning restore CA1031
+        finally
+        {
+            lease?.Dispose();
+        }
+    }
+
+    private Task ReleasePreparedAndLeaseAsync(MobilePrepareInfo? prepared, MobileDevicePoolCoordinator.Lease? lease) =>
+        ReleasePreparedAndLeaseAsync(Pool, prepared, lease);
+
+    /// <summary>
+    /// Keeps a coordinated pool lease until a failed prepare's late boot and close settle, so another fixture cannot take the device
+    /// while that cleanup still opens or closes its session. A run-end release still gives the lease back if cleanup never settles.
+    /// </summary>
+    private void ScheduleDeferredLeaseRelease(MobileDevicePoolCoordinator.Lease lease, Task pending)
+    {
+        _ = pending.ContinueWith(
+            _ =>
+            {
+                lock (_leaseGate)
+                {
+                    _deferredLeases.Remove(lease);
+                }
+
+                lease.Dispose();
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
     }
 
     /// <summary>The in-process holds <see cref="PrepareAsync"/> took on attached sessions, per target and host, which the target's finish drops. Upstream's <c>dispose</c> of <c>prepareAttached</c>.</summary>
@@ -500,29 +621,129 @@ internal sealed partial class MobileRuntime
             }
         }
 
-        var lease = await AcquireCoordinatedDeviceAsync(info, cancellationToken).ConfigureAwait(false);
-        if (lease is not null)
+        var coordinator = CoordinatorFor(info);
+        TaskCompletionSource<bool>? preparing = null;
+        CancellationTokenSource? abort = null;
+        if (coordinator is not null)
         {
-            info = info with
+            abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            preparing = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool abandonedFirst;
+            lock (_leaseGate)
             {
-                RunId = CoordinatedRunId(info.RunId) ?? info.RunId,
-                Env = WithDevice(info.Env, lease.Device),
-            };
+                abandonedFirst = _coordinatedPrepareAbandoned;
+                if (!abandonedFirst)
+                {
+                    _coordinatedPrepareAbort = abort;
+                    _coordinatedPrepareDone = preparing;
+                }
+            }
+
+            if (abandonedFirst)
+            {
+                abort.Dispose();
+                throw new OperationCanceledException("the attempt ended before its devices were bound");
+            }
         }
 
+        MobileDevicePoolCoordinator.Lease? lease = null;
+        MobilePrepareResult preparedResult;
         try
         {
-            return await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+            lease = await AcquireCoordinatedDeviceAsync(info, coordinator, abort?.Token ?? cancellationToken)
+                .ConfigureAwait(false);
+            abort?.Token.ThrowIfCancellationRequested();
+            if (lease is not null && coordinator is not null)
+            {
+                info = info with { RunId = CoordinatedRunId(info.RunId) ?? info.RunId };
+                preparedResult = await Pool.PrepareCoordinatedAsync(info, coordinator, lease, abort!.Token)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                preparedResult = await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch
         {
-            if (lease is not null)
+            var pending = lease is not null && coordinator is not null ? Pool.TakePendingWarmCleanup() : null;
+            MobileDevicePoolCoordinator.Lease? toDispose = null;
+            MobileDevicePoolCoordinator.Lease? deferred = null;
+            lock (_leaseGate)
             {
-                ReleaseDeviceLease();
+                _coordinatedPrepareAbort = null;
+                _coordinatedPrepareDone = null;
+                _coordinatedPrepareAbandoned = false;
+                if (lease is not null)
+                {
+                    if (ReferenceEquals(_deviceLease, lease))
+                    {
+                        _deviceLease = null;
+                        _coordinatedRunId = null;
+                        _coordinatedPrepare = null;
+                        if (pending is not null)
+                        {
+                            _deferredLeases.Add(lease);
+                            deferred = lease;
+                        }
+                        else
+                        {
+                            toDispose = lease;
+                        }
+                    }
+                    else
+                    {
+                        toDispose = lease;
+                    }
+                }
             }
 
+            abort?.Dispose();
+            toDispose?.Dispose();
+            if (deferred is not null)
+            {
+                ScheduleDeferredLeaseRelease(deferred, pending!);
+            }
+
+            preparing?.TrySetResult(false);
             throw;
         }
+
+        if (preparing is not null)
+        {
+            bool abandoned;
+            bool abandonedLease = false;
+            lock (_leaseGate)
+            {
+                _coordinatedPrepareAbort = null;
+                _coordinatedPrepareDone = null;
+                abandoned = _coordinatedPrepareAbandoned;
+                _coordinatedPrepareAbandoned = false;
+                if (abandoned && ReferenceEquals(_deviceLease, lease))
+                {
+                    _deviceLease = null;
+                    _coordinatedRunId = null;
+                    _coordinatedPrepare = null;
+                    abandonedLease = true;
+                }
+                else if (!abandoned && ReferenceEquals(_deviceLease, lease))
+                {
+                    _coordinatedPrepare = info;
+                }
+            }
+
+            abort?.Dispose();
+            if (abandoned)
+            {
+                await ReleasePreparedAndLeaseAsync(abandonedLease ? info : null, lease).ConfigureAwait(false);
+                preparing.TrySetResult(false);
+                throw new OperationCanceledException("the attempt ended before its devices were bound");
+            }
+
+            preparing.TrySetResult(true);
+        }
+
+        return preparedResult;
     }
 
     /// <summary>Drops the hold <see cref="PrepareAsync"/> took on an attached session for the target, if it took one.</summary>
@@ -565,9 +786,19 @@ internal sealed partial class MobileRuntime
         {
             Workers = prepared.Workers,
             Env = prepared.Env,
-            ReservedResources = prepared.ReservedResources,
+            // .NET-only: a coordinated parallel fixture's lease is its reservation while the attempt lives; a run-scoped reservation
+            // would keep the device reserved for the next fixture after this attempt gives it back.
+            ReservedResources = HasCoordinatedDevice() ? null : prepared.ReservedResources,
             Limit = prepared.Limit,
         };
+    }
+
+    private bool HasCoordinatedDevice()
+    {
+        lock (_leaseGate)
+        {
+            return _deviceLease is not null || _coordinatedPrepareDone is not null;
+        }
     }
 
     /// <summary>The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.</summary>

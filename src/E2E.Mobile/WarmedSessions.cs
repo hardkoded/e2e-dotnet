@@ -56,6 +56,18 @@ internal sealed class WarmedSessions
     /// <summary>The closes an abandoned slot started, which <see cref="CloseAsync"/> waits for with its own: upstream's <c>close</c> waits for every tracked close, not only the ones it starts.</summary>
     private readonly List<Task> _abandoned = [];
 
+    // The closes a close that outlived its budget left running, so a caller can keep a device claimed until they settle.
+    private Task _pending = Task.CompletedTask;
+
+    /// <summary>The closes started by <see cref="CloseAsync"/> that had not settled when it returned, or a completed task.</summary>
+    public Task PendingCloses()
+    {
+        lock (_abandoned)
+        {
+            return _pending;
+        }
+    }
+
     /// <summary>Holds a session before its first command: a boot that fails still opened it. Upstream's <c>hold</c>.</summary>
     public void Hold(string session, IDeviceClient client)
     {
@@ -188,15 +200,32 @@ internal sealed class WarmedSessions
         await CleanupBudget
             .WithinAsync(
                 token =>
-                    Task.WhenAll(
+                {
+                    var closing = Task.WhenAll(
                         sessions
                             .Select(warmed => CloseTrackedAsync(warmed, closes, token))
                             .Concat(
-                                abandoned.Select(closing =>
-                                    closing.ContinueWith(static _ => { }, TaskScheduler.Default)
+                                abandoned.Select(pending =>
+                                    pending.ContinueWith(static _ => { }, TaskScheduler.Default)
                                 )
                             )
-                    ),
+                    );
+                    var tracked = closing.ContinueWith(
+                        static done =>
+                        {
+                            _ = done.Exception;
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    lock (_abandoned)
+                    {
+                        _pending = Task.WhenAll(_pending, tracked);
+                    }
+
+                    return closing;
+                },
                 budget,
                 cancellationToken,
                 clock
