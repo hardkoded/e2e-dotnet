@@ -237,6 +237,16 @@ internal sealed partial class ElectronSurface
     public Task StartAttemptAsync(EngineAttemptContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        try
+        {
+            // Electron takes no launch settings: any override is refused before the attempt starts (upstream's `rejectUnknownOptions('electron launch', overrides, [])`).
+            Internal.Options.RejectUnknownOptions("electron launch", context.Overrides);
+        }
+        catch (TestException refused)
+        {
+            return Task.FromException(refused);
+        }
+
         _dialogs.Reset();
         _attempt = context;
         _recordings = 0;

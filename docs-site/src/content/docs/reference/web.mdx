@@ -37,6 +37,50 @@ new WebEngine(new WebEngineOptions { Touchscreen = true }); // default: false
 | `ACTION_FAILED` | A touch `DragToAsync()` whose target is off screen or covered once the source is in view, since `DragToAsync()` doesn't scroll to the target. |
 | `ACTION_FAILED` | A tap, long press, drag, or swipe cut short by the action's `Timeout`. The active touch is cancelled before the action fails. |
 
+#### Per-context options
+
+Pass `Overrides = new WebLaunchOptions { ... }` to `Launch.LaunchAsync` or `Context.CreateAsync` to set `Viewport`, `Locale`, `TimezoneId`, or [`DedicatedProcess`](#dedicatedprocess) for one client. Settings you leave out come from `WebEngineOptions`. `Viewport = null` on its own emulates no size, as on the engine; leaving `Viewport` out keeps the engine's. In this example, Alice and Bob share a browser process and keep separate settings.
+
+```csharp
+var engine = new WebEngine(new WebEngineOptions { Locale = "en-US" });
+await using var alice = await Launch.LaunchAsync(engine, new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } });
+await using var bob = await Launch.LaunchAsync(
+    engine,
+    new LaunchOptions
+    {
+        App = new LaunchApp { Url = "https://example.com" },
+        Overrides = new WebLaunchOptions
+        {
+            Locale = "pl-PL",
+            TimezoneId = "Europe/Warsaw",
+            Viewport = new WebViewport(390, 844),
+        },
+    }
+);
+```
+
+The same restrictions apply as in `WebEngineOptions`. A persistent context rejects `Locale` and `TimezoneId`. A configured `DeviceScaleFactor` needs a non-null viewport, and a configured `accept-language` header conflicts with `Locale`. An override object of another type, such as `MobileLaunchOptions`, or one that sets a member `WebLaunchOptions` does not have is `INVALID_ARGUMENT`. The replay profile uses the effective settings, so the same viewport on the engine or in `Overrides` uses the same recordings.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | An override is invalid, breaks a restriction above, or names a setting the web engine does not take. The message starts with `web launch overrides`. |
+
+#### `DedicatedProcess`
+
+Set `WebEngineOptions.DedicatedProcess = true` to give each client a separate local browser process. By default, clients on the same engine share a browser and keep separate cookies and storage. To request a separate process for one client, or to share one when the engine defaults to separate ones, use `WebLaunchOptions.DedicatedProcess`. The dedicated browser closes with its client.
+
+```csharp
+var buyer = await Launch.LaunchAsync(
+    engine,
+    new LaunchOptions { App = app, Overrides = new WebLaunchOptions { DedicatedProcess = true } }
+);
+```
+
+| Throws | When |
+| --- | --- |
+| `INVALID_CONFIG` | `WebEngineOptions.DedicatedProcess` is enabled with `Connect` or a `Browser` provider. |
+| `INVALID_ARGUMENT` | A launch override breaks the same rule. |
+
 #### Recovering a CDP transport
 
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.
@@ -437,6 +481,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 | [`Touchscreen`](#touchscreen) | `bool?` | `false` |
 | [`Headless`](#webengine-options) | `bool?` | on unless `E2E_HEADLESS=0` |
 | [`ChromiumSandbox`](#webengine-options) | `bool?` | on, off on Linux |
+| [`DedicatedProcess`](#dedicatedprocess) | `bool` | `false` |
 | [`Screencast`](#webengine-options) | `WebScreencastOptions?` | the viewport's size |
 | [`Connect`](#recovering-a-cdp-transport) | `WebConnectOptions?` | launches locally |
 | [`Headers`](#webengine-options) | `IReadOnlyDictionary<string, string>?` | none |

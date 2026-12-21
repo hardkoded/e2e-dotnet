@@ -129,6 +129,23 @@ beyond the app's own: an API host or a redirect target behind the same gate. Exa
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_WebEngineOptions_DedicatedProcess_"></a>
+<a id="E2E_Engine_WebEngineOptions_DedicatedProcess"></a>
+
+### DedicatedProcess
+
+
+```csharp
+public bool DedicatedProcess { get; init; }
+```
+
+
+Whether every client launches a browser of its own instead of sharing the worker's, closed with its client; default
+false. A client can ask for the opposite for itself with [DedicatedProcess](/api/E2E.Engine/WebLaunchOptions/#E2E_Engine_WebLaunchOptions_DedicatedProcess). Needs a browser the
+engine launches: [Connect](#E2E_Engine_WebEngineOptions_Connect) and [Browser](#E2E_Engine_WebEngineOptions_Browser) refuse it (`INVALID_CONFIG`). Upstream's `dedicatedProcess`.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor_"></a>
 <a id="E2E_Engine_WebEngineOptions_DeviceScaleFactor"></a>
 

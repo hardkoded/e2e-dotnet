@@ -172,6 +172,13 @@ public sealed class WebEngineOptions
     public bool? ChromiumSandbox { get; init; }
 
     /// <summary>
+    /// Whether every client launches a browser of its own instead of sharing the worker's, closed with its client; default
+    /// <see langword="false"/>. A client can ask for the opposite for itself with <see cref="WebLaunchOptions.DedicatedProcess"/>. Needs a browser the
+    /// engine launches: <see cref="Connect"/> and <see cref="Browser"/> refuse it (<c>INVALID_CONFIG</c>). Upstream's <c>dedicatedProcess</c>.
+    /// </summary>
+    public bool DedicatedProcess { get; init; }
+
+    /// <summary>
     /// Initial viewport of every attempt's page; default 1280 by 720. <see langword="null"/>
     /// emulates no size: the page fills the browser window, whatever size it has. A side below 1 is <c>INVALID_CONFIG</c>.
     /// </summary>
@@ -446,12 +453,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
     /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
     /// </summary>
-    public JsonObject? ReplayProfile()
+    public JsonObject? ReplayProfile(object? overrides = null)
     {
-        var viewport = _options.Viewport;
+        var settings = ContextSettings(_options, overrides);
+        var viewport = settings.Viewport;
         var defaultSize = viewport is { Width: 1280, Height: 720 };
         var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
-        if (defaultBrowser && defaultSize && _options.Locale is null && _options.TimezoneId is null)
+        if (defaultBrowser && defaultSize && settings.Locale is null && settings.TimezoneId is null)
         {
             return null;
         }
@@ -462,12 +470,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             profile["viewport"] = new JsonObject { ["width"] = viewport.Width, ["height"] = viewport.Height };
         }
 
-        if (_options.Locale is { } locale)
+        if (settings.Locale is { } locale)
         {
             profile["locale"] = locale;
         }
 
-        if (_options.TimezoneId is { } timezoneId)
+        if (settings.TimezoneId is { } timezoneId)
         {
             profile["timezoneId"] = timezoneId;
         }
@@ -553,6 +561,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
+        ContextSettings(_options, options.Overrides);
         foreach (
             var (key, declared) in new[]
             {
@@ -630,6 +639,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The client's own settings are checked before anything is leased or launched, as upstream's worker start does.
+        var settings = ContextSettings(_options, options.Overrides);
+
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
         var handle = Begin();
         try
@@ -639,6 +651,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 session = await StartSessionAsync(
                         options,
+                        settings,
                         _options.Connect,
                         UsedContexts,
                         null,
@@ -655,6 +668,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     session = await StartSessionAsync(
                             options,
+                            settings,
                             lease.Connect,
                             lease.UsedContexts,
                             lease,
@@ -743,6 +757,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     private async Task<IEngineSession> StartSessionAsync(
         EngineStartOptions options,
+        WebEngineOptions settings,
         WebConnectOptions? connect,
         HashSet<string> usedContexts,
         LeaseScope? lease,
@@ -781,7 +796,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
             // A worker-scope lease shares the connection too (upstream's `connection.acquire` with a connector); an attempt-scope lease or a run of its own does not outlive its attempt.
-            var shared = connect is not { ReconnectEndpoint: not null } && (lease is null || lease.SharesConnection);
+            // A dedicated client launches a browser of its own on a driver of its own, closed with it (upstream's `dedicated` connection).
+            var dedicated = settings.DedicatedProcess;
+            var shared =
+                !dedicated
+                && connect is not { ReconnectEndpoint: not null }
+                && (lease is null || lease.SharesConnection);
             BrowserConnection? connection = null;
             IPlaywright playwright;
             if (shared)
@@ -791,6 +811,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             else
             {
                 playwright = await CreatePlaywright().ConfigureAwait(false);
+                if (dedicated)
+                {
+                    connection = new BrowserConnection(playwright, LaunchLocal);
+                }
             }
 
             var seams = new SessionSeams(
@@ -810,7 +834,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         playwright,
                         new PersistentConnect(persistent.CdpEndpoint, reconnect, usedContexts, _options.Browser),
                         options.ActionTimeout,
-                        _options,
+                        settings,
                         options,
                         documentSetup,
                         context => SetUpContextAsync(context, origins, options, connect),
@@ -838,7 +862,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var credentials = options.BasicAuth is { } basicAuth
                     ? HttpCredentials(basicAuth, origins, _options.BrowserName)
                     : null;
-                if (shared)
+                if (connection is not null)
                 {
                     // The engine owns the browser and the driver; the connection relaunches or reattaches one that dropped.
                     browser = await connection!
@@ -906,7 +930,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright,
                     browser,
                     options.ActionTimeout,
-                    _options,
+                    settings,
                     documentSetup,
                     context => SetUpContextAsync(context, origins, options, connect),
                     url => ConfiguredHeadersFor(url, origins),
@@ -916,6 +940,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 )
                 {
                     OwnsBrowser = !shared,
+                    Dedicated = dedicated ? connection : null,
                     Video = VideoSetupOf(options, lease, handle),
                     ArtifactsDir = options.ArtifactsDir,
                     Site = SiteOf(app),
@@ -946,6 +971,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
 
                     throw;
+                }
+
+                if (dedicated && connection is not null)
+                {
+                    // Closes a launch still in flight too, which `browser` does not hold yet.
+                    await connection.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
 
                 if (browser is not null)
@@ -1208,6 +1239,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
         }
 
+        if (options.DedicatedProcess && (options.Connect is not null || options.Browser is not null))
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ dedicatedProcess }) requires a local browser");
+        }
+
         if (options.Touchscreen == true && options.BrowserName != BrowserName.Chromium)
         {
             throw new EngineException(
@@ -1323,32 +1359,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         // The options applied when the engine creates a browser context, which a persistent context never is.
-        // A per-attempt lease rides the same persistent context as reconnectEndpoint, with the same limits.
-        if (options.Connect?.ReconnectEndpoint is not null || options.Browser?.Scope == BrowserProviderScope.Attempt)
+        if (PersistentCreationProblem(options) is { } persistentProblem)
         {
-            var creationOptions = new (string Name, bool Set)[]
-            {
-                ("headers", options.Headers is not null),
-                ("touchscreen", options.Touchscreen == true),
-                ("userAgent", options.UserAgent is not null),
-                ("locale", options.Locale is not null),
-                ("timezoneId", options.TimezoneId is not null),
-                ("deviceScaleFactor", options.DeviceScaleFactor is not null),
-            }
-                .Where(option => option.Set)
-                .Select(option => option.Name)
-                .ToList();
-            if (creationOptions.Count > 0)
-            {
-                throw new EngineException(
-                    "INVALID_CONFIG",
-                    PersistentMode(options.Browser)
-                        + " uses a persistent context; "
-                        + string.Join(", ", creationOptions)
-                        + (creationOptions.Count == 1 ? " requires" : " require")
-                        + " a newly created context"
-                );
-            }
+            throw new EngineException("INVALID_CONFIG", persistentProblem);
         }
     }
 
@@ -6450,6 +6463,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (OwnsBrowser)
                     {
                         await CloseDroppedAsync(() => _browser.CloseAsync()).ConfigureAwait(false);
+                        if (Dedicated is { } dedicated)
+                        {
+                            await dedicated.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        }
                     }
                 }
                 finally
@@ -6492,6 +6509,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Runs once, after this session closed its own resources: lets an engine nobody disposes close its shared connection. .NET-only.</summary>
         internal Func<Task>? ReleaseShared { get; set; }
+
+        /// <summary>The connection of a dedicated client's own browser, closed with the client (upstream's <c>dedicated</c> of the surface); null for a client on the worker's.</summary>
+        internal BrowserConnection? Dedicated { get; init; }
 
         /// <summary>Whether this session closes its browser and stops its driver when it ends. False for a session on the engine's shared <see cref="BrowserConnection"/>.</summary>
         internal bool OwnsBrowser { get; init; } = true;

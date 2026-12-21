@@ -298,6 +298,28 @@ string Version { get; }
 
 ## Methods
 
+<a id="E2E_Engine_IEngine_ReplayProfile_"></a>
+<a id="E2E_Engine_IEngine_ReplayProfile_System_Object_"></a>
+
+### ReplayProfile(object?)
+
+
+```csharp
+JsonObject? ReplayProfile(object? overrides = null)
+```
+
+
+Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
+agent sees, or null for the default settings (upstream's `replayProfile`). It only affects agent replay.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `overrides` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [JsonObject](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonobject)
+
 <a id="E2E_Engine_IEngine_StartAsync_"></a>
 <a id="E2E_Engine_IEngine_StartAsync_E2E_Engine_EngineStartOptions_System_Threading_CancellationToken_"></a>
 

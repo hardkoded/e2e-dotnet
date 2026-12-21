@@ -252,7 +252,7 @@ public sealed record EngineSpec
     /// Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
     /// <c>replayProfile</c>; the port has no per-launch overrides, so it takes none.
     /// </summary>
-    public Func<JsonObject?>? ReplayProfile { get; init; }
+    public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 
     /// <summary>Initializes a worker.</summary>
     public Func<EngineInitInfo, Task>? Init { get; init; }
@@ -381,7 +381,7 @@ public sealed class EngineHandle
     public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor => Spec.Doctor;
 
     /// <summary>Effective non-secret settings that distinguish replays; null for the default profile. Upstream's <c>replayProfile</c>.</summary>
-    public Func<JsonObject?>? ReplayProfile => Spec.ReplayProfile;
+    public Func<object?, JsonObject?>? ReplayProfile => Spec.ReplayProfile;
 
     public Func<EngineInitInfo, Task>? Init => Spec.Init;
 

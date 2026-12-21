@@ -518,7 +518,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
     /// what the agent sees, or null for the default settings. Upstream's <c>replayProfile</c>. It only affects agent replay; it does not
     /// restrict storage transfer.
     /// </summary>
-    public Func<JsonObject?>? ReplayProfile { get; init; }
+    public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 
     /// <summary>
     /// .NET-only: a fresh engine with the same options, so a host on it is isolated from this one's (upstream's <c>sibling</c> lives on the engine

@@ -98,6 +98,23 @@ A `Prepare` that throws part-way cleans up its own partial leases before it reth
 
 **Value:** [Func&lt;EnginePrepareOptions, Task&lt;EnginePrepareResult&lt;TWorkerData&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_Engine_1_ReplayProfile_"></a>
+<a id="E2E_Engine_Engine_1_ReplayProfile"></a>
+
+### ReplayProfile
+
+
+```csharp
+public Func<object?, JsonObject?>? ReplayProfile { get; init; }
+```
+
+
+Effective non-secret settings that distinguish replays, including factory defaults: return a plain object of the values that change
+what the agent sees, or null for the default settings. Upstream's `replayProfile`. It only affects agent replay; it does not
+restrict storage transfer.
+
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_Engine_1_Secrets_"></a>
 <a id="E2E_Engine_Engine_1_Secrets"></a>
 

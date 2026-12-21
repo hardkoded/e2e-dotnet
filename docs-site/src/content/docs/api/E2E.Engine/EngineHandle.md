@@ -358,6 +358,21 @@ public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; }
 
 **Value:** [Func&lt;EnginePrepareInfo, Task&lt;EnginePrepareResult&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineHandle_ReplayProfile_"></a>
+<a id="E2E_Engine_EngineHandle_ReplayProfile"></a>
+
+### ReplayProfile
+
+
+```csharp
+public Func<object?, JsonObject?>? ReplayProfile { get; }
+```
+
+
+Effective non-secret settings that distinguish replays; null for the default profile. Upstream's `replayProfile`.
+
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineHandle_Screens_"></a>
 <a id="E2E_Engine_EngineHandle_Screens"></a>
 

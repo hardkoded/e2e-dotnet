@@ -128,6 +128,16 @@ public static partial class DesktopEngine
                 StartAttempt = context =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    try
+                    {
+                        // Desktop takes no launch settings: any override is refused (upstream's `rejectUnknownOptions('desktop launch', overrides, [])`).
+                        Internal.Options.RejectUnknownOptions("desktop launch", context.Overrides);
+                    }
+                    catch (TestException refused)
+                    {
+                        return Task.FromException(refused);
+                    }
+
                     lock (disposalGate)
                     {
                         if (disposal is not null)
