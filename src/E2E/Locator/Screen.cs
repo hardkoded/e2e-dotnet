@@ -238,6 +238,14 @@ public class Screen
     }
 
     /// <summary>Creates a lazy role query. <c>img</c> is read as <c>image</c>. A role query never matches a hidden node.</summary>
+    /// <remarks>
+    /// A role query never matches a node hidden from the accessibility tree: one that does not render, or one under <c>aria-hidden</c>.
+    /// On the web, inert content, such as the page behind a modal <c>&lt;dialog&gt;</c>, still matches, as in Playwright, though
+    /// <see cref="TreeAsync"/> leaves it out (see Inert content in the web reference). On the other query kinds,
+    /// <see cref="TextMatchOptions.Visible"/> keeps only nodes that render, the same check <c>ToBeVisibleAsync()</c> makes, so an
+    /// <c>aria-hidden</c> node that still paints counts as visible. On a device or a desktop app a role query skips every node the engine
+    /// marks hidden, which can include one scrolled out of view.
+    /// </remarks>
     public Locator GetByRole(string role, TextMatch? name = null, bool exact = true)
     {
         return new Locator(this, Scoped(LocatorExpression.ForRole(role, name, new RoleOptions { Exact = exact })));
@@ -1820,6 +1828,13 @@ public sealed class Locator
     /// Reads the whitespace-normalized rendered text of every current match, without waiting. Empty when nothing matches.
     /// Fails with <c>POLICY_DENIED</c> when any match is a secure field.
     /// </summary>
+    /// <remarks>
+    /// Scope the read to the list or table you are checking: a single read covers the whole list only if all rows are present at once.
+    /// Wait for the page to confirm that loading finished, such as <c>Screen.GetByText("Items loaded").WaitForAsync()</c>: this method does
+    /// not wait, and a single read can miss rows in a paginated or virtualized list. Use list-form <c>ToHaveTextAsync([...])</c> when order
+    /// matters; for a complete list of exact, normalized strings in any order, compare sorted copies with <see cref="ValueExpectation{T}.ToEqual(object?)"/>,
+    /// so every occurrence counts.
+    /// </remarks>
     public async Task<IReadOnlyList<string>> AllTextContentsAsync(CancellationToken cancellationToken = default)
     {
         var matches = await _screen

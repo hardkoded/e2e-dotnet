@@ -22,6 +22,16 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   finds a `contenteditable` host only with `role="textbox"` on it (otherwise
   use `GetByLabel` or `GetByTestId`), and a `Regex` is a JavaScript regular
   expression tested against the raw text.
+- A role query never matches a node hidden from the accessibility tree: one
+  that does not render, or one under `aria-hidden`. On the web, inert content,
+  such as the page behind a modal `<dialog>`, still matches, as in Playwright,
+  though `Screen.TreeAsync()` leaves it out (see [Inert content](/reference/web/#inert-content)).
+  On the other query kinds, `Visible = true` keeps only nodes that render, the
+  same check `ToBeVisibleAsync()` makes, so an `aria-hidden` node that still
+  paints counts as visible. On a device or a desktop app a role query skips
+  every node the engine marks hidden, which can include one scrolled out of
+  view (see Visibility in [mobile](/get-started/mobile/#visibility) and
+  [desktop](/reference/desktop/#visibility)).
 - On the web the observation reads an empty painted rectangle (no children, no text, no role, a background, border, or
   outline, at least 12 CSS pixels on each side: a canvas node, a drop zone, a swatch) as role `box`. It is for the agent and
   for `GetByTestId`; `GetByRole` has no `box`.
@@ -227,6 +237,15 @@ A task the test body starts and never awaits fails the test when it faults, as u
   shadow root renders is included, after the host's own children, as
   Playwright's `ToHaveText` reads it; a closed root's text is not. An icon-only
   button reads `""`. Check a label with `ToHaveAccessibleNameAsync`.
+- `AllTextContentsAsync()` reads every current match without waiting; zero
+  matches is an empty list. Scope the read to the list or table you are
+  checking: a single read covers the whole list only if all rows are present
+  at once. Wait for the page to confirm that loading finished, since the call
+  does not wait and a single read can miss rows in a paginated or virtualized
+  list. Use `ToHaveTextAsync([...])` when order matters; for a complete list
+  of exact, normalized strings in any order, compare sorted copies with
+  `Expect.That(value).ToEqual(...)` so every occurrence counts (see [Expect
+  details](#expect-details)).
 - `ToHaveRoleAsync(role)` compares the role `Screen.TreeAsync()` shows, so a
   `switch` is not a `checkbox`.
 - `Screen.TreeAsync()` returns the whole screen as the agent reads it (secrets
@@ -260,6 +279,26 @@ A task the test body starts and never awaits fails the test when it faults, as u
   `ToHaveTextAsync`, so a `select` with options is never empty, and neither is a
   `<div>` whose only text is hidden. The mobile engine reads a text field (`textbox`, `searchbox`) by its value, so its label or hint never counts, and any other node by its text and values, or by any node below it that holds content. The desktop engine reports no empty state yet, and there the matcher fails either way, with a message that says so. A secure
   field is `POLICY_DENIED`, negated too, as for `ToHaveValueAsync`.
+- `ToHaveTextAsync([...])` needs exactly as many matches as entries, each with
+  its entry's text, in order; `ToContainTextAsync([...])` needs each entry in a
+  distinct match, in order, extra matches allowed. Both list forms check
+  order. To check a complete list of exact, normalized strings in any order,
+  read every row in the intended list with `AllTextContentsAsync()` and
+  compare sorted copies with `ToEqual`. Each string must appear the expected
+  number of times; this comparison rejects extra rows and does not match
+  substrings or regular expressions. `AllTextContentsAsync()` does not wait:
+  wait for the page to confirm that the current list finished loading, since
+  polling the rows alone can pass before the final batch arrives and a single
+  read can miss rows in a paginated or virtualized list.
+
+  ```csharp
+  var rows = Screen.GetByRole("list", "Items").GetByRole("listitem");
+  await Screen.GetByText("Items loaded").WaitForAsync();
+  var actual = await rows.AllTextContentsAsync();
+  Expect
+      .That(actual.Order(StringComparer.Ordinal))
+      .ToEqual(new[] { "Beta", "Alpha" }.Order(StringComparer.Ordinal));
+  ```
 - `Expect.That(Screen).ToHaveScreenshotAsync("home.png")` compares the whole
   screen (`FullPage = true` on a `ScreenScreenshotOptions` compares the whole
   scrollable page on the web, and `Clip` one rectangle of it; masks land where
