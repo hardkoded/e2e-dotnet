@@ -20,8 +20,8 @@ public sealed class CancellationSignal : IDisposable
 
 
 .NET-only: a token source that carries a cancel reason, standing in for upstream's `AbortController` and `AbortSignal.reason`.
-A [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason of its own. Cancel through this signal and pass [Token](#E2E_CancellationSignal_Token) to a call: when the
-call aborts, [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds the reason by identity, and e2e's failure messages and reports leave it out.
+A [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason of its own. Cancel through this signal and pass [Token](#E2E_CancellationSignal_Token) to a call: when an e2e
+request aborts with an [APIRequestError](/api/E2E/APIRequestError/), its [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds the reason by identity, and e2e's failure messages and reports leave it out.
 Keep the signal alive until the calls using it finish: dispose it after they settle, and note that logging the raw exception can still show
 the reason through [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception).
 
@@ -114,8 +114,8 @@ public void Cancel(Exception? reason = null)
 
 
 Cancels the signal, keeping `reason` for the calls it aborts. The first cancel wins, through this call or a
-[Timeout(TimeSpan)](#E2E_CancellationSignal_Timeout_System_TimeSpan_) deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel waits
-until the token is cancelled before returning.
+[Timeout(TimeSpan)](#E2E_CancellationSignal_Timeout_System_TimeSpan_) deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel returns once
+the token is cancelled, without waiting for the callbacks of the winning cancel.
 
 **Parameters**
 

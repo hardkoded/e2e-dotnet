@@ -8,8 +8,8 @@ namespace E2E;
 
 /// <summary>
 /// .NET-only: a token source that carries a cancel reason, standing in for upstream's <c>AbortController</c> and <c>AbortSignal.reason</c>.
-/// A <see cref="CancellationToken"/> carries no reason of its own. Cancel through this signal and pass <see cref="Token"/> to a call: when the
-/// call aborts, <see cref="Exception.InnerException"/> holds the reason by identity, and e2e's failure messages and reports leave it out.
+/// A <see cref="CancellationToken"/> carries no reason of its own. Cancel through this signal and pass <see cref="Token"/> to a call: when an e2e
+/// request aborts with an <see cref="APIRequestError"/>, its <see cref="Exception.InnerException"/> holds the reason by identity, and e2e's failure messages and reports leave it out.
 /// Keep the signal alive until the calls using it finish: dispose it after they settle, and note that logging the raw exception can still show
 /// the reason through <see cref="Exception.InnerException"/>.
 /// </summary>
@@ -86,13 +86,14 @@ public sealed class CancellationSignal : IDisposable
 
     /// <summary>
     /// Cancels the signal, keeping <paramref name="reason"/> for the calls it aborts. The first cancel wins, through this call or a
-    /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel waits
-    /// until the token is cancelled before returning.
+    /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel returns once
+    /// the token is cancelled, without waiting for the callbacks of the winning cancel.
     /// </summary>
     public void Cancel(Exception? reason = null) => CancelCore(reason, throwIfDisposed: true);
 
     private void CancelCore(Exception? reason, bool throwIfDisposed)
     {
+        var loser = false;
         lock (_gate)
         {
             if (throwIfDisposed)
@@ -107,27 +108,39 @@ public sealed class CancellationSignal : IDisposable
 
             if (_cancelled)
             {
-                // A concurrent cancel won; wait until its token cancellation is observable before returning.
-                while (!_source.IsCancellationRequested)
-                {
-                    Monitor.Wait(_gate);
-                }
-
-                return;
-            }
-
-            _reason = reason;
-            if (reason is null)
-            {
-                CancelReasons.Remove(_token);
+                // A concurrent cancel won and already published the reason. Cancel the source here too, outside the gate, so the token is
+                // cancelled before this call returns without waiting for the winner's callbacks (a second Cancel returns at once).
+                loser = true;
             }
             else
             {
-                CancelReasons.Set(_token, reason);
+                _reason = reason;
+                if (reason is null)
+                {
+                    CancelReasons.Remove(_token);
+                }
+                else
+                {
+                    CancelReasons.Set(_token, reason);
+                }
+
+                _cancelled = true;
+                _cancelling = true;
+            }
+        }
+
+        if (loser)
+        {
+            try
+            {
+                _source.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The winner finished and the signal was disposed meanwhile; the token was cancelled before that.
             }
 
-            _cancelled = true;
-            _cancelling = true;
+            return;
         }
 
         try
@@ -140,7 +153,6 @@ public sealed class CancellationSignal : IDisposable
             lock (_gate)
             {
                 _cancelling = false;
-                Monitor.PulseAll(_gate);
                 disposePending = _disposePending;
                 _disposePending = false;
             }
