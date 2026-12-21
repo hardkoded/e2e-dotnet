@@ -925,7 +925,7 @@ internal sealed partial class AppProcess
                 targetInfo.TryGetProperty("url", out var urlProperty) && urlProperty.ValueKind == JsonValueKind.String
                     ? urlProperty.GetString()
                     : null;
-            if (url != address && url != null && url != "")
+            if (url != address && url != "")
             {
                 return false;
             }
