@@ -191,6 +191,7 @@ internal static partial class Runner
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
                 // Forgotten by the prepared engines: the target's own run prepares again and reports the failure.
+                scope.Notice(target.Name, $"prepare failed before the run, trying again with the target: {cause.Message}");
             }
         }
     }
