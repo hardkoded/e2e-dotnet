@@ -257,7 +257,7 @@ public sealed class ContextAppsAndSettingsTests
         JsonAssert.Calls(
             h.Fake.Calls.Where(call => call.Method != DeviceMethods.RecordingRecord),
             before,
-            ("apps.close", "{" + selection + ",\"app\":\"com.apple.Preferences\"}"),
+            ("apps.close", "{" + selection + ",\"app\":\"Settings\"}"),
             ("settings.update", "{" + selection + ",\"setting\":\"reset-keychain\",\"state\":\"clear\"}"),
             ("settings.update", "{" + selection + ",\"setting\":\"appearance\",\"state\":\"dark\"}"),
             (
@@ -516,8 +516,8 @@ public sealed class ContextAppsAndSettingsTests
             ("command.keyboard", """{"action":"dismiss"}"""),
             ("apps.open", """{"snapshot":false,"app":"Reminders","platform":"ios","relaunch":true}"""),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
-            // The close names the app the session observed, so agent-device terminates it before the session ends.
-            ("apps.close", """{"platform":"ios","app":"com.apple.Preferences"}"""),
+            // The close names the pinned app, so agent-device terminates it before the session ends.
+            ("apps.close", """{"platform":"ios","app":"Settings"}"""),
             ("command.appState", "{}"),
             ("command.home", """{"platform":"ios"}"""),
             ("command.shake", """{"platform":"ios"}"""),
@@ -554,7 +554,7 @@ public sealed class ContextAppsAndSettingsTests
                 """{"snapshot":false,"app":"com.other","platform":"ios","device":"iPhone 16e","relaunch":true}"""
             ),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
-            ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"com.apple.Preferences"}"""),
+            ("apps.close", """{"platform":"ios","device":"iPhone 16e","app":"Settings"}"""),
             (
                 "settings.update",
                 """{"setting":"permission","permission":"camera","state":"grant","platform":"ios","device":"iPhone 16e","app":"Settings"}"""

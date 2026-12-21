@@ -66,6 +66,13 @@ internal sealed partial class MobileSurface
 
     /// <summary>Whether an app is open on this attempt: set by a launch, cleared by a close or a storage clear (upstream's <c>handle.session</c>). A read or an input before one is <c>INVALID_STATE</c>.</summary>
     private bool _appSession;
+
+    /// <summary>True after <see cref="CloseAppAsync"/> explicitly ended the session on this attempt, until a later launch opens one again (upstream's <c>handle.appClosed</c>).</summary>
+    private bool _appClosed;
+
+    /// <summary>True while <see cref="CloseAppAsync"/> is in flight, blocking new device-only recovery opens without committing <see cref="_appClosed"/> if close fails or aborts (upstream's <c>handle.closingApp</c>).</summary>
+    private bool _closingApp;
+
     private ViewportSize? _knownViewport;
 
     /// <summary>Whether agent-device reported <see cref="_knownViewport"/>, rather than a capture reading it off its nodes.</summary>
@@ -93,6 +100,7 @@ internal sealed partial class MobileSurface
         _binding = binding;
         _where = where;
         _worker = worker;
+        _worker.ActiveSurface = this;
         _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
         _slot = (info.TargetName, info.WorkerSlot);
         if (runtime.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
@@ -368,6 +376,7 @@ internal sealed partial class MobileSurface
                 }
 
                 ClearRecording(_worker, video);
+                _worker.DeviceOnlySession = false;
                 ScreenReplaced();
                 break;
         }
@@ -510,6 +519,178 @@ internal sealed partial class MobileSurface
         JsonObject? options,
         CancellationToken cancellationToken
     ) => CommandAsync(label, (client, token) => client.CallAsync(method, options, token), cancellationToken);
+
+    /// <summary>
+    /// Queries the foreground app of the active session. Fails with <c>INVALID_STATE</c> (<c>APP_NOT_OPEN</c>) when this handle recovered a
+    /// device-only session without launching an app (on iOS, agent-device would otherwise fail with <c>COMMAND_FAILED</c> for an identity-free
+    /// session). Upstream's <c>foregroundApp</c>.
+    /// </summary>
+    internal async Task<JsonNode?> ForegroundAppAsync(CancellationToken cancellationToken)
+    {
+        if (_worker.DeviceOnlySession && !_appSession)
+        {
+            throw DeviceSupport.InvalidState(
+                "context.foregroundApp failed: no app is open in this session; call app.open() first"
+            );
+        }
+
+        return await CommandAsync(
+                "context.foregroundApp",
+                DeviceMethods.CommandAppState,
+                new JsonObject(),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs one device-level agent-device command that may run before <c>app.open()</c> (on a fresh worker, or after a failed test recycled the
+    /// worker and closed the previous session). When agent-device refuses the command for a missing session and this handle has not explicitly
+    /// closed the app with <c>app.close()</c>, opens a device-only session without launching any app and retries the command once. Upstream's
+    /// <c>deviceCommand</c>.
+    /// </summary>
+    internal async Task<T> DeviceCommandAsync<T>(
+        string label,
+        Func<IDeviceClient, CancellationToken, Task<T>> run,
+        CancellationToken cancellationToken
+    )
+    {
+        var client = Client;
+        var held = Held;
+        Exception? missingSession = null;
+        try
+        {
+            return await Timing
+                .RaceAbortAsync(() => Track(run(client, cancellationToken)), cancellationToken, label)
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause) when (CanRecoverDeviceSession(held, cancellationToken, cause))
+        {
+            missingSession = cause;
+        }
+        catch (Exception cause)
+        {
+            throw DeviceErrors.TranslateError(cause, label, _where);
+        }
+
+        try
+        {
+            await EnsureDeviceSessionAsync(client, cancellationToken).ConfigureAwait(false);
+            AssertHandleOpen(held);
+            if (_appClosed || _closingApp)
+            {
+                throw missingSession!;
+            }
+
+            return await Timing
+                .RaceAbortAsync(() => Track(run(client, cancellationToken)), cancellationToken, label)
+                .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw DeviceErrors.TranslateError(cause, label, _where);
+        }
+    }
+
+    private bool CanRecoverDeviceSession(
+        RevocableHandle<MobileSurface>? held,
+        CancellationToken cancellationToken,
+        Exception cause
+    )
+    {
+        if (cancellationToken.IsCancellationRequested || !DeviceErrors.IsNoSession(cause))
+        {
+            return false;
+        }
+
+        if (held is { Current: null })
+        {
+            return false;
+        }
+
+        if (_appSession)
+        {
+            return false;
+        }
+
+        return !_appClosed && !_closingApp;
+    }
+
+    /// <summary>
+    /// Opens a device-only agent-device session (no app launched) when a device command meets a missing session before <c>app.open()</c>.
+    /// Concurrent callers share the single in-flight open, and a race against a session that just became active is ignored so callers proceed
+    /// to retry their command. Leaves the app session unset so screen reads still require <c>app.open()</c> or <c>screen.navigate()</c>.
+    /// Upstream's <c>ensureDeviceSession</c>.
+    /// </summary>
+    private Task EnsureDeviceSessionAsync(IDeviceClient client, CancellationToken cancellationToken) =>
+        Timing.RaceAbortAsync(() => AcquireOpeningDeviceSession(client), cancellationToken, "open device session");
+
+    private Task AcquireOpeningDeviceSession(IDeviceClient client)
+    {
+        lock (_worker.OpeningDeviceSessionGate)
+        {
+            if (_worker.OpeningDeviceSession is { } existing)
+            {
+                return existing;
+            }
+
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = completion.Task;
+            _worker.OpeningDeviceSession = pending;
+            _ = pending.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            _ = OpenDeviceSessionAsync(client, completion);
+            return pending;
+        }
+    }
+
+    private async Task OpenDeviceSessionAsync(IDeviceClient client, TaskCompletionSource completion)
+    {
+        Exception? failure = null;
+        try
+        {
+            await client
+                .CallAsync(
+                    DeviceMethods.AppsOpen,
+                    Selection.ToArgs(("snapshot", JsonValue.Create(false))),
+                    CancellationToken.None
+                )
+                .ConfigureAwait(false);
+            if (ReferenceEquals(_worker.Tracked, client) && _worker.ActiveSurface?._appSession != true)
+            {
+                _worker.DeviceOnlySession = true;
+            }
+        }
+        catch (Exception cause) when (DeviceErrors.IsSessionAlreadyActive(cause))
+        {
+            // Another open won the race for the session: the command retry proceeds.
+        }
+        catch (Exception cause)
+        {
+            failure = cause;
+        }
+
+        lock (_worker.OpeningDeviceSessionGate)
+        {
+            if (ReferenceEquals(_worker.OpeningDeviceSession, completion.Task))
+            {
+                _worker.OpeningDeviceSession = null;
+            }
+        }
+
+        if (failure is null)
+        {
+            completion.TrySetResult();
+        }
+        else
+        {
+            completion.TrySetException(failure);
+        }
+    }
 
     private async Task BootAsync(CancellationToken cancellationToken)
     {
@@ -1001,6 +1182,8 @@ internal sealed partial class MobileSurface
     private void ClearAttemptState()
     {
         _appSession = false;
+        _appClosed = false;
+        _closingApp = false;
         _appIdentity = null;
         _launchedIds.Clear();
         _pinnedId = null;
@@ -1125,14 +1308,25 @@ internal sealed partial class MobileSurface
 
         var client = worker.Client;
         var dangling = worker.Recording;
+        Task? pendingDeviceOpen;
+        lock (worker.OpeningDeviceSessionGate)
+        {
+            pendingDeviceOpen = worker.OpeningDeviceSession;
+            worker.OpeningDeviceSession = null;
+        }
+
+        var deviceOnlySession = worker.DeviceOnlySession;
         var keep =
             restoreFailure is null
+            && !deviceOnlySession
+            && pendingDeviceOpen is null
             && worker.Binding?.LeaseId is not null
             && dangling is not ScreenRecording
             && reuse is { IsCancellationRequested: false };
         worker.Client = null;
         worker.Tracked = null;
         worker.Bound = null;
+        worker.DeviceOnlySession = false;
         // A restore that failed above is thrown below; the next init may bind another device.
         worker.LocaleToRestore = null;
         runtime.DropWorker(slot, worker);
@@ -1145,8 +1339,32 @@ internal sealed partial class MobileSurface
             lock (closeGate)
             {
                 // An attached session is the user's: nothing here ends it, whatever revokes the reuse.
-                return closing ??= client is null || attached ? Task.CompletedTask : CloseSessionQuietlyAsync(client);
+                return closing ??= client is null || attached ? Task.CompletedTask : CloseAfterPendingAsync();
             }
+        }
+        async Task CloseAfterPendingAsync()
+        {
+            var late = false;
+            if (pendingDeviceOpen is not null)
+            {
+                await pendingDeviceOpen
+                    .ContinueWith(
+                        static task => _ = task.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    )
+                    .ConfigureAwait(false);
+                late = cancellationToken.IsCancellationRequested;
+            }
+
+            // If dispose timed out while a replacement worker may reuse this slot, do not race-close the replacement's session.
+            if (late && reuse is { IsCancellationRequested: false })
+            {
+                return;
+            }
+
+            await CloseSessionQuietlyAsync(client!).ConfigureAwait(false);
         }
         var registration = reuse?.Register(() => Close());
         try

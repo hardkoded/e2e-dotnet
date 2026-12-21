@@ -795,7 +795,8 @@ public sealed partial class DevicePool
                     binding,
                     new SessionOwner(info.TargetName, info.HostId, info.RunId),
                     info.Log,
-                    cancellationToken
+                    cancellationToken,
+                    sessions
                 )
                 .ConfigureAwait(false);
         }
@@ -839,13 +840,15 @@ public sealed partial class DevicePool
     /// The device a local binding without an id drives, by id: the one booted device of that name when the inventory lists
     /// exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by name, or the newest
     /// when nothing is named) under a session of its own, closed right after, so the device's own session can be named after
-    /// it. Upstream's <c>identify</c>.
+    /// it. A boot cancelled before it landed is closed once it does, and with <paramref name="sessions"/> that close is one
+    /// <c>provision</c> waits for and reports. Upstream's <c>identify</c>.
     /// </summary>
     private async Task<SlotBinding> IdentifyAsync(
         SlotBinding binding,
         SessionOwner owner,
         Action<string> log,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        WarmedSessions? sessions = null
     )
     {
         if (binding.Device is { } named)
@@ -895,12 +898,23 @@ public sealed partial class DevicePool
         }
         finally
         {
-            await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
-
             // A boot cancelled before it landed opens its session when it does; that session is closed then.
-            if (cancellationToken.IsCancellationRequested && boot is not null)
+            if (cancellationToken.IsCancellationRequested && boot is not null && sessions is not null)
             {
-                _ = boot.ContinueWith(_ => CloseQuietlyAsync(client, CancellationToken.None), TaskScheduler.Default);
+                _ = sessions.AbandonBoot(boot, client, session);
+            }
+            else
+            {
+                await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
+
+                // A boot cancelled before it landed opens its session when it does; that session is closed then.
+                if (cancellationToken.IsCancellationRequested && boot is not null)
+                {
+                    _ = boot.ContinueWith(
+                        _ => CloseQuietlyAsync(client, CancellationToken.None),
+                        TaskScheduler.Default
+                    );
+                }
             }
         }
     }

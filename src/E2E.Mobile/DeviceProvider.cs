@@ -119,6 +119,10 @@ public interface IDeviceProvider
     /// </summary>
     bool AttachesToRunningApp => false;
 
+    /// <summary>
+    /// Leases one device for <paramref name="request"/>. <paramref name="cancellationToken"/> aborts on interrupt, or once another slot's
+    /// <see cref="AcquireAsync"/> failed; acquiring has no budget of its own. Upstream's <c>acquire</c> with its <c>signal</c>.
+    /// </summary>
     Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken);
 
     Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken);
