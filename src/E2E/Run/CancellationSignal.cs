@@ -89,11 +89,22 @@ public sealed class CancellationSignal : IDisposable
     /// Cancels the signal, keeping <paramref name="reason"/> for the calls it aborts. The first cancel wins, through this call or a
     /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable.
     /// </summary>
-    public void Cancel(Exception? reason = null)
+    public void Cancel(Exception? reason = null) => CancelCore(reason, throwIfDisposed: true);
+
+    private void CancelCore(Exception? reason, bool throwIfDisposed)
     {
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            if (throwIfDisposed)
+            {
+                ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            }
+            else if (_disposed != 0)
+            {
+                // The deadline fired while the signal was being disposed.
+                return;
+            }
+
             if (_cancelled)
             {
                 return;
@@ -175,15 +186,5 @@ public sealed class CancellationSignal : IDisposable
         _source.Dispose();
     }
 
-    private void TimeoutElapsed()
-    {
-        try
-        {
-            Cancel(_timeoutReason);
-        }
-        catch (ObjectDisposedException)
-        {
-            // The signal was disposed as the deadline fired.
-        }
-    }
+    private void TimeoutElapsed() => CancelCore(_timeoutReason, throwIfDisposed: false);
 }
