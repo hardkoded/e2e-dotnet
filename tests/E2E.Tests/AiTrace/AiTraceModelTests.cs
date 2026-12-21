@@ -159,6 +159,35 @@ public sealed class AiTraceModelTests
     }
 
     [Fact]
+    public async Task Ends_a_loop_generation_when_the_loop_throws()
+    {
+        var recorder = new AiTraceRecorder();
+        var model = new ScriptedModel(_ => new ModelResponse
+        {
+            Content = "ok",
+            Usage = new ModelCallUsage { InputTokens = 100, OutputTokens = 20 },
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            using var generation = new AiTraceGeneration(recorder);
+            await AiTraceModel.CompleteAsync(
+                recorder,
+                model,
+                Request(Redactor.None),
+                CancellationToken.None,
+                generation.Key
+            );
+            throw new InvalidOperationException("loop failed");
+        });
+
+        var generation = Assert.Single(SpansOf(recorder.Drain()), span =>
+            Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal)
+        );
+        Assert.Equal(100L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+    }
+
+    [Fact]
     public async Task Records_a_screenshot_as_a_byte_count()
     {
         var recorder = new AiTraceRecorder();
