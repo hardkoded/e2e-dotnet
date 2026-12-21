@@ -80,7 +80,8 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                 routes.FetchTextAsync("/api/echo?first=1"),
                 routes.FetchTextAsync("/api/echo?second=2")
             );
-            Assert.Equal(["mocked:1", "mocked:2"], concurrent);
+            // Task.WhenAll starts both fetches at once, so which request reaches the route first is not fixed: compare unordered.
+            Assert.Equal(["mocked:1", "mocked:2"], concurrent.Order(StringComparer.Ordinal));
             Assert.Equal("network:/api/echo", await routes.FetchTextAsync("/api/echo?third=3"));
             Assert.Equal(2, routes.Site.HitsOf("/api/echo"));
             Assert.Null(await routes.ReportedFailureAsync());
