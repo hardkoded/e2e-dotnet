@@ -18,6 +18,7 @@ internal static class FrameUpright
     private const string Marker = "data-e2e-upright-probe";
 
     /// <summary>True when the border quad of <paramref name="element"/>, an iframe element, is an axis-aligned rectangle drawn left to right and top to bottom. False when it has no box model.</summary>
+    [SlopwatchSuppress("SW003", "A frame element or target that went away mid-read has nothing left to clean up")]
     public static async Task<bool> IsDrawnUprightAsync(IPage page, IElementHandle element, OperationBudget budget)
     {
         var owner = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false);
@@ -74,6 +75,7 @@ internal static class FrameUpright
     /// A CDP session on the target that holds <paramref name="owner"/>. A frame in the page's own process has no session of its own, so
     /// the nearest ancestor that has one answers for it, as Playwright's own sessions do.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A frame in the page's own process has no session, so the ancestor's is asked for")]
     private static async Task<ICDPSession> OpenSessionAsync(IPage page, IFrame owner)
     {
         for (var frame = owner; frame.ParentFrame is not null; frame = frame.ParentFrame)
