@@ -182,6 +182,40 @@ public sealed class LocatorEngineResolveRetryContractTests
     }
 
     [Fact]
+    public async Task Ends_a_wait_whose_slow_resolves_keep_failing_retryably_on_that_failure_not_a_timeout_of_the_last_one()
+    {
+        var clock = new SteppingTime();
+        ResolveStep truncated = budget =>
+        {
+            var after = TimeSpan.FromMilliseconds(200);
+            if (after > budget)
+            {
+                clock.Advance(budget);
+                return Task.FromException<IReadOnlyList<SemanticNode>>(
+                    new EngineException(EngineErrorCodes.OperationTimeout, "operation timed out", retryable: false)
+                );
+            }
+
+            clock.Advance(after);
+            return Task.FromException<IReadOnlyList<SemanticNode>>(
+                new EngineException(EngineErrorCodes.NodeStale, "the window was read only in part", retryable: true)
+            );
+        };
+        var scripted = ScriptedLocatorEngine.Make([truncated, truncated], clock: clock);
+        var resolving = scripted.Engine.ResolveExactlyOneAsync(
+            ScriptedLocatorEngine.Expression,
+            new Deadline(TimeSpan.FromMilliseconds(450), clock),
+            CancellationToken.None
+        );
+        await clock.RunAsync(resolving.ContinueWith(_ => { }, TaskScheduler.Default));
+        var error = await Assert.ThrowsAsync<TestException>(() => resolving);
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
+        Assert.Equal("the window was read only in part", error.InnerException?.Message);
+        Assert.Equal(2, scripted.Resolves);
+    }
+
+    [Fact]
     public async Task Gives_each_retry_of_a_resolve_what_is_left_of_its_budget_not_the_whole_budget_again()
     {
         var clock = new SteppingTime();

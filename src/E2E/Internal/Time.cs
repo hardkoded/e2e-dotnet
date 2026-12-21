@@ -26,8 +26,8 @@ public sealed class Deadline(DateTimeOffset endsAt)
 
 /// <summary>
 /// The reads of one wait, as upstream's <c>ReadWindow</c>. Each engine read runs until the wait's deadline plus the longest read the
-/// wait has finished, capped by <c>cap</c> (the running phase's deadline), so a slow last read still finishes. Reads past the deadline
-/// share that extra time instead of each getting it again. Without a cap, reads end at the deadline.
+/// wait has had answered, an error included, capped by <c>cap</c> (the running phase's deadline), so a slow last read still finishes.
+/// Reads past the deadline share that extra time instead of each getting it again. Without a cap, reads end at the deadline.
 /// </summary>
 internal sealed class ReadWindow
 {
@@ -62,20 +62,34 @@ internal sealed class ReadWindow
     public void Starting(DateTimeOffset? now = null) =>
         _lastStartedWith = Deadline.Remaining(now ?? _clock.GetUtcNow());
 
-    /// <summary>Runs one engine read on <see cref="Timeout"/>, timing it when it answers.</summary>
+    /// <summary>Runs one engine read on <see cref="Timeout"/>, timing it when it answers, with an error too: only a timeout gave no answer.</summary>
     public async Task<T> ReadAsync<T>(Func<TimeSpan, Task<T>> call)
     {
         ArgumentNullException.ThrowIfNull(call);
         var startedAt = _clock.GetUtcNow();
         Starting(startedAt);
-        var value = await call(Timeout()).ConfigureAwait(false);
-        var took = _clock.GetUtcNow() - startedAt;
-        if (took > _slowest)
+        var answered = true;
+        try
         {
-            _slowest = took;
+            return await call(Timeout()).ConfigureAwait(false);
         }
-
-        return value;
+        catch (Exception cause)
+        {
+            // A wait retries a read that keeps failing retryably: its next try takes as long, and needs that time past the deadline.
+            answered = !Time.IsOperationTimeout(cause);
+            throw;
+        }
+        finally
+        {
+            if (answered)
+            {
+                var took = _clock.GetUtcNow() - startedAt;
+                if (took > _slowest)
+                {
+                    _slowest = took;
+                }
+            }
+        }
     }
 
     /// <summary>

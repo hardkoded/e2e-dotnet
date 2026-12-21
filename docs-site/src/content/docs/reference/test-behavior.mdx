@@ -160,7 +160,8 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   `Screen.StopRecordingAsync()` record one span, such as a transition, and return
   the videos (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`). They fail
   with `UNSUPPORTED_CAPABILITY` while the test's `video` records, so leave
-  `video` off for that test.
+  `video` off for that test. A start fails with `INVALID_ARGUMENT` while another
+  recording is running or its stop is still finishing.
 
 ## Expected failures, `Fixme`, `SetTimeout`, and `Step`
 

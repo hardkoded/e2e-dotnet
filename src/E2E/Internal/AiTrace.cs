@@ -188,7 +188,7 @@ internal static class AiTraceScopes
     /// Narrows the current attempt scope to one public API step, whose verdict is read from <paramref name="verdict"/> once the step is
     /// over. Outside an attempt scope there is nothing to narrow, and the work runs as is.
     /// </summary>
-    public static async Task<T> WithAiTraceStep<T>(
+    public static Task<T> WithAiTraceStep<T>(
         string api,
         string label,
         Func<Task<T>> work,
@@ -198,7 +198,7 @@ internal static class AiTraceScopes
     {
         if (Storage.Value is not { } parent)
         {
-            return await work().ConfigureAwait(false);
+            return work();
         }
 
         var active = new AiTraceActiveScope(parent.Scope with { Api = api, Label = label }, parent.Parent ?? parent)
@@ -206,15 +206,31 @@ internal static class AiTraceScopes
             Verdict = verdict,
         };
         created?.Invoke(active);
+        // Not an async method, as upstream's withAiTraceStep is not one: no extra state-machine frame sits in a failure's stack, so
+        // the report names the step's call site, and no finally turn lets a poll that cut the step return first and report it as not awaited.
+        var previous = Storage.Value;
         Storage.Value = active;
+        Task<T> pending;
         try
         {
-            return await work().ConfigureAwait(false);
+            pending = work();
         }
-        finally
+        catch (Exception cause)
         {
+            Storage.Value = previous;
             active.EndMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            return Task.FromException<T>(cause);
         }
+
+        Storage.Value = previous;
+        _ = pending.ContinueWith(
+            static (_, state) => ((AiTraceActiveScope)state!).EndMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            active,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return pending;
     }
 }
 

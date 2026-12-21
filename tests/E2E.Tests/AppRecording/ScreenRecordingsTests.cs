@@ -26,6 +26,9 @@ public sealed class ScreenRecordingsTests : IDisposable
     private IReadOnlyList<string> _written = ["video/video.webm"];
     private bool _failStart;
 
+    // When set, a stopVideo waits for it before answering, as a slow engine stop does.
+    private TaskCompletionSource? _stopGate;
+
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     private SessionRecordings Recordings(bool video = true, string target = "web") =>
@@ -137,7 +140,7 @@ public sealed class ScreenRecordingsTests : IDisposable
     }
 
     [Fact]
-    public async Task Refuses_a_second_span_and_a_stop_with_nothing_running()
+    public async Task Refuses_a_second_span_also_while_the_first_one_stops_and_a_stop_with_nothing_running()
     {
         var recordings = Recordings();
         var stop = await Assert.ThrowsAsync<TestException>(() => recordings.StopSpanAsync(Sink(), default));
@@ -147,7 +150,14 @@ public sealed class ScreenRecordingsTests : IDisposable
         var second = await Assert.ThrowsAsync<TestException>(() => recordings.StartSpanAsync("two", default));
         Assert.Equal("INVALID_ARGUMENT", second.Code);
         Assert.Contains("already running", second.Message, StringComparison.Ordinal);
-        Assert.Equal(["start"], _calls);
+        _stopGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopping = recordings.StopSpanAsync(Sink(), default);
+        var third = await Assert.ThrowsAsync<TestException>(() => recordings.StartSpanAsync("three", default));
+        Assert.Equal("INVALID_ARGUMENT", third.Code);
+        Assert.Contains("already running", third.Message, StringComparison.Ordinal);
+        _stopGate.SetResult();
+        await stopping;
+        Assert.Equal(["start", "stop"], _calls);
     }
 
     [Fact]
@@ -232,9 +242,14 @@ public sealed class ScreenRecordingsTests : IDisposable
 
         public Func<OperationContext, Task<IReadOnlyList<SessionVideoSegment>>>? StopVideo =>
             video
-                ? _ =>
+                ? async _ =>
                 {
                     owner._calls.Add("stop");
+                    if (owner._stopGate is { } gate)
+                    {
+                        await gate.Task.ConfigureAwait(false);
+                    }
+
                     IReadOnlyList<SessionVideoSegment> segments =
                     [
                         .. owner._written.Select(relative =>
@@ -258,7 +273,7 @@ public sealed class ScreenRecordingsTests : IDisposable
                             return new SessionVideoSegmentFile { Path = relative, StartedAt = StartedAt };
                         }),
                     ];
-                    return Task.FromResult(segments);
+                    return segments;
                 }
                 : null;
     }
