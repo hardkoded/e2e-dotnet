@@ -50,6 +50,23 @@ Called after the last worker is gone, on every exit path.
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EnginePrepareResult_1_Limit_"></a>
+<a id="E2E_Engine_EnginePrepareResult_1_Limit"></a>
+
+### Limit
+
+
+```csharp
+public int? Limit { get; init; }
+```
+
+
+The most runtimes this target runs at once, from `0` up, across the run and every dedicated host. Null when the engine has no
+known limit. A dedicated host refuses when the limit is full: `UNSUPPORTED_CAPABILITY` when the run's scheduled workers fill it, or
+a retryable `ENGINE_FAILURE` when another dedicated host holds the last slot. Upstream's `limit` of `EngineProvisionResult`.
+
+**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
 <a id="E2E_Engine_EnginePrepareResult_1_ReservedResources_"></a>
 <a id="E2E_Engine_EnginePrepareResult_1_ReservedResources"></a>
 

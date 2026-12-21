@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- The executable docs example, as upstream's provider-example test loads docs/examples/mobile/device-cloud-provider.ts. -->
     <Compile Include="../../docs/examples/mobile/DeviceCloudProvider.cs" Link="DocsExamples/DeviceCloudProvider.cs" />
+    <Compile Include="../../docs/examples/mobile/HostedDevices.cs" Link="DocsExamples/HostedDevices.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />

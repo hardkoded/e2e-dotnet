@@ -144,6 +144,152 @@ internal sealed partial class AppProcess
     /// <summary>The Electron and Chromium versions the last launch reported; null before the app first launched. Upstream's <c>versions</c> of the surface.</summary>
     public IReadOnlyDictionary<string, string>? Versions { get; private set; }
 
+    private const string QuittingBinding = "__e2eQuitting";
+
+    /// <summary>How long a poll for a quit under way waits between answers.</summary>
+    private static readonly TimeSpan QuitPollTime = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// Waits while the running app quits on its own, within the budget: it ends the wait when the app exits, or when the app or one of its
+    /// windows vetoes the quit. An app that cannot say, as one that opened no inspector, is not waited for. Upstream's <c>waitForPendingExit</c>.
+    /// </summary>
+    public async Task WaitForPendingExitAsync(Budget budget)
+    {
+        ArgumentNullException.ThrowIfNull(budget);
+        var app = App;
+        if (app is null)
+        {
+            return;
+        }
+
+        var main = await app.Main.ConfigureAwait(false);
+        await WaitForPendingExitAsync(
+                app.Quit,
+                main is null ? null : () => main.EvaluateAsync(QuittingScript, null),
+                app.Process.Exited,
+                () => ReferenceEquals(App, app),
+                () => AwaitGoneAsync(app),
+                budget
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The loop of <see cref="WaitForPendingExitAsync(Budget)"/> over what it reads of the app. .NET-only: a seam so a test can stand in for
+    /// the app (upstream's tests set <c>app.app</c> to a stand-in). <paramref name="evaluate"/> asks the main process, and is null when the
+    /// app has none.
+    /// </summary>
+    internal static async Task WaitForPendingExitAsync(
+        PendingExit quit,
+        Func<Task<object?>>? evaluate,
+        Task exited,
+        Func<bool> current,
+        Func<Task> gone,
+        Budget budget
+    )
+    {
+        ArgumentNullException.ThrowIfNull(quit);
+        ArgumentNullException.ThrowIfNull(exited);
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(gone);
+        ArgumentNullException.ThrowIfNull(budget);
+        if (evaluate is null)
+        {
+            await gone().ConfigureAwait(false);
+            return;
+        }
+
+        var ended = exited.ContinueWith(static _ => true, TaskScheduler.Default);
+        while (current())
+        {
+            budget.Check();
+            int noticed;
+            lock (quit.NoticeGate)
+            {
+                noticed = quit.Notices;
+            }
+
+            var probe = ProbeQuittingAsync(evaluate);
+            var within = Min(AnswerTime, budget.Deadline.Remaining(budget.Clock.GetUtcNow()));
+            var answered = await Budgets
+                .AnswerWithinAsync(Task.WhenAny(probe, exited), within, budget.Clock)
+                .ConfigureAwait(false);
+            if (answered is null)
+            {
+                // No answer within the time: the probe stays unread, its failure absorbed.
+                _ = probe.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted,
+                    TaskScheduler.Default
+                );
+            }
+            else if (ReferenceEquals(answered, exited))
+            {
+                break;
+            }
+            else
+            {
+                var quitting = await probe.ConfigureAwait(false);
+                lock (quit.NoticeGate)
+                {
+                    // A notice that came after the question was sent is the newer answer.
+                    if (quit.Notices == noticed)
+                    {
+                        quit.Quitting = quitting;
+                    }
+                }
+            }
+
+            if (!quit.Quitting)
+            {
+                break;
+            }
+
+            var polled = await Budgets
+                .AnswerWithinAsync(
+                    ended,
+                    Min(QuitPollTime, budget.Deadline.Remaining(budget.Clock.GetUtcNow())),
+                    budget.Clock
+                )
+                .ConfigureAwait(false);
+            if (polled)
+            {
+                break;
+            }
+        }
+
+        await gone().ConfigureAwait(false);
+        budget.Check();
+    }
+
+    /// <summary>The exit is seen by the process first: the app is let go of a moment later. .NET-only: the exit is handled on its own task.</summary>
+    private static async Task AwaitGoneAsync(RunningApp app)
+    {
+        if (app.Gone is { } gone && app.Process.Ended is not null)
+        {
+            await Budgets
+                .AnswerWithinAsync(gone.ContinueWith(static _ => true, TaskScheduler.Default), AnswerTime)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private const string QuittingScript = "() => Reflect.get(globalThis, Symbol.for('e2e.quitting')) === true";
+
+    /// <summary>Whether the main process says a quit is under way; a window that closed under the question says so too.</summary>
+    private static async Task<bool> ProbeQuittingAsync(Func<Task<object?>> evaluate)
+    {
+        try
+        {
+            var answer = await evaluate().ConfigureAwait(false);
+            return answer is true or JsonElement { ValueKind: JsonValueKind.True };
+        }
+        catch (Exception cause) when (ElectronErrors.ClosedWindow(cause))
+        {
+            return true;
+        }
+    }
+
     /// <summary>Whether an app is running.</summary>
     public bool Running => RunningOverride ?? App is not null;
 
@@ -969,6 +1115,11 @@ internal sealed partial class AppProcess
     /// </summary>
     private static async Task<bool> StaysOpenAsync(RunningApp app)
     {
+        if (app.Quit.Quitting)
+        {
+            return false;
+        }
+
         var main = await Budgets.AnswerWithinAsync(app.Main, AnswerTime).ConfigureAwait(false);
         if (main is null)
         {
@@ -985,8 +1136,31 @@ internal sealed partial class AppProcess
     }
 
     /// <summary>Tracks a quit until exit, or until the app or one of its windows vetoes it. Upstream's <c>watchQuit</c>.</summary>
-    private static async Task WatchQuitAsync(MainProcess main, TimeSpan within) =>
-        await Budgets.AnswerWithinAsync(main.EvaluateAsync(WatchQuit, null), within).ConfigureAwait(false);
+    private static async Task WatchQuitAsync(RunningApp app, MainProcess main, TimeSpan within) =>
+        await Budgets
+            .AnswerWithinAsync(
+                Task.Run(async () =>
+                {
+                    // A binding that cannot be added is no failure: the quit is still tracked in the main process, and read from it.
+                    await Budgets
+                        .AnswerWithinAsync(
+                            main.BindAsync(QuittingBinding, payload =>
+                                {
+                                    lock (app.Quit.NoticeGate)
+                                    {
+                                        app.Quit.Notices++;
+                                        app.Quit.Quitting = payload == "true";
+                                    }
+                                })
+                                .ContinueWith(static _ => true, TaskScheduler.Default),
+                            within
+                        )
+                        .ConfigureAwait(false);
+                    return await main.EvaluateAsync(WatchQuit, QuittingBinding).ConfigureAwait(false);
+                }),
+                within
+            )
+            .ConfigureAwait(false);
 
     [GeneratedRegex(@"Missing X server|Unable to open X display|cannot open display", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex NoDisplay();
@@ -1067,7 +1241,7 @@ internal sealed partial class AppProcess
         else
         {
             await PlaceDownloadsAsync(main, downloads, Min(left(), DownloadsSetupTime)).ConfigureAwait(false);
-            await WatchQuitAsync(main, Min(left(), AnswerTime)).ConfigureAwait(false);
+            await WatchQuitAsync(app, main, Min(left(), AnswerTime)).ConfigureAwait(false);
             await KeepWindowsDrawingAsync(main, Min(left(), AnswerTime)).ConfigureAwait(false);
         }
 
@@ -1376,7 +1550,7 @@ internal sealed partial class AppProcess
         Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
         // Each new window waits, before its first document runs a script, for the scripts the reader depends on (`FollowAsync`).
         Ignore(DevTools.HoldNewWindowsAsync(root));
-        _ = app.Process.Exited.ContinueWith(
+        app.Gone = app.Process.Exited.ContinueWith(
             exited =>
             {
                 foreach (var page in app.Pages.Values)
@@ -1629,6 +1803,22 @@ internal sealed partial class AppProcess
         }
     }
 
+    /// <summary>
+    /// What is known of a quit the app started: the flag its main process reported or a probe answered, and a count of the notices the main
+    /// process sent, so a probe's answer older than a notice is not taken as newer. Upstream's <c>quitting</c> of <c>RunningApp</c>; the count and its gate are .NET-only.
+    /// </summary>
+    internal sealed class PendingExit
+    {
+        /// <summary>Whether a quit is under way.</summary>
+        public volatile bool Quitting;
+
+        /// <summary>How many quit notices the main process sent.</summary>
+        public int Notices;
+
+        /// <summary>Orders a notice and the write of a probe's answer.</summary>
+        public object NoticeGate { get; } = new();
+    }
+
     /// <summary>One launched app. Upstream's <c>RunningApp</c>.</summary>
     private sealed class RunningApp(ElectronProcess process, Task<MainProcess?> main, Action withoutMain)
     {
@@ -1643,6 +1833,12 @@ internal sealed partial class AppProcess
         public ConcurrentDictionary<string, PageTarget> Pages { get; } = new();
 
         public HeldInput Held { get; } = new();
+
+        /// <summary>What is known of a quit under way. Upstream's <c>quitting</c>.</summary>
+        public PendingExit Quit { get; } = new();
+
+        /// <summary>Settles once the tracking of the app's exit ran: the app is no longer the running one. .NET-only: the exit is handled on its own task.</summary>
+        public volatile Task? Gone;
 
         /// <summary>Only the launch waiting for its first parsed document listens. Upstream's <c>wakeLaunch</c>.</summary>
         public volatile Action? WakeLaunch;

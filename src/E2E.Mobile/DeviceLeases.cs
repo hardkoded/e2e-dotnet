@@ -32,6 +32,9 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
     /// <summary>The provider whose service may record the devices it leases. Upstream's <c>recorder</c>, which is set only when the provider has <c>record</c>.</summary>
     public IDeviceProvider Recorder => provider;
 
+    /// <summary>The provider when its service supports persisted storage read, replace, and cleanup on its leased devices; null otherwise.</summary>
+    public IDeviceProvider? StorageProvider => provider.Storage is null ? null : provider;
+
     /// <summary>
     /// Leases, warms, and returns each worker's slot binding: one device per slot, all at once, every lease checked before any is warmed
     /// (one the engine refuses fails the run before a device boots), then every slot warmed beside the others, the first failure cancelling the

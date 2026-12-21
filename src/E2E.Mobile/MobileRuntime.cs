@@ -789,6 +789,7 @@ internal sealed partial class MobileRuntime
             // .NET-only: a coordinated parallel fixture's lease is its reservation while the attempt lives; a run-scoped reservation
             // would keep the device reserved for the next fixture after this attempt gives it back.
             ReservedResources = HasCoordinatedDevice() ? null : prepared.ReservedResources,
+            Limit = prepared.Limit,
         };
     }
 

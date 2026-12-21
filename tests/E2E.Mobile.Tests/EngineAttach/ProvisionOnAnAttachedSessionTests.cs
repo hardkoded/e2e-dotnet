@@ -29,6 +29,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
             Bindings(prepared)
         );
         Assert.Equal([Udid], prepared.ReservedResources);
+        Assert.Equal(1, prepared.Limit);
         Assert.Equal(
             [
                 "running inside agent-device session \"mine\" on iPhone 17: one worker (3 asked), and the session stays open when the run ends",

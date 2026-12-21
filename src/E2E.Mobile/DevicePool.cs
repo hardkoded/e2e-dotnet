@@ -60,6 +60,9 @@ public sealed record MobilePrepareResult
 
     /// <summary>The ids of the local devices this prepare bound, normalized as <see cref="DevicePool.Reservations"/> does. Upstream's <c>reservedResources</c> of <c>prepareLocal</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>The most runtimes the target runs at once; one for an attached agent-device session. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.</summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
@@ -234,6 +237,12 @@ public sealed partial class DevicePool
 
     /// <summary>The provider that leased the target's devices, whose service may record them. Null for a device the pool did not lease.</summary>
     internal IDeviceProvider? Recorder => _leases?.Recorder;
+
+    /// <summary>
+    /// The device provider when its service supports persisted storage read, replace, and cleanup on its leased devices. Null for a local
+    /// pool, or a provider without <see cref="IDeviceProvider.Storage"/>. Upstream's <c>storageProvider</c>.
+    /// </summary>
+    internal IDeviceProvider? StorageProvider => _leases?.StorageProvider;
 
     /// <summary>
     /// The agent-device session worker slot <paramref name="slot"/> of run <paramref name="runId"/> drives on target
