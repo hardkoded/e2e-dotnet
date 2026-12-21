@@ -141,6 +141,64 @@ public sealed class NestedFrameLocatorsTests
     }
 
     [Fact]
+    public async Task Reads_a_has_or_hasNot_locator_from_the_same_frame_chain_inside_each_match_and_refuses_one_through_other_frames()
+    {
+        var notes = "<ul><li><strong>Call recap</strong></li><li>Draft</li></ul>";
+        await using var host = await HostAsync(
+            $"<iframe id=\"outer\" srcdoc=\"{Attribute($"<iframe id=\"notes\" srcdoc=\"{Attribute(notes)}\"></iframe>")}\"></iframe>"
+        );
+        var listitem = new LocatorExpression { Kind = "role", Role = "listitem" };
+        var recap = new LocatorExpression
+        {
+            Kind = "text",
+            Value = "Call recap",
+            Exact = true,
+        };
+        var items = WithinFrames(["#outer", "#notes"], listitem);
+        async Task<string[]> NamesAsync(LocatorExpression expression) =>
+            [
+                .. (await host.Session.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node =>
+                    node.Name!
+                ),
+            ];
+        Assert.Equal(
+            ["Call recap"],
+            await NamesAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = items,
+                    Has = WithinFrames(["#outer", "#notes"], recap),
+                }
+            )
+        );
+        Assert.Equal(
+            ["Draft"],
+            await NamesAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = items,
+                    HasNot = WithinFrames(["#outer", "#notes"], recap),
+                }
+            )
+        );
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            host.Session.LocateAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = items,
+                    Has = WithinFrames(["#outer"], recap),
+                },
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
+    }
+
+    [Fact]
     public async Task Rejects_a_positional_path_taken_by_an_inserted_sibling_and_an_ambiguous_path()
     {
         await using var host = await HostAsync("<iframe srcdoc=\"<button>Save</button>\"></iframe>");

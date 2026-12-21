@@ -361,6 +361,17 @@ public sealed class BrowserClockTests
                 Assert.Equal("EVALUATE_FAILED", thrown.Code);
                 Assert.Equal("context.clock.runFor: a page timer threw: Error: boom", thrown.Message);
 
+                // A page error whose text reads like a protocol navigation race is still the page's.
+                await page.EvaluateAsync(
+                    "() => { setTimeout(() => { throw new Error('Calendar frame was detached'); }, 10); }"
+                );
+                var detached = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
+                Assert.Equal("EVALUATE_FAILED", detached.Code);
+                Assert.Equal(
+                    "context.clock.runFor: a page timer threw: Error: Calendar frame was detached",
+                    detached.Message
+                );
+
                 await page.EvaluateAsync("() => { setInterval(() => undefined, 1); }");
                 var timeout = await Assert.ThrowsAsync<EngineException>(() => clock.RunForAsync(10 * Hour));
                 Assert.Equal("OPERATION_TIMEOUT", timeout.Code);

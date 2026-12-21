@@ -142,6 +142,21 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Observes_a_recovered_page_that_loaded_before_the_drop_without_waiting_for_its_load_again()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        await using var session = await StartAsync(app, Fixed(remote));
+
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        var heading = LocatorExpression.ForRole("heading", "Login", new RoleOptions());
+        Assert.Equal("Login", Assert.Single(await session.LocateAsync(heading, TimeSpan.FromSeconds(10), None)).Name);
+        // Less than the 5 s an observation gives a document to reach DOMContentLoaded, which the recovered one already has.
+        var observed = await session.ObserveAsync(TimeSpan.FromSeconds(4), CancellationToken.None);
+        Assert.Equal(app.Url + "login", observed.Location);
+    }
+
+    [Fact]
     public async Task Identifies_the_persistent_browser_by_its_own_endpoint_after_reconnect_too()
     {
         using var app = await FixtureApp.StartAsync();
