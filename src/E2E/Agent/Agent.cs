@@ -2120,6 +2120,48 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The scope every model call of the attempt is attributed to; null when the attempt is not traced. See <see cref="AiTraceScopes"/>.</summary>
     public AiTraceScope? AiTraceScope { get; init; }
 
+    // One attempt scope per agent the attempt runs as: its steps are the children of one attempt span, not of one span per step.
+    private readonly Dictionary<string, AiTraceActiveScope> _attemptTraces = new(StringComparer.Ordinal);
+    private readonly Lock _traceGate = new();
+
+    /// <summary>The attempt's AI trace scope for the agent a step runs as, or null when the attempt is not traced.</summary>
+    internal AiTraceActiveScope? AttemptTrace(string? agent)
+    {
+        if (AiTraceScope is not { } attempt)
+        {
+            return null;
+        }
+
+        var name = agent ?? attempt.Agent;
+        lock (_traceGate)
+        {
+            if (!_attemptTraces.TryGetValue(name, out var active))
+            {
+                active = new AiTraceActiveScope(attempt with { Agent = name });
+                _attemptTraces[name] = active;
+            }
+
+            return active;
+        }
+    }
+
+    /// <summary>
+    /// Ends the attempt's trace scopes when the session settles, with the attempt's verdict (upstream's <c>withAiTraceScope</c> settles
+    /// the scope it owns with the result).
+    /// </summary>
+    internal void SettleAiTrace(AiTraceVerdict verdict)
+    {
+        lock (_traceGate)
+        {
+            var endMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach (var active in _attemptTraces.Values)
+            {
+                active.Verdict = () => verdict;
+                active.EndMs ??= endMs;
+            }
+        }
+    }
+
     /// <summary>The screens the attempt hands its trace. They are taken only when the attempt keeps a trace.</summary>
     public SessionScreens Screens { get; init; } = new(false);
 
@@ -2362,7 +2404,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     ProjectRoot = ProjectRoot,
                     Redact = text => Redactor.Redact(text),
                     RedactCut = text => Redactor.RedactCut(text),
-                    AiTrace = AiTraceScope,
+                    AiTrace = AttemptTrace,
                     Signal = () => Token(),
                     Reason = Reason,
                     CancelsOnTestTimeout = CancelsOnTestTimeout,

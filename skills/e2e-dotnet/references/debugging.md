@@ -218,7 +218,10 @@ attempt span, a span per step (`agent.act "<label>"`), and under it
 `invoke_agent`, `step <n>`, `chat <model>`, and `execute_tool <tool>` spans.
 Query it with `jq` (list `.resourceSpans[].scopeSpans[].spans[]` by name and
 `.status.code`, then read one `chat` span's `gen_ai.output.messages`), never raw
-in your context. Post it to an OTLP/HTTP receiver such as Jaeger
+in your context. A failed attempt marks its attempt span with `status.code` 2
+and `error.type` as the error code; a provider failure sets `error.type` to the
+reply's HTTP status and `http.response.status_code`. Post it to an OTLP/HTTP
+receiver such as Jaeger
 (`http://localhost:4318/v1/traces`) to browse it. Add `.e2e/ai-trace-*.json` to
 `.gitignore`.
 

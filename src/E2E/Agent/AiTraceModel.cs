@@ -94,7 +94,7 @@ internal static class AiTraceModel
                 new AiTraceErrorEvent(
                     callId,
                     ex is OperationCanceledException ? "the call was cancelled" : redactor.Redact(ex.Message),
-                    ex is HttpRequestException { StatusCode: { } status } ? (int)status : null,
+                    ProviderStatus(ex),
                     ex.GetType().Name
                 )
             );
@@ -129,6 +129,17 @@ internal static class AiTraceModel
         );
         return new AiTraceTurn(response, recorder, callId, stepEnd);
     }
+
+    // The HTTP status of a provider rejection, as upstream's error.statusCode carries on the SDK's APICallError. The port's model
+    // clients throw it on AgentException from ModelHttp, and a transport error can still carry it as an HttpRequestException.
+    private static int? ProviderStatus(Exception ex) =>
+        ex switch
+        {
+            AgentException { ProviderStatus: { } status } => status,
+            RetryError { LastError: { } last } => ProviderStatus(last),
+            HttpRequestException { StatusCode: { } status } => (int)status,
+            _ => null,
+        };
 
     // The SDK's usage: the totals, with the input split it reports (upstream's inputTokenDetails).
     private static Dictionary<string, object?> Usage(ModelCallUsage usage)

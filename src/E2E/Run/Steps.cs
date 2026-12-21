@@ -531,8 +531,10 @@ internal sealed record StepRecorderOptions
     /// </summary>
     public bool CancelsOnTestTimeout { get; init; }
 
-    /// <summary>The attempt's AI trace attribution; each step narrows it to its own api and label. Null when the attempt is not traced.</summary>
-    public AiTraceScope? AiTrace { get; init; }
+    /// <summary>
+    /// The attempt's AI trace scope for the agent a step runs as; null when the attempt is not traced. Each step narrows it to its own api and label.
+    /// </summary>
+    public Func<string?, AiTraceActiveScope?>? AiTrace { get; init; }
 
     /// <summary>
     /// Throws a failed step's error classified and redacted, as its record keeps it: a program with no report around it reads the thrown

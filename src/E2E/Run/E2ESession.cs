@@ -2516,6 +2516,7 @@ public sealed class E2ESession : IAsyncDisposable
 
             _scope.Ended.Dispose();
             _budget.Dispose();
+            _scope.SettleAiTrace(AiTraceVerdict());
             WriteDebug(_scope.Debug, _debugOutput, _scope.Steps.All());
             WriteAiTrace(_scope);
             try
@@ -2681,6 +2682,33 @@ public sealed class E2ESession : IAsyncDisposable
         {
             // Nothing reads the table.
         }
+    }
+
+    // The attempt's AI trace verdict: upstream's withAiTraceScope takes the settled attempt's status and error. The session owns the
+    // attempt's scope and sets its verdict when it settles, here on release.
+    private AiTraceVerdict AiTraceVerdict()
+    {
+        string? code = null;
+        string? message = null;
+        if (_error is { } error)
+        {
+            var classified = ErrorSerializer.Classify(error);
+            code = classified.Code;
+            message = classified.Message;
+        }
+
+        return new AiTraceVerdict(
+            _status switch
+            {
+                AttemptStatus.Passed => "passed",
+                AttemptStatus.Skipped => "skipped",
+                AttemptStatus.TimedOut => "timed-out",
+                AttemptStatus.Interrupted => "interrupted",
+                _ => "failed",
+            },
+            code,
+            message
+        );
     }
 
     // The trace is a courtesy as well: a file that cannot be written must not hide the test's own result.

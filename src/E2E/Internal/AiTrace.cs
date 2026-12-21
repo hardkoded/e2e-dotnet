@@ -64,12 +64,6 @@ internal sealed class AiTraceActiveScope(AiTraceScope scope, AiTraceActiveScope?
 
     public long? EndMs { get; set; }
 
-    /// <summary>
-    /// True for an attempt the session owns: nothing ends it but the session's own end, when its trace is collected, so a final drain
-    /// ends it instead of marking it aborted.
-    /// </summary>
-    public bool EndsWithSession { get; init; }
-
     /// <summary>Read once the scope has settled; a step's verdict is read live from its record.</summary>
     public Func<AiTraceVerdict?>? Verdict { get; set; }
 }

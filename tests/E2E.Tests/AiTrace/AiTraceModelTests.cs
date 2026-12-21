@@ -59,6 +59,33 @@ public sealed class AiTraceModelTests
     }
 
     [Fact]
+    public async Task Records_the_provider_status_of_an_agent_failure_as_the_error_type()
+    {
+        var recorder = new AiTraceRecorder();
+        var failing = new ScriptedModel(_ =>
+            throw new AgentException("MODEL_PROVIDER_FAILED", "Unsupported service_tier") { ProviderStatus = 400 }
+        );
+
+        await Assert.ThrowsAsync<AgentException>(() =>
+            AiTraceModel.CompleteAsync(recorder, failing, Request(Redactor.None), CancellationToken.None)
+        );
+        var spans = SpansOf(recorder.Drain());
+
+        var chat = Chats(spans).Single();
+        Assert.Equal("400", AttributesOf(chat)["error.type"]);
+        Assert.Equal(400L, AttributesOf(chat)["http.response.status_code"]);
+        foreach (var name in new[] { "chat scripted", "step 1", "invoke_agent scripted" })
+        {
+            var span = Named(spans, name);
+            var status = Status(span);
+            Assert.Equal(2, (int)status["code"]!);
+            Assert.Equal("Unsupported service_tier", (string?)status["message"]);
+            Assert.Equal("400", AttributesOf(span)["error.type"]);
+            Assert.Equal(400L, AttributesOf(span)["http.response.status_code"]);
+        }
+    }
+
+    [Fact]
     public async Task Redacts_the_provider_metadata_of_a_tool_call()
     {
         var redactor = Redactor.ForValue(Password);
