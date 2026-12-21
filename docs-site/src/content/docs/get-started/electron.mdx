@@ -49,7 +49,7 @@ The app doesn't inherit the runner's environment, so model keys and CI tokens st
 
 ## Write a test
 
-Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. Call `App.RestartAsync()` to relaunch on the same data, or `Context.Storage.ClearAsync()` to empty the data and close the app, then `App.OpenAsync()` to launch it on empty data.
+Derive from `ElectronTest`. `App.OpenAsync()` launches the app and waits for a window to load. Every test starts with an empty user-data directory and quits the app when it ends. `App.OpenAsync()` keeps an app that runs, and waits first for a quit the app started to end or to be cancelled by the app. Call `App.OpenAsync(new AppOpenOptions { Restart = true })` or `App.RestartAsync()` to relaunch on the same data, or `Context.Storage.ClearAsync()` to empty the data and close the app, then `App.OpenAsync()` to launch it on empty data.
 
 ```csharp
 using E2E.Electron.NUnit;

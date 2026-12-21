@@ -104,16 +104,22 @@ internal sealed partial class AppProcess
 
     /// <summary>Tracks a quit until exit, or until the app or one of its windows vetoes it. Upstream's <c>watchQuit</c>.</summary>
     private const string WatchQuit = """
-        ({ app, BrowserWindow }) => {
+        ({ app, BrowserWindow }, binding) => {
           const quitting = Symbol.for('e2e.quitting');
           const state = globalThis;
+          const report = Reflect.get(globalThis, binding);
+          const set = (value) => {
+            if (state[quitting] === value) return;
+            state[quitting] = value;
+            if (report) report(String(value));
+          };
           state[quitting] = false;
           const veto = (event) => {
             // Later listeners can prevent the same event.
-            queueMicrotask(() => { if (event.defaultPrevented) state[quitting] = false; });
+            queueMicrotask(() => { if (event.defaultPrevented) set(false); });
           };
-          app.on('before-quit', (event) => {
-            state[quitting] = true;
+          app.prependListener('before-quit', (event) => {
+            set(true);
             veto(event);
           });
           app.on('will-quit', veto);
@@ -121,7 +127,7 @@ internal sealed partial class AppProcess
             window.on('close', veto);
             window.webContents.on('will-prevent-unload', (event) => {
               // For beforeunload, preventing the event lets the window close.
-              queueMicrotask(() => { if (!event.defaultPrevented) state[quitting] = false; });
+              queueMicrotask(() => { if (!event.defaultPrevented) set(false); });
             });
           };
           for (const window of BrowserWindow.getAllWindows()) watch(window);

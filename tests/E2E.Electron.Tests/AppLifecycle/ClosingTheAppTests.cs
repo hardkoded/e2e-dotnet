@@ -30,4 +30,46 @@ public sealed class ClosingTheAppTests
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(10));
         Assert.True(await LaunchApp.GoneAsync(app.UserDataDir));
     }
+
+    [Fact]
+    public async Task Keeps_using_the_app_when_the_app_cancels_a_quit_that_it_started_and_app_open_does_not_relaunch_it()
+    {
+        await using var app = await PublicApp.LaunchAsync($$"""app.whenReady().then(() => { {{s_loaded}}; });""");
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+
+        await app.EvaluateAsync<object>(
+            "({ app: main }) => { main.once('before-quit', (event) => event.preventDefault()); main.quit(); }"
+        );
+        await app.App.OpenAsync();
+
+        Assert.Equal("Loaded", await app.Screen.TitleAsync());
+        Assert.Equal(pid, await app.EvaluateAsync<int>("() => process.pid"));
+    }
+
+    [Fact]
+    public async Task Opens_the_app_again_when_its_main_process_is_too_busy_quitting_to_answer()
+    {
+        await using var app = await PublicApp.LaunchAsync($$"""app.whenReady().then(() => { {{s_loaded}}; });""");
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+
+        await app.EvaluateAsync<object>(
+            """
+            ({ app: main }) => new Promise((resolve) => {
+              main.once('before-quit', () => {
+                resolve();
+                setImmediate(() => {
+                  const end = Date.now() + 2_000;
+                  while (Date.now() < end);
+                });
+              });
+              setImmediate(() => main.quit());
+            })
+            """
+        );
+        await app.App.OpenAsync();
+
+        Assert.NotEqual(pid, await app.EvaluateAsync<int>("() => process.pid"));
+    }
 }

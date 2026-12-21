@@ -114,6 +114,10 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
     public Task RestartAsync(OperationContext context, CancellationToken cancellationToken) =>
         _surface.RestartAsync(Operation(context, cancellationToken));
 
+    /// <summary>Opens the app as <c>app.open(options)</c> does: a running app is kept unless <paramref name="options"/> ask for a restart. Upstream's <c>openApp</c>.</summary>
+    public Task OpenAppAsync(object? options, OperationContext context, CancellationToken cancellationToken) =>
+        _surface.OpenAppAsync(options, Operation(context, cancellationToken));
+
     /// <inheritdoc />
     public Task CloseAppAsync(CancellationToken cancellationToken) =>
         CloseAppAsync(OperationContext.Agent, cancellationToken);

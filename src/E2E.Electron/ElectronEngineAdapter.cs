@@ -54,6 +54,11 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         }
     }
 
+    /// <summary>Upstream's <c>openApp</c> of the surface: launches the app, or keeps the one that runs once a quit it started has ended or been cancelled; with <c>restart</c> it launches it again.</summary>
+    Func<IEngineSession, object?, OperationContext, Task>? IEngine.OpenApp =>
+        (session, options, operation) =>
+            ((ElectronSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
+
     /// <inheritdoc />
     public string Name => ElectronEngine.Name;
 

@@ -349,6 +349,40 @@ internal sealed partial class ElectronSurface
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// <c>app.open()</c>: launches the app, or keeps the one that runs once its own quit, if one is under way, has ended or been cancelled
+    /// by the app. With <see cref="AppOpenOptions.Restart"/> it quits a running app and launches it again. Upstream's <c>openApp</c>.
+    /// </summary>
+    public async Task OpenAppAsync(object? options, OperationContext operation)
+    {
+        Internal.Options.RejectUnknownOptions("app.open", options, typeof(AppOpenOptions));
+        var restart = options is AppOpenOptions { Restart: true };
+        using var budget = new Budget(operation, "app.open");
+        await _app.SerializedAsync(async () =>
+            {
+                budget.Check();
+                if (!restart)
+                {
+                    await budget.RunAsync(() => _app.WaitForPendingExitAsync(budget)).ConfigureAwait(false);
+                }
+
+                if (_app.Running && !restart)
+                {
+                    return true;
+                }
+
+                if (restart)
+                {
+                    await _app.QuitAsync(operation.Timeout ?? Time.Unbounded, AppProcess.RestartCloseTime)
+                        .ConfigureAwait(false);
+                }
+
+                await LaunchAsync(operation, budget).ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+    }
+
     /// <summary><c>app.close()</c>: quits the app and preserves its data for the next launch. Upstream's <c>closeApp</c>.</summary>
     public async Task CloseAppAsync(OperationContext operation)
     {
