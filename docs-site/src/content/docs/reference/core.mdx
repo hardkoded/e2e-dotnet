@@ -23,6 +23,7 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 | `LaunchOptions` | Type | Default |
 | --- | --- | --- |
 | `App` | `LaunchApp` | none |
+| `Overrides` | `object` | engine defaults |
 | `Secrets` | `IReadOnlyDictionary<string, string>` | none |
 | `Storage` | `Blob` | none |
 | `Agents` | `IReadOnlyDictionary<string, AgentOptions>` | none |
@@ -35,6 +36,7 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 | `Env` | `IReadOnlyDictionary<string, string?>` | none |
 | `OnEvent` | `Action<SessionEvent>` | none |
 
+- `Overrides` are engine-specific settings for this client alone. On a mobile target, `new MobileLaunchOptions { Device = "iPhone 17 Pro" }` selects a local device by name, simulator UDID, or Android serial; it takes precedence over `E2E_DEVICE` for that launch. On an engine without overrides the value is ignored.
 - `Secrets` are values by name, 6 characters or more each. Fill one with `Secret.Create(name, value)`. A value given here is redacted from every context of the launch.
 - `Storage` is what `context.Storage.GetAsync()` read on a context of the same engine and app, restored into the first context. The same `Blob` object, in the same process, is checked as [`Storage.SetAsync`](#storage) checks it.
 - `Agents` are the agents `context.Agent` runs. Tools are `AgentTool` values: a tool factory is `INVALID_CONFIG`, since a program starts no services. The AI SDK decision provider loads on the first agent call.
@@ -48,7 +50,8 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 
 | Throws | When |
 | --- | --- |
-| `INVALID_ARGUMENT` | The engine is null, `Timeout` is zero or infinite, or `App` has a field the engine does not take. |
+| `INVALID_ARGUMENT` | The engine is null, `Timeout` is zero or infinite, `Overrides` is not an object or not JSON-safe, or `App` has a field the engine does not take. |
+| `POLICY_DENIED` | `Overrides` contains a `Secret`. |
 | `SESSION_MISMATCH` | `Storage` is a `Blob` this process read on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | `Storage` is a `Blob` this process read whose storage has expired. |
 | `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |

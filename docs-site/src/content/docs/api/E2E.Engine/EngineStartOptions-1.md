@@ -80,6 +80,21 @@ One `notice`: a line of progress, streamed to the reporter. Keep secrets out of 
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_Engine_EngineStartOptions_1_Overrides_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+Settings for a dedicated runtime only; shared runtimes use the engine defaults. Upstream's `EngineStartOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EngineStartOptions_1_ProjectRoot_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_ProjectRoot"></a>
 

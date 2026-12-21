@@ -225,6 +225,27 @@ internal sealed partial class MobileSurface
         }
     }
 
+    /// <summary>Whether a launch's device names the worker's device, case-insensitively, by name, id, or normalized id. Upstream's <c>matchesPrimary</c>.</summary>
+    private static bool MatchesPrimary(MobilePlatform platform, SlotBinding binding, string device)
+    {
+        if (binding.Device is { } name && string.Equals(name, device, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (binding.DeviceId is not { } id)
+        {
+            return false;
+        }
+
+        return string.Equals(id, device, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(
+                DeviceBindings.ReservationId(platform, id),
+                DeviceBindings.ReservationId(platform, device),
+                StringComparison.Ordinal
+            );
+    }
+
     /// <summary>
     /// Starts an attempt on the slot's worker. A worker the engine still holds keeps its client and booted device, so its attempt
     /// boots nothing again (upstream's <c>startAttempt</c> on a live surface); a retained recording is finished first, and a start that
@@ -236,18 +257,59 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken
     )
     {
+        var device = runtime.Pool.LaunchDevice(info.Overrides);
         runtime.ClaimSlot(info.TargetName, info.WorkerSlot);
         MobileSurface started;
         DeviceWorker worker;
         Action? claim = null;
         try
         {
-            var binding = info.Another?.Binding
-                ?? runtime.Pool.Binding(
-                    new SessionOwner(info.TargetName, info.HostId, info.RunId),
-                    info.WorkerSlot,
-                    info.Env
-                );
+            var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
+            var binding = info.Another?.Binding ?? runtime.Pool.Binding(owner, info.WorkerSlot, info.Env);
+            var session = info.Another?.Session
+                ?? (binding is { Attached: true, Session: { } driven } ? driven : null)
+                ?? runtime.Pool.Session(owner, info.WorkerSlot);
+            if (device is not null)
+            {
+                if (info.Another is null && binding is null)
+                {
+                    binding = new SlotBinding { Device = device };
+                }
+                else if (
+                    info.Another is null
+                    && binding is not null
+                    && !MatchesPrimary(runtime.Options.Platform, binding, device)
+                )
+                {
+                    // A launch naming another device opens one of its own beside the worker's device, as upstream's openAnother.
+                    var contextSession = runtime.Pool.ContextSessionFor(session);
+                    var skip = runtime.DrivenDevices();
+                    skip.UnionWith(runtime.Pool.ReservedDevices(owner, info.Env));
+                    var next = await runtime
+                        .Pool.AcquireAsync(
+                            owner,
+                            info.Env,
+                            contextSession,
+                            skip,
+                            new AcquireOptions { Device = device },
+                            info.Log,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (next is null)
+                    {
+                        throw new EngineException(
+                            "UNSUPPORTED_CAPABILITY",
+                            $"device {device} is already in use or reserved for another worker",
+                            retryable: false
+                        );
+                    }
+
+                    binding = next;
+                    session = contextSession;
+                }
+            }
+
             // An attached session is the user's: this worker holds it in this process until it is disposed and its commands settle. The
             // run's own provision shares the owner, a second driver is refused. Upstream's `startWorker` with `claimAttached`.
             if (
@@ -271,9 +333,6 @@ internal sealed partial class MobileSurface
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            var session = info.Another?.Session
-                ?? (binding is { Attached: true, Session: { } driven } ? driven : null)
-                ?? runtime.Pool.Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), info.WorkerSlot);
             var label = DeviceBindings.DeviceLabel(binding);
             var where = $"session {session}{(label is null ? "" : $" on {label}")}";
             worker = runtime.WorkerOf(info.TargetName, info.WorkerSlot, binding);

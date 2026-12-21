@@ -47,10 +47,8 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
     private static JsonObject LocaleResult(JsonObject? args, string? previous) =>
         new() { ["locale"] = args?["state"]?.DeepClone(), ["previousLocale"] = previous };
 
-    // Not ported: the second half of upstream's `it`, a launch whose override names the attached device with different case. The port has no
-    // launch overrides (`worker.launch({ overrides })`), so nothing here matches a launch's device against the primary surface.
     [Fact]
-    public async Task Partial_Starts_on_the_sessions_device_without_a_boot_or_a_daemon_start_and_launches_the_app_in_the_session()
+    public async Task Starts_on_the_sessions_device_without_a_boot_or_a_daemon_start_and_launches_the_app_in_the_session()
     {
         var (h, session, _) = await Worker();
         Assert.Equal(new BoundDevice("mine", Udid, "iPhone 17"), session.Surface.BoundDevice);
@@ -64,6 +62,21 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         Assert.Equal(Udid, launch["udid"]!.GetValue<string>());
         Assert.True(launch["relaunch"]!.GetValue<bool>());
         Untouched(h);
+
+        // A launch override naming the attached device with different case still matches the primary surface.
+        var cased = Attached(Listed(Open("mine")));
+        var prep = await PrepareAsync(cased, overrides: new MobileLaunchOptions { Device = "iphone 17" });
+        var handle = await OpenAsync(
+            cased,
+            prep,
+            _artifactsDir,
+            overrides: new MobileLaunchOptions { Device = "iphone 17" }
+        );
+        Assert.Equal("mine", handle.Surface.BoundDevice.Session);
+        Assert.Equal(0, Count(cased, "devices.boot"));
+        await handle.DisposeAsync();
+        await DisposeWorkersAsync(cased);
+        Assert.Equal(0, Count(cased, "sessions.close"));
     }
 
     [Fact]

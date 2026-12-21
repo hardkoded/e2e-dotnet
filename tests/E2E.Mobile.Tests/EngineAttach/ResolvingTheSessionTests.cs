@@ -173,10 +173,8 @@ public sealed class ResolvingTheSessionTests
         Assert.Equal(0, Count(h, "devices.boot"));
     }
 
-    // Not ported: the last paragraph of upstream's `it`, a launch that names its own device (`prepare({ overrides: { device } })`). The port's
-    // prepare takes no launch overrides, so a launch's own device is checked against the session's in no test here.
     [Fact]
-    public async Task Partial_Refuses_E2E_DEVICE_naming_another_device_and_takes_it_when_it_names_the_sessions_device_by_id_or_name()
+    public async Task Refuses_E2E_DEVICE_naming_another_device_and_takes_it_when_it_names_the_sessions_device_by_id_or_name()
     {
         var pinned = Attached(Listed(Open("mine")));
         pinned.Environment["E2E_DEVICE"] = "iPhone 16e";
@@ -214,6 +212,13 @@ public sealed class ResolvingTheSessionTests
         );
         pixel.Environment["E2E_DEVICE"] = "r58m123abc";
         Assert.Equal(["R58M123ABC"], Bindings(await PrepareAsync(pixel)).Select(binding => binding.DeviceId));
+
+        var launch = Attached(Listed(Open("mine")));
+        var launchFailure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            PrepareAsync(launch, overrides: new MobileLaunchOptions { Device = "iPhone 16e" })
+        );
+        Assert.Equal("INVALID_CONFIG", launchFailure.Code);
+        Assert.Contains("but the launch names device \"iPhone 16e\"", launchFailure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

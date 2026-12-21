@@ -144,7 +144,7 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `WebResponse` (`Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync`, `TextAsync`, `JsonAsync<T>`); check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...). On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone.
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those

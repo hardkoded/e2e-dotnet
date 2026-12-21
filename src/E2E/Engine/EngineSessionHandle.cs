@@ -365,6 +365,11 @@ public sealed record EngineOpenOptions
 
     /// <summary>Aborts with the attempt, and when <see cref="EngineWorker.Open"/> exceeds the launch timeout. Upstream's <c>signal</c>.</summary>
     public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings for this client alone, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>One worker or host scope, as <see cref="Engine{TWorkerData}.Start"/> returns it (upstream's <c>EngineWorker</c>).</summary>
@@ -408,6 +413,11 @@ public sealed record EnginePrepareOptions
     /// <summary>Resource ids reserved for this engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionOptions</c>.</summary>
     public IReadOnlyList<string> ReservedResources { get; init; } = [];
 
+    /// <summary>
+    /// The engine-specific settings of the client this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
     /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter.</summary>
     public required Action<string> OnNotice { get; init; }
 }
@@ -445,6 +455,11 @@ public sealed record EngineStartOptions<TWorkerData>
 
     /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
     public bool Headed { get; init; }
+
+    /// <summary>
+    /// Settings for a dedicated runtime only; shared runtimes use the engine defaults. Upstream's <c>EngineStartOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 
     /// <summary>Aborts on interrupt and when the start exceeds the launch timeout.</summary>
     public CancellationToken Signal { get; init; }
@@ -542,6 +557,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                             ProjectRoot = options.ProjectRoot,
                             Worker = options.Worker is TWorkerData worker ? worker : default,
                             Headed = options.Headed,
+                            Overrides = options.Overrides,
                             Signal = options.Signal,
                             OnNotice = options.OnNotice,
                         }

@@ -401,15 +401,15 @@ public sealed class E2ESession : IAsyncDisposable
                 : options.TargetName;
             if (options.Definition is { } definition)
             {
-                TargetApps.CheckFileAppUrl(declaration, definition, declaredTarget);
+                TargetApps.CheckFileAppUrl(declaration, definition, declaredTarget, options.Overrides);
             }
             else if (options.EngineHandle is { } declared)
             {
-                TargetApps.CheckFileAppUrl(declaration, declared, declaredTarget);
+                TargetApps.CheckFileAppUrl(declaration, declared, declaredTarget, options.Overrides);
             }
             else
             {
-                TargetApps.CheckFileAppUrl(declaration, options.Engine!, declaredTarget);
+                TargetApps.CheckFileAppUrl(declaration, options.Engine!, declaredTarget, options.Overrides);
             }
         }
 
@@ -545,6 +545,7 @@ public sealed class E2ESession : IAsyncDisposable
             Permissions = options.Permissions,
             AllPermissions = options.AllPermissions,
             BasicAuth = options.BasicAuth,
+            Overrides = options.Overrides,
             BundleId = options.BundleId,
             AppPath = options.AppPath,
             LinkBase = options.LinkBase,
@@ -567,6 +568,7 @@ public sealed class E2ESession : IAsyncDisposable
                     RunId = AttemptReport.RunId,
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
+                    Overrides = options.Overrides,
                     OnNotice = options.OnNotice,
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
@@ -589,6 +591,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Video = recording,
                                 Traced = screens.Traced,
                                 Start = attemptStart,
+                                Overrides = options.Overrides,
                             },
                             attemptId,
                             attemptDir,
@@ -3591,6 +3594,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The target's <c>app.basicAuth</c>, handed to the engine as <see cref="EngineStartOptions.BasicAuth"/>.</summary>
     public EngineBasicAuth? BasicAuth { get; init; }
+
+    /// <summary>The engine-specific settings of the client this session opens, as upstream's <c>SessionOptions.overrides</c>.</summary>
+    public object? Overrides { get; init; }
 
     /// <summary>The target's <c>app.bundleId</c>, handed to the engine as <see cref="EngineStartOptions.BundleId"/>.</summary>
     public string? BundleId { get; init; }

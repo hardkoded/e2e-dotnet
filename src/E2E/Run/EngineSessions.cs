@@ -92,6 +92,11 @@ internal sealed record EngineSessionsOptions
 
     /// <summary>The values of the config's services. Upstream's <c>services</c>.</summary>
     public ServiceValues? Services { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client this worker opens for, as upstream's <c>EngineStartOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
@@ -124,6 +129,11 @@ internal sealed record SessionPlan
     /// <see cref="EngineSessionsOptions.Start"/> only names the target and the run). Null: the worker's.
     /// </summary>
     public EngineStartOptions? Start { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings for this client alone, as upstream's <c>SessionPlan.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>What closing an attempt's session needs besides its verdict: the video it started. Upstream's <c>SessionClose</c>.</summary>
@@ -317,6 +327,7 @@ internal sealed class EngineSessions
                                         ProjectRoot = _options.ProjectRoot,
                                         Worker = _options.WorkerData,
                                         Headed = _options.Headed,
+                                        Overrides = _options.Overrides,
                                         Signal = signal,
                                         OnNotice = line => _options.OnNotice?.Invoke(line),
                                     }
@@ -589,6 +600,7 @@ internal sealed class EngineSessions
                         {
                             AttemptId = attemptId,
                             BasicAuth = start.BasicAuth,
+                            Overrides = plan.Overrides,
                             Traced = plan.Traced,
                             OnEvent = Route(sinks, opening, plan.Traced),
                             Signal = launchSignal,

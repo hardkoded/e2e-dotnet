@@ -298,6 +298,8 @@ internal sealed class MadeContexts : IContextMaker
             throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
         }
 
+        ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
+
         var ownTarget = _environment.TargetName;
         SessionTargetRuntime? destination = null;
         if (options.Target is { } requested && !string.Equals(requested, ownTarget, StringComparison.Ordinal))
@@ -553,6 +555,7 @@ internal sealed class MadeContexts : IContextMaker
                         CleanupTimeout = environment.CleanupTimeout,
                         LaunchTimeout = environment.LaunchTimeout,
                         Headed = environment.Headed,
+                        Overrides = options.Overrides,
                         CancellationToken = openingSignal,
                         ReserveHost = _hosting.ReserveHost,
                     }
@@ -571,7 +574,8 @@ internal sealed class MadeContexts : IContextMaker
                         sibling,
                         siblingDefinition,
                         Hold,
-                        destination
+                        destination,
+                        options.Overrides
                     ),
                     openingSignal,
                     hosted: true
@@ -640,7 +644,8 @@ internal sealed class MadeContexts : IContextMaker
         EngineHandle? sibling,
         Engine<object>? siblingDefinition,
         Action<Action> holdSecrets,
-        SessionTargetRuntime? destination
+        SessionTargetRuntime? destination,
+        object? overrides
     )
     {
         var (name, key) = (made.Name, made.Key);
@@ -669,6 +674,7 @@ internal sealed class MadeContexts : IContextMaker
             // The context is no test's: it does not fail on the app's uncaught errors itself, and the test checked its handle before attaching it.
             FailOnAppError = false,
             FailOnAppErrorFromTest = false,
+            Overrides = overrides,
             HoldSecrets = holdSecrets,
             PublishesAttempt = false,
             LaunchesSerialGroup = false,

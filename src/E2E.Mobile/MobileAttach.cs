@@ -447,7 +447,7 @@ internal static class MobileAttach
             ClaimKind.Provision,
             found.Requested
         );
-        var bindings = new[] { AttachedBinding(found) };
+        var bindings = new[] { AttachedBinding(found, info.Device) };
         return (
             new MobilePrepareResult
             {

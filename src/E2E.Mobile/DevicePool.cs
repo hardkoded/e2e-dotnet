@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Mobile;
 
@@ -35,6 +36,18 @@ public sealed record MobilePrepareInfo
     /// Upstream's <c>PoolPrepareInfo.reservedDevices</c>.
     /// </summary>
     public IReadOnlySet<string>? ReservedDevices { get; init; }
+
+    /// <summary>
+    /// Engine-specific settings of the launch this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// <see cref="MobileLaunchOptions.Device"/> names the one local device to bind.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
+    /// The local device <see cref="Overrides"/> names, resolved by <see cref="DevicePool.LaunchDevice"/>. Null when none is named.
+    /// Upstream's <c>PoolPrepareInfo.device</c>.
+    /// </summary>
+    public string? Device { get; init; }
 }
 
 /// <summary>What prepare reports back: the workers the target can use, and the environment its workers read.</summary>
@@ -119,10 +132,13 @@ internal sealed class TakenDevice(
     public bool Kept { get; set; }
 }
 
-/// <summary>How <see cref="DevicePool.AcquireAsync"/> picks: for the worker's own device (<see cref="Primary"/>), and through <see cref="Reserve"/> beside other acquires. Upstream's <c>AcquireOptions</c>.</summary>
+/// <summary>How <see cref="DevicePool.AcquireAsync"/> picks: for the worker's own device (<see cref="Primary"/>), the local device a launch names (<see cref="Device"/>), and through <see cref="Reserve"/> beside other acquires. Upstream's <c>AcquireOptions</c>.</summary>
 internal sealed record AcquireOptions
 {
     public bool Primary { get; init; }
+
+    /// <summary>The local device this acquisition must drive, by name, UDID, or serial. Null lets the source pick.</summary>
+    public string? Device { get; init; }
 
     public Func<string, bool>? Reserve { get; init; }
 }
@@ -306,6 +322,42 @@ public sealed partial class DevicePool
     internal IReadOnlySet<string> Reservations(IEnumerable<string>? ids = null) =>
         (ids ?? []).Select(id => DeviceBindings.ReservationId(_options.Platform, id)).ToHashSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The local device a launch's <paramref name="overrides"/> names, or null when it names none: <see cref="MobileLaunchOptions.Device"/>
+    /// must be a non-empty string, and a leased target cannot select a local device. Upstream's <c>DevicePool.launchDevice</c>.
+    /// </summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: not a mobile launch options object, or no non-empty device.</exception>
+    /// <exception cref="ConfigurationException"><c>UNSUPPORTED_CAPABILITY</c>: the target's devices are leased.</exception>
+    internal string? LaunchDevice(object? overrides)
+    {
+        if (overrides is null)
+        {
+            return null;
+        }
+
+        if (overrides is not MobileLaunchOptions launch)
+        {
+            Options.RejectUnknownOptions("mobile launch", overrides, typeof(MobileLaunchOptions));
+            throw new TestException("INVALID_ARGUMENT", "mobile launch needs a non-empty device name or id");
+        }
+
+        Options.RejectUnknownOptions("mobile launch", launch, typeof(MobileLaunchOptions));
+        if (string.IsNullOrWhiteSpace(launch.Device))
+        {
+            throw new TestException("INVALID_ARGUMENT", "mobile launch needs a non-empty device name or id");
+        }
+
+        if (!DrivesLocalDevices)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "cannot select a local device on a leased target"
+            );
+        }
+
+        return launch.Device;
+    }
+
     private bool IsReserved(SlotBinding binding, MobilePrepareInfo info) =>
         DeviceBindings.DeviceKey(binding) is { Length: > 0 } key
         && info.ReservedDevices?.Contains(DeviceBindings.ReservationId(_options.Platform, key)) == true;
@@ -359,7 +411,15 @@ public sealed partial class DevicePool
         CancellationToken cancellationToken
     )
     {
-        var local = options?.Primary == true ? RunSource(env) : _local;
+        if (
+            options?.Device is { } requested
+            && skip.Contains(DeviceBindings.ReservationId(_options.Platform, requested))
+        )
+        {
+            return null;
+        }
+
+        var local = options?.Primary == true || options?.Device is not null ? RunSource(env, options?.Device) : _local;
         if (local is null)
         {
             return null;
@@ -391,7 +451,11 @@ public sealed partial class DevicePool
 
             // A name resolves to its id only here, and may be a device the worker drives already or another session holds.
             var id = DeviceBindings.DeviceKey(binding);
-            if (skip.Contains(id ?? "") || IsHeld(binding, held))
+            if (
+                (id is not null && skip.Contains(id))
+                || (id is not null && skip.Contains(DeviceBindings.ReservationId(_options.Platform, id)))
+                || IsHeld(binding, held)
+            )
             {
                 continue;
             }
@@ -439,7 +503,8 @@ public sealed partial class DevicePool
                 ? await leases
                     .PrepareLeasedAsync(info, sessions, slot => Session(owner, slot), _createClient, cancellationToken)
                     .ConfigureAwait(false)
-                : await PlaceAllAsync(RunSource(info.Env)!, info, sessions, cancellationToken).ConfigureAwait(false);
+                : await PlaceAllAsync(RunSource(info.Env, info.Device)!, info, sessions, cancellationToken)
+                    .ConfigureAwait(false);
         }
         catch when (Overtaken(key, finishes))
         {
@@ -663,13 +728,13 @@ public sealed partial class DevicePool
     }
 
     /// <summary>
-    /// The source this run binds from: the one device <c>E2E_DEVICE</c> names when it is set in the run's environment and the pool is local (a
-    /// provider's leases have no device to name), else the configured one. Null for a leased pool. Upstream's <c>runSource</c>; read from the run's
-    /// environment, which a host may hand in instead of the process's.
+    /// The source this run binds from: the device a launch names when it names one, else the one device <c>E2E_DEVICE</c> names when it is
+    /// set in the run's environment and the pool is local (a provider's leases have no device to name), else the configured one. Null for a
+    /// leased pool. Upstream's <c>runSource</c>; read from the run's environment, which a host may hand in instead of the process's.
     /// </summary>
-    private ILocalSource? RunSource(IReadOnlyDictionary<string, string?> env)
+    private ILocalSource? RunSource(IReadOnlyDictionary<string, string?> env, string? device = null)
     {
-        var named = env.GetValueOrDefault(DeviceVariable);
+        var named = device ?? env.GetValueOrDefault(DeviceVariable);
         return string.IsNullOrWhiteSpace(named) || _local is null
             ? _local
             : new ConfiguredDevices([named], _options.Platform, _inventory);
@@ -713,6 +778,12 @@ public sealed partial class DevicePool
             }
             catch (TakenDevice cause)
             {
+                // A launch that named its device never swaps it: the refusal is the answer.
+                if (info.Device is not null)
+                {
+                    throw new ConfigurationException("UNSUPPORTED_CAPABILITY", cause.Refusal.Message, cause.Refusal);
+                }
+
                 taken.Add(cause.DeviceId);
                 if (configured is not null)
                 {
@@ -810,6 +881,11 @@ public sealed partial class DevicePool
                 $"device {key} is reserved for a worker in this run"
             );
             throw new TakenDevice(key, "a worker in this run", refusal, false);
+        }
+
+        if (info.Device is { } named)
+        {
+            bindings[slot] = bindings[slot] with { Device = named };
         }
 
         var session = Session(new SessionOwner(info.TargetName, info.HostId, info.RunId), slot);

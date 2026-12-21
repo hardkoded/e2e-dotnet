@@ -248,6 +248,7 @@ public static class EngineHandleBridge
                         Log = options.OnNotice,
                         Signal = options.Signal,
                         ReservedResources = options.ReservedResources,
+                        Overrides = options.Overrides,
                     }
                 )
                 .ConfigureAwait(false);
@@ -353,6 +354,7 @@ public static class EngineHandleBridge
                         OnTiming = opening.OnTiming,
                         OnEvent = open.OnEvent,
                         Download = opening.Sinks.Download,
+                        Overrides = open.Overrides,
                         // A handle's screens go to the target's route, which exists once the attempt has started; an in-tree engine's go through its own sink.
                         Screen =
                             opening.Traced && handle is not null ? snapshot => opening.Screen?.Invoke(snapshot) : null,
