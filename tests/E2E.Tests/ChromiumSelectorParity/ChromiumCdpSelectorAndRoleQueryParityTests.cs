@@ -66,7 +66,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Aligns_raw_role_disabled_states_for_native_controls_options_optgroups_and_shadow_isolated_fieldsets()
+    public async Task Partial_Aligns_raw_role_disabled_states_for_native_controls_options_optgroups_and_shadow_isolated_fieldsets()
     {
         await SetContentAsync(
             """
