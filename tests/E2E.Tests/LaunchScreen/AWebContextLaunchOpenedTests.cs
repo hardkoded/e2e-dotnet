@@ -355,6 +355,21 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Distinguishes_a_closed_app_from_a_closed_popup_when_reading_the_title_or_URL()
+    {
+        await using var context = await OpenAsync();
+        await context.App.OpenAsync();
+        var popup = await context.NewScreenAsync();
+        var members = popup.Members<WebScreenMembers>();
+        await context.App.CloseAsync();
+        await AssertCodeAsync("APP_NOT_OPEN", () => popup.TitleAsync());
+        await AssertCodeAsync("APP_NOT_OPEN", () => members.UrlAsync());
+        await context.App.OpenAsync();
+        await AssertCodeAsync("ACTION_FAILED", () => popup.TitleAsync());
+        await AssertCodeAsync("ACTION_FAILED", () => members.UrlAsync());
+    }
+
+    [Fact]
     public async Task Waits_for_the_requested_load_event_and_leaves_the_first_screen_on_its_own_tab()
     {
         await using var context = await OpenAsync();

@@ -56,6 +56,28 @@ public sealed class ClientBindingTests
         Assert.Equal("http://127.0.0.1:1", Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL"));
     }
 
+    [Fact]
+    public async Task Partial_Omits_storage_on_opened_handles_when_AGENT_DEVICE_DAEMON_BASE_URL_points_at_a_remote_daemon()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-client-binding-").FullName;
+        try
+        {
+            var h = await StateHarness.BootAsync(
+                MobilePlatform.Android,
+                "com.example.app",
+                receiptDir: dir,
+                daemonBaseUrl: "https://ambient.example",
+                device: "R5CT1234ABC"
+            );
+            Assert.False(h.DeclaresStorage);
+            await h.EndAttemptAsync();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>The user's own agent-device daemon settings in the process environment, which a lease must never inherit or disturb.</summary>
     private sealed class AmbientDaemon : IDisposable
     {

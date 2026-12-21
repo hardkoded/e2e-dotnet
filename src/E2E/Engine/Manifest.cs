@@ -116,6 +116,12 @@ public sealed record EngineMembersSpec
 /// <summary>Upstream's <c>state</c> hooks of an engine: capturing and restoring the app's state.</summary>
 public sealed record EngineStateSpec
 {
+    /// <summary>
+    /// Whether the handle an attempt opened declares storage. .NET-only: upstream's handle declares <c>storage</c> or leaves it out when it is opened,
+    /// and the port's engine declares its hooks once. Read after the attempt started; null (the default) is always.
+    /// </summary>
+    public Func<bool>? Available { get; init; }
+
     public Func<OperationContext, Task<EngineStorageData>>? Capture { get; init; }
 
     public Func<EngineStorageData, OperationContext, Task>? Restore { get; init; }

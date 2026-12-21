@@ -63,6 +63,9 @@ public sealed record MobilePrepareResult
 
     /// <summary>The most runtimes the target runs at once; one for an attached agent-device session. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.</summary>
     public int? Limit { get; init; }
+
+    /// <summary>The directory the target's workers keep their storage cleanup receipts in, which a replacement worker shares. Upstream's <c>receiptDir</c> of each resource <c>prepare</c> returns. Null when prepare bound nothing.</summary>
+    public string? ReceiptDir { get; init; }
 }
 
 /// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>

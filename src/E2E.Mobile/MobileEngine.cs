@@ -131,6 +131,14 @@ public static class MobileEngine
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
                     Close = operation => Surface().CloseAppAsync(operation.Signal),
                 },
+                // A handle declares storage when its worker's device keeps some: a leased one whose provider implements it, or a local one a host command
+                // can read (upstream's `supportsStorage`).
+                State = new EngineStateSpec
+                {
+                    Capture = operation => Surface().CaptureStateAsync(operation),
+                    Restore = (state, operation) => Surface().RestoreStateAsync(state, operation),
+                    Available = () => scope.Current?.SupportsStorage == true,
+                },
                 Artifacts = new EngineArtifactsSpec
                 {
                     Screenshot = (options, operation) =>

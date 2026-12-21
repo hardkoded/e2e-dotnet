@@ -84,8 +84,12 @@ internal static partial class SessionNames
         !IsOwnedShape(session) && !session.StartsWith("transient:", StringComparison.Ordinal);
 
     /// <summary>Whether a client without a connection of its own reaches this machine's daemon: agent-device takes a remote one from <c>AGENT_DEVICE_DAEMON_BASE_URL</c>.</summary>
-    internal static bool AmbientDaemonIsLocal() =>
-        string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL"));
+    internal static bool AmbientDaemonIsLocal(Func<string, string?>? read = null) =>
+        string.IsNullOrWhiteSpace(
+            read is null
+                ? Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL")
+                : read("AGENT_DEVICE_DAEMON_BASE_URL")
+        );
 
     /// <summary>True when <paramref name="session"/> is an e2e-owned session of this machine, under <paramref name="prefix"/> or the default one, whose owner process is gone.</summary>
     internal static bool IsDeadOwnedSession(string session, string prefix)

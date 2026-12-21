@@ -87,7 +87,8 @@ public static class EngineHandleBridge
             Flush = engine.SettleAttempt is { } settle ? call => settle(Cleanup(call, attemptId)) : null,
             Keyboard = engine.Keyboard is { } keyboard ? Keyboard(keyboard, Operation) : null,
             Screens = engine.Screens is { } screens ? Screens(screens, Operation) : null,
-            Storage = engine.State is { } state ? Storage(state, Operation) : null,
+            Storage =
+                engine.State is { } state && (state.Available?.Invoke() ?? true) ? Storage(state, Operation) : null,
             Artifacts = engine.Artifacts is { } artifacts ? Artifacts(artifacts, Operation) : null,
             Extend = engine.Extend,
             Dispose = options =>
