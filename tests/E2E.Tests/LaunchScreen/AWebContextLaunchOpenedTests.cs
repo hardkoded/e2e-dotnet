@@ -78,9 +78,10 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                 {
                     response.Abort();
                 }
-                catch (ObjectDisposedException)
+                catch (ObjectDisposedException gone)
                 {
                     // Already gone.
+                    _ = gone;
                 }
             }
 
@@ -148,6 +149,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException or InvalidOperationException)
         {
             // The client went away.
+            _ = ex;
         }
     }
 
@@ -159,7 +161,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         }
     }
 
-    private static async Task WriteAsync(HttpListenerResponse response, string html, string type = "text/html; charset=utf-8")
+    private static async Task WriteAsync(
+        HttpListenerResponse response,
+        string html,
+        string type = "text/html; charset=utf-8"
+    )
     {
         var page = Encoding.UTF8.GetBytes(html);
         response.ContentType = type;
@@ -236,9 +242,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         Assert.Equal($"{_url}/", await members.UrlAsync());
         await popup.CloseAsync();
         Assert.True(await screen.IsActiveAsync());
-        await AssertCodeAsync(
-            "ACTION_FAILED",
-            () => context.WaitForScreenAsync(() => Task.CompletedTask, new ActionOptions { Timeout = TimeSpan.FromMilliseconds(100) })
+        await AssertCodeAsync("ACTION_FAILED", () =>
+            context.WaitForScreenAsync(
+                () => Task.CompletedTask,
+                new ActionOptions { Timeout = TimeSpan.FromMilliseconds(100) }
+            )
         );
     }
 
@@ -249,9 +257,10 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await context.Screen.NavigateAsync("/");
 
         var started = Stopwatch.StartNew();
-        await AssertCodeAsync(
-            "ASSERTION_FAILED",
-            () => context.Screen.Members<WebScreenMembers>().WaitForURLAsync(new Regex(@"/never$", RegexOptions.None, TimeSpan.FromSeconds(1)))
+        await AssertCodeAsync("ASSERTION_FAILED", () =>
+            context
+                .Screen.Members<WebScreenMembers>()
+                .WaitForURLAsync(new Regex(@"/never$", RegexOptions.None, TimeSpan.FromSeconds(1)))
         );
         Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
     }
