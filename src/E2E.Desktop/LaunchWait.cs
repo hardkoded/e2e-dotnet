@@ -137,7 +137,7 @@ internal static class LaunchWait
                         current is null
                         && answered is null
                         && (lastRead is not null || lastFailure is not null)
-                        && reads.CutOff(cause);
+                        && reads.CutOff();
                     timedOut = !waitEnded;
                     // A read the deadline cut off answered nothing, so the newest read that finished stays the one reported.
                     cutOff = current is null && answered is null && !waitEnded;
@@ -286,5 +286,60 @@ internal static class LaunchWait
 
         // In the foreground there is no background to blame: the app listed no window at all.
         return $"{app} launched, but listed no window {within}: it may open none or take longer to show its first window";
+    }
+
+    /// <summary>
+    /// The reads of one launch wait. Each read runs until the wait's deadline plus the longest read the wait has finished, capped by
+    /// <c>cap</c> (the open's own deadline), so a slow last read still finishes. Reads past the deadline share that extra time instead of
+    /// each getting it again. Upstream's private <c>ReadWindow</c> in <c>launch-wait.ts</c>: unlike core's, a read that failed retryably
+    /// did not finish, so its time does not set the longest read.
+    /// </summary>
+    private sealed class ReadWindow
+    {
+        private readonly TimeProvider _clock;
+        private readonly Deadline _deadline;
+        private readonly Deadline _cap;
+        private TimeSpan _slowest = TimeSpan.Zero;
+        private TimeSpan _lastStartedWith = TimeSpan.MaxValue;
+
+        public ReadWindow(Deadline deadline, TimeProvider clock, Deadline cap)
+        {
+            _deadline = deadline;
+            _clock = clock;
+            _cap = cap;
+        }
+
+        /// <summary>Runs one read on the budget left, never under 1 ms, timing it when it answers.</summary>
+        public async Task<T> ReadAsync<T>(Func<TimeSpan, Task<T>> call)
+        {
+            var startedAt = _clock.GetUtcNow();
+            _lastStartedWith = _deadline.Remaining(startedAt);
+            var left = _deadline.EndsAt + _slowest - startedAt;
+            var capped = _cap.Remaining(startedAt);
+            var budget = capped < left ? capped : left;
+            var least = TimeSpan.FromMilliseconds(1);
+            var timeout =
+                budget > Time.Unbounded ? Time.Unbounded
+                : budget > least ? budget
+                : least;
+            var value = await call(timeout).ConfigureAwait(false);
+            var took = _clock.GetUtcNow() - startedAt;
+            if (took > _slowest)
+            {
+                _slowest = took;
+            }
+
+            return value;
+        }
+
+        /// <summary>
+        /// Whether the latest read's timeout is the deadline cutting it off: it started with less than one poll tick, or the longest read
+        /// this wait finished, of the deadline left. A read that started with more and still timed out hung.
+        /// </summary>
+        public bool CutOff()
+        {
+            var tick = TimeSpan.FromMilliseconds(LaunchOwnership.LaunchPollMs);
+            return _lastStartedWith < (tick > _slowest ? tick : _slowest);
+        }
     }
 }
