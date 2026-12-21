@@ -101,7 +101,7 @@ public sealed class CancellationSignalTests
                     Tests = [new InMemoryTest("disposed signal", async session =>
                         {
                             var reason = new InvalidOperationException("disposed reason");
-                            var signal = new CancellationSignal();
+                            using var signal = new CancellationSignal();
                             var token = signal.Token;
                             var pending = session.Request.GetAsync(silent.Url, null, token);
                             signal.Cancel(reason);
@@ -132,7 +132,7 @@ public sealed class CancellationSignalTests
     [Fact]
     public void Dispose_during_a_cancellation_callback_does_not_deadlock()
     {
-        var signal = new CancellationSignal();
+        using var signal = new CancellationSignal();
         var done = new ManualResetEventSlim(false);
         signal.Token.Register(() =>
         {
@@ -147,7 +147,7 @@ public sealed class CancellationSignalTests
     [Fact]
     public async Task A_concurrent_cancel_returns_without_waiting_and_disposal_waits_for_every_cancel()
     {
-        var signal = new CancellationSignal();
+        using var signal = new CancellationSignal();
         var first = new InvalidOperationException("first");
         var inCallback = new ManualResetEventSlim(false);
         var release = new ManualResetEventSlim(false);
@@ -156,17 +156,24 @@ public sealed class CancellationSignalTests
             inCallback.Set();
             release.Wait(5000);
         });
-        var winner = Task.Run(() => signal.Cancel(first));
-        Expect.That(inCallback.Wait(5000)).ToBe(true);
+        try
+        {
+            var winner = Task.Run(() => signal.Cancel(first));
+            Expect.That(inCallback.Wait(5000)).ToBe(true);
 
-        // The losing cancel returns while the winner's callback is still running, and keeps the first reason.
-        signal.Cancel(new InvalidOperationException("second"));
-        Expect.That(signal.Reason).ToBe(first);
+            // The losing cancel returns while the winner's callback is still running, and keeps the first reason.
+            signal.Cancel(new InvalidOperationException("second"));
+            Expect.That(signal.Reason).ToBe(first);
 
-        // Disposal during the running callback is deferred until the winner finishes.
-        signal.Dispose();
-        release.Set();
-        await winner.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Throws<ObjectDisposedException>(() => _ = signal.Token);
+            // Disposal during the running callback is deferred until the winner finishes.
+            signal.Dispose();
+            release.Set();
+            await winner.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Throws<ObjectDisposedException>(() => _ = signal.Token);
+        }
+        finally
+        {
+            release.Set();
+        }
     }
 }
