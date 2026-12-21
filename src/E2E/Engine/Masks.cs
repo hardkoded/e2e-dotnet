@@ -34,7 +34,9 @@ internal static class Masks
     /// <summary>
     /// Upstream's <c>placeMasks</c>: paints a black box over every element the selector matches in the document and in each open
     /// shadow root, reaches the closed shadow roots the init script records, hides the text caret in each root, and stops animations:
-    /// a finite one jumps to its end, an endless one to its start. Answers a <see cref="MaskState"/>.
+    /// a finite one jumps to its end, an endless one holds before its start (drawn without the animation unless it fills backwards), so a field an
+    /// animation moves stays under the box measured for it. A scroll-driven one keeps the progress its scroller gives it. Removing the masks lets an endless one go on
+    /// from where it was, still under the page's `animation-play-state`. Answers a <see cref="MaskState"/>.
     /// </summary>
     public const string PlaceMasks = """
         function placeMasks(selector) {
@@ -68,17 +70,22 @@ internal static class Masks
           };
           visit(document);
 
-          const resume = [];
+          const held = [];
           const layer = document.createElement('div');
-          // Takes back what a placement left in the page: the sheets, the layer, and the animations it cancelled. One it finished stays at its end.
-          const undo = () => {
+          // Takes back what a placement left in the page: the sheets, the layer, and the animations it held. One it finished stays at its end.
+          const undo = (measure) => {
             for (const root of adopted) root.adoptedStyleSheets = root.adoptedStyleSheets.filter((sheet) => sheet !== caret);
             layer.remove();
-            for (const animation of resume) {
-              try {
-                animation.play();
-              } catch {
-                // The animation's element is gone.
+            try {
+              measure?.();
+            } finally {
+              for (const { animation, time, rate } of held) {
+                try {
+                  animation.playbackRate = rate;
+                  if (time !== null) animation.currentTime = time;
+                } catch {
+                  // The animation's element is gone.
+                }
               }
             }
           };
@@ -94,13 +101,19 @@ internal static class Masks
             for (const animation of animations) {
               // A paused animation holds still already; one the capture cancelled is played again after it, which would start it.
               if (animation.effect === null || animation.playbackRate === 0 || animation.playState === 'paused') continue;
+              // A scroll-driven animation is not stopped: it keeps its scroller's progress.
+              if (typeof ScrollTimeline === 'function' && animation.timeline instanceof ScrollTimeline) continue;
               const end = animation.effect.getComputedTiming().endTime;
               try {
                 if (Number.isFinite(Number(end))) {
                   animation.finish();
                 } else {
-                  animation.cancel();
-                  resume.push(animation);
+                  const time = animation.currentTime;
+                  const start = animation.startTime;
+                  if (animation.pending && start !== null) animation.startTime = start;
+                  held.push({ animation, time, rate: animation.playbackRate });
+                  animation.currentTime = -1;
+                  animation.playbackRate = 0;
                 }
               } catch {
                 // An animation that cannot be finished or cancelled is left running.
@@ -161,11 +174,11 @@ internal static class Masks
               covered &&= drawn.left <= x + 1 && drawn.top <= y + 1 && drawn.right >= x + width - 1 && drawn.bottom >= y + height - 1;
             }
             const painted = layer.outerHTML;
-            Reflect.set(globalThis, 'e2eRemoveMasks', () => {
+            Reflect.set(globalThis, 'e2eRemoveMasks', (measure) => {
               // A page script can reach the masks through the document: they count only as painted, each one, to the end.
               const whole = layer.parentNode === document.documentElement && (!popover || layer.matches(':popover-open')) && layer.outerHTML === painted;
-              undo();
               Reflect.deleteProperty(globalThis, 'e2eRemoveMasks');
+              undo(measure);
               return whole;
             });
             return { count: elements.length, boxes: boxes.join(';'), placed: covered };
@@ -183,7 +196,13 @@ internal static class Masks
     public const string RemoveMasks = """
         function removeMasks(selector) {
           const remove = Reflect.get(globalThis, 'e2eRemoveMasks');
-          const placed = typeof remove === 'function' && remove() === true;
+          let measured = false;
+          const measure = () => {
+            if (measured) return;
+            measured = true;
+            visit(document);
+          };
+          const placed = typeof remove === 'function' && remove(measure) === true;
           const boxes = [];
           const closed = Reflect.get(globalThis, Symbol.for('e2e.closedShadowRoots'));
           const rawShadowRoot = Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot')?.get;
@@ -199,7 +218,7 @@ internal static class Masks
               if (shadow !== null) visit(shadow);
             }
           };
-          visit(document);
+          measure();
           return { count: boxes.length, boxes: boxes.join(';'), placed };
         }
         """;
