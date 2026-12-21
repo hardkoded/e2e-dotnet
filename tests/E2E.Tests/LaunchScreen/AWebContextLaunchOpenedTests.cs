@@ -426,4 +426,23 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         var members = context.Screen.Members<WebScreenMembers>();
         Assert.Equal("ł5A", await members.EvaluateAsync<string>("(() => document.querySelector('input').value)()"));
     }
+
+    [Fact]
+    public async Task Fails_screen_navigate_and_the_history_steps_at_the_launch_timeout_not_before()
+    {
+        await using var context = await OpenAsync(LaunchTimeout);
+        var started = Stopwatch.StartNew();
+        var navigateFailure = await Record.ExceptionAsync(() => context.Screen.NavigateAsync("/hangs"));
+        started.Stop();
+        Assert.NotNull(navigateFailure);
+        Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
+        Assert.Empty(await context.ScreensAsync());
+        await context.Screen.NavigateAsync("/other");
+        await context.Screen.NavigateAsync("/hangs-on-reload");
+        var reloading = Stopwatch.StartNew();
+        var reloadFailure = await Record.ExceptionAsync(() => context.ReloadAsync());
+        reloading.Stop();
+        Assert.NotNull(reloadFailure);
+        Assert.InRange(reloading.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
+    }
 }

@@ -2328,7 +2328,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                                             // Upstream's navigationEvent: app.open and screen.navigate default to
                                                             // DOMContentLoaded, so a stalled image does not hold them.
                                                             WaitUntil = WaitUntilState.DOMContentLoaded,
-                                                            Timeout = budget.PlaywrightTimeout,
+                                                            Timeout = budget.FullPlaywrightTimeout,
                                                         }
                                                     )
                                                 )
@@ -4183,7 +4183,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             new PageGoBackOptions
                                             {
                                                 WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.PlaywrightTimeout,
+                                                Timeout = budget.FullPlaywrightTimeout,
                                             }
                                         )
                                     )
@@ -4216,7 +4216,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         new PageGoForwardOptions
                                         {
                                             WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.PlaywrightTimeout,
+                                            Timeout = budget.FullPlaywrightTimeout,
                                         }
                                     )
                                 )
@@ -4338,7 +4338,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             new PageReloadOptions
                                             {
                                                 WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.PlaywrightTimeout,
+                                                Timeout = budget.FullPlaywrightTimeout,
                                             }
                                         )
                                     )
@@ -9992,6 +9992,9 @@ internal sealed class OperationBudget
             return (float)Math.Ceiling(left - Math.Min(PlaywrightTimeoutLeadMs, left / 2));
         }
     }
+
+    /// <summary>The time left before the deadline: the Playwright timeout of a call whose upstream's bound is 'full' (navigations and history steps), which gives the call its whole timeout.</summary>
+    public float FullPlaywrightTimeout => (float)Math.Max(1, Left.TotalMilliseconds);
 
     /// <summary>
     /// Awaits a call whose own timeout is the lead ahead of the deadline. If the deadline passes first, because both fired in one stall
