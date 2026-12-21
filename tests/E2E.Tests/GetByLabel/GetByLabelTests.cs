@@ -99,4 +99,17 @@ public sealed class GetByLabelTests
                 await Expect.That(frame.GetByLabel("card", exact: false)).ToHaveAttributeAsync("id", "card");
             }
         );
+
+    [Fact]
+    public Task Matches_a_label_that_carries_a_zero_width_space_or_a_soft_hyphen_by_the_word_without_it() =>
+        RunWithScreenAsync(
+            "<label>이름\u200b확인<input id=\"confirm\"></label><label>Co\u00adworker<input id=\"coworker\"></label>",
+            async session =>
+            {
+                var screen = session.Screen;
+                await Expect.That(screen.GetByLabel("이름확인")).ToHaveAttributeAsync("id", "confirm");
+                await Expect.That(screen.GetByLabel("Coworker")).ToHaveAttributeAsync("id", "coworker");
+                await Expect.That(screen.GetByLabel("Co\u00adworker")).ToHaveAttributeAsync("id", "coworker");
+            }
+        );
 }

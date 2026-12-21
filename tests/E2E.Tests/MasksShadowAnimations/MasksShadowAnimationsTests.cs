@@ -60,6 +60,7 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             <input type="password">
             """
         );
+        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
         await chromium.Page.EvaluateAsync(
             "() => { document.getElementById('marquee').getAnimations()[0].currentTime = 50000; }"
         );
@@ -67,8 +68,43 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
         await chromium.Page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
         var time = await chromium.Page.EvaluateAsync<double>(MarqueeTime);
         Assert.True(time >= 50000, $"time {time}");
-        Assert.Equal("running", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
-        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
         Assert.Equal("paused", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
+    }
+
+    [Fact]
+    public async Task Leaves_a_scroll_driven_animation_at_the_progress_its_scroller_gives_it_while_masks_are_placed()
+    {
+        var page = chromium.Page;
+        await page.SetViewportSizeAsync(400, 300);
+        await page.SetContentAsync(
+            """
+            <style>
+              body { margin: 0 }
+              #bar { position: fixed; top: 0; left: 0; width: 100%; height: 8px; transform-origin: 0 50%; animation: grow linear both; animation-timeline: scroll(root block); }
+              @keyframes grow { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+            </style><div id="bar"></div><input type="password" style="position: absolute; top: 20px"><div style="height: 2300px"></div>
+            """
+        );
+        await page.EvaluateAsync("() => scrollTo(0, 1000)");
+        var transform = () =>
+            page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('bar')).transform");
+        async Task WaitForTransformAsync(string expected)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                if ((await transform()) == expected)
+                    return;
+                await Task.Delay(50);
+            }
+            throw new TimeoutException($"transform never became {expected}");
+        }
+        await WaitForTransformAsync("matrix(0.5, 0, 0, 1, 0, 0)");
+        var state = await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        Assert.Equal(1, state.Count);
+        Assert.Equal("matrix(0.5, 0, 0, 1, 0, 0)", await transform());
+        await page.EvaluateAsync(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync("() => scrollTo(0, 0)");
+        await WaitForTransformAsync("matrix(0, 0, 0, 1, 0, 0)");
     }
 }
