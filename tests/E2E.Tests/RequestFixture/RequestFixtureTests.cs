@@ -303,14 +303,48 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                     }
                 );
                 var externalRaw = JsonNode.Parse(await external.TextAsync())!;
-                var externalHeaders = externalRaw["rawHeaders"]!
+                var externalRawHeaders = externalRaw["rawHeaders"]!
                     .AsArray()
                     .Select(node => node!.GetValue<string>())
+                    .ToArray();
+                var externalHeaders = externalRawHeaders
+                    .Where((_, index) => index % 2 == 0)
+                    .Select(name => name.ToLowerInvariant())
                     .ToArray();
                 Expect.That((external.Redirected, external.Url)).ToBe((true, $"{other.Url}/api/raw"));
                 Expect.That(externalHeaders).Not.ToContain("authorization");
                 Expect.That(externalHeaders).Not.ToContain("cookie");
                 Expect.That(externalHeaders).ToContain("x-kept");
+                var contentOnly = JsonNode
+                    .Parse(
+                        await (
+                            await session.Request.PostAsync(
+                                "/api/redirect-303-raw",
+                                new APIRequestOptions
+                                {
+                                    Body = new StringContent("gone"),
+                                    Headers = new Dictionary<string, RequestHeaderValue>
+                                    {
+                                        ["content-disposition"] = "attachment",
+                                    },
+                                }
+                            )
+                        ).TextAsync()
+                    )!
+                    .AsObject();
+                var contentRawHeaders = contentOnly["rawHeaders"]!
+                    .AsArray()
+                    .Select(node => node!.GetValue<string>())
+                    .ToArray();
+                var contentHeaders = contentRawHeaders
+                    .Where((_, index) => index % 2 == 0)
+                    .Select(name => name.ToLowerInvariant())
+                    .ToArray();
+                Expect.That(contentHeaders).ToContain("content-disposition");
+                Expect.That(contentHeaders).Not.ToContain("content-type");
+                Expect
+                    .That(Convert.FromBase64String(contentOnly["body"]!.GetValue<string>()))
+                    .ToEqual(Array.Empty<byte>());
             }));
         Expect.That(ErrorOf(outcome, "redirect rules")).ToBeNull();
     }

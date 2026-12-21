@@ -1281,7 +1281,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
                 var status = (int)response.StatusCode;
                 // A streamed upload is not replayed: a 303 follows as a GET without the body, the others fail.
-                if (upload is not null && status != 303)
+                if (upload is not null && keepBody && status != 303)
                 {
                     throw new APIRequestError(
                         APIRequestErrorKind.Network,
@@ -1309,7 +1309,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                     droppedHeaders.Add("content-location");
                 }
 
-                if (!SameOrigin(current, next))
+                if (!IsSameOrigin(current, next))
                 {
                     droppedHeaders.Add("authorization");
                     droppedHeaders.Add("cookie");
@@ -1456,11 +1456,6 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         return false;
     }
 
-    private static bool SameOrigin(Uri left, Uri right) =>
-        string.Equals(left.Scheme, right.Scheme, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(left.Host, right.Host, StringComparison.OrdinalIgnoreCase)
-        && left.Port == right.Port;
-
     private static HttpRequestMessage BuildMessage(
         Prepared prepared,
         string method,
@@ -1516,10 +1511,17 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             return;
         }
 
-        if (
-            !message.Headers.TryAddWithoutValidation(entry.Name, entry.Value)
-            && (message.Content is null || !message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
-        )
+        if (message.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
+        {
+            return;
+        }
+
+        if (message.Content is null)
+        {
+            message.Content = new ByteArrayContent([]);
+        }
+
+        if (!message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
         {
             throw new TestException("INVALID_ARGUMENT", $"request: header \"{entry.Name}\" cannot be sent");
         }

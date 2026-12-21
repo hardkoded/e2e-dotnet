@@ -342,6 +342,13 @@ internal sealed class RequestApiServer : IAsyncDisposable
                     Reason = "Permanent Redirect",
                     Headers = { ("location", "/api/raw") },
                 };
+            case "/api/redirect-303-raw":
+                return new Responder
+                {
+                    Status = 303,
+                    Reason = "See Other",
+                    Headers = { ("location", "/api/raw") },
+                };
             case "/api/slow":
                 return new Responder { Slow = true };
             case "/api/stall-body":
