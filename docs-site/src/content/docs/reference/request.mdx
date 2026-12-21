@@ -99,7 +99,7 @@ A `GET` or `HEAD` request takes no body.
 - `KeepAlive` and `Priority` are accepted as Fetch's options. .NET's HTTP client has no keepalive flag or request priority setting, so they have no wire effect; `KeepAlive` still cannot be combined with a `StreamContent` body (`INVALID_ARGUMENT`).
 - `Timeout` defaults to `actionTimeout` and covers the wait for the response headers. Reading the body is not bounded by it, except with `Integrity`, where the call waits for the whole body. `TimeSpan.Zero` sets no timeout of its own, so only the running test's or hook's budget bounds the wait for headers. A negative `TimeSpan` is `INVALID_ARGUMENT`; the largest timeout is 2,147,483,647 ms.
 - `Redirect` sets how redirects are handled. `RequestRedirect.Follow` follows them; `RequestRedirect.Manual` returns the 3xx response as is, with its `location` and `set-cookie` headers; `RequestRedirect.Error` fails the call with `ACTION_FAILED` when the server redirects.
-- A `CancellationToken` that is already cancelled sends nothing. Cancelling it before the headers arrive drops the connection and fails the call with `ACTION_FAILED`. After the headers arrive, cancelling it cancels the body: a pending or later read throws `OperationCanceledException`. The call's `Timeout` and the budget of the test or hook still apply to the wait for headers.
+- A `CancellationToken` that is already cancelled sends nothing. Cancelling it before the headers arrive drops the connection and fails the call with `ACTION_FAILED`. After the headers arrive, cancelling it cancels the body: a pending or later read throws `OperationCanceledException`. The call's `Timeout` and the budget of the test or hook still apply to the wait for headers. When the token comes from a `CancellationSignal`, the aborted call's `InnerException` holds its reason, and reports omit it.
 
 ### `Response`
 
@@ -192,23 +192,37 @@ A call that fails with `ACTION_FAILED` throws an `APIRequestError`. Check its `K
 | `APIRequestErrorKind.Network` | The connection, upload, or `Integrity` check failed, or the response body could not be read. |
 | `APIRequestErrorKind.Redirect` | The server returned 301, 302, 303, 307, or 308 with `Redirect = RequestRedirect.Error`. |
 | `APIRequestErrorKind.Timeout` | The call ran past its own `Timeout`. |
-| `APIRequestErrorKind.Aborted` | The caller's `CancellationToken` was cancelled. |
+| `APIRequestErrorKind.Aborted` | The caller's `CancellationToken` was cancelled, including a `CancellationSignal.Timeout` one. |
 
 A refused redirect fails before any `Integrity` check. The message includes the HTTP status unless you set `Integrity`.
 
 ```csharp
-using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+using var signal = CancellationSignal.Timeout(TimeSpan.FromSeconds(1));
 try
 {
-    await Request.GetAsync("/api/export", cancellationToken: cts.Token);
+    await Request.GetAsync("/api/export", cancellationToken: signal.Token);
 }
 catch (APIRequestError error) when (error.Kind == APIRequestErrorKind.Aborted)
 {
-    // The token was cancelled.
+    // The signal was cancelled, with signal.Reason as the cause.
 }
 ```
 
-A .NET `CancellationToken` carries no cancel reason, so an aborted call has no `InnerException` for it, unlike upstream's `error.cause`.
+A .NET `CancellationToken` carries no cancel reason of its own. To give an abort a reason, cancel a `CancellationSignal` and pass its `Token`: the reason (an `Exception`) is kept by identity on `APIRequestError.InnerException`, like upstream's `error.cause` and `signal.reason`. e2e omits it from failure messages and reports. `CancellationSignal.Timeout(TimeSpan)` aborts with a `TimeoutException` after the delay, and `CancellationSignal.Aborted(reason)` starts already aborted. A plain `CancellationTokenSource` carries no reason, so an aborted call's `InnerException` is null.
+
+```csharp
+using var signal = new CancellationSignal();
+var call = Request.GetAsync("/api/export", cancellationToken: signal.Token);
+signal.Cancel(new OperationCanceledException("the export was cancelled"));
+try
+{
+    await call;
+}
+catch (APIRequestError error) when (error.Kind == APIRequestErrorKind.Aborted)
+{
+    // error.InnerException is the reason passed to Cancel.
+}
+```
 
 ## Cookies and scope
 
@@ -262,6 +276,17 @@ public record APIRequestOptions
 public sealed record APIRequestFetchOptions : APIRequestOptions
 {
     public string? Method { get; init; }
+}
+
+public sealed class CancellationSignal : IDisposable
+{
+    public CancellationSignal();
+    public CancellationToken Token { get; }
+    public Exception? Reason { get; }
+    public static CancellationSignal Aborted(Exception? reason = null);
+    public static CancellationSignal Timeout(TimeSpan timeout);
+    public void Cancel(Exception? reason = null);
+    public void Dispose();
 }
 ```
 

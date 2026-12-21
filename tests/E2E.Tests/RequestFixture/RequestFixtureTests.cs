@@ -1376,6 +1376,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
     [Fact]
     public async Task Partial_Ends_a_call_at_the_callers_signal_and_lets_the_timeout_and_the_budget_still_bound_it()
     {
+        const string reasonMarker = "caller-reason-5512";
         var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
         E2ESession? session = null;
         E2ESession? deadlineSession = null;
@@ -1400,9 +1401,8 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             }),
             new InMemoryTest("a signal aborted before the call", async session =>
             {
-                using var controller = new CancellationTokenSource();
-                controller.Cancel();
-                await session.Request.GetAsync("/api/never-asked", null, controller.Token);
+                using var signal = CancellationSignal.Aborted(new InvalidOperationException(reasonMarker));
+                await session.Request.GetAsync("/api/never-asked", null, signal.Token);
             }),
             new InMemoryTest("a signal aborted while the server holds the response", async session =>
             {
@@ -1443,7 +1443,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 var request = session.Request;
                 using var controller = new CancellationTokenSource();
                 Expect.That(await (await request.GetAsync("/api/ok", null, controller.Token)).TextAsync()).ToBe("ok");
-                using var timeout = new CancellationTokenSource(150);
+                using var timeout = CancellationSignal.Timeout(TimeSpan.FromMilliseconds(150));
                 APIRequestError? settled = null;
                 try
                 {
@@ -1456,8 +1456,11 @@ public sealed class RequestFixtureTests : IAsyncLifetime
 
                 Expect.That(settled?.Code).ToBe("ACTION_FAILED");
                 Expect.That(settled?.Kind).ToBe(APIRequestErrorKind.Aborted);
-                using var reasoned = new CancellationTokenSource();
-                reasoned.Cancel();
+                Expect.That(settled?.InnerException).Not.ToBeNull();
+                Expect.That(ReferenceEquals(settled?.InnerException, timeout.Reason)).ToBe(true);
+                var reason = new InvalidOperationException(reasonMarker);
+                using var reasoned = new CancellationSignal();
+                reasoned.Cancel(reason);
                 APIRequestError? failure = null;
                 try
                 {
@@ -1469,7 +1472,8 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 }
 
                 Expect.That(failure?.Message).ToBe("GET /api/never-asked was aborted by its signal");
-                Expect.That(failure?.InnerException).ToBeNull();
+                Expect.That(ReferenceEquals(failure?.InnerException, reason)).ToBe(true);
+                Expect.That(ReferenceEquals(failure?.InnerException, reasoned.Reason)).ToBe(true);
             }),
             new InMemoryTest("the timeout with a signal that never aborts", async session =>
             {
@@ -1567,6 +1571,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             )
             .ToBe(20);
         Expect.That(_api.Paths).Not.ToContain("/api/never-asked");
+        Expect.That(outcome.Document!.ToJsonString()).Not.ToContain(reasonMarker);
         await EventuallyAsync(() =>
             _api.Closed.Contains("caller")
             && _api.Closed.Contains("caller-body")

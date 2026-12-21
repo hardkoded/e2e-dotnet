@@ -661,6 +661,22 @@ The default agent's provider options, keyed by provider. See [ProviderOptions](/
 
 **Value:** [IReadOnlyDictionary&lt;string, JsonElement&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_E2ESessionOptions_ReplayAppIdentity_"></a>
+<a id="E2E_E2ESessionOptions_ReplayAppIdentity"></a>
+
+### ReplayAppIdentity
+
+
+```csharp
+public string? ReplayAppIdentity { get; init; }
+```
+
+
+[AppIdentity](#E2E_E2ESessionOptions_AppIdentity) with the engine's replay profile folded in, which the replay cache keys on (upstream's `replayIdentity`).
+Saved storage keys on [AppIdentity](#E2E_E2ESessionOptions_AppIdentity). Unset, entries key on [AppIdentity](#E2E_E2ESessionOptions_AppIdentity).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_E2ESessionOptions_ReplayTimeout_"></a>
 <a id="E2E_E2ESessionOptions_ReplayTimeout"></a>
 
