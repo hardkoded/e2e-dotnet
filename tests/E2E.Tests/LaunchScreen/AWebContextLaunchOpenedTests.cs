@@ -385,6 +385,26 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Matches_in_screen_waitForURL_a_URL_the_tab_shows_for_less_than_one_read()
+    {
+        await using var context = await OpenAsync();
+        await context.Screen.NavigateAsync("/");
+        var members = context.Screen.Members<WebScreenMembers>();
+        var waitTask = members.WaitForURLAsync(new Regex(@"\?step=review$"), TimeSpan.FromSeconds(5));
+        var evaluateTask = members.EvaluateAsync<object>(
+            """
+            () => {
+              history.pushState({}, '', '?step=review');
+              history.replaceState({}, '', '?step=pay');
+              return null;
+            }
+            """
+        );
+        await Task.WhenAll(waitTask, evaluateTask);
+        Assert.Equal($"{_url}/?step=pay", await members.UrlAsync());
+    }
+
+    [Fact]
     public async Task Locates_again_a_field_the_app_replaces_as_it_takes_focus_for_focus_and_press()
     {
         await using var context = await OpenAsync();
