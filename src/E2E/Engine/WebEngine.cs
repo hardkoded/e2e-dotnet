@@ -172,6 +172,13 @@ public sealed class WebEngineOptions
     public bool? ChromiumSandbox { get; init; }
 
     /// <summary>
+    /// Whether every client launches a browser of its own instead of sharing the worker's, closed with its client; default
+    /// <see langword="false"/>. A client can ask for the opposite for itself with <see cref="WebLaunchOptions.DedicatedProcess"/>. Needs a browser the
+    /// engine launches: <see cref="Connect"/> and <see cref="Browser"/> refuse it (<c>INVALID_CONFIG</c>). Upstream's <c>dedicatedProcess</c>.
+    /// </summary>
+    public bool DedicatedProcess { get; init; }
+
+    /// <summary>
     /// Initial viewport of every attempt's page; default 1280 by 720. <see langword="null"/>
     /// emulates no size: the page fills the browser window, whatever size it has. A side below 1 is <c>INVALID_CONFIG</c>.
     /// </summary>
@@ -446,12 +453,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
     /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
     /// </summary>
-    public JsonObject? ReplayProfile()
+    public JsonObject? ReplayProfile(object? overrides = null)
     {
-        var viewport = _options.Viewport;
+        var settings = ContextSettings(_options, overrides);
+        var viewport = settings.Viewport;
         var defaultSize = viewport is { Width: 1280, Height: 720 };
         var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
-        if (defaultBrowser && defaultSize && _options.Locale is null && _options.TimezoneId is null)
+        if (defaultBrowser && defaultSize && settings.Locale is null && settings.TimezoneId is null)
         {
             return null;
         }
@@ -462,12 +470,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             profile["viewport"] = new JsonObject { ["width"] = viewport.Width, ["height"] = viewport.Height };
         }
 
-        if (_options.Locale is { } locale)
+        if (settings.Locale is { } locale)
         {
             profile["locale"] = locale;
         }
 
-        if (_options.TimezoneId is { } timezoneId)
+        if (settings.TimezoneId is { } timezoneId)
         {
             profile["timezoneId"] = timezoneId;
         }
@@ -553,6 +561,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
+        ContextSettings(_options, options.Overrides);
         foreach (
             var (key, declared) in new[]
             {
@@ -630,6 +639,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The client's own settings are checked before anything is leased or launched, as upstream's worker start does.
+        var settings = ContextSettings(_options, options.Overrides);
+
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
         var handle = Begin();
         try
@@ -639,6 +651,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 session = await StartSessionAsync(
                         options,
+                        settings,
                         _options.Connect,
                         UsedContexts,
                         null,
@@ -655,6 +668,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     session = await StartSessionAsync(
                             options,
+                            settings,
                             lease.Connect,
                             lease.UsedContexts,
                             lease,
@@ -743,6 +757,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
     private async Task<IEngineSession> StartSessionAsync(
         EngineStartOptions options,
+        WebEngineOptions settings,
         WebConnectOptions? connect,
         HashSet<string> usedContexts,
         LeaseScope? lease,
@@ -781,7 +796,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
             // A worker-scope lease shares the connection too (upstream's `connection.acquire` with a connector); an attempt-scope lease or a run of its own does not outlive its attempt.
-            var shared = connect is not { ReconnectEndpoint: not null } && (lease is null || lease.SharesConnection);
+            // A dedicated client launches a browser of its own on a driver of its own, closed with it (upstream's `dedicated` connection).
+            var dedicated = settings.DedicatedProcess;
+            var shared =
+                !dedicated
+                && connect is not { ReconnectEndpoint: not null }
+                && (lease is null || lease.SharesConnection);
             BrowserConnection? connection = null;
             IPlaywright playwright;
             if (shared)
@@ -791,6 +811,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             else
             {
                 playwright = await CreatePlaywright().ConfigureAwait(false);
+                if (dedicated)
+                {
+                    connection = new BrowserConnection(playwright, LaunchLocal);
+                }
             }
 
             var seams = new SessionSeams(
@@ -810,7 +834,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         playwright,
                         new PersistentConnect(persistent.CdpEndpoint, reconnect, usedContexts, _options.Browser),
                         options.ActionTimeout,
-                        _options,
+                        settings,
                         options,
                         documentSetup,
                         context => SetUpContextAsync(context, origins, options, connect),
@@ -838,7 +862,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var credentials = options.BasicAuth is { } basicAuth
                     ? HttpCredentials(basicAuth, origins, _options.BrowserName)
                     : null;
-                if (shared)
+                if (connection is not null)
                 {
                     // The engine owns the browser and the driver; the connection relaunches or reattaches one that dropped.
                     browser = await connection!
@@ -906,7 +930,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright,
                     browser,
                     options.ActionTimeout,
-                    _options,
+                    settings,
                     documentSetup,
                     context => SetUpContextAsync(context, origins, options, connect),
                     url => ConfiguredHeadersFor(url, origins),
@@ -916,6 +940,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 )
                 {
                     OwnsBrowser = !shared,
+                    Dedicated = dedicated ? connection : null,
                     Video = VideoSetupOf(options, lease, handle),
                     ArtifactsDir = options.ArtifactsDir,
                     Site = SiteOf(app),
@@ -948,6 +973,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw;
                 }
 
+                if (dedicated && connection is not null)
+                {
+                    // Closes a launch still in flight too, which `browser` does not hold yet.
+                    await connection.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+
                 if (browser is not null)
                 {
                     await browser.CloseAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -958,9 +989,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     playwright.Dispose();
                 }
 #pragma warning disable CA1031 // A driver that fails to stop must not hide why the start failed.
-                catch (Exception)
+                catch (Exception stopping)
 #pragma warning restore CA1031
-                { }
+                {
+                    // Already failing: the start's own error is the one the caller needs.
+                    _ = stopping;
+                }
 
                 throw;
             }
@@ -1208,6 +1242,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             );
         }
 
+        if (options.DedicatedProcess && (options.Connect is not null || options.Browser is not null))
+        {
+            throw new EngineException("INVALID_CONFIG", "web({ dedicatedProcess }) requires a local browser");
+        }
+
         if (options.Touchscreen == true && options.BrowserName != BrowserName.Chromium)
         {
             throw new EngineException(
@@ -1323,32 +1362,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         // The options applied when the engine creates a browser context, which a persistent context never is.
-        // A per-attempt lease rides the same persistent context as reconnectEndpoint, with the same limits.
-        if (options.Connect?.ReconnectEndpoint is not null || options.Browser?.Scope == BrowserProviderScope.Attempt)
+        if (PersistentCreationProblem(options) is { } persistentProblem)
         {
-            var creationOptions = new (string Name, bool Set)[]
-            {
-                ("headers", options.Headers is not null),
-                ("touchscreen", options.Touchscreen == true),
-                ("userAgent", options.UserAgent is not null),
-                ("locale", options.Locale is not null),
-                ("timezoneId", options.TimezoneId is not null),
-                ("deviceScaleFactor", options.DeviceScaleFactor is not null),
-            }
-                .Where(option => option.Set)
-                .Select(option => option.Name)
-                .ToList();
-            if (creationOptions.Count > 0)
-            {
-                throw new EngineException(
-                    "INVALID_CONFIG",
-                    PersistentMode(options.Browser)
-                        + " uses a persistent context; "
-                        + string.Join(", ", creationOptions)
-                        + (creationOptions.Count == 1 ? " requires" : " require")
-                        + " a newly created context"
-                );
-            }
+            throw new EngineException("INVALID_CONFIG", persistentProblem);
         }
     }
 
@@ -4905,6 +4921,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken: cancellationToken
             );
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Best-effort handle disposal: a page that navigated or closed took the handle with it"
+        )]
         private Task<System.Text.Json.JsonElement?> EvaluateOnTabAsync(
             string expression,
             object? arg,
@@ -4936,18 +4956,28 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
                     }
                 }
-                catch (PlaywrightException ex) when (ex.Message.StartsWith("SyntaxError", StringComparison.Ordinal))
+                catch (PlaywrightException ex) when (WebErrors.IsSyntaxError(ex))
                 {
                     throw new TestException("EVALUATE_FAILED", PageMessage(ex), ex);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
-                    // A failure of the browser, not of the page code: the page code's own exceptions come back as a result. Unless the page
-                    // broke the engine's own in-page code, which is the test's to fix.
-                    var pageFailure = await WebErrors
-                        .PageScriptFailureAsync(Page, ex, "evaluate", budget.PlaywrightTimeout)
-                        .ConfigureAwait(false);
-                    throw pageFailure is null ? WebErrors.Translate(ex, "evaluate") : pageFailure;
+                    if (_options.BrowserName == BrowserName.Chromium && WebErrors.IsPageUtilityFailure(ex))
+                    {
+                        // Playwright 1.66's in-page utility script parses arguments with the page's own Array, which a page that deleted or
+                        // replaced it breaks. The port's boundary needs no page built-in, so Chromium runs it straight over CDP instead.
+                        report = await EvaluateViaCdpAsync(expression, arg, hasArg, budget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // A failure of the browser, not of the page code: the page code's own exceptions come back as a result. Unless the
+                        // page broke the engine's own in-page code, which is the test's to fix.
+                        var pageFailure = await WebErrors
+                            .PageScriptFailureAsync(Page, ex, "evaluate", budget.PlaywrightTimeout)
+                            .ConfigureAwait(false);
+                        throw pageFailure is null ? WebErrors.Translate(ex, "evaluate") : pageFailure;
+                    }
                 }
                 catch (ArgumentException ex)
                 {
@@ -4958,10 +4988,110 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 return Evaluation.DecodeEvaluation(report);
             });
 
+        // Runs the evaluation boundary in Chromium's main world over CDP, which does not parse its argument with the page's own built-ins.
+        private async Task<string?> EvaluateViaCdpAsync(
+            string expression,
+            object? arg,
+            bool hasArg,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var session = await budget.WithinAsync(Page.Context.NewCDPSessionAsync(Page)).ConfigureAwait(false);
+                try
+                {
+                    var global = await budget
+                        .WithinAsync(
+                            session.SendAsync(
+                                "Runtime.evaluate",
+                                new Dictionary<string, object> { ["expression"] = "globalThis" }
+                            )
+                        )
+                        .ConfigureAwait(false);
+                    var objectId = global!.Value.GetProperty("result").GetProperty("objectId").GetString();
+                    var parameters = new Dictionary<string, object>
+                    {
+                        ["objectId"] = objectId!,
+                        ["functionDeclaration"] = Evaluation.CompileEvaluation(expression, hasArg),
+                        ["arguments"] = new object[]
+                        {
+                            new Dictionary<string, object?> { ["value"] = CdpArgument(arg, hasArg) },
+                        },
+                        ["returnByValue"] = true,
+                        ["awaitPromise"] = true,
+                    };
+                    var response = await budget
+                        .WithinAsync(session.SendAsync("Runtime.callFunctionOn", parameters))
+                        .ConfigureAwait(false);
+                    if (response is not { } value)
+                    {
+                        return null;
+                    }
+
+                    if (value.TryGetProperty("exceptionDetails", out var details))
+                    {
+                        throw new TestException("EVALUATE_FAILED", CdpExceptionMessage(details));
+                    }
+
+                    var result = value.GetProperty("result");
+                    return
+                        result.TryGetProperty("value", out var resultValue)
+                        && resultValue.ValueKind is JsonValueKind.String
+                        ? resultValue.GetString()
+                        : null;
+                }
+                finally
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+            }
+            catch (PlaywrightException ex)
+            {
+                throw WebErrors.Translate(ex, "evaluate");
+            }
+        }
+
+        // The argument as the protocol's JSON value, without Playwright's serializer changing property names. Playwright passes one argument
+        // even for an evaluation with none, which the page's own code can observe through `arguments.length`.
+        private static object? CdpArgument(object? arg, bool hasArg)
+        {
+            if (!hasArg || arg is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return JsonSerializer.SerializeToElement(arg);
+            }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
+            {
+                throw new TestException("INVALID_ARGUMENT", "evaluate argument is not JSON: " + ex.Message, ex);
+            }
+        }
+
+        // What the protocol says of an exception the evaluation boundary itself raised, on one line.
+        private static string CdpExceptionMessage(JsonElement details)
+        {
+            var text =
+                details.TryGetProperty("exception", out var exception)
+                && exception.TryGetProperty("description", out var description)
+                && description.ValueKind is JsonValueKind.String
+                    ? description.GetString() ?? string.Empty
+                : details.TryGetProperty("text", out var summary) && summary.ValueKind is JsonValueKind.String
+                    ? summary.GetString() ?? string.Empty
+                : string.Empty;
+            var line = text.IndexOf('\n', StringComparison.Ordinal);
+            return line < 0 ? text : text[..line];
+        }
+
         // What the page code threw, without the stack Playwright appends or the "Error: " it prefixes to an Error's message.
         private static string PageMessage(PlaywrightException ex)
         {
-            var message = ex.Message;
+            var message = WebErrors.SyntaxErrorMessage(ex);
             var stack = message.IndexOf("\n    at ", StringComparison.Ordinal);
             if (stack >= 0)
             {
@@ -6180,7 +6310,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     // The adopted stylesheet hides the caret where Playwright's own option would write an inline style a hydrating framework flags.
                     var png = await ScreenshotCaret
                         .WithHiddenCaretAsync(page, () => budget.WithinAsync(
-                                CaptureWithTouchRestoreAsync(
+                                CaptureScreenshotWithFallbackAsync(
                                     page,
                                     new PageScreenshotOptions
                                     {
@@ -6191,12 +6321,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         MaskColor = "#000000",
                                         Timeout = budget.PlaywrightTimeout,
                                     },
+                                    budget,
+                                    cancellationToken,
                                     static (candidate, options) => candidate.ScreenshotAsync(options)
                                 )
                             ))
                         .ConfigureAwait(false);
-                    var scale = await budget
-                        .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken)
                         .ConfigureAwait(false);
                     return new EngineScreenshot(png, scale > 0 ? scale : 1, masked);
                 }
@@ -6215,6 +6346,224 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         private Task<byte[]> CaptureRestoringTouchAsync(IPage page, PageScreenshotOptions options) =>
             CaptureWithTouchRestoreAsync(page, options, _seams.CapturePage);
+
+        // Captures through the page's Playwright screenshot, and on Chromium re-runs a capture that Playwright's in-page utility script
+        // failed (a page that deleted or replaced a built-in) over CDP. A secure-field mask that matches anything keeps Playwright's
+        // failure, so no image without its masks can leave the engine.
+        private Task<byte[]> CaptureScreenshotWithFallbackAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken,
+            Func<IPage, PageScreenshotOptions, Task<byte[]>> capture
+        )
+        {
+            async Task<byte[]> AttemptAsync(IPage candidate, PageScreenshotOptions candidateOptions)
+            {
+                try
+                {
+                    return await capture(candidate, candidateOptions).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                    when (_options.BrowserName == BrowserName.Chromium
+                        && WebErrors.IsPlaywright(ex)
+                        && WebErrors.IsPageUtilityFailure(ex)
+                    )
+                {
+                    if (
+                        !await NoMasksMatchAsync(candidate, candidateOptions, budget, cancellationToken)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        throw;
+                    }
+
+                    return await CaptureViaCdpAsync(candidate, candidateOptions, budget, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
+            return _options.Touchscreen == true
+                ? CaptureWithTouchRestoreAsync(page, options, AttemptAsync)
+                : AttemptAsync(page, options);
+        }
+
+        // Counts a frame's secure fields, light DOM and every open or closed shadow root, without relying on the page's built-ins.
+        private static readonly string SecureFieldCountExpression = $$"""
+            () => {
+            {{PageScript.ClosedShadowHelpersSource}}
+              if (!tracked) return -1;
+              const selector = {{JsonSerializer.Serialize(ReadNode.SecureFieldSelector)}};
+              const found = matchesIn(document, selector, []);
+              for (const closed of closedRootsUnder(document, [])) matchesIn(closed, selector, found);
+              return found.length;
+            }
+            """;
+
+        // Whether none of the secure-field masks covers anything. A capture over CDP places no masks, so any mask that matches, or cannot
+        // be read, keeps the Playwright capture's failure. The fields are counted over CDP because Playwright's own mask locators fail on
+        // the same page that needs the fallback.
+        private async Task<bool> NoMasksMatchAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (options.Mask is null)
+            {
+                return true;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var frame in page.Frames)
+            {
+                try
+                {
+                    var session = await budget
+                        .WithinAsync(page.Context.NewCDPSessionAsync(frame))
+                        .ConfigureAwait(false);
+                    try
+                    {
+                        var response = await budget
+                            .WithinAsync(
+                                session.SendAsync(
+                                    "Runtime.evaluate",
+                                    new Dictionary<string, object>
+                                    {
+                                        ["expression"] = "(" + SecureFieldCountExpression + ")()",
+                                        ["returnByValue"] = true,
+                                        ["awaitPromise"] = true,
+                                    }
+                                )
+                            )
+                            .ConfigureAwait(false);
+                        var value = response!.Value;
+                        if (
+                            value.TryGetProperty("exceptionDetails", out _)
+                            || !value.TryGetProperty("result", out var result)
+                            || !result.TryGetProperty("value", out var count)
+                            || count.ValueKind is not JsonValueKind.Number
+                            || count.GetDouble() != 0
+                        )
+                        {
+                            return false;
+                        }
+                    }
+                    finally
+                    {
+                        await DetachQuietlyAsync(session).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private async Task<byte[]> CaptureViaCdpAsync(
+            IPage page,
+            PageScreenshotOptions options,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var session = await budget.WithinAsync(page.Context.NewCDPSessionAsync(page)).ConfigureAwait(false);
+                try
+                {
+                    var parameters = new Dictionary<string, object> { ["format"] = "png", ["optimizeForSpeed"] = true };
+                    if (options.FullPage == true)
+                    {
+                        var metrics = (
+                            await budget.WithinAsync(session.SendAsync("Page.getLayoutMetrics")).ConfigureAwait(false)
+                        )!.Value;
+                        var viewport = metrics.GetProperty("cssVisualViewport");
+                        var content = metrics.GetProperty("cssContentSize");
+                        var zoom =
+                            viewport.TryGetProperty("zoom", out var zoomValue)
+                            && zoomValue.ValueKind is JsonValueKind.Number
+                                ? zoomValue.GetDouble()
+                                : 1;
+                        var wholeWidth = Math.Ceiling(content.GetProperty("width").GetDouble());
+                        var wholeHeight = Math.Ceiling(content.GetProperty("height").GetDouble());
+                        var keptX = 0d;
+                        var keptY = 0d;
+                        var keptWidth = wholeWidth;
+                        var keptHeight = wholeHeight;
+                        if (options.Clip is { } clip)
+                        {
+                            keptX = Math.Max((double)clip.X, 0);
+                            keptY = Math.Max((double)clip.Y, 0);
+                            keptWidth = Math.Min((double)clip.X + clip.Width, wholeWidth) - keptX;
+                            keptHeight = Math.Min((double)clip.Y + clip.Height, wholeHeight) - keptY;
+                            if (keptWidth <= 0 || keptHeight <= 0)
+                            {
+                                throw WebScreenshotRegion.OutsidePage(
+                                    new BoundingBox(clip.X, clip.Y, clip.Width, clip.Height)
+                                );
+                            }
+                        }
+
+                        parameters["clip"] = new Dictionary<string, object>
+                        {
+                            ["x"] = keptX * zoom,
+                            ["y"] = keptY * zoom,
+                            ["width"] = keptWidth * zoom,
+                            ["height"] = keptHeight * zoom,
+                            ["scale"] = 1,
+                        };
+                        parameters["captureBeyondViewport"] = true;
+                    }
+
+                    var response = await budget
+                        .WithinAsync(session.SendAsync("Page.captureScreenshot", parameters))
+                        .ConfigureAwait(false);
+                    return Convert.FromBase64String(response!.Value.GetProperty("data").GetString()!);
+                }
+                finally
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+            }
+            catch (PlaywrightException ex)
+            {
+                throw WebErrors.Translate(ex, "screenshot");
+            }
+        }
+
+        private async Task<double> ScreenshotDevicePixelRatioAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex)
+                when (_options.BrowserName == BrowserName.Chromium && WebErrors.IsPageUtilityFailure(ex))
+            {
+                var report = await EvaluateViaCdpAsync(
+                        "() => window.devicePixelRatio",
+                        null,
+                        false,
+                        budget,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                var value = Evaluation.DecodeEvaluation(report);
+                return value is { } element && element.ValueKind is JsonValueKind.Number ? element.GetDouble() : 1;
+            }
+        }
 
         private async Task<byte[]> CaptureWithTouchRestoreAsync(
             IPage page,
@@ -6349,7 +6698,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
                                     .ConfigureAwait(false);
                                 return await read.WithinAsync(
-                                        CaptureForScreenshot(
+                                        CaptureScreenshotWithFallbackAsync(
                                             page,
                                             WebScreenshotRegion.Apply(
                                                 new PageScreenshotOptions
@@ -6360,7 +6709,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                                     Timeout = read.PlaywrightTimeout,
                                                 },
                                                 screenshotOptions
-                                            )
+                                            ),
+                                            read,
+                                            cancellationToken,
+                                            _seams.CapturePage
                                         )
                                     )
                                     .ConfigureAwait(false);
@@ -6452,6 +6804,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (OwnsBrowser)
                     {
                         await CloseDroppedAsync(() => _browser.CloseAsync()).ConfigureAwait(false);
+                        if (Dedicated is { } dedicated)
+                        {
+                            await dedicated.DisposeAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                        }
                     }
                 }
                 finally
@@ -6494,6 +6850,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Runs once, after this session closed its own resources: lets an engine nobody disposes close its shared connection. .NET-only.</summary>
         internal Func<Task>? ReleaseShared { get; set; }
+
+        /// <summary>The connection of a dedicated client's own browser, closed with the client (upstream's <c>dedicated</c> of the surface); null for a client on the worker's.</summary>
+        internal BrowserConnection? Dedicated { get; init; }
 
         /// <summary>Whether this session closes its browser and stops its driver when it ends. False for a session on the engine's shared <see cref="BrowserConnection"/>.</summary>
         internal bool OwnsBrowser { get; init; } = true;
@@ -9795,7 +10154,8 @@ internal static partial class WebErrors
     /// failed (upstream's <c>pageScriptFailure</c>). A page that deletes or replaces a JavaScript built-in (<c>Map</c>, <c>Object</c>) breaks
     /// every script Playwright runs in its main world. Told apart by asking the frame in both worlds: Playwright's utility world still reads
     /// the document before and after a main-world query that runs no e2e code fails, so the frame lives throughout and e2e's own code is not
-    /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator).
+    /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator). Playwright for .NET 1.66
+    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe.
     /// </summary>
     public static Task<TestException?> PageScriptFailureAsync(
         IPage page,
@@ -9807,7 +10167,19 @@ internal static partial class WebErrors
         var root = page.Locator(":root");
         return PageScriptFailureAsync(
             () => root.CountAsync(),
-            () => root.EvaluateAsync("() => 0", null, new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }),
+            async () =>
+            {
+                var value = await root.EvaluateAsync(
+                        "() => 0",
+                        null,
+                        new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }
+                    )
+                    .ConfigureAwait(false);
+                if (value is null)
+                {
+                    throw new PlaywrightException("the main world evaluate returned no value");
+                }
+            },
             cause,
             operation
         );
@@ -9892,6 +10264,18 @@ internal static partial class WebErrors
         var text = Message(cause);
         return SelectorParsePattern().IsMatch(text) || LocatorExpressionParsePattern().IsMatch(text);
     }
+
+    /// <summary>Whether Playwright raised a JavaScript syntax error, with or without the API-call prefix Playwright for .NET 1.66 adds.</summary>
+    public static bool IsSyntaxError(Exception cause) => SyntaxErrorPattern().IsMatch(Message(cause));
+
+    /// <summary>The syntax error's message without Playwright for .NET 1.66's `<c>Class.MethodAsync: </c>` prefix.</summary>
+    public static string SyntaxErrorMessage(Exception cause) => SyntaxErrorPattern().Replace(Message(cause), "$1", 1);
+
+    /// <summary>
+    /// Whether a Playwright failure comes from Playwright's own in-page utility script, which needs the page's built-ins. The port's
+    /// evaluation boundary does not, so Chromium runs it over CDP instead when this is so.
+    /// </summary>
+    public static bool IsPageUtilityFailure(Exception cause) => PageUtilityFailurePattern().IsMatch(Message(cause));
 
     /// <summary>A read that lost its document to a navigation is a retryable <c>NODE_STALE</c>, so the caller observes the new document.</summary>
     public static E2EException NavigationStaleOr(Exception cause, string label)
@@ -10190,9 +10574,10 @@ internal static partial class WebErrors
     private static partial Regex TargetClosedPattern();
 
     // Playwright for .NET's words for a target that closed under an action (Chromium and WebKit), where upstream's Playwright says its
-    // TARGET_CLOSED_PATTERN. .NET-only: Playwright for .NET reports these instead of a timeout while the box stays disabled.
+    // TARGET_CLOSED_PATTERN. .NET-only: Playwright for .NET reports these instead of a timeout while the box stays disabled. 1.66 adds the
+    // API-call prefix (`Page.BringToFrontAsync: `).
     [GeneratedRegex(
-        @"^\s*(?:Unable to adopt element handle from a different document|Frame has been detached\.)\s*$",
+        @"^\s*(?:[\w.]+: )?(?:Unable to adopt element handle from a different document|Frame has been detached\.)\s*$",
         RegexOptions.Multiline
     )]
     private static partial Regex PlaywrightClosedPattern();
@@ -10259,4 +10644,14 @@ internal static partial class WebErrors
         RegexOptions.IgnoreCase
     )]
     private static partial Regex LocatorExpressionParsePattern();
+
+    /// <summary>A JavaScript syntax error's first words, with or without Playwright for .NET 1.66's `<c>Class.MethodAsync: </c>` prefix.</summary>
+    [GeneratedRegex(@"^\s*(?:[A-Za-z_][\w.]*: )?(SyntaxError\b)")]
+    private static partial Regex SyntaxErrorPattern();
+
+    /// <summary>A stack frame of Playwright's own in-page utility script, which runs in the page's main world and needs its built-ins.</summary>
+    [GeneratedRegex(
+        @"\bat (?:parseEvaluationResultValue|serializeAsCallArgument|UtilityScript\.(?:evaluate|jsonValue))\b"
+    )]
+    private static partial Regex PageUtilityFailurePattern();
 }

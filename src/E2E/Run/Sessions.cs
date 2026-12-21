@@ -68,27 +68,34 @@ internal static class Sessions
     /// <summary>
     /// The identity replay cache entries key on (upstream's <c>replayIdentity</c>): <see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/>
     /// with the engine's replay profile, the non-secret settings that change what the agent sees, folded into the app identity. A profile partitions
-    /// recordings only: a login can still move between profiles on the same app. The port has no per-launch overrides, so the profile is the
-    /// engine's own.
+    /// recordings only: a login can still move between profiles on the same app. <paramref name="overrides"/> are the launch's own, which
+    /// the engine folds into its profile.
     /// </summary>
-    public static SessionIdentity ReplayIdentity(string targetName, string platform, IEngine engine, ResolvedApp app) =>
-        WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile());
+    public static SessionIdentity ReplayIdentity(
+        string targetName,
+        string platform,
+        IEngine engine,
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile(overrides));
 
-    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp)"/> for an engine handle.</summary>
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for an engine handle.</summary>
     public static SessionIdentity ReplayIdentity(
         string targetName,
         string platform,
         EngineHandle engine,
-        ResolvedApp app
-    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke());
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
 
-    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp)"/> for a v2 engine.</summary>
+    /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for a v2 engine.</summary>
     public static SessionIdentity ReplayIdentity(
         string targetName,
         string platform,
         IEngineDefinition engine,
-        ResolvedApp app
-    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke());
+        ResolvedApp app,
+        object? overrides = null
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
 
     /// <summary>
     /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string

@@ -105,7 +105,7 @@ A `Prepare` that throws part-way cleans up its own partial leases before it reth
 
 
 ```csharp
-public Func<JsonObject?>? ReplayProfile { get; init; }
+public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 ```
 
 
@@ -113,7 +113,7 @@ Effective non-secret settings that distinguish replays, including factory defaul
 what the agent sees, or null for the default settings. Upstream's `replayProfile`. It only affects agent replay; it does not
 restrict storage transfer.
 
-**Value:** [Func&lt;JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_Engine_1_Secrets_"></a>
 <a id="E2E_Engine_Engine_1_Secrets"></a>

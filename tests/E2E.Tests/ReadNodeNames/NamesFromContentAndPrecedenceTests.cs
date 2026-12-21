@@ -12,7 +12,7 @@ namespace E2E.Tests.ReadNodeNames;
 public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     [Fact]
-    public async Task Partial_Reads_an_embedded_control_by_its_value_as_the_role_selector_does()
+    public async Task Reads_an_embedded_control_by_its_value_as_the_role_selector_does()
     {
         const string html = """
             <button data-testid="textbox">Flash the screen <input value="3"> times</button>
@@ -50,6 +50,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             // An embedded control's value comes before its aria-label.
             ("aria-label-ignored", "button", "Name v end"),
             ("select", "button", "Pick B now"),
+            ("option-label", "button", "Pick Large now"),
             ("no-selection", "button", "Choose A now"),
             ("multiple", "button", "Pick A B now"),
             ("aria-listbox", "button", "Pick X now"),
@@ -70,14 +71,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             ("labelled-checkbox", "row", "Done Audit"),
             ("file", "row", "Report Choose File"),
         };
-        // Not ported (#4169): Playwright's role selector names the native option by its text until Microsoft.Playwright
-        // 1.66.0, so `option-label`'s name is checked on the reader alone.
-        await AssertNamesAsync(html, cases, async _ =>
-        {
-            var nodes = await CaptureByTestIdAsync();
-            Assert.Equal("button", nodes["option-label"].Role);
-            Assert.Equal("Pick Large now", nodes["option-label"].Name);
-        });
+        await AssertNamesAsync(html, cases);
     }
 
     [Fact]

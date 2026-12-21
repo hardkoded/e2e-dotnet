@@ -229,6 +229,151 @@ public sealed class RequestFixtureTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Follows_a_redirect_loop_back_to_the_requested_URL_and_reports_redirected()
+    {
+        var outcome = await RunAsync(ApiConfig(), new InMemoryTest("redirect loop", async session =>
+            {
+                var looped = await session.Request.GetAsync("/api/redirect-loop");
+                Expect.That(looped.Status).ToBe(200);
+                Expect.That(looped.Redirected).ToBe(true);
+                Expect.That(looped.Url).ToBe($"{_api.Url}/api/redirect-loop");
+                Expect.That(await looped.TextAsync()).ToBe("ok");
+                Expect.That(_api.Paths.Count(path => path == "/api/redirect-loop")).ToBe(2);
+            }));
+        Expect.That(ErrorOf(outcome, "redirect loop")).ToBeNull();
+    }
+
+    [Fact]
+    public async Task Follows_Fetch_redirect_rules_for_methods_bodies_and_cross_origin_headers()
+    {
+        await using var other = RequestApiServer.Start();
+        var outcome = await RunAsync(ApiConfig(), new InMemoryTest("redirect rules", async session =>
+            {
+                var moved = await session.Request.PostAsync(
+                    "/api/redirect-301",
+                    new APIRequestOptions { Body = new StringContent("gone") }
+                );
+                var movedEcho = JsonNode.Parse(await moved.TextAsync())!;
+                Expect.That((moved.Status, moved.Redirected, moved.Url)).ToBe((200, true, $"{_api.Url}/api/echo"));
+                Expect.That(movedEcho["method"]!.GetValue<string>()).ToBe("GET");
+                Expect.That(movedEcho["contentType"]).ToBeNull();
+                var kept = await session.Request.PutAsync(
+                    "/api/redirect-302",
+                    new APIRequestOptions { Body = new StringContent("kept") }
+                );
+                var keptEcho = JsonNode.Parse(await kept.TextAsync())!;
+                Expect.That(keptEcho["method"]!.GetValue<string>()).ToBe("PUT");
+                Expect.That(keptEcho["contentType"]!.GetValue<string>()).ToBe("text/plain;charset=UTF-8");
+                var seeOther = await session.Request.PutAsync(
+                    "/api/redirect-303",
+                    new APIRequestOptions { Body = new StringContent("gone") }
+                );
+                var seeOtherEcho = JsonNode.Parse(await seeOther.TextAsync())!;
+                Expect.That(seeOtherEcho["method"]!.GetValue<string>()).ToBe("GET");
+                Expect.That(seeOtherEcho["contentType"]).ToBeNull();
+                var permanent = JsonNode
+                    .Parse(
+                        await (
+                            await session.Request.PostAsync(
+                                "/api/redirect-308",
+                                new APIRequestOptions { Body = new StringContent("kept") }
+                            )
+                        ).TextAsync()
+                    )!
+                    .AsObject();
+                Expect.That(permanent["url"]!.GetValue<string>()).ToBe("/api/raw");
+                Expect
+                    .That(
+                        System.Text.Encoding.UTF8.GetString(
+                            Convert.FromBase64String(permanent["body"]!.GetValue<string>())
+                        )
+                    )
+                    .ToBe("kept");
+                var externalTo = Uri.EscapeDataString($"{other.Url}/api/raw");
+                var external = await session.Request.GetAsync(
+                    $"/api/redirect-external?to={externalTo}",
+                    new APIRequestOptions
+                    {
+                        Headers = new Dictionary<string, RequestHeaderValue>
+                        {
+                            ["authorization"] = "Bearer t",
+                            ["cookie"] = "a=1",
+                            ["x-kept"] = "1",
+                        },
+                    }
+                );
+                var externalRaw = JsonNode.Parse(await external.TextAsync())!;
+                var externalRawHeaders = externalRaw["rawHeaders"]!
+                    .AsArray()
+                    .Select(node => node!.GetValue<string>())
+                    .ToArray();
+                var externalHeaders = externalRawHeaders
+                    .Where((_, index) => index % 2 == 0)
+                    .Select(name => name.ToLowerInvariant())
+                    .ToArray();
+                Expect.That((external.Redirected, external.Url)).ToBe((true, $"{other.Url}/api/raw"));
+                Expect.That(externalHeaders).Not.ToContain("authorization");
+                Expect.That(externalHeaders).Not.ToContain("cookie");
+                Expect.That(externalHeaders).ToContain("x-kept");
+                var contentOnly = JsonNode
+                    .Parse(
+                        await (
+                            await session.Request.PostAsync(
+                                "/api/redirect-303-raw",
+                                new APIRequestOptions
+                                {
+                                    Body = new StringContent("gone"),
+                                    Headers = new Dictionary<string, RequestHeaderValue>
+                                    {
+                                        ["content-disposition"] = "attachment",
+                                    },
+                                }
+                            )
+                        ).TextAsync()
+                    )!
+                    .AsObject();
+                var contentRawHeaders = contentOnly["rawHeaders"]!
+                    .AsArray()
+                    .Select(node => node!.GetValue<string>())
+                    .ToArray();
+                var contentHeaders = contentRawHeaders
+                    .Where((_, index) => index % 2 == 0)
+                    .Select(name => name.ToLowerInvariant())
+                    .ToArray();
+                Expect.That(contentHeaders).ToContain("content-disposition");
+                Expect.That(contentHeaders).Not.ToContain("content-type");
+                Expect
+                    .That(Convert.FromBase64String(contentOnly["body"]!.GetValue<string>()))
+                    .ToEqual(Array.Empty<byte>());
+            }));
+        Expect.That(ErrorOf(outcome, "redirect rules")).ToBeNull();
+    }
+
+    [Fact]
+    public async Task Refuses_a_redirect_chain_past_Fetch_20_redirect_limit()
+    {
+        var outcome = await RunAsync(ApiConfig(), new InMemoryTest("redirect limit", async session =>
+            {
+                APIRequestError? failure = null;
+                try
+                {
+                    await session.Request.GetAsync("/api/redirect-infinite");
+                }
+                catch (APIRequestError caught)
+                {
+                    failure = caught;
+                }
+
+                Expect.That(failure?.Kind).ToBe(APIRequestErrorKind.Network);
+                Expect
+                    .That(failure?.Message)
+                    .ToBe("GET /api/redirect-infinite failed: fetch failed: redirect count exceeded");
+            }));
+        Expect.That(ErrorOf(outcome, "redirect limit")).ToBeNull();
+        Expect.That(_api.Paths.Count(path => path == "/api/redirect-infinite")).ToBe(21);
+    }
+
+    [Fact]
     public async Task Adds_params_after_the_query_the_URL_has_sends_repeated_headers_as_one_and_reports_ok_and_statusText()
     {
         const string placeholder = "params-placeholder-7343";

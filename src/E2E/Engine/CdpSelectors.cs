@@ -104,37 +104,40 @@ internal static class CdpSelectors
     }
 
     // The message channel is internal to Playwright's ChannelOwner, so it is reached by reflection, as upstream reaches _channel.
+    // Playwright 1.66 moves the send onto a generated Protocol.BrowserContextChannel with a typed registerSelectorEngine call.
     private static ReflectedChannel? FindChannel(IBrowserContext context)
     {
         for (var type = context.GetType(); type is not null; type = type.BaseType)
         {
-            // The generic overload of the same name has the same parameters, so a lookup by signature is ambiguous.
-            var send = type.GetMethods(
-                    BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
-                )
-                .FirstOrDefault(method =>
-                    method.Name == "SendMessageToServerAsync"
-                    && !method.IsGenericMethod
-                    && method
-                        .GetParameters()
-                        .Select(parameter => parameter.ParameterType)
-                        .SequenceEqual([
-                            typeof(string),
-                            typeof(Dictionary<string, object>),
-                            typeof(bool),
-                            typeof(float?),
-                        ])
-                );
-            if (send is not null)
+            var channel = type.GetField(
+                "_channel",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly
+            );
+            if (channel is null)
             {
-                return new ReflectedChannel(context, send);
+                continue;
+            }
+
+            var register = channel
+                .FieldType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .FirstOrDefault(method =>
+                    method.Name == "RegisterSelectorEngineAsync"
+                    && method.GetParameters().Length == 2
+                    && method
+                        .GetParameters()[0]
+                        .ParameterType.Name.Contains("RegisterSelectorEngineParams", StringComparison.Ordinal)
+                );
+            if (register is not null)
+            {
+                return new ReflectedChannel(context, channel, register);
             }
         }
 
         return null;
     }
 
-    private sealed class ReflectedChannel(IBrowserContext context, MethodInfo send) : ISelectorChannel
+    private sealed class ReflectedChannel(IBrowserContext context, FieldInfo channelField, MethodInfo register)
+        : ISelectorChannel
     {
         public Task RegisterSelectorEngineAsync(
             string name,
@@ -144,19 +147,31 @@ internal static class CdpSelectors
             CancellationToken cancellationToken
         )
         {
-            var engine = new Dictionary<string, object>
-            {
-                ["name"] = name,
-                ["source"] = source,
-                ["contentScript"] = contentScript,
-            };
-            var arguments = new Dictionary<string, object> { ["selectorEngine"] = engine };
+            var channel = channelField.GetValue(context)
+                ?? throw new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    "this Playwright version cannot register selector engines in the CDP context; locators and secure-field masks need them",
+                    retryable: false
+                );
+            var parameters = register.GetParameters();
+            var settings = Activator.CreateInstance(parameters[0].ParameterType)!;
+            var selectorEngineProperty = settings.GetType().GetProperty("SelectorEngine")!;
+            var engine = Activator.CreateInstance(selectorEngineProperty.PropertyType)!;
+            engine.GetType().GetProperty("Name")!.SetValue(engine, name);
+            engine.GetType().GetProperty("Source")!.SetValue(engine, source);
+            engine.GetType().GetProperty("ContentScript")!.SetValue(engine, contentScript);
+            selectorEngineProperty.SetValue(settings, engine);
+
+            var options = Activator.CreateInstance(parameters[1].ParameterType)!;
+            options.GetType().GetProperty("Timeout")!.SetValue(options, timeout.TotalMilliseconds);
+            options
+                .GetType()
+                .GetProperty("Signal")
+                ?.SetValue(options, cancellationToken.CanBeCanceled ? cancellationToken : null);
+
             try
             {
-                return send.Invoke(
-                        context,
-                        ["registerSelectorEngine", arguments, false, (float?)timeout.TotalMilliseconds]
-                    ) as Task
+                return register.Invoke(channel, [settings, options]) as Task
                     ?? throw new EngineException(
                         EngineErrorCodes.UnsupportedCapability,
                         "this Playwright version cannot register selector engines in the CDP context; locators and secure-field masks need them",

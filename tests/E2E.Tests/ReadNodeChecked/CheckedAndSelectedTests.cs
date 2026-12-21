@@ -10,7 +10,7 @@ namespace E2E.Tests.ReadNodeChecked;
 public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     [Fact]
-    public async Task Partial_Lists_closed_select_choices_but_excludes_explicitly_hidden_options_and_optgroups()
+    public async Task Lists_closed_select_choices_but_excludes_explicitly_hidden_options_and_optgroups()
     {
         await chromium.Page.SetContentAsync(
             """
@@ -41,7 +41,12 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
         var labelled = Node(nodes, "labelled");
         Assert.Equal("option", labelled.Role);
         Assert.Equal("Compact layout", labelled.Name);
-        // Not ported (#4169): Playwright's role selector names the option by its text until Microsoft.Playwright 1.66.0.
+        Assert.Equal(
+            "labelled",
+            await chromium
+                .Page.GetByRole(AriaRole.Option, new PageGetByRoleOptions { Name = "Compact layout", Exact = true })
+                .GetAttributeAsync("data-testid")
+        );
         Assert.Contains(nodes, node => node.TestId == "restored");
         Assert.Contains(nodes, node => node.TestId == "visibility");
         foreach (var id in new[] { "hidden", "display", "aria", "group", "inert" })

@@ -430,8 +430,9 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    private static readonly HttpClient FollowClient = NewClient(allowRedirects: true);
-    private static readonly HttpClient ManualClient = NewClient(allowRedirects: false);
+    private const int MaxRedirects = 20;
+
+    private static readonly HttpClient Client = NewClient();
 
     public Task<Response> FetchAsync(
         string url,
@@ -475,11 +476,11 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         CancellationToken cancellationToken = default
     ) => SendAsync("request.head", () => "HEAD", url, options, cancellationToken);
 
-    private static HttpClient NewClient(bool allowRedirects) =>
+    private static HttpClient NewClient() =>
         new(
             new SocketsHttpHandler
             {
-                AllowAutoRedirect = allowRedirects,
+                AllowAutoRedirect = false,
                 UseCookies = false,
                 AutomaticDecompression = DecompressionMethods.None,
             }
@@ -1236,50 +1237,102 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         var bodyScope = CancellationTokenSource.CreateLinkedTokenSource(wiring.Lifetime, caller);
         HttpResponseMessage? response = null;
         var handedOver = false;
+        var requests = new List<HttpRequestMessage>();
         try
         {
-            using var message = BuildMessage(prepared);
+            using var message = BuildMessage(prepared, prepared.Method, new Uri(prepared.Url.Href), keepBody: true, []);
             var follow = prepared.Redirect == RequestRedirect.Follow;
-            // A streamed upload is not replayed by the client's redirect handling: a 303 follows as a GET without the body, the others fail.
-            var client = follow && upload is null ? FollowClient : ManualClient;
-            response = await client
+            // The handler does not follow redirects itself: the fixture follows them so `redirected` comes from the hops that happened (upstream's Fetch `redirected`).
+            response = await Client
                 .SendAsync(message, HttpCompletionOption.ResponseHeadersRead, linked.Token)
                 .ConfigureAwait(false);
             var redirected = false;
-            if (IsRedirectStatus((int)response.StatusCode))
+            if (IsRedirectStatus((int)response.StatusCode) && prepared.Redirect == RequestRedirect.Error)
             {
-                if (prepared.Redirect == RequestRedirect.Error)
+                upload?.Cancel();
+                throw new APIRequestError(
+                    APIRequestErrorKind.Redirect,
+                    prepared.Integrity.Length > 0
+                        ? $"{label} refused a redirect"
+                        : $"{label} refused a redirect (HTTP {(int)response.StatusCode})"
+                );
+            }
+
+            var method = prepared.Method;
+            var current = new Uri(prepared.Url.Href);
+            var keepBody = true;
+            var droppedHeaders = new HashSet<string>(StringComparer.Ordinal);
+            var redirects = 0;
+            while (follow && IsRedirectStatus((int)response.StatusCode))
+            {
+                if (!TryRedirectLocation(response, out var location))
                 {
-                    upload?.Cancel();
+                    break;
+                }
+
+                if (!Uri.TryCreate(current, location, out var next))
+                {
                     throw new APIRequestError(
-                        APIRequestErrorKind.Redirect,
-                        prepared.Integrity.Length > 0
-                            ? $"{label} refused a redirect"
-                            : $"{label} refused a redirect (HTTP {(int)response.StatusCode})"
+                        APIRequestErrorKind.Network,
+                        $"{label} failed: fetch failed: Invalid URL"
                     );
                 }
 
-                if (follow && upload is not null)
+                if (next.Scheme is not ("http" or "https"))
                 {
-                    if ((int)response.StatusCode == 303 && response.Headers.Location is { } location)
-                    {
-                        var next = new Uri(response.RequestMessage?.RequestUri ?? new Uri(prepared.Url.Href), location);
-                        using var redirectedGet = BuildRedirectGet(prepared, next);
-                        var followed = await FollowClient
-                            .SendAsync(redirectedGet, HttpCompletionOption.ResponseHeadersRead, linked.Token)
-                            .ConfigureAwait(false);
-                        response.Dispose();
-                        response = followed;
-                        redirected = true;
-                    }
-                    else
-                    {
-                        throw new APIRequestError(
-                            APIRequestErrorKind.Network,
-                            $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
-                        );
-                    }
+                    throw new APIRequestError(
+                        APIRequestErrorKind.Network,
+                        $"{label} failed: fetch failed: URL scheme must be a HTTP(S) scheme"
+                    );
                 }
+
+                var status = (int)response.StatusCode;
+                // A streamed upload is not replayed: a 303 follows as a GET without the body, the others fail.
+                if (upload is not null && keepBody && status != 303)
+                {
+                    throw new APIRequestError(
+                        APIRequestErrorKind.Network,
+                        $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
+                    );
+                }
+
+                if (redirects >= MaxRedirects)
+                {
+                    throw new APIRequestError(
+                        APIRequestErrorKind.Network,
+                        $"{label} failed: fetch failed: redirect count exceeded"
+                    );
+                }
+
+                var switchToGet =
+                    (status is 301 or 302 && method == "POST") || (status == 303 && method is not ("GET" or "HEAD"));
+                if (switchToGet)
+                {
+                    method = "GET";
+                    keepBody = false;
+                    droppedHeaders.Add("content-type");
+                    droppedHeaders.Add("content-encoding");
+                    droppedHeaders.Add("content-language");
+                    droppedHeaders.Add("content-location");
+                }
+
+                if (!IsSameOrigin(current, next))
+                {
+                    droppedHeaders.Add("authorization");
+                    droppedHeaders.Add("cookie");
+                    droppedHeaders.Add("proxy-authorization");
+                }
+
+                response.Dispose();
+                response = null;
+                var nextMessage = BuildMessage(prepared, method, next, keepBody, droppedHeaders);
+                requests.Add(nextMessage);
+                response = await Client
+                    .SendAsync(nextMessage, HttpCompletionOption.ResponseHeadersRead, linked.Token)
+                    .ConfigureAwait(false);
+                redirected = true;
+                redirects++;
+                current = response.RequestMessage?.RequestUri ?? next;
             }
 
             var result = BuildResponse(prepared, response, label, redirected, bodyScope);
@@ -1346,6 +1399,11 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         }
         finally
         {
+            foreach (var request in requests)
+            {
+                request.Dispose();
+            }
+
             if (!handedOver)
             {
                 response?.Dispose();
@@ -1369,13 +1427,6 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         var status = (int)response.StatusCode;
         var headers = new Headers(ResponseHeaderEntries(response));
         var url = (response.RequestMessage?.RequestUri?.GetLeftPart(UriPartial.Query) ?? prepared.Url.Href);
-        redirected |=
-            response.RequestMessage?.RequestUri is { } final
-            && !string.Equals(
-                final.GetLeftPart(UriPartial.Query),
-                new Uri(prepared.Url.Href).GetLeftPart(UriPartial.Query),
-                StringComparison.Ordinal
-            );
         BodyTee? tee = null;
         if (prepared.Method != "HEAD" && status is not (101 or 204 or 205 or 304))
         {
@@ -1399,28 +1450,34 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         );
     }
 
-    /// <summary>A 303 redirect of a streamed upload becomes a GET without the body, keeping the other headers.</summary>
-    private static HttpRequestMessage BuildRedirectGet(Prepared prepared, Uri next)
+    /// <summary>The Location header value when the response has one, joined like Fetch's <c>headers.get('location')</c>.</summary>
+    private static bool TryRedirectLocation(HttpResponseMessage response, out string location)
     {
-        var message = new HttpRequestMessage(HttpMethod.Get, next);
-        foreach (var entry in prepared.Headers.Entries)
+        if (response.Headers.TryGetValues("Location", out var values))
         {
-            if (entry.Lower is "content-type" or "content-encoding" or "content-language" or "content-location")
-            {
-                continue;
-            }
-
-            AddHeader(message, entry);
+            location = string.Join(", ", values);
+            return true;
         }
 
-        return message;
+        location = "";
+        return false;
     }
 
-    private static HttpRequestMessage BuildMessage(Prepared prepared)
+    private static HttpRequestMessage BuildMessage(
+        Prepared prepared,
+        string method,
+        Uri url,
+        bool keepBody,
+        HashSet<string> droppedHeaders
+    )
     {
-        var message = new HttpRequestMessage(new HttpMethod(prepared.Method), new Uri(prepared.Url.Href));
-        var hasContentType = prepared.Headers.TryGet("content-type", out var userContentType);
-        if (prepared.Upload is not null || prepared.Body is not null || hasContentType)
+        var message = new HttpRequestMessage(new HttpMethod(method), url);
+        string? userContentType = null;
+        var hasContentType =
+            keepBody
+            && !droppedHeaders.Contains("content-type")
+            && prepared.Headers.TryGet("content-type", out userContentType);
+        if (keepBody && (prepared.Upload is not null || prepared.Body is not null || hasContentType))
         {
             HttpContent content = prepared.Upload is { } upload ? upload : new ByteArrayContent(prepared.Body ?? []);
             var contentType = hasContentType ? userContentType : prepared.BodyContentType;
@@ -1434,7 +1491,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
         foreach (var entry in prepared.Headers.Entries)
         {
-            if (entry.Lower == "content-type")
+            if (entry.Lower == "content-type" || droppedHeaders.Contains(entry.Lower))
             {
                 continue;
             }
@@ -1461,10 +1518,17 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             return;
         }
 
-        if (
-            !message.Headers.TryAddWithoutValidation(entry.Name, entry.Value)
-            && (message.Content is null || !message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
-        )
+        if (message.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
+        {
+            return;
+        }
+
+        if (message.Content is null)
+        {
+            message.Content = new ByteArrayContent([]);
+        }
+
+        if (!message.Content.Headers.TryAddWithoutValidation(entry.Name, entry.Value))
         {
             throw new TestException("INVALID_ARGUMENT", $"request: header \"{entry.Name}\" cannot be sent");
         }
