@@ -23,6 +23,7 @@ public sealed class SessionCliArgumentParsingTests : IDisposable
         return dir;
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort cleanup of temporary files after the test ends")]
     public void Dispose()
     {
         foreach (var dir in _temps)

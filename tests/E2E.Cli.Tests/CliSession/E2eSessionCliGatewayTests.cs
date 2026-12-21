@@ -78,6 +78,7 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort cleanup of daemons and temp projects after the test ends")]
     public async Task DisposeAsync()
     {
         foreach (var dir in _sessionDirs)
@@ -1033,6 +1034,7 @@ public sealed class E2eSessionCliGatewayTests : IAsyncLifetime
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int Kill(int pid, int signal);
 
+    [SlopwatchSuppress("SW003", "The daemon may have already exited before the signal is sent")]
     private static void KillPid(int pid, int signal)
     {
         if (OperatingSystem.IsWindows())

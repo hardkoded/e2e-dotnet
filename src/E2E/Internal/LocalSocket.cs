@@ -336,6 +336,7 @@ internal static class LocalSocket
         return new FileStream(lockPath, options);
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort cleanup racing another process deleting the same file")]
     internal static void TryDelete(string path)
     {
         try
@@ -450,6 +451,7 @@ internal static class LocalSocket
         }
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort stream disposal after the connection is already closed")]
     private static void DisposeQuietly(Stream stream)
     {
         try

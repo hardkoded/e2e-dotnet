@@ -32,6 +32,7 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
         return dir;
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort temp cleanup while a daemon or file may still be closing")]
     public void Dispose()
     {
         foreach (var dir in _temps)
@@ -47,6 +48,7 @@ public sealed class DaemonIpcSecurityAndRedactionTests : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort temp directory cleanup after the daemon has stopped")]
     private static async Task WithDaemonAsync(
         Func<DaemonMeta, Task> request,
         Func<SessionHostOptions, SessionHost>? createHost = null,

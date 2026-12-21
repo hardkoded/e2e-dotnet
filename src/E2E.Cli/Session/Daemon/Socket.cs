@@ -86,6 +86,7 @@ internal static partial class DaemonSocket
     }
 
     /// <summary><paramref name="target"/> with symlinks resolved, so every alias of one config or folder names one daemon scope.</summary>
+    [SlopwatchSuppress("SW003", "If the native resolver is unavailable, fall back to the managed normalized path")]
     internal static string CanonicalPath(string target)
     {
         if (OperatingSystem.IsWindows())
@@ -312,6 +313,7 @@ internal static partial class DaemonSocket
     }
 
     /// <summary>Removes older crash logs for <paramref name="id"/> inside <paramref name="dir"/>, keeping <paramref name="keepLog"/> if given.</summary>
+    [SlopwatchSuppress("SW003", "Best-effort cleanup racing another daemon deleting its own log")]
     public static void PruneScopeLogs(string dir, string id, string? keepLog = null)
     {
         var keep = keepLog is null ? null : Path.GetFullPath(keepLog);

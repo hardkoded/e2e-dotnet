@@ -122,6 +122,10 @@ internal static class DaemonClient
     /// <c>e2e session open</c> calls: if a racing starter wins the lock, this client waits for the winning daemon to finish listening
     /// and reuses it.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort daemon process cleanup and exit observation; the spawn loop handles the missing process and log"
+    )]
     private static async Task<(DaemonMeta Meta, bool Reused)> EnsureDaemonAsync(
         EnsureDaemonOptions options,
         SessionAddress address,
@@ -499,6 +503,10 @@ internal static class DaemonClient
     }
 
     /// <summary>Sends one authenticated request to <paramref name="meta"/>, streams notices, and returns its validated reply.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Best-effort socket disposal and a closed connection; the request task reports the failure"
+    )]
     public static async Task<DaemonReply> SendDaemonRequestAsync(
         DaemonMeta meta,
         string version,

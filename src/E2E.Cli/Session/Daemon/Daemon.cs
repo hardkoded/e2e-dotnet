@@ -71,6 +71,10 @@ internal static class SessionDaemon
 
         public bool Closed { get; set; }
 
+        [SlopwatchSuppress(
+            "SW003",
+            "A client that went away cannot receive its reply; closing the connection is handled separately"
+        )]
         public async Task WriteReplyAsync(DaemonReply reply)
         {
             await WriteGate.WaitAsync().ConfigureAwait(false);
@@ -95,6 +99,7 @@ internal static class SessionDaemon
             }
         }
 
+        [SlopwatchSuppress("SW003", "Best-effort stream disposal; the socket may already be closed")]
         public void Close()
         {
             if (Closed)
@@ -135,26 +140,7 @@ internal static class SessionDaemon
             }
 
             _stream = new FileStream(logPath, options);
-            Output = new SessionOutput(
-                text =>
-                {
-                    lock (_gate)
-                    {
-                        try
-                        {
-                            var bytes = Encoding.UTF8.GetBytes(text);
-                            _stream.Write(bytes);
-                            _stream.Flush();
-                        }
-                        catch (Exception cause) when (cause is IOException or ObjectDisposedException)
-                        {
-                            // Descriptor closed during exit.
-                        }
-                    }
-                },
-                ledger,
-                "e2e session"
-            );
+            Output = new SessionOutput(WriteLog, ledger, "e2e session");
             _stdout = Console.Out;
             _stderr = Console.Error;
             Console.SetOut(new SessionOutputWriter(Output, OutputStream.Stdout));
@@ -163,6 +149,25 @@ internal static class SessionDaemon
 
         public SessionOutput Output { get; }
 
+        [SlopwatchSuppress("SW003", "The log descriptor may close during shutdown while a writer flushes a final line")]
+        private void WriteLog(string text)
+        {
+            lock (_gate)
+            {
+                try
+                {
+                    var bytes = Encoding.UTF8.GetBytes(text);
+                    _stream.Write(bytes);
+                    _stream.Flush();
+                }
+                catch (Exception cause) when (cause is IOException or ObjectDisposedException)
+                {
+                    // Descriptor closed during exit.
+                }
+            }
+        }
+
+        [SlopwatchSuppress("SW003", "Best-effort log stream disposal; the descriptor may already be closed")]
         public void Close()
         {
             Output.End();
@@ -182,6 +187,10 @@ internal static class SessionDaemon
     }
 
     /// <summary>Runs the CLI session daemon until all sessions close or a signal arrives; returns the exit code.</summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "Shutdown cleanup cancels calls and closes connections best-effort after the client or daemon is gone"
+    )]
     public static async Task<int> ServeSessionDaemonAsync(ServeSessionOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

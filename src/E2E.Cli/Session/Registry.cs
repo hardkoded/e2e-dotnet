@@ -262,6 +262,7 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
         }
     }
 
+    [SlopwatchSuppress("SW003", "Only settlement matters; the task caller observes its outcome")]
     private static async Task Settled(Task task)
     {
         try
