@@ -31,7 +31,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
                 Does.Match("^Test \"" + Regex.Escape(throws) + "\" failed after \\S+; \\d+ steps? ran\\.$")
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Contain(
                     "\nAPP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: failed /boom\"."
                 )
@@ -42,16 +42,16 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
             {
                 var quietName = fixture + "." + method;
                 var quiet = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = quietName });
-                Assert.That(quiet, Does.StartWith("Test \"" + quietName + "\" ended without failing"));
+                Assert.That(quiet.Text, Does.StartWith("Test \"" + quietName + "\" ended without failing"));
                 var closed = await sessions.CloseAsync("done");
-                Assert.That(closed, Does.Not.Contain("APP_ERROR"));
+                Assert.That(closed.Text, Does.Not.Contain("APP_ERROR"));
             }
 
             var teardown = fixture + ".Throws_in_afterEach";
             var teardownOpened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = teardown });
-            Assert.That(teardownOpened, Does.StartWith("Test \"" + teardown + "\" ended without failing"));
+            Assert.That(teardownOpened.Text, Does.StartWith("Test \"" + teardown + "\" ended without failing"));
             Assert.That(
-                await sessions.CloseAsync("done"),
+                (await sessions.CloseAsync("done")).Text,
                 Does.Contain(
                     "Cleanup (afterEach): APP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: failed /boom-teardown\"."
                 )
@@ -59,9 +59,9 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
 
             var leftOpen = fixture + ".Leaves_a_client_open";
             var leftOpened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = leftOpen });
-            Assert.That(leftOpened, Does.StartWith("Test \"" + leftOpen + "\" ended without failing"));
+            Assert.That(leftOpened.Text, Does.StartWith("Test \"" + leftOpen + "\" ended without failing"));
             Assert.That(
-                await sessions.CloseAsync("done"),
+                (await sessions.CloseAsync("done")).Text,
                 Does.Contain(
                     "Cleanup (afterEach): APP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: thrown as it closed\"."
                 )
@@ -96,7 +96,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
 
             var optsOut = fixture + ".Opts_out";
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = optsOut });
-            Assert.That(opened, Does.StartWith("Test \"" + optsOut + "\" ended without failing"));
+            Assert.That(opened.Text, Does.StartWith("Test \"" + optsOut + "\" ended without failing"));
             await sessions.CloseAsync("done");
         }
         finally

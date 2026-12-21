@@ -67,7 +67,7 @@ public sealed class SessionsSideBySideTests
             Assert.That(cancelled!.Code, Is.EqualTo("CANCELLED"));
 
             gate.TrySetResult();
-            Assert.That(await holding, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
+            Assert.That((await holding).Text, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
             Assert.That(File.Exists(marked), Is.False);
         }
@@ -98,8 +98,8 @@ public sealed class SessionsSideBySideTests
                 sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = SlowName }),
                 sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = QuickName })
             );
-            Assert.That(opened[0], Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
-            Assert.That(opened[1], Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
+            Assert.That(opened[0].Text, Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
+            Assert.That(opened[1].Text, Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
 
             // Each body records when it ran; one at a time means no two of them overlap.

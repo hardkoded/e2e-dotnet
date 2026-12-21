@@ -29,7 +29,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 + nameof(WaitsPastItsTimeoutFixture.Waits_past_its_timeout);
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     "^Test \""
                         + Regex.Escape(name)

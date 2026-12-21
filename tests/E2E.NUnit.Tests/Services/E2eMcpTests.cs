@@ -32,7 +32,7 @@ public sealed class E2eMcpTests
                 }
             );
 
-            Assert.That(opened, Does.StartWith("Test \"").And.Contain("ended without failing"));
+            Assert.That(opened.Text, Does.StartWith("Test \"").And.Contain("ended without failing"));
 
             await sessions.CloseAllAsync("done");
 

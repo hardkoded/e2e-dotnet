@@ -55,7 +55,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Opens_the_browser_page);
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     "^Test \""
                         + Regex.Escape(name)
@@ -64,7 +64,10 @@ public sealed class OpenSessionTestOverE2eMcpTests
                         + "Session "
                 )
             );
-            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\..*\z"));
+            Assert.That(
+                opened.Text,
+                Does.Match(@"\n\nScreen: revision b\d+, path /browser, \d+ nodes, not listed\..*\z")
+            );
             // The screen is the test's last, not the app URL opened afresh.
             Assert.That(await ObserveAsync(sessions, opened), Does.Contain("Loads"));
         }
@@ -100,27 +103,27 @@ public sealed class OpenSessionTestOverE2eMcpTests
             );
             Assert.That(lines[1], Does.Match("^LOCATOR_NOT_FOUND: .*Go to abut, soon"));
             Assert.That(lines[2], Does.Match(@"^At .*OpenSessionTestOverE2eMcpTests\.cs:\d+:\d+$"));
-            Assert.That(opened, Does.Match(@"\n  \s*\d+\|"));
-            Assert.That(opened, Does.Contain(".TapAsync(new ActionOptions"));
+            Assert.That(opened.Text, Does.Match(@"\n  \s*\d+\|"));
+            Assert.That(opened.Text, Does.Contain(".TapAsync(new ActionOptions"));
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     @"\nOn screen, closest to what the locator asked for:\n {2}#[a-z]\d+ button ""Go to about, soon"".*\n"
                 )
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Match(
                     @"\n  \d+\. ✗ locator\.tap .*LOCATOR_NOT_FOUND \(.*OpenSessionTestOverE2eMcpTests\.cs:\d+\)\n"
                 )
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Contain(
                     "To run the fixed test from the start, close_session, then open_session {test: \"" + name + "\"}."
                 )
             );
-            Assert.That(opened, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
+            Assert.That(opened.Text, Does.Match(@"\n\nScreen: revision b\d+, path /[^,]*, \d+ nodes, not listed\."));
 
             // The session goes on as a session from the failure.
             var id = SessionId(opened);
@@ -182,7 +185,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         {
             var name = typeof(InitFactsFixture).FullName + "." + nameof(InitFactsFixture.Taps_a_node);
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
-            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing after "));
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing after "));
             await sessions.CloseAllAsync("done");
 
             List<EngineInitInfo> seen;
@@ -266,16 +269,16 @@ public sealed class OpenSessionTestOverE2eMcpTests
                     }
                 );
                 Assert.That(
-                    expected,
+                    expected.Text,
                     Does.StartWith(
                         "Test \"" + typeof(ExpectedFailureFixture).FullName + ".Counter_gap\" failed as expected after "
                     )
                 );
                 Assert.That(
-                    expected,
+                    expected.Text,
                     Does.Contain("\nExpected to fail: the counter starts at one\nASSERTION_FAILED: ")
                 );
-                Assert.That(expected, Does.Contain("\nSteps:"));
+                Assert.That(expected.Text, Does.Contain("\nSteps:"));
             }
             finally
             {
@@ -293,11 +296,11 @@ public sealed class OpenSessionTestOverE2eMcpTests
                     }
                 );
                 Assert.That(
-                    fixedGap,
+                    fixedGap.Text,
                     Does.StartWith("Test \"" + typeof(ExpectedFailureFixture).FullName + ".Fixed_gap\" failed after ")
                 );
                 Assert.That(
-                    fixedGap,
+                    fixedGap.Text,
                     Does.Contain(
                         "\nExpected to fail: the home page is broken\nUNEXPECTED_PASS: test is marked test.fail (\"the home page is broken\") but passed"
                     )
@@ -324,9 +327,9 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
-            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing"));
             Assert.That(
-                await sessions.CloseAsync("done"),
+                (await sessions.CloseAsync("done")).Text,
                 Does.Contain(
                     "Cleanup (afterEach): APP_ERROR: the app threw an error nothing caught, and failOnAppError is on: \"TypeError: thrown as it closed\"."
                 )
@@ -376,11 +379,11 @@ public sealed class OpenSessionTestOverE2eMcpTests
                 }
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.StartWith("Test \"" + typeof(MarkedHooksFixture).FullName + ".Needs_the_database\" failed after ")
             );
             Assert.That(
-                opened,
+                opened.Text,
                 Does.Contain(" 0 steps ran.\nExpected to fail: the database gap\nHOOK_FAILED in beforeAll: ")
             );
         }
@@ -607,7 +610,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
-            Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
+            Assert.That(opened.Text, Does.StartWith("Test \"" + name + "\" ended without failing"));
             var id = SessionId(opened);
             var screen = Text(await sessions.CallAsync(id, "observe", null, CancellationToken.None));
             Assert.That(screen, Does.Contain("Count"));
@@ -641,15 +644,15 @@ public sealed class OpenSessionTestOverE2eMcpTests
                 )
             );
             Assert.That(drafted, Does.Contain(name));
-            Assert.That(continuation, Does.Contain("Use these lines to continue the existing test"));
-            Assert.That(continuation, Does.Not.Match("(?i)split the draft into tests"));
+            Assert.That(continuation.Text, Does.Contain("Use these lines to continue the existing test"));
+            Assert.That(continuation.Text, Does.Not.Match("(?i)split the draft into tests"));
 
             var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
             var draftTool = sessions.Catalog(recording, "test_lines");
             var freshDraft = Text(await sessions.CallAsync(recording, "test_lines", null, CancellationToken.None));
             await sessions.CloseAsync("done", recording);
-            Assert.That(draftTool, Does.Contain("Split the draft into tests, one behavior each"));
-            Assert.That(draftTool, Does.Not.Contain("continue the existing test"));
+            Assert.That(draftTool.Text, Does.Contain("Split the draft into tests, one behavior each"));
+            Assert.That(draftTool.Text, Does.Not.Contain("continue the existing test"));
             Assert.That(freshDraft, Does.Contain("Split these lines into tests, one behavior each"));
             Assert.That(freshDraft, Does.Not.Contain("Agent.ActAsync"));
         }
