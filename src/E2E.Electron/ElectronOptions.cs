@@ -204,6 +204,12 @@ public static partial class ElectronOptionsResolver
         }
 
         var args = launchArguments ?? [];
+        // The type says string; a null gets past it with `null!` or a binder, as upstream's `typeof argument !== 'string'` refuses.
+        if (args.Any(argument => argument is null))
+        {
+            throw Refusal(true, "app.open({ launchArguments }) must be a list of strings");
+        }
+
         var owned = args.Select(argument => OwnedArgument(argument)).FirstOrDefault(reason => reason is not null);
         if (owned is not null)
         {

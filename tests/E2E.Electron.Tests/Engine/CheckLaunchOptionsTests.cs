@@ -72,6 +72,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
             "app.open({ launchArguments }) must not set --user-data-dir"
         );
         RefusedWith(Refused(launchArguments: ["--inspect=9229"]), "--inspect");
+        RefusedWith(Refused(launchArguments: [null!]), "launchArguments }) must be a list of strings");
         RefusedWith(Refused(env: new Dictionary<string, string> { ["A"] = null! }), "string value");
         RefusedWith(
             Refused(env: Env("node_options")),
