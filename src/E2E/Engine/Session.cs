@@ -474,7 +474,13 @@ public static class EngineSessionFactory
         /// <paramref name="steps"/>: false one, or a <see cref="OperationContext.Diagnostic"/> one) throws a pending <c>error</c> event first, and in
         /// place of its own failure (<see cref="PendingErrors.ThrowOver"/>). Upstream's <c>guard</c> (<c>engine/session.ts</c>).
         /// </summary>
-        internal async Task Call(OperationContext operation, string what, Func<Task>? invoke, bool steps = true)
+        internal async Task Call(
+            OperationContext operation,
+            string what,
+            Func<Task>? invoke,
+            bool steps = true,
+            bool bound = false
+        )
         {
             if (invoke is null)
             {
@@ -489,7 +495,7 @@ public static class EngineSessionFactory
 
             try
             {
-                await invoke().ConfigureAwait(false);
+                await (bound ? BoundedAsync(operation, what, invoke) : invoke()).ConfigureAwait(false);
             }
             catch (Exception cause)
             {
@@ -507,7 +513,33 @@ public static class EngineSessionFactory
             }
         }
 
-        /// <summary>The value-returning form of <see cref="Call(OperationContext, string, Func{Task}, bool)"/>.</summary>
+        /// <summary>
+        /// Runs a hook that may ignore its signal, bounded by the operation's timeout, as upstream's bound guard races the hook against its
+        /// call's signal (<c>raceAbort</c> of <c>engine/session.ts</c>). The abandoned hook keeps running and its late failure is absorbed.
+        /// </summary>
+        private static async Task BoundedAsync(OperationContext operation, string what, Func<Task> invoke)
+        {
+            if (operation.Timeout is not { } budget || budget >= E2E.Internal.Time.Unbounded)
+            {
+                await Timing.RaceAbortAsync(invoke, operation.Signal, what).ConfigureAwait(false);
+                return;
+            }
+
+            using var timeout = new CancellationTokenSource();
+            using var signal = CancellationTokenSource.CreateLinkedTokenSource(operation.Signal, timeout.Token);
+            if (budget <= TimeSpan.Zero)
+            {
+                await timeout.CancelAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                timeout.CancelAfter(budget);
+            }
+
+            await Timing.RaceAbortAsync(invoke, signal.Token, what, timeout.Token).ConfigureAwait(false);
+        }
+
+        /// <summary>The value-returning form of <see cref="Call(OperationContext, string, Func{Task}, bool, bool)"/>.</summary>
         internal async Task<T> Call<T>(
             OperationContext operation,
             string what,
@@ -1380,7 +1412,8 @@ public static class EngineSessionFactory
                     "opening the app",
                     session.Live?.OpenApp is { } openApp ? () => openApp(options, Of(operation))
                         : session.Live?.Restart is { } restart ? () => restart(Of(operation))
-                        : null
+                        : null,
+                    bound: true
                 );
 
             public Task OpenAsync(string url, OperationContext operation, object? options = null) =>

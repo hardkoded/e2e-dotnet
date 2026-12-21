@@ -42,6 +42,22 @@ internal static class Options
         return copy;
     }
 
+    /// <summary>
+    /// The engine-specific part of <paramref name="options"/>: a copy with <see cref="AppOpenOptions.Timeout"/> cleared, which core spends, or
+    /// null when there are no options. Upstream destructures <c>timeout</c> out of <c>app.open()</c>'s options and forwards the rest.
+    /// </summary>
+    internal static AppOpenOptions? WithoutTimeout(AppOpenOptions? options)
+    {
+        if (options is null || options.Timeout is null)
+        {
+            return options;
+        }
+
+        var copy = (AppOpenOptions)MemberwiseCloneMethod.Invoke(options, null)!;
+        typeof(AppOpenOptions).GetProperty(nameof(AppOpenOptions.Timeout))!.SetValue(copy, null);
+        return copy;
+    }
+
     private static readonly MethodInfo MemberwiseCloneMethod = typeof(object).GetMethod(
         "MemberwiseClone",
         BindingFlags.Instance | BindingFlags.NonPublic
