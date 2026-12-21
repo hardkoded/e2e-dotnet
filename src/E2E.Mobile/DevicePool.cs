@@ -178,6 +178,9 @@ public sealed partial class DevicePool
 
     private readonly DeviceClientFactory _createClient;
 
+    /// <summary>The closes a failed prepare still has running past its rollback budget, so the caller keeps a coordinated device claim until they settle.</summary>
+    private Task? _pendingWarmCleanup;
+
     /// <summary>The run id of a worker started without prepare: its own, so its sessions never read as another run's.</summary>
     private readonly string _unpreparedRunId = Guid.NewGuid().ToString();
 
@@ -454,12 +457,15 @@ public sealed partial class DevicePool
         {
             // A finish ran while this prepare was still binding or warming: what warm opened after it is closed here, and the failure stays the one reported.
             await CloseWarmedAsync(key, sessions).ConfigureAwait(false);
+            RecordPendingWarmCleanup(sessions);
             throw;
         }
         catch (Exception cause)
         {
             // What was bound and warmed goes back before the failure surfaces, within 30 seconds: no finish follows to give it a budget.
-            throw await RollbackAsync(cause, info, sessions).ConfigureAwait(false);
+            var failure = await RollbackAsync(cause, info, sessions).ConfigureAwait(false);
+            RecordPendingWarmCleanup(sessions);
+            throw failure;
         }
 
         bool overtaken;
@@ -614,6 +620,22 @@ public sealed partial class DevicePool
         {
             return _finishes.GetValueOrDefault(key) != finishes;
         }
+    }
+
+    private void RecordPendingWarmCleanup(WarmedSessions sessions)
+    {
+        var pending = sessions.PendingCloses();
+        if (!pending.IsCompleted)
+        {
+            Interlocked.Exchange(ref _pendingWarmCleanup, pending);
+        }
+    }
+
+    /// <summary>The close a failed prepare left running past its rollback budget, once and only while it is still pending.</summary>
+    internal Task? TakePendingWarmCleanup()
+    {
+        var pending = Interlocked.Exchange(ref _pendingWarmCleanup, null);
+        return pending is { IsCompleted: false } ? pending : null;
     }
 
     /// <summary>The sessions warm opened for the target, held for finish to close whatever warm got to.</summary>
