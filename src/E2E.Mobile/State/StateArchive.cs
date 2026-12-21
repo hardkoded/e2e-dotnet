@@ -366,6 +366,7 @@ internal static class StateArchive
         DateTimeOffset Mtime
     );
 
+    [SlopwatchSuppress("SW003", "The entry vanished between the two reads, so the mode is left unset")]
     private static Lstat? LstatOrNull(string path)
     {
         FileSystemInfo info = Directory.Exists(path) && !IsLink(path) ? new DirectoryInfo(path) : new FileInfo(path);
@@ -465,6 +466,7 @@ internal static class StateArchive
         return Path.GetFullPath(current);
     }
 
+    [SlopwatchSuppress("SW003", "The file is already gone, which is the state the removal wants")]
     private static void RemoveTreeSafe(string targetAbs)
     {
         var stat = LstatOrNull(targetAbs);

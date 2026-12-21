@@ -237,6 +237,7 @@ internal sealed class DefaultStateCommandRunner : IStateCommandRunner
         return file;
     }
 
+    [SlopwatchSuppress("SW003", "The command stopped reading, so its exit code says why it failed")]
     private static async Task<CommandBufferResult> SpawnCollectAsync(
         string file,
         IReadOnlyList<string> args,
@@ -376,6 +377,7 @@ internal sealed class DefaultStateCommandRunner : IStateCommandRunner
         return new CommandBufferResult(process.ExitCode, stdout.ToArray(), Encoding.UTF8.GetString(stderr.ToArray()));
     }
 
+    [SlopwatchSuppress("SW003", "The process already exited, so there is nothing left to kill")]
     private static void Kill(Process process)
     {
         try

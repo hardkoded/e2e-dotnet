@@ -144,6 +144,7 @@ internal sealed partial class MobileStateLifecycle(IStateLifecycleHost host, Tim
         throw Failure("mobile storage slot has an undrained operation; use a clean device in a new run");
     }
 
+    [SlopwatchSuppress("SW003", "The write failure is the one to report, not the cleanup failure")]
     private static void WriteSlotTaint(SlotTaintKey slot, IReadOnlyCollection<string> dirty, bool undrained)
     {
         var file = TaintFilePath(slot);
@@ -202,6 +203,7 @@ internal sealed partial class MobileStateLifecycle(IStateLifecycleHost host, Tim
     }
 
     /// <summary>Removes a receipt directory when its run is over. Upstream's <c>pruneDirtySlotLedger</c>.</summary>
+    [SlopwatchSuppress("SW003", "A ledger that stays is cleaned with the temporary directory")]
     public static void PruneDirtySlotLedger(string directory)
     {
         try
