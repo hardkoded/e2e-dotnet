@@ -153,7 +153,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 
 - `app.appPath` is the app's directory or main script, relative to the project root. Leave it out when `ExecutablePath` names a packaged app, which knows its own.
 - `app.launchArguments` holds the switches every launch gets: your app's own, and Electron's or Chromium's, such as `--lang=en-US`.
-- `App.OpenAsync()` launches the app and waits for a window to load. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
+- `App.OpenAsync()` launches the app and waits for a window to load. On an app that already runs it keeps that app and does not wait for a window again. Any window counts, so a splash screen may close first. `Screen` then reads the window that loaded.
 - Every test starts on an empty user-data directory of its own and ends with the app quit. `App.OpenAsync()` keeps an app that runs, `App.OpenAsync(new AppOpenOptions { Restart = true })` and `App.RestartAsync()` relaunch on the same data, and `Context.Storage.ClearAsync()` quits the app and empties its data, leaving it closed until the next `App.OpenAsync()`.
 - `Screen.BackAsync()` goes to the active window's previous history entry and returns once the window shows it. A navigation the app or one of its frames starts meanwhile can end that wait early. It fails with `NOT_ACTIONABLE` when there is no entry, and with `ACTION_MAY_HAVE_COMMITTED` when the step's timeout runs out after the window was sent back, for example while the page before is still loading.
 
@@ -206,7 +206,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 | `Screens` | Each window is a screen the harness can name in a call, so it reads and acts on a window without making it the active one: the list of open windows (in the order they opened, with the active and the first one), `Activate`, and `Close`. No `Open`: only the app opens a window. A window's `Url`, a CSS locator, `Evaluate`, and `Reload` are the engine's members of each screen, and `Sibling` makes a second engine on a user-data directory of its own. |
 | Locate | Every `Screen` query, and CSS selectors through [`Locator`](#locator) on a screen's `ElectronScreenMembers`. |
 | `ViewportIntersection` | `ToBeInViewportAsync`. |
-| Session | `BackAsync`, `RestartAsync`, `ClearStateAsync` (served as `Context.Storage.ClearAsync()`), and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app; with `AppOpenOptions.Restart` it launches it again. The agent cannot close the app's only window. |
+| Session | `BackAsync`, `RestartAsync`, `ClearStateAsync` (served as `Context.Storage.ClearAsync()`), and the agent's tab verbs, which switch between and close windows. `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector cannot say, so it is not waited for); with `AppOpenOptions.Restart` it launches it again. The agent cannot close the app's only window. |
 | Artifacts | Screenshots of the window, or with `FullPage` of the whole page, with password fields painted black, and video as `video/video.webm`. A recording a test starts later in the same attempt is `video/video-part<n>.webm`. |
 | State | Not declared. A saved-session test is refused when tests are collected. |
 
@@ -293,7 +293,7 @@ await ElectronContext.LaunchAsync(new ElectronLaunchOptions
 
 - `LaunchArguments` go after the target's `app.launchArguments`.
 - `Env` goes over the engine's [`Env`](#env). `Cwd` replaces the engine's [`Cwd`](#cwd), absolute or relative to the project root.
-- A running app is quit first, and the app launches fresh, as `App.OpenAsync()` does.
+- A running app is quit first, and the app launches fresh, as `App.OpenAsync(new AppOpenOptions { Restart = true })` does. `App.OpenAsync()` alone keeps a running app.
 - The options stay for the rest of the test: `App.OpenAsync()` and `App.RestartAsync()` launch with them too. Another `LaunchAsync()` replaces them; it does not add to them.
 
 | Throws | When |

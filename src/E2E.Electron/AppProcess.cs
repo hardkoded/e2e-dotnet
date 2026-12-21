@@ -165,6 +165,7 @@ internal sealed partial class AppProcess
         var main = await app.Main.ConfigureAwait(false);
         if (main is null)
         {
+            await AwaitGoneAsync(app).ConfigureAwait(false);
             return;
         }
 
@@ -172,6 +173,12 @@ internal sealed partial class AppProcess
         while (ReferenceEquals(App, app))
         {
             budget.Check();
+            int noticed;
+            lock (app.NoticeGate)
+            {
+                noticed = app.Notices;
+            }
+
             var probe = ProbeQuittingAsync(main);
             var within = Min(AnswerTime, budget.Deadline.Remaining(budget.Clock.GetUtcNow()));
             var answered = await Budgets.AnswerWithinAsync(Task.WhenAny(probe, exited), within).ConfigureAwait(false);
@@ -191,7 +198,15 @@ internal sealed partial class AppProcess
             }
             else
             {
-                app.Quitting = await probe.ConfigureAwait(false);
+                var quitting = await probe.ConfigureAwait(false);
+                lock (app.NoticeGate)
+                {
+                    // A notice that came after the question was sent is the newer answer.
+                    if (app.Notices == noticed)
+                    {
+                        app.Quitting = quitting;
+                    }
+                }
             }
 
             if (!app.Quitting)
@@ -208,15 +223,19 @@ internal sealed partial class AppProcess
             }
         }
 
-        // The exit is seen by the process first: the app is let go of a moment later.
+        await AwaitGoneAsync(app).ConfigureAwait(false);
+        budget.Check();
+    }
+
+    /// <summary>The exit is seen by the process first: the app is let go of a moment later. .NET-only: the exit is handled on its own task.</summary>
+    private static async Task AwaitGoneAsync(RunningApp app)
+    {
         if (app.Gone is { } gone && app.Process.Ended is not null)
         {
             await Budgets
                 .AnswerWithinAsync(gone.ContinueWith(static _ => true, TaskScheduler.Default), AnswerTime)
                 .ConfigureAwait(false);
         }
-
-        budget.Check();
     }
 
     /// <summary>Whether the main process says a quit is under way; a window that closed under the question says so too.</summary>
@@ -1091,7 +1110,14 @@ internal sealed partial class AppProcess
                     // A binding that cannot be added is no failure: the quit is still tracked in the main process, and read from it.
                     await Budgets
                         .AnswerWithinAsync(
-                            main.BindAsync(QuittingBinding, payload => app.Quitting = payload == "true")
+                            main.BindAsync(QuittingBinding, payload =>
+                                {
+                                    lock (app.NoticeGate)
+                                    {
+                                        app.Notices++;
+                                        app.Quitting = payload == "true";
+                                    }
+                                })
                                 .ContinueWith(static _ => true, TaskScheduler.Default),
                             within
                         )
@@ -1760,6 +1786,12 @@ internal sealed partial class AppProcess
 
         /// <summary>Whether the app's main process reported a quit under way. Upstream's <c>quitting</c>.</summary>
         public volatile bool Quitting;
+
+        /// <summary>How many quit notices the main process sent. .NET-only: a probe's answer older than a notice is stale.</summary>
+        public int Notices;
+
+        /// <summary>Orders a notice and the write of a probe's answer.</summary>
+        public object NoticeGate { get; } = new();
 
         /// <summary>Settles once the tracking of the app's exit ran: the app is no longer the running one. .NET-only: the exit is handled on its own task.</summary>
         public volatile Task? Gone;
