@@ -30,6 +30,37 @@ public sealed class EngineMembersTests
     }
 
     [Fact]
+    public async Task Bounds_an_open_even_if_the_handle_ignores_its_signal()
+    {
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "reader",
+                Version = "1.0.0",
+                Platform = "reader",
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Session = new EngineSessionSpec { OpenApp = (_, _) => new TaskCompletionSource().Task },
+            }
+        );
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = engine,
+                TestTitle = "engine members",
+                CacheEnabled = false,
+            }
+        );
+
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            session.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromMilliseconds(25) })
+        );
+
+        Assert.Equal("ACTION_FAILED", error.Code);
+        session.Complete();
+    }
+
+    [Fact]
     public async Task Gives_the_screen_fixture_its_window_and_engine_members_without_the_context_being_read()
     {
         await using var windowed = await Windowed.StartAsync(new FakeEngineBehavior { Members = true });
