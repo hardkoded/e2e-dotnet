@@ -53,6 +53,15 @@ internal sealed class FakeRemote
         contextFake.Members["get_Pages"] = _ => (IReadOnlyList<IPage>)Pages.ToList();
         contextFake.Members["NewPageAsync"] = _ => Task.FromResult(Pages[^1]);
         contextFake.Members["AddInitScriptAsync"] = _ => Task.FromResult(Registration);
+        contextFake.Members["SetOfflineAsync"] = args =>
+        {
+            lock (OfflineCalls)
+            {
+                OfflineCalls.Add((bool)args[0]!);
+            }
+
+            return Task.CompletedTask;
+        };
         var (clock, clockFake) = Fake<IClock>.New();
         foreach (var call in new[] { "InstallAsync", "RunForAsync", "FastForwardAsync", "PauseAtAsync", "ResumeAsync" })
         {
@@ -102,6 +111,9 @@ internal sealed class FakeRemote
     public Fake<IBrowserContext> ContextFake { get; }
 
     public List<IPage> Pages { get; } = [];
+
+    /// <summary>Each value <c>SetOfflineAsync</c> was called with.</summary>
+    public List<bool> OfflineCalls { get; } = [];
 
 #pragma warning disable SA1401, CA1051 // Counted with Interlocked from the engine's threads.
     public int SendCalls;

@@ -520,4 +520,84 @@ public sealed class AiTraceRecorderTests
         release.SetResult();
         await running;
     }
+
+    [Fact]
+    public async Task Keeps_a_keyed_generation_outside_a_step_open_across_a_drain_until_its_loop_ends()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        await Generate(recorder, new Turn { Key = key });
+        var between = SpansOf(recorder.Drain());
+        Assert.DoesNotContain(between, span => Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal));
+
+        await Generate(recorder, new Turn { Key = key });
+        recorder.EndGeneration(key);
+        var spans = between.Concat(SpansOf(recorder.Drain())).ToList();
+
+        var generation = Assert.Single(spans, span => Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal));
+        Assert.Equal(200L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+        Assert.Equal(
+            ["step 1", "step 2"],
+            spans
+                .Where(span => Name(span).StartsWith("step ", StringComparison.Ordinal))
+                .Select(Name)
+                .Order(StringComparer.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_a_keyed_generation_made_inside_a_tool_open_across_a_drain_until_its_loop_ends()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        var between = new List<JsonObject>();
+        async Task<string> Nested()
+        {
+            await Generate(recorder, new Turn { Key = key, FunctionId = "nested" });
+            between.AddRange(SpansOf(recorder.Drain()));
+            await Generate(recorder, new Turn { Key = key, FunctionId = "nested" });
+            recorder.EndGeneration(key);
+            return "ok";
+        }
+
+        await Generate(recorder, new Turn { Tools = [new ToolRun("delegate", O(), Nested, "d")] });
+
+        Assert.DoesNotContain(between, span => Name(span) == "invoke_agent nested");
+        var spans = between.Concat(SpansOf(recorder.Drain())).ToList();
+        var inner = Named(spans, "invoke_agent nested");
+        Assert.Equal("execute_tool delegate", Name(ParentOf(spans, inner)));
+        Assert.Equal(200L, AttributesOf(inner)["gen_ai.usage.input_tokens"]);
+    }
+
+    [Fact]
+    public async Task Ends_a_keyed_generation_with_its_error_when_its_loop_exits_after_a_failed_turn()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        await Generate(recorder, new Turn { Key = key, Fail = new InvalidOperationException("boom") });
+        Assert.DoesNotContain(SpansOf(recorder.Drain()), span =>
+            Name(span).StartsWith("invoke_agent ", StringComparison.Ordinal)
+        );
+
+        recorder.EndGeneration(key);
+        var generation = Named(SpansOf(recorder.Drain()), $"invoke_agent {Model}");
+
+        Assert.Equal(2, (int)Status(generation)["code"]!);
+        Assert.Equal("boom", (string?)Status(generation)["message"]);
+    }
+
+    [Fact]
+    public async Task Clears_a_failed_turn_when_its_loop_asks_the_keyed_generation_again()
+    {
+        var recorder = new AiTraceRecorder();
+        var key = new object();
+        await Generate(recorder, new Turn { Key = key, Fail = new InvalidOperationException("boom") });
+        await Generate(recorder, new Turn { Key = key });
+        recorder.EndGeneration(key);
+
+        var generation = Named(SpansOf(recorder.Drain()), $"invoke_agent {Model}");
+
+        Assert.Empty(Status(generation).AsObject());
+        Assert.Equal(100L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+    }
 }

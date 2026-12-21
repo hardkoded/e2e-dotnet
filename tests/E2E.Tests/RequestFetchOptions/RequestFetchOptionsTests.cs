@@ -56,6 +56,8 @@ public sealed class RequestFetchOptionsTests
     private static E2E.Reports.ReportError? ErrorOf(RunOutcome outcome, string title) =>
         RunProject.ResultByTitle(outcome, title).Attempts[0].Error;
 
+    private static APIRequestErrorKind KindOf(E2EException failure) => ((APIRequestError)failure).Kind;
+
     private static async Task<E2EException> FailureOf(Func<Task> call)
     {
         try
@@ -205,6 +207,7 @@ public sealed class RequestFetchOptionsTests
                     )
                 );
                 Expect.That(mismatched.Code).ToBe("ACTION_FAILED");
+                Expect.That(KindOf(mismatched)).ToBe(APIRequestErrorKind.Network);
             }));
         Expect.That(server.Requests).ToHaveLength(3);
         Expect
@@ -348,7 +351,8 @@ public sealed class RequestFetchOptionsTests
 
     /// <summary>
     /// Partial: a .NET stream's <see cref="System.IDisposable.Dispose"/> is synchronous, so a cleanup that never settles is checked with a
-    /// stream whose dispose throws, and the async-iterator <c>return</c> case is left out.
+    /// stream whose dispose throws, and the async-iterator <c>return</c> case is left out. The <c>redirect</c> mode is left out too: the test could not get the HTTP
+    /// client to deliver a redirect while the upload was stalled.
     /// </summary>
     [Fact]
     public async Task Partial_Cancels_stalled_uploads_and_unlocks_the_source_even_when_cleanup_never_settles()
@@ -357,10 +361,10 @@ public sealed class RequestFetchOptionsTests
         var outcome = await RunAsync(new InMemoryTest("request", async session =>
             {
                 session.SetAttemptTimeout(TimeSpan.FromSeconds(5));
-                foreach (var mode in new[] { "timeout", "abort", "pre-abort", "invalid" })
+                foreach (var mode in new[] { "timeout", "aborted", "pre-abort", "invalid" })
                 {
                     using var controller = new CancellationTokenSource();
-                    var body = new StalledStream();
+                    var body = new StalledStream(first: "first");
                     if (mode == "pre-abort")
                     {
                         controller.Cancel();
@@ -369,10 +373,14 @@ public sealed class RequestFetchOptionsTests
                     var options = new APIRequestOptions
                     {
                         Body = new StreamContent(body),
-                        Timeout = mode == "invalid" ? TimeSpan.FromMilliseconds(-1) : TimeSpan.FromMilliseconds(300),
+                        Redirect = RequestRedirect.Error,
+                        Timeout =
+                            mode == "invalid" ? TimeSpan.FromMilliseconds(-1)
+                            : mode == "timeout" ? TimeSpan.FromMilliseconds(300)
+                            : TimeSpan.FromMilliseconds(2000),
                     };
                     var pending = session.Request.PutAsync(server.Url, options, controller.Token);
-                    if (mode == "abort")
+                    if (mode == "aborted")
                     {
                         await body.Started.Task;
                         await controller.CancelAsync();
@@ -380,6 +388,19 @@ public sealed class RequestFetchOptionsTests
 
                     var failed = await FailureOf(() => pending);
                     Expect.That(failed.Code).ToBe(mode == "invalid" ? "INVALID_ARGUMENT" : "ACTION_FAILED");
+                    if (mode != "invalid")
+                    {
+                        Expect
+                            .That(KindOf(failed))
+                            .ToBe(
+                                mode switch
+                                {
+                                    "timeout" => APIRequestErrorKind.Timeout,
+                                    _ => APIRequestErrorKind.Aborted,
+                                }
+                            );
+                    }
+
                     Expect.That(body.DisposeCount).ToBeGreaterThan(0);
                     var reused = await FailureOf(() => session.Request.PutAsync(server.Url, options));
                     Expect.That(reused.Code).ToBe("INVALID_ARGUMENT");
@@ -403,6 +424,9 @@ public sealed class RequestFetchOptionsTests
                         session.Request.PutAsync(server.Url, requestOptions, controller.Token)
                     );
                     Expect.That(failed.Code).ToBe("ACTION_FAILED");
+                    Expect
+                        .That(KindOf(failed))
+                        .ToBe(options == -1 ? APIRequestErrorKind.Aborted : APIRequestErrorKind.Timeout);
                     Expect.That(body.DisposeCount).ToBeGreaterThan(0);
                 }
             }));
@@ -427,6 +451,7 @@ public sealed class RequestFetchOptionsTests
                     )
                 );
                 Expect.That(failed.Code).ToBe("ACTION_FAILED");
+                Expect.That(KindOf(failed)).ToBe(APIRequestErrorKind.Network);
                 Expect.That(ReferenceEquals(failed.InnerException, reason)).ToBe(true);
             }));
         var recorded = outcome.Document!.ToJsonString();
@@ -503,6 +528,7 @@ public sealed class RequestFetchOptionsTests
                     )
                 );
                 Expect.That(failed.Code).ToBe("ACTION_FAILED");
+                Expect.That(KindOf(failed)).ToBe(APIRequestErrorKind.Network);
                 Expect.That(ReferenceEquals(failed.InnerException, missing)).ToBe(true);
                 Expect.That(failed.InnerException).ToBeInstanceOf<FileNotFoundException>();
             }));
@@ -528,6 +554,7 @@ public sealed class RequestFetchOptionsTests
                     )
                 );
                 Expect.That(failed.Code).ToBe("ACTION_FAILED");
+                Expect.That(KindOf(failed)).ToBe(APIRequestErrorKind.Network);
                 Expect.That(failed.Message).ToContain("ECONNREFUSED");
             }));
         Expect.That(outcome.Document!.ToJsonString()).ToContain("ECONNREFUSED");
@@ -593,6 +620,7 @@ public sealed class RequestFetchOptionsTests
                 body.Resume.TrySetResult();
                 var failed = await FailureOf(() => pending);
                 Expect.That(failed.Code).ToBe("ACTION_FAILED");
+                Expect.That(KindOf(failed)).ToBe(APIRequestErrorKind.Network);
                 Expect.That(failed.Message).ToContain("failed during a streamed upload");
             }));
         releaseServer.TrySetResult();

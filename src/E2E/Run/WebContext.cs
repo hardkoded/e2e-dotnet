@@ -245,6 +245,10 @@ public sealed class WebContext : WindowContext
     public Task EmulateMediaAsync(WebMedia media, CancellationToken cancellationToken = default) =>
         _browser.EmulateMediaAsync(media, cancellationToken);
 
+    /// <inheritdoc cref="E2E.Browser.SetNetworkAsync" />
+    public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default) =>
+        _browser.SetNetworkAsync(state, cancellationToken);
+
     /// <inheritdoc cref="E2E.Browser.OnDialogAsync(DialogHandler, CancellationToken)" />
     public Task<Func<Task>> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken = default) =>
         _browser.OnDialogAsync(handler, cancellationToken);

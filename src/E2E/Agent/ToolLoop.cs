@@ -356,8 +356,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         var stopped = false;
         string? noticed = null;
         var shrunkOnce = false;
-        // Every turn of this loop is one generation of the AI trace, as one generateText call is upstream.
-        var traceGeneration = new object();
+        // Every turn of this loop is one generation of the AI trace, as one generateText call is upstream; it ends when the loop exits.
+        using var traceGeneration = new AiTraceGeneration(context.Host?.Scope.AiTrace);
         var noticedLowClock = false;
         // Upstream's LoopRun.noticedWindDown: a turn asked again (a refused forced choice, an overflow) resends the request that already carries the notice.
         var noticedWindDown = false;
@@ -611,7 +611,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                                 turnToolChoice,
                                 context,
                                 redactor,
-                                traceGeneration,
+                                traceGeneration.Key,
                                 token
                             )
                             .ConfigureAwait(false);

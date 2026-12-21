@@ -123,6 +123,11 @@ internal static class ErrorRedaction
             {
                 Details = redactedDetails,
             },
+            APIRequestError request when inner is null => new APIRequestError(request.Kind, message)
+            {
+                Details = redactedDetails,
+            },
+            APIRequestError request => new APIRequestError(request.Kind, message, inner) { Details = redactedDetails },
             E2EException e2e when inner is null => new TestException(e2e.Code, message) { Details = redactedDetails },
             E2EException e2e => new TestException(e2e.Code, message, inner) { Details = redactedDetails },
             _ when inner is null => new TestException("ERROR", message),

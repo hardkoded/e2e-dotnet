@@ -181,11 +181,34 @@ A call these checks refuse is still a failed step, and its task faults; the meth
 
 A call is bounded by its `Timeout`, `actionTimeout` (default 30000 ms) by default, and by the budget of the code that makes it: the test timeout in a test body, the cleanup timeout in an `afterEach` hook. When either runs out, e2e aborts the request. A test that runs out of time fails with its usual timeout error. When an attempt ends, e2e cancels unfinished uploads and response bodies.
 
-| Throws | When |
-| --- | --- |
-| `ACTION_FAILED` | The call ran past its `Timeout`, its `CancellationToken` was cancelled, the server redirected with `Redirect = RequestRedirect.Error` or while a streamed upload follows redirects, the upload or `Integrity` check failed, or the network failed, including when the server refused the connection, the host did not resolve, or the response body could not be read. |
-
 e2e does not retry a call. To retry a read, wrap it in [`Expect.Poll`](/features/assertions/).
+
+### Telling failures apart
+
+A call that fails with `ACTION_FAILED` throws an `APIRequestError`. Check its `Kind`. Invalid options and expired test or hook budgets keep their own error codes.
+
+| `Kind` | When |
+| --- | --- |
+| `APIRequestErrorKind.Network` | The connection, upload, or `Integrity` check failed, or the response body could not be read. |
+| `APIRequestErrorKind.Redirect` | The server returned 301, 302, 303, 307, or 308 with `Redirect = RequestRedirect.Error`. |
+| `APIRequestErrorKind.Timeout` | The call ran past its own `Timeout`. |
+| `APIRequestErrorKind.Aborted` | The caller's `CancellationToken` was cancelled. |
+
+A refused redirect fails before any `Integrity` check. The message includes the HTTP status unless you set `Integrity`.
+
+```csharp
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+try
+{
+    await Request.GetAsync("/api/export", cancellationToken: cts.Token);
+}
+catch (APIRequestError error) when (error.Kind == APIRequestErrorKind.Aborted)
+{
+    // The token was cancelled.
+}
+```
+
+A .NET `CancellationToken` carries no cancel reason, so an aborted call has no `InnerException` for it, unlike upstream's `error.cause`.
 
 ## Cookies and scope
 

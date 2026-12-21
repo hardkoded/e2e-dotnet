@@ -30,6 +30,46 @@ public enum RequestRedirect
     Error,
 }
 
+/// <summary>Why a request call failed (upstream's <c>APIRequestError.kind</c>).</summary>
+public enum APIRequestErrorKind
+{
+    /// <summary>The connection, upload, or integrity check failed.</summary>
+    Network,
+
+    /// <summary>The server returned 301, 302, 303, 307, or 308 with <see cref="RequestRedirect.Error"/>.</summary>
+    Redirect,
+
+    /// <summary>The call exceeded its own <see cref="APIRequestOptions.Timeout"/>.</summary>
+    Timeout,
+
+    /// <summary>The caller's <see cref="CancellationToken"/> was canceled.</summary>
+    Aborted,
+}
+
+/// <summary>
+/// A request that failed after validation, including a failed integrity check (upstream's <c>APIRequestError</c>). Its
+/// <see cref="E2EException.Code"/> is <c>ACTION_FAILED</c>. Invalid options and expired test or hook budgets keep their own error codes.
+/// </summary>
+public sealed class APIRequestError : TestException
+{
+    /// <summary>Creates a request failure of the given <paramref name="kind"/>.</summary>
+    public APIRequestError(APIRequestErrorKind kind, string message)
+        : base("ACTION_FAILED", message)
+    {
+        Kind = kind;
+    }
+
+    /// <summary>Creates a request failure of the given <paramref name="kind"/> caused by <paramref name="inner"/>.</summary>
+    public APIRequestError(APIRequestErrorKind kind, string message, Exception inner)
+        : base("ACTION_FAILED", message, inner)
+    {
+        Kind = kind;
+    }
+
+    /// <summary>What failed: the network, a refused redirect, the call's timeout, or the caller's cancel.</summary>
+    public APIRequestErrorKind Kind { get; }
+}
+
 /// <summary>How much of <see cref="APIRequestOptions.Referrer"/> goes into the <c>Referer</c> header (upstream's <c>referrerPolicy</c> option).</summary>
 public enum RequestReferrerPolicy
 {
@@ -1173,7 +1213,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
         if (caller.IsCancellationRequested)
         {
-            throw new TestException("ACTION_FAILED", $"{label} was aborted by its signal");
+            throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
         }
 
         using var timeout =
@@ -1203,9 +1243,12 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             {
                 if (prepared.Redirect == RequestRedirect.Error)
                 {
-                    throw new TestException(
-                        "ACTION_FAILED",
-                        $"{label} failed: fetch failed: redirect mode is set to error"
+                    upload?.Cancel();
+                    throw new APIRequestError(
+                        APIRequestErrorKind.Redirect,
+                        prepared.Integrity.Length > 0
+                            ? $"{label} refused a redirect"
+                            : $"{label} refused a redirect (HTTP {(int)response.StatusCode})"
                     );
                 }
 
@@ -1224,8 +1267,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                     }
                     else
                     {
-                        throw new TestException(
-                            "ACTION_FAILED",
+                        throw new APIRequestError(
+                            APIRequestErrorKind.Network,
                             $"{label} failed: fetch failed: streamed upload cannot follow a redirect"
                         );
                     }
@@ -1256,7 +1299,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         }
         catch (OperationCanceledException) when (caller.IsCancellationRequested)
         {
-            throw new TestException("ACTION_FAILED", $"{label} was aborted by its signal");
+            throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
         }
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true)
         {
@@ -1272,7 +1315,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
             if (caller.IsCancellationRequested)
             {
-                throw new TestException("ACTION_FAILED", $"{label} was aborted by its signal");
+                throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
             }
 
             if (timeout?.IsCancellationRequested == true)
@@ -1283,12 +1326,16 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
             if (upload?.Failure is { } fault)
             {
                 throw ErrorSerializer.WithCallerCause(
-                    new TestException("ACTION_FAILED", $"{label} failed during a streamed upload", fault),
+                    new APIRequestError(APIRequestErrorKind.Network, $"{label} failed during a streamed upload", fault),
                     fault
                 );
             }
 
-            throw new TestException("ACTION_FAILED", $"{label} failed: fetch failed: {NetworkReason(cause)}", cause);
+            throw new APIRequestError(
+                APIRequestErrorKind.Network,
+                $"{label} failed: fetch failed: {NetworkReason(cause)}",
+                cause
+            );
         }
         finally
         {
@@ -1425,8 +1472,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     private Exception BudgetFailure(string label) =>
         wiring.Budget.AbortReason() ?? new TestException(ErrorSerializer.Cancelled, $"{label} cancelled");
 
-    private static TestException TimeoutFailure(string label, TimeSpan timeout) =>
-        new("ACTION_FAILED", $"{label} exceeded its timeout of {(long)timeout.TotalMilliseconds}ms");
+    private static APIRequestError TimeoutFailure(string label, TimeSpan timeout) =>
+        new(APIRequestErrorKind.Timeout, $"{label} exceeded its timeout of {(long)timeout.TotalMilliseconds}ms");
 
     private static string NetworkReason(Exception cause)
     {

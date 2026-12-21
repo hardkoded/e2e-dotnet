@@ -3,7 +3,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
+using System.Text.Json;
 using E2E.Engine;
+using E2E.Tests.AttemptSession;
+using Microsoft.Playwright;
+using Touch = E2E.Engine.WebTouch;
 
 namespace E2E.Tests.ChromiumPageRegressions;
 
@@ -11,9 +15,11 @@ namespace E2E.Tests.ChromiumPageRegressions;
 /// <c>describe('CdpPage regressions on real Chromium')</c> of upstream's <c>packages/web/tests/unit/chromium-page.test.ts</c> on upstream
 /// <c>main</c> (a later upstream test than <c>cd3ecba</c>): the ported <c>it</c> 'types with one delay per character, on and off the key layout',
 /// run through the public web screen keyboard (<see cref="WebKeyboard"/>) because the port drives Chromium through Playwright and has no
-/// direct-CDP page. The other tests cover the web keyboard extension's delay validation, step label, test budget and timeout (.NET-only: upstream
-/// has no <c>it</c> for them). The directory is <c>ChromiumPageRegressions</c> instead of upstream's file directory <c>ChromiumPage</c>, a
-/// .NET-only deviation: the namespace <c>E2E.Tests.ChromiumPage</c> would collide with the port's <see cref="ChromiumPage"/> page fixture class.
+/// direct-CDP page, and the ported <c>it</c> 'cancels a touch tap whose lift the browser refuses, and fails the tap', run through
+/// <see cref="Touch"/> over a fake CDP session for the same reason. The other tests cover the web keyboard extension's delay validation,
+/// step label, test budget and timeout (.NET-only: upstream has no <c>it</c> for them). The directory is <c>ChromiumPageRegressions</c>
+/// instead of upstream's file directory <c>ChromiumPage</c>, a .NET-only deviation: the namespace <c>E2E.Tests.ChromiumPage</c> would collide
+/// with the port's <see cref="ChromiumPage"/> page fixture class.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
@@ -145,6 +151,47 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 error.Message
             );
         });
+    }
+
+    [Fact]
+    public async Task Cancels_a_touch_tap_whose_lift_the_browser_refuses_and_fails_the_tap()
+    {
+        var attempted = new List<string>();
+        var delivered = new List<string>();
+        var refused = new PlaywrightException("Input.dispatchTouchEvent: the lift was refused");
+        var (session, sessionFake) = Fake<ICDPSession>.New();
+        sessionFake.Members["SendAsync"] = args =>
+        {
+            var parameters = (Dictionary<string, object>)args[1]!;
+            var type = (string)parameters["type"]!;
+            attempted.Add(type);
+            if (type == "touchEnd")
+            {
+                return Task.FromException<JsonElement?>(refused);
+            }
+
+            delivered.Add(type);
+            return Task.FromResult<JsonElement?>(null);
+        };
+        var (context, contextFake) = Fake<IBrowserContext>.New();
+        contextFake.Members["NewCDPSessionAsync"] = _ => Task.FromResult(session);
+        var (page, pageFake) = Fake<IPage>.New();
+        pageFake.Members["get_Context"] = _ => context;
+        pageFake.Members["get_IsClosed"] = _ => false;
+
+        var error = await Assert.ThrowsAsync<PlaywrightException>(() =>
+            Touch.TapPointAsync(
+                page,
+                new Point(20, 20),
+                1,
+                new OperationBudget(TimeSpan.FromSeconds(5), "tap", CancellationToken.None),
+                () => false
+            )
+        );
+
+        Assert.Same(refused, error);
+        Assert.Equal(new[] { "touchStart", "touchEnd", "touchCancel" }, attempted);
+        Assert.Equal(new[] { "touchStart", "touchCancel" }, delivered);
     }
 
     private static Task FocusEmptyAsync(E2ESession session) =>

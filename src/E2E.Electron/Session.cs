@@ -115,6 +115,14 @@ public sealed class ElectronSession : IEngineSession, IEngineFixtureHost
         _surface.RestartAsync(Operation(context, cancellationToken));
 
     /// <inheritdoc />
+    public Task CloseAppAsync(CancellationToken cancellationToken) =>
+        CloseAppAsync(OperationContext.Agent, cancellationToken);
+
+    /// <inheritdoc />
+    public Task CloseAppAsync(OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CloseAppAsync(Operation(context, cancellationToken));
+
+    /// <inheritdoc />
     public Task ClearStateAsync(CancellationToken cancellationToken) =>
         ClearStateAsync(OperationContext.Agent, cancellationToken);
 

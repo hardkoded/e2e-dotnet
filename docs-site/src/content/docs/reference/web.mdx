@@ -157,6 +157,34 @@ await keyboard.TypeAsync("hello", new WebTypeOptions { Delay = TimeSpan.FromMill
 - A negative `Delay` throws `INVALID_ARGUMENT` (`screen.keyboard.type({ delay }) takes a number of milliseconds`) before any step runs.
 - A `Secret` goes through `Locator.FillAsync(Secret)`, which never types it as keystrokes.
 
+#### `SetNetworkAsync`
+
+`WebContext.SetNetworkAsync(WebNetworkState.Offline)` takes the browser offline, and `WebNetworkState.Online` brings it back, for the rest of the attempt.
+
+```csharp
+await Screen.NavigateAsync("/");
+await WebContext.SetNetworkAsync(WebNetworkState.Offline);
+await Screen.GetByRole("button", "Refresh").TapAsync();
+await Expect.That(Screen.GetByText("You are offline")).ToBeVisibleAsync();
+await WebContext.SetNetworkAsync(WebNetworkState.Online);
+```
+
+- Offline, a request that reaches the network fails as it does with no connection, and `navigator.onLine` is `false`. The open page gets an `offline` event.
+- It covers every tab, every tab opened after, and the page's service workers. A worker can still answer from its cache, so `WebContext.ReloadAsync()` loads a page it cached.
+- The browser's HTTP cache still answers too. Chromium serves a response that is still fresh, Firefox any response it stored, and WebKit none. A navigation to a page no cache holds fails.
+- A connection that is already open, such as an event stream, stays open.
+- After a navigation fails, Chromium shows its own error page, and a `WebContext.ReloadAsync()` of that page resolves. Assert on the screen.
+- It holds through `App.RestartAsync()` and `Context.Storage.ClearAsync()`. Every attempt starts online, a retry too.
+- It works before the first navigation.
+- Chromium and WebKit still fulfill a request a [`RouteAsync`](/reference/test-behavior/#web-context-details) answers. Firefox fails it.
+- With `Headers` configured, service workers are blocked, so no worker serves a cached page.
+- The `Request` fixture runs in the runner's process and stays online.
+
+| Throws | When |
+| --- | --- |
+| `INVALID_ARGUMENT` | A `WebNetworkState` value outside the enum (a cast number). |
+| `ACTION_FAILED` | A navigation fails while the browser is offline. |
+
 #### `WaitForURLAsync`
 
 `screen.Members<WebScreenMembers>().WaitForURLAsync(pattern, timeout)` waits until the screen's own tab URL matches, whichever tab is active, as upstream's `screen.waitForURL`:

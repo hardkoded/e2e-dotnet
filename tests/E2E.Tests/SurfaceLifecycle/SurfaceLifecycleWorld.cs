@@ -216,6 +216,15 @@ internal sealed class SurfaceLifecycleWorld : IAsyncDisposable
             };
             fake.Members["SetDefaultTimeout"] = _ => null;
             fake.Members["SetStorageStateAsync"] = _ => SetStorageState is { } set ? set() : Task.CompletedTask;
+            fake.Members["SetOfflineAsync"] = args =>
+            {
+                lock (OfflineCalls)
+                {
+                    OfflineCalls.Add((bool)args[0]!);
+                }
+
+                return Task.CompletedTask;
+            };
             fake.Members["get_Browser"] = _ => _world.BrowserProxy;
             var (session, sessionFake) = Fake<ICDPSession>.New();
             sessionFake.Members["SendAsync"] = _ =>
@@ -235,6 +244,9 @@ internal sealed class SurfaceLifecycleWorld : IAsyncDisposable
         public bool Closed { get; set; }
 
         public int CloseCalls { get; private set; }
+
+        /// <summary>Each value <c>SetOfflineAsync</c> was called with.</summary>
+        public List<bool> OfflineCalls { get; } = [];
 
         /// <summary>A held step inside a storage restore on this candidate context.</summary>
         public Func<Task>? SetStorageState { get; set; }

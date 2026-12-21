@@ -257,7 +257,10 @@ public sealed class Response
         var bytes = buffer.ToArray();
         if (_integrity.Length > 0 && !RequestFixture.IntegrityMatches(_integrity, bytes))
         {
-            throw new TestException("ACTION_FAILED", $"{_label} failed: fetch failed: integrity mismatch");
+            throw new APIRequestError(
+                APIRequestErrorKind.Network,
+                $"{_label} failed: fetch failed: integrity mismatch"
+            );
         }
 
         return bytes;

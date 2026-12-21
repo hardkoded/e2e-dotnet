@@ -651,6 +651,30 @@ is `POLICY_DENIED`.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_WebContext_SetNetworkAsync_"></a>
+<a id="E2E_WebContext_SetNetworkAsync_E2E_Engine_WebNetworkState_System_Threading_CancellationToken_"></a>
+
+### SetNetworkAsync(WebNetworkState, CancellationToken)
+
+
+```csharp
+public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default)
+```
+
+
+Takes the browser offline or back online for the rest of the attempt: every tab, every tab opened after, and the
+page's service workers. Offline, a request that reaches the network fails as it does with no connection, and
+`navigator.onLine` is `false`. A service worker can still answer from its cache. Every attempt starts online.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `state` | [WebNetworkState](/api/E2E.Engine/WebNetworkState/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_WebContext_SetViewportAsync_"></a>
 <a id="E2E_WebContext_SetViewportAsync_System_Int32_System_Int32_System_Threading_CancellationToken_"></a>
 

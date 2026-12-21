@@ -309,7 +309,7 @@ Members of `E2ETest` in every framework:
   `StartRecordingAsync`/`StopRecordingAsync`, which were on `App` before: their steps are `screen.back`,
   `screen.screenshot`, `screen.startRecording`, and `screen.stopRecording`. A desktop screen refuses `BackAsync`
   (`UNSUPPORTED_CAPABILITY`).
-- `App`: `OpenAsync()` (opens the app at its target URL, or keeps a running app's page and brings its first tab or window forward; overlapping opens, closes, and first-screen navigations run in order; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
+- `App`: `OpenAsync()` (opens the app at its target URL, or keeps a running app's page and brings its first tab or window forward; overlapping opens, closes, and first-screen navigations run in order; `OpenAsync(new AppOpenOptions { Restart = true })` opens it again keeping cookies and storage; `AppOpenOptions.Timeout` is the deadline of that open, the lifecycle timeout by default), `CloseAsync` (on the web, closes every tab and keeps the browser context with its cookies, storage, routes, and scripts; screen reads then fail with `APP_NOT_OPEN` and `WindowScreen.IsClosedAsync()` is true until `OpenAsync()` opens the app on the same first screen; an Electron app quits and keeps its data for the next `OpenAsync()`; an engine that cannot close its app fails with `UNSUPPORTED_CAPABILITY`), `RestartAsync`, and
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
@@ -341,8 +341,8 @@ Members of `E2ETest` in every framework:
   (topic `agent`).
 - `Screen`: the locators below.
 - `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
-- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, and
-  responses (below). On `E2ETest` it is the `WebContext` property.
+- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
+  (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:
   an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`. Service code
   (`Define.DefineService`) reads both while it starts and while it stops:
@@ -637,7 +637,12 @@ Full reference: docs/reference/context.mdx.
 
 `WebContext` is the test's context on a web target (`E2ETest.WebContext`). The
 document engine has none. Prefer `App` and `Screen`; use `WebContext` for what
-only a browser has: URL, cookies, viewport, raw keyboard and mouse.
+only a browser has: URL, cookies, viewport, offline (`SetNetworkAsync`), raw
+keyboard and mouse. `WebContext.SetNetworkAsync(WebNetworkState.Offline)` cuts
+the network of every tab and service worker for the rest of the test;
+`WebNetworkState.Online` restores it. A request that reaches the network
+fails, a navigation to a page no cache holds is `ACTION_FAILED`, and a page its
+service worker cached still loads. Every test starts online.
 
 More: docs/reference/test-behavior.mdx, "Web context details".
 

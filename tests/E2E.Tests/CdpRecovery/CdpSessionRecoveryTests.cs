@@ -256,6 +256,51 @@ public sealed class CdpSessionRecoveryTests
     }
 
     [Fact]
+    public async Task Keeps_the_browser_offline_after_reconnect_and_puts_it_back_online_when_the_test_does()
+    {
+        using var app = await FixtureApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        await using var session = await StartAsync(app, Fixed(remote));
+        async Task<bool> Answered() =>
+            await EvaluateAsync<bool>(
+                session,
+                "() => fetch('/form', { cache: 'no-store' }).then((response) => response.ok, () => false)"
+            )
+                is true;
+        var browser = BrowserInfo.BrowserInfoHarness.FixtureOf(session, app.Url, None);
+        await browser.SetNetworkAsync(WebNetworkState.Offline);
+        Assert.False(await Answered());
+        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        Assert.Equal("Login", await EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent"));
+        Assert.False(await Answered());
+        await browser.SetNetworkAsync(WebNetworkState.Online);
+        Assert.True(await Answered());
+        // The host's browser outlives an attempt that ended offline, and is online again without it.
+        await browser.SetNetworkAsync(WebNetworkState.Offline);
+        await session.DisposeAsync();
+        using (var playwright = await Playwright.CreateAsync())
+        {
+            var direct = await playwright.Chromium.ConnectOverCDPAsync(remote.Endpoint);
+            try
+            {
+                var page = direct
+                    .Contexts[0]
+                    .Pages.FirstOrDefault(open => open.Url.EndsWith("/login", StringComparison.Ordinal));
+                Assert.NotNull(page);
+                Assert.True(
+                    await page.EvaluateAsync<bool>(
+                        "() => fetch('/form', { cache: 'no-store' }).then((response) => response.ok, () => false)"
+                    )
+                );
+            }
+            finally
+            {
+                await direct.CloseAsync();
+            }
+        }
+    }
+
+    [Fact]
     public async Task Runs_configured_and_test_init_scripts_once_per_document_after_reconnect_too()
     {
         using var app = await FixtureApp.StartAsync();
