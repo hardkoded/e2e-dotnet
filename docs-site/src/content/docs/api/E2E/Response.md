@@ -20,7 +20,7 @@ public sealed class Response
 
 
 What a `request` call returns once the response headers arrive (the Fetch `Response` upstream returns). The body is not read
-yet: read it once, with [TextAsync(CancellationToken)](#E2E_Response_TextAsync_System_Threading_CancellationToken_), `JsonAsync<T>`, [BytesAsync(CancellationToken)](#E2E_Response_BytesAsync_System_Threading_CancellationToken_), [FormDataAsync(CancellationToken)](#E2E_Response_FormDataAsync_System_Threading_CancellationToken_),
+yet: read it once, with [TextAsync(CancellationToken)](#E2E_Response_TextAsync_System_Threading_CancellationToken_), `JsonAsync<T>`, [BytesAsync(CancellationToken)](#E2E_Response_BytesAsync_System_Threading_CancellationToken_), [FormDataAsync(CancellationToken)](#E2E_Response_FormDataAsync_System_Threading_CancellationToken_), [BlobAsync(CancellationToken)](#E2E_Response_BlobAsync_System_Threading_CancellationToken_),
 or in chunks from [Body](#E2E_Response_Body), or [Clone()](#E2E_Response_Clone) the response first. Reads fail with [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception)
 when the call's signal aborts or the attempt ends, and an unfinished body is cancelled then.
 
@@ -169,6 +169,28 @@ Response URL, without a fragment. The URL the last redirect led to when the call
 
 ## Methods
 
+<a id="E2E_Response_BlobAsync_"></a>
+<a id="E2E_Response_BlobAsync_System_Threading_CancellationToken_"></a>
+
+### BlobAsync(CancellationToken)
+
+
+```csharp
+public Task<Blob> BlobAsync(CancellationToken cancellationToken = default)
+```
+
+
+Reads the body to its end as a [Blob](/api/E2E.Engine/Blob/) whose [Type](/api/E2E.Engine/Blob/#E2E_Engine_Blob_Type) is the lower-cased `content-type` (upstream's
+`blob()`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Blob&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Response_BytesAsync_"></a>
 <a id="E2E_Response_BytesAsync_System_Threading_CancellationToken_"></a>
 
@@ -213,12 +235,13 @@ stream was taken.
 
 
 ```csharp
-public Task<IReadOnlyList<KeyValuePair<string, string>>> FormDataAsync(CancellationToken cancellationToken = default)
+public Task<IReadOnlyList<FormDataEntry>> FormDataAsync(CancellationToken cancellationToken = default)
 ```
 
 
-Parses an `application/x-www-form-urlencoded` body into its name and value pairs, in order (upstream's `formData()`). Fails
-with [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) for any other content type.
+Parses an `application/x-www-form-urlencoded` or `multipart/form-data` body into its entries, in order (upstream's
+`formData()`). A multipart part with a `filename` is an entry whose [File](/api/E2E/FormDataEntry/#E2E_FormDataEntry_File) is set. Fails with
+[InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) for any other content type, or a multipart body that does not parse.
 
 **Parameters**
 
@@ -226,7 +249,7 @@ with [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.i
 | --- | --- | --- |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;IReadOnlyList&lt;KeyValuePair&lt;string, string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;IReadOnlyList&lt;FormDataEntry&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Response_JsonAsync_"></a>
 <a id="E2E_Response_JsonAsync__1_System_Threading_CancellationToken_"></a>
