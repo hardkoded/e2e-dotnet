@@ -238,6 +238,12 @@ internal static partial class Runner
                 : await prepared
                     .PrepareAsync(engine!, target.Name, 1, scope, stop.Token, shared: true)
                     .ConfigureAwait(false);
+            Resources.RefuseNoCapacity(
+                definition?.Name ?? handle?.Name ?? engine!.Name,
+                target.Name,
+                1,
+                prepared.AllocationOf(target.Name)?.Limit
+            );
         }
     }
 

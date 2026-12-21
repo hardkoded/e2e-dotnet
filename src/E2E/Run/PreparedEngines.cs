@@ -266,16 +266,19 @@ internal sealed class PreparedEngines
         }
 
         var slots = Math.Max(1, options.MaxWorkers);
-        if (result.Workers.Count > slots)
+        var demand = Demand(slots, result.Limit);
+        if (result.Workers.Count > demand && demand > 0)
         {
-            var asked = $"{slots} worker{(slots == 1 ? "" : "s")}";
             options.OnNotice(
-                $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {asked}; the run uses the first {slots}"
+                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}"
             );
         }
 
         RecordAllocation(options.TargetName, options.MaxWorkers, result.Limit, result.Workers.Count);
-        return new PreparedWorkers<TWorkerData>([.. result.Workers.Take(slots)], result.Dispose);
+        return new PreparedWorkers<TWorkerData>(
+            [.. result.Workers.Take(Math.Min(demand, result.Workers.Count))],
+            result.Dispose
+        );
     }
 
     /// <summary>
@@ -429,10 +432,13 @@ internal sealed class PreparedEngines
         }
     }
 
+    // Upstream's provisionResources demand (run/resources.ts): the slots, capped by the prepare's limit.
+    private static int Demand(int slots, int? limit) => Math.Min(slots, limit ?? slots);
+
     // Upstream's provisionResources (run/resources.ts): the limit caps the demand, and more entries than the demand use the first demand ones.
     private void RecordAllocation(string targetName, int slots, int? limit, int? entries)
     {
-        var demand = limit is 0 ? 0 : Math.Min(Math.Max(slots, 0), limit ?? slots);
+        var demand = Demand(Math.Max(slots, 0), limit);
         var workers = entries is { } count ? Math.Min(demand, count) : demand;
         lock (_allocationsByTarget)
         {
@@ -995,18 +1001,24 @@ internal sealed class PreparedEngines
             );
         }
 
-        var slotsAsked = Math.Max(1, slots);
-        if (result.Workers.Count <= slotsAsked)
+        var demand = Demand(Math.Max(1, slots), result.Limit);
+        RecordAllocation(targetName, slots, result.Limit, result.Workers.Count);
+        if (result.Workers.Count <= demand)
         {
-            RecordAllocation(targetName, slots, result.Limit, result.Workers.Count);
             return result;
         }
 
-        log(
-            $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {slotsAsked} worker{(slotsAsked == 1 ? "" : "s")}; the run uses the first {slotsAsked}"
-        );
-        RecordAllocation(targetName, slots, result.Limit, result.Workers.Count);
-        return result with { Workers = [.. result.Workers.Take(slotsAsked)] };
+        if (demand > 0)
+        {
+            log(
+                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}"
+            );
+        }
+
+        return result with
+        {
+            Workers = [.. result.Workers.Take(demand)],
+        };
     }
 
     /// <summary>

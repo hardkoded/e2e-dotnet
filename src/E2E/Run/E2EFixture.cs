@@ -721,6 +721,16 @@ public abstract class E2EFixture
                 : await Prepared
                     .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
                     .ConfigureAwait(false);
+            if (prepared is not null)
+            {
+                Resources.RefuseNoCapacity(
+                    definition?.Name ?? handle?.Name ?? engine!.Name,
+                    TargetName,
+                    1,
+                    prepared.Limit
+                );
+            }
+
             var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
             EngineSessions? workerSessions = null;
             if (definition is not null)
