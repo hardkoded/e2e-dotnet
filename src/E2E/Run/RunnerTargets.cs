@@ -221,7 +221,9 @@ internal static partial class Runner
 
             // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`
             // (the app is not running yet, so it has no assigned port).
-            var app = TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot));
+            var app = TargetApps.EngineAppInfoOf(
+                TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+            );
 
             // A prepare that fails ends the run, as upstream's `recordFailure(cause, 'launch')` does; the run's finish still releases what it started.
             _ =
