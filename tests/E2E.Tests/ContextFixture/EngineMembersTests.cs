@@ -20,10 +20,10 @@ public sealed class EngineMembersTests
         Assert.Equal("pong", await context.Members<FakeContextMembers>().PingAsync());
         var screens = await context.ScreensAsync();
         var (first, popup) = (screens[0], screens[1]);
-        Assert.Equal(OperationContext.FirstScreen, await first.Members<FakeScreenMembers>().WhoAmIAsync());
+        Assert.Equal("screen-1", await first.Members<FakeScreenMembers>().WhoAmIAsync());
         Assert.Equal(id, await popup.Members<FakeScreenMembers>().WhoAmIAsync());
 
-        Assert.Equal(["ping", $"whoami:{OperationContext.FirstScreen}", $"whoami:{id}"], fake.ExtensionCalls);
+        Assert.Equal(["ping", "whoami:screen-1", $"whoami:{id}"], fake.ExtensionCalls);
         Assert.Equal(["context.ping:passed", "screen.whoami:passed", "screen.whoami:passed"], windowed.Apis());
         // The core members are still there beside them.
         Assert.Equal("Popup", await popup.TitleAsync());
@@ -86,7 +86,7 @@ public sealed class EngineMembersTests
         await ((FakeDownKeyboard)popup.Keyboard).DownAsync("Alt");
         await popup.Keyboard.PressAsync("Enter");
         Assert.Same(first.Keyboard, first.Keyboard);
-        Assert.Equal([$"down:Shift:{OperationContext.FirstScreen}", $"down:Alt:{id}"], fake.ExtensionCalls);
+        Assert.Equal(["down:Shift:screen-1", $"down:Alt:{id}"], fake.ExtensionCalls);
         Assert.Equal(
             ["screen.keyboard.down:passed", "screen.keyboard.down:passed", "keyboard.press:passed"],
             windowed.Apis()

@@ -16,15 +16,15 @@ public sealed class ContextScreensTests
     {
         await using var windowed = await Windowed.StartAsync();
         var context = windowed.Context;
-        Assert.Equal([windowed.Session.Screen], await context.ScreensAsync());
-        Assert.Same(windowed.Session.Screen, (await context.ScreensAsync())[0]);
+        var original = (await context.ScreensAsync())[0];
+        Assert.NotSame(windowed.Session.Screen, original);
 
         windowed.Windows.Add("Receipt");
         windowed.Windows.Add("Help");
         var listed = await context.ScreensAsync();
 
         Assert.Equal(["Main", "Receipt", "Help"], await Windowed.Titles(listed));
-        Assert.Same(windowed.Session.Screen, listed[0]);
+        Assert.Same(original, listed[0]);
         var again = await context.ScreensAsync();
         Assert.Equal(3, again.Count);
         for (var index = 0; index < again.Count; index++)
@@ -46,10 +46,10 @@ public sealed class ContextScreensTests
 
         var listed = await windowed.Context.ScreensAsync();
 
-        Assert.Same(windowed.Session.Screen, listed[0]);
+        Assert.NotSame(windowed.Session.Screen, listed[0]);
         Assert.Equal(["Main", "Help", "Receipt"], await Windowed.Titles(listed));
         Assert.Same(
-            windowed.Session.Screen,
+            listed[0],
             (await windowed.Context.ScreensAsync(new ScreenMatcher { Title = new Regex("Main|Help") }))[0]
         );
     }
@@ -90,7 +90,7 @@ public sealed class ContextScreensTests
         Assert.Equal(2, matched.Count);
         Assert.Same(receipt, matched[0]);
         Assert.Same(second, matched[1]);
-        Assert.Same(windowed.Session.Screen, (await context.ScreensAsync(new ScreenMatcher { Title = "Main" }))[0]);
+        Assert.NotSame(windowed.Session.Screen, (await context.ScreensAsync(new ScreenMatcher { Title = "Main" }))[0]);
         Assert.Empty(await context.ScreensAsync(new ScreenMatcher { Title = "receipt" }));
         Assert.Equal([receipt], await context.ScreensAsync(new ScreenMatcher { Title = new Regex("^Receipt$") }));
     }

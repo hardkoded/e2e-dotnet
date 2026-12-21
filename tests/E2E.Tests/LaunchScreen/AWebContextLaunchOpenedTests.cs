@@ -339,6 +339,22 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_the_original_screen_extension_pointed_at_the_new_first_tab_after_restart()
+    {
+        await using var context = await OpenAsync();
+        var screen = context.Screen;
+        var members = screen.Members<WebScreenMembers>();
+        await screen.NavigateAsync("/before");
+        var original = (await context.ScreensAsync())[0];
+        Assert.Equal($"{_url}/before", await members.UrlAsync());
+        await context.App.OpenAsync(new AppOpenOptions { Restart = true });
+        Assert.True(await original.IsClosedAsync());
+        Assert.False(await screen.IsClosedAsync());
+        Assert.Equal($"{_url}/", await members.UrlAsync());
+        Assert.Equal("/", await members.EvaluateAsync<string>("location.pathname"));
+    }
+
+    [Fact]
     public async Task Waits_for_the_requested_load_event_and_leaves_the_first_screen_on_its_own_tab()
     {
         await using var context = await OpenAsync();
