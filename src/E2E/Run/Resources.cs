@@ -34,12 +34,14 @@ internal static class Resources
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(options);
         var prepared = await engines.PrepareWorkersAsync(engine, options).ConfigureAwait(false);
-        var allocation = engines.AllocationOf(options.TargetName);
-        RefuseNoCapacity(engine.Name, options.TargetName, options.MaxWorkers, allocation?.Limit);
+        // An engine without a prepare hook, or a hook that returns nothing, records no allocation: the run keeps its own slots.
+        var allocation = engines.AllocationOf(options.TargetName)
+            ?? new TargetAllocation(Math.Max(options.MaxWorkers, 0), null);
+        RefuseNoCapacity(engine.Name, options.TargetName, options.MaxWorkers, allocation.Limit);
         var workers = prepared.Workers;
         return new TargetAllocation(
-            allocation?.Workers ?? 0,
-            allocation?.Limit,
+            allocation.Workers,
+            allocation.Limit,
             workers is null ? null : [.. workers.Select(worker => (object?)worker)]
         );
     }

@@ -11,8 +11,8 @@ namespace E2E.Tests.PreparedWorkers;
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/prepared-workers.test.ts, <c>describe('EngineResources.provision')</c>. Partial: the port provisions
 /// through <see cref="PreparedEngines.PrepareWorkersAsync{TWorkerData}"/> (upstream's <c>EngineResources.provision</c> is the port's
-/// <c>PreparedEngines</c>), so the cases that need upstream's runner <c>provisionResources</c> (the allocation a <c>limit</c> caps, zero
-/// capacity, the JSON-safety of resources), <c>overrides</c>, and the non-array or non-string <c>reservedResources</c> (a typed list holds
+/// <c>PreparedEngines</c>), so the JSON-safety of resources, the limits 1.5 and NaN (an <c>int?</c> holds neither), the live-reservation, JSON-entry,
+/// interrupted-provision and preflight <c>it</c>s, <c>overrides</c>, and the non-array or non-string <c>reservedResources</c> (a typed list holds
 /// only strings) are not here.
 /// </summary>
 public sealed class EngineResourcesProvisionTests : IDisposable
@@ -193,7 +193,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task Refuses_limit_and_still_closes_what_provision_returned(int limit)
+    public async Task Partial_refuses_limit_and_still_closes_what_provision_returned(int limit)
     {
         var engines = new PreparedEngines();
         var closed = false;
