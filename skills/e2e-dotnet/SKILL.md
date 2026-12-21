@@ -62,9 +62,11 @@ A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
-On the web engine `Screen.Keyboard` is a `WebKeyboard`: pass
-`new WebTypeOptions { Delay = ... }` to `TypeAsync` for paced typing on the
-test's budget (`screen.keyboard.type`). On Electron,
+On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
+Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
+holds a key until `UpAsync(key)`, `InsertTextAsync(text)` inserts text with an
+`input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
+`TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). On Electron,
 `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
 delay and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a

@@ -52,6 +52,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>Adds <c>Ping</c> to the context and <c>WhoAmI</c> to each screen (upstream's <c>members</c> of <c>context-fixture.test.ts</c>).</summary>
     public bool Members { get; init; }
 
+    /// <summary>The engine's <c>extend</c> builds each screen's keyboard from core's, adding a recorded <c>screen.keyboard.down</c> (upstream's <c>extend</c> with <c>keyboard</c> in context-fixture.test.ts).</summary>
+    public bool KeyboardExtension { get; init; }
+
     /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
     public bool Fixtures { get; init; }
 
@@ -752,6 +755,29 @@ internal sealed class FakeScreensEngine
             };
         }
 
+        if (_behavior.KeyboardExtension)
+        {
+            spec = spec with
+            {
+                Extend = (_, _) =>
+                    new EngineExtension
+                    {
+                        Keyboard = (core, screen, screenStep) =>
+                            new FakeDownKeyboard(
+                                core,
+                                screenStep.Step<string, bool>(
+                                    new EngineStepOptions { Name = "screen.keyboard.down" },
+                                    (call, key) =>
+                                    {
+                                        ExtensionCalls.Add($"down:{key}:{call.ScreenId}");
+                                        return Task.FromResult(true);
+                                    }
+                                )
+                            ),
+                    },
+            };
+        }
+
         if (_behavior.Fixtures)
         {
             spec = spec with
@@ -788,4 +814,10 @@ internal sealed class FakeContextMembers(Func<Task<string>> ping)
 internal sealed class FakeScreenMembers(Func<Task<string?>> whoAmI)
 {
     public Task<string?> WhoAmIAsync() => whoAmI();
+}
+
+/// <summary>The keyboard the fake engine builds from core's: core's keys, and <c>down</c> as a recorded step.</summary>
+internal sealed class FakeDownKeyboard(E2E.Keyboard core, Func<string, Task<bool>> down) : E2E.Keyboard(core)
+{
+    public Task DownAsync(string key) => down(key);
 }

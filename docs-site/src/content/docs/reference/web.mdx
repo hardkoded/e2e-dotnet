@@ -147,18 +147,28 @@ Inside iframes moved or scaled by CSS transforms, `BoundingBoxAsync()`, `TapAsyn
 
 #### `Keyboard`
 
-On a web target `Screen.Keyboard` is a `WebKeyboard`, whose `TypeAsync` takes `WebTypeOptions` with a `Delay` between keys:
+Keys sent to the tab, for whatever has focus there, by Playwright's key names: `Enter`, `Digit5`, `NumpadEnter`, `Shift+Numpad1`, `ControlOrMeta+KeyA`. On a web target `Screen.Keyboard` is a `WebKeyboard`:
 
 ```csharp
 var keyboard = (WebKeyboard)Screen.Keyboard;
+await keyboard.PressAsync("Escape");
 await keyboard.TypeAsync("hello", new WebTypeOptions { Delay = TimeSpan.FromMilliseconds(50) }); // default: 0
+await keyboard.DownAsync("Shift");
+await keyboard.UpAsync("Shift");
+await keyboard.InsertTextAsync("héllo");
 ```
 
-- Without `Delay` the whole text goes to the tab in one Playwright keyboard call; with a positive `Delay` each code point is typed on its own, `Delay` apart, and a cancelled or timed-out call stops between characters.
-- A paced type runs on the test's timeout instead of the action timeout, since a delay per character can outlast it.
-- It records the `screen.keyboard.type` step labelled with the code-point count (`"5 chars"`), and acts on the screen's own tab whichever tab is active.
-- A negative `Delay` throws `INVALID_ARGUMENT` (`screen.keyboard.type({ delay }) takes a number of milliseconds`) before any step runs.
-- A `Secret` goes through `Locator.FillAsync(Secret)`, which never types it as keystrokes.
+- `PressAsync` and `TypeAsync` replace the [core keyboard's](/reference/context#screenkeyboard) with Playwright's. `TypeAsync` takes a `Delay` between keys.
+- `DownAsync(key)` holds a key until `UpAsync(key)` releases it, and a repeated `DownAsync` sends a repeat event.
+- `InsertTextAsync(text)` inserts text as an input method would: an `input` event and no key events.
+- Each call records a `screen.keyboard.press`, `screen.keyboard.down`, `screen.keyboard.up`, `screen.keyboard.insertText` or `screen.keyboard.type` step, labelled with the key as written or the code-point count (`"5 chars"`), and acts on the screen's own tab whichever tab is active. None of them needs an observation.
+- Without `Delay` the whole text goes to the tab in one Playwright keyboard call; with a positive `Delay` each code point is typed on its own, `Delay` apart, and a cancelled or timed-out call stops between characters. A paced type runs on the test's timeout instead of the action timeout, since a delay per character can outlast it.
+- Prefer `Locator.PressAsync` and `Locator.FillAsync` when a target exists.
+
+| Throws | When |
+| --- | --- |
+| `POLICY_DENIED` | A `Secret`: fill one with `Locator.FillAsync`, which never types it as keystrokes. |
+| `INVALID_ARGUMENT` | A key Playwright has no name for (`screen.keyboard.press: Unknown key; name a key such as "Enter", "Digit5", or "ControlOrMeta+KeyA"`, without the key), or a negative `Delay` (`screen.keyboard.type({ delay }) takes a number of milliseconds`). |
 
 #### `SetNetworkAsync`
 
