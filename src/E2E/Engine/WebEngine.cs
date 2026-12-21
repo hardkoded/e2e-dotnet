@@ -5343,8 +5343,25 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     _handlers.Track("route", work);
                     return work;
                 };
-                await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
-                _routes.Add((matches, playwrightHandler, handler));
+                // Listed before the context takes it, so a route spent at once (`times`) finds its entry to remove.
+                lock (_routes)
+                {
+                    _routes.Add((matches, playwrightHandler, handler));
+                }
+
+                try
+                {
+                    await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                }
+                catch
+                {
+                    lock (_routes)
+                    {
+                        _routes.RemoveAll(stored => stored.Handler == handler);
+                    }
+
+                    throw;
+                }
             });
 
         public Task UnrouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellationToken) =>
@@ -5352,14 +5369,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
-                var index = _routes.FindIndex(stored => stored.Handler == handler);
-                if (index == -1)
+                Func<string, bool> matches;
+                Func<IRoute, Task> playwrightHandler;
+                lock (_routes)
                 {
-                    return;
+                    var index = _routes.FindIndex(stored => stored.Handler == handler);
+                    if (index == -1)
+                    {
+                        return;
+                    }
+
+                    (matches, playwrightHandler, _) = _routes[index];
+                    _routes.RemoveAt(index);
                 }
 
-                var (matches, playwrightHandler, _) = _routes[index];
-                _routes.RemoveAt(index);
                 await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             });
 
@@ -7866,7 +7889,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
                 )
             );
-            foreach (var (matches, playwrightHandler, _) in _routes)
+            (Func<string, bool> Matches, Func<IRoute, Task> PlaywrightHandler)[] replay;
+            lock (_routes)
+            {
+                replay = [.. _routes.Select(stored => (stored.Matches, stored.PlaywrightHandler))];
+            }
+
+            foreach (var (matches, playwrightHandler) in replay)
             {
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }

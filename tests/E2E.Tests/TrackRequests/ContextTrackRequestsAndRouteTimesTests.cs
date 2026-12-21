@@ -15,7 +15,7 @@ namespace E2E.Tests.TrackRequests;
 public sealed class ContextTrackRequestsAndRouteTimesTests
 {
     [Fact]
-    public Task Supports_context_route_with_times_to_handle_only_the_first_N_matching_requests() =>
+    public Task Partial_Supports_context_route_with_times_to_handle_only_the_first_N_matching_requests() =>
         BrowserRouteAndWaitForResponseDecisionsTests.WithRoutesAsync(async routes =>
         {
             // `{ times: 1.5 }` has no C# form: Times is an int.
