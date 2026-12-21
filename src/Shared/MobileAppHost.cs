@@ -11,12 +11,12 @@ namespace E2E.Mobile;
 /// </summary>
 internal static class MobileAppHost
 {
-    // The device keeps the build between tests, so only the first test of the run installs it.
+    // Each device keeps the build between tests, so only the first test on a device installs it.
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    // Guards s_engine and AttachesToRunningApp; Gate above guards s_installed.
+    // Guards s_engine and AttachesToRunningApp; Gate above guards InstalledDevices.
     private static readonly Lock EngineLock = new();
-    private static bool s_installed;
+    private static readonly HashSet<string> InstalledDevices = new(StringComparer.Ordinal);
     private static MobileEngineAdapter? s_engine;
 
     /// <summary>The next <see cref="ShareEngine"/> starts from no shared engine. .NET-only: a test of the host runs in a process that other tests share.</summary>
@@ -26,6 +26,16 @@ internal static class MobileAppHost
         {
             s_engine = null;
             AttachesToRunningApp = false;
+        }
+
+        Gate.Wait();
+        try
+        {
+            InstalledDevices.Clear();
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 
@@ -127,7 +137,26 @@ internal static class MobileAppHost
         }
     }
 
-    /// <summary>Installs the build once per run, then launches the app fresh. A device keeps the build between tests.</summary>
+    /// <summary>
+    /// The engine of one local test attempt. With <see cref="MobileOptions.Devices"/> set, the engine leases one device of the pool
+    /// for its attempt, so parallel fixtures take distinct devices from it and a test waits while every device is in use.
+    /// </summary>
+    internal static MobileEngineAdapter CreateLocalEngine(Func<IDeviceProvider?, MobileOptions> options)
+    {
+        var engine = new MobileEngineAdapter(options(null));
+        if (
+            engine.Options.Devices is { Count: > 0 }
+            && engine.Options.Device is null
+            && engine.Options.Provider is null
+        )
+        {
+            engine.Runtime.DevicePoolCoordinator = MobileDevicePoolCoordinator.Shared;
+        }
+
+        return engine;
+    }
+
+    /// <summary>Installs the build once per device, then launches the app fresh. A device keeps the build between tests.</summary>
     internal static async Task InstallAndOpenAsync(
         MobileContext device,
         string appId,
@@ -145,14 +174,19 @@ internal static class MobileAppHost
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!s_installed)
+            var metadata = device.Metadata;
+            var installedKey =
+                !string.IsNullOrEmpty(metadata.DeviceId) ? metadata.DeviceId
+                : !string.IsNullOrEmpty(metadata.DeviceName) ? metadata.DeviceName
+                : metadata.Session;
+            if (!InstalledDevices.Contains(installedKey))
             {
                 if (appPath is not null)
                 {
                     await device.App.Members<MobileApp>().InstallAsync().ConfigureAwait(false);
                 }
 
-                s_installed = true;
+                InstalledDevices.Add(installedKey);
             }
         }
         finally

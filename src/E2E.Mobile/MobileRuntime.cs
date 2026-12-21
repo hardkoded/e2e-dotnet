@@ -30,6 +30,11 @@ internal sealed partial class MobileRuntime
 
     private readonly Dictionary<(string Target, int Slot, string? Device), InflightCommands> _inflight = [];
 
+    // .NET-only: the device this engine's attempt leased from a shared configured pool, and the run id that keeps its session distinct.
+    private readonly Lock _leaseGate = new();
+    private MobileDevicePoolCoordinator.Lease? _deviceLease;
+    private string? _coordinatedRunId;
+
     /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
     internal MobileRuntime(MobileOptions options)
         : this(options, ClientsOf(options)) { }
@@ -46,6 +51,12 @@ internal sealed partial class MobileRuntime
     }
 
     public MobileOptions Options { get; }
+
+    /// <summary>
+    /// .NET-only: splits a configured device pool among the parallel test fixtures of this process. <c>MobileAppHost</c> attaches
+    /// it; a standalone engine leaves it null and binds its slots as upstream does.
+    /// </summary>
+    internal MobileDevicePoolCoordinator? DevicePoolCoordinator { get; set; }
 
     /// <summary>The target's devices, one per worker slot.</summary>
     public DevicePool Pool { get; }
@@ -269,10 +280,28 @@ internal sealed partial class MobileRuntime
     }
 
     /// <summary>Starts one attempt's surface: boots its slot's device under its session and resumes the session prepare opened there.</summary>
-    internal Task<MobileSurface> StartSurfaceAsync(MobileStartInfo info, CancellationToken cancellationToken)
+    internal async Task<MobileSurface> StartSurfaceAsync(MobileStartInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
-        return MobileSurface.StartAsync(this, info, cancellationToken);
+        if (CoordinatedRunId(info.RunId) is { } runId)
+        {
+            info = info with { RunId = runId };
+        }
+
+        try
+        {
+            return await MobileSurface.StartAsync(this, info, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            // A start refused while another attempt runs keeps the device it drives; a start that never opened one gives its lease back.
+            if (ActiveSurfaces.Count == 0)
+            {
+                ReleaseDeviceLease();
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -319,6 +348,7 @@ internal sealed partial class MobileRuntime
                     )
             )
             .ConfigureAwait(false);
+        ReleaseDeviceLease();
     }
 
     /// <summary>
@@ -343,7 +373,88 @@ internal sealed partial class MobileRuntime
         {
             // The run's end only drops the in-process claim: the user's session stays open.
             ReleaseAttachedHold(info.TargetName, info.HostId);
+            ReleaseDeviceLease();
         }
+    }
+
+    /// <summary>
+    /// Leases one device of <see cref="MobileOptions.Devices"/> for this engine's attempt when a coordinator is attached, a pool
+    /// is configured, no single device or <c>E2E_DEVICE</c> overrides it, and prepare is not attaching to an open session.
+    /// </summary>
+    private async Task<MobileDevicePoolCoordinator.Lease?> AcquireCoordinatedDeviceAsync(
+        MobilePrepareInfo info,
+        CancellationToken cancellationToken
+    )
+    {
+        var coordinator = DevicePoolCoordinator;
+        if (
+            coordinator is null
+            || info.Slots == 0
+            || Options.Devices is not { Count: > 0 } devices
+            || Options.Device is not null
+            || Options.Provider is not null
+            || !string.IsNullOrWhiteSpace(info.Env.GetValueOrDefault(DevicePool.DeviceVariable))
+        )
+        {
+            return null;
+        }
+
+        lock (_leaseGate)
+        {
+            if (_deviceLease is { } existing)
+            {
+                _coordinatedRunId ??= $"{info.RunId}.{existing.Token}";
+                return existing;
+            }
+        }
+
+        var lease = await coordinator.AcquireAsync(devices, cancellationToken).ConfigureAwait(false);
+        lock (_leaseGate)
+        {
+            if (_deviceLease is { } raced)
+            {
+                lease.Dispose();
+                return raced;
+            }
+
+            _deviceLease = lease;
+            _coordinatedRunId = $"{info.RunId}.{lease.Token}";
+            return lease;
+        }
+    }
+
+    private static IReadOnlyDictionary<string, string?> WithDevice(
+        IReadOnlyDictionary<string, string?> env,
+        string device
+    )
+    {
+        var copy = new Dictionary<string, string?>(env, StringComparer.Ordinal)
+        {
+            [DevicePool.DeviceVariable] = device,
+        };
+        return copy;
+    }
+
+    private string? CoordinatedRunId(string runId)
+    {
+        lock (_leaseGate)
+        {
+            return _coordinatedRunId is { } coordinated && coordinated != runId ? coordinated : null;
+        }
+    }
+
+    /// <summary>Gives back the device a shared configured pool leased for this engine, once.</summary>
+    internal void ReleaseDeviceLease()
+    {
+        MobileDevicePoolCoordinator.Lease? lease;
+        lock (_leaseGate)
+        {
+            lease = _deviceLease;
+            _deviceLease = null;
+            _coordinatedRunId = null;
+        }
+
+        lease?.Dispose();
     }
 
     /// <summary>The in-process holds <see cref="PrepareAsync"/> took on attached sessions, per target and host, which the target's finish drops. Upstream's <c>dispose</c> of <c>prepareAttached</c>.</summary>
@@ -386,7 +497,29 @@ internal sealed partial class MobileRuntime
             }
         }
 
-        return await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+        var lease = await AcquireCoordinatedDeviceAsync(info, cancellationToken).ConfigureAwait(false);
+        if (lease is not null)
+        {
+            info = info with
+            {
+                RunId = CoordinatedRunId(info.RunId) ?? info.RunId,
+                Env = WithDevice(info.Env, lease.Device),
+            };
+        }
+
+        try
+        {
+            return await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (lease is not null)
+            {
+                ReleaseDeviceLease();
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Drops the hold <see cref="PrepareAsync"/> took on an attached session for the target, if it took one.</summary>

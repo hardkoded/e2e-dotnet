@@ -33,7 +33,7 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 
 | Detox (`.detoxrc.js`) | e2e |
 | --- | --- |
-| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `App.Members<MobileApp>().InstallAsync()` |
+| `apps.<name>.binaryPath` | `app.appPath` on the target. `MobileAppTest` installs the build once per device with `App.Members<MobileApp>().InstallAsync()` |
 | `apps.<name>.bundleId` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `devices.<name>.device.type` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, a UDID or a name |
 | `configurations` | `targets`; the port runs one target, so pick the platform with `E2E_MOBILE_PLATFORM` |
@@ -184,7 +184,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 | `device.disableSynchronization()`, `enableSynchronization()` | Delete the calls. There is no synchronization to switch off |
 | `device.setURLBlacklist()` | Delete the call. Network activity never blocks an action |
 | `behavior.init.reinstallApp` | `App.Members<MobileApp>().InstallAsync(options: new InstallAppOptions { Reinstall = true })` in `[SetUp]`, then `App.OpenAsync()` in the test |
-| `--reuse` | Omit `app.appPath` (and unset `E2E_MOBILE_APP_PATH`) and keep `app.bundleId` set for the preinstalled app. With `app.appPath` set, `MobileAppTest` installs the build once per run, replacing the installed binary |
+| `--reuse` | Omit `app.appPath` (and unset `E2E_MOBILE_APP_PATH`) and keep `app.bundleId` set for the preinstalled app. With `app.appPath` set, `MobileAppTest` installs the build once per device, replacing the installed binary |
 | `apps.<name>.build`, `detox build` | Your normal build, before `dotnet test` |
 | `.scroll()` by an exact offset | `Screen.SwipeAsync(new SwipePathOptions { From = ..., To = ... })` |
 | `by.type('RCTImageView')` | `Screen.Members<MobileScreenMembers>().Locator("role=image")`, or a `testID` |
@@ -193,7 +193,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 ## What differs on purpose
 
 - e2e doesn't wait for the app to be idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
-- `MobileAppTest` installs the build once per run. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
+- `MobileAppTest` installs the build once per device. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action or single-node assertion on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
 - A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
 

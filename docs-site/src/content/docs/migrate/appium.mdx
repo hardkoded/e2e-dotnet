@@ -36,8 +36,8 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 | Appium | e2e |
 | --- | --- |
 | `platformName`, `appium:automationName` | `platform` on the target (`ios` or `android`), or `E2E_MOBILE_PLATFORM`. The port runs one device target, so the variable switches it. Nothing to set for the automation name |
-| `appium:deviceName`, `appium:udid` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`: a name, a simulator UDID, or an `emulator-5554` serial. A phone goes by its name, or by the id `agent-device devices` lists: its UDID on iOS, its adb serial on Android. `MobileOptions.Devices` is a pool, one worker per device |
-| `appium:app` | `app.appPath` on the target. `MobileAppTest` installs the build once per run with `App.Members<MobileApp>().InstallAsync()`, see [Point at your app](/get-started/mobile/#2-point-at-your-app) |
+| `appium:deviceName`, `appium:udid` | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`: a name, a simulator UDID, or an `emulator-5554` serial. A phone goes by its name, or by the id `agent-device devices` lists: its UDID on iOS, its adb serial on Android. `MobileOptions.Devices` is a pool: one worker per device, or one device per concurrently running `MobileAppTest` |
+| `appium:app` | `app.appPath` on the target. `MobileAppTest` installs the build once per device with `App.Members<MobileApp>().InstallAsync()`, see [Point at your app](/get-started/mobile/#2-point-at-your-app) |
 | `appium:bundleId`, `appium:appPackage` | `app.bundleId` on the target, the app `App.OpenAsync()` launches |
 | `appium:processArguments`, `appium:optionalIntentArguments` | `app.launchArguments` on the target, or `MobileAppOpenOptions.LaunchArguments` for one launch, a list of strings, or `LaunchArgumentValues` for an object of argument name to value |
 | `appium:permissions` | `app.permissions` on the target, `{ "camera": "grant" }`, set before every fresh launch. Each `DevicePermission` name takes `grant`, `deny`, or `reset` |
@@ -46,7 +46,7 @@ Set up a target with the [mobile guide](/get-started/mobile/) and a model with t
 | `appium:newCommandTimeout`, WebDriverAgent timeouts | Not needed. Actions use `actionTimeout`, assertions `assertionTimeout`, and the test its own timeout |
 | `appium:platformVersion`, `appium:language`, `appium:locale` on a hosted device | `OsVersion`, `Language`, and `Locale` on `BrowserStackDevicesOptions`; `Android.OsVersion` on `LimrunSimulatorsOptions`. `E2E.TestMu.Mobile` has none of them |
 | `bstack:options`, `lt:options` | A device provider: `E2E.BrowserStack`, see [BrowserStack](/integrations/browserstack/), or `E2E.TestMu.Mobile` |
-| Several capability sets, `maxInstances` | One target, switched with `E2E_MOBILE_PLATFORM`, and a `MobileOptions.Devices` list with one worker per device |
+| Several capability sets, `maxInstances` | One target, switched with `E2E_MOBILE_PLATFORM`, and a `MobileOptions.Devices` list shared across parallel `MobileAppTest` fixtures |
 
 ```json title="e2e.config.json"
 {
