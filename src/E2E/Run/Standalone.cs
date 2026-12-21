@@ -815,15 +815,7 @@ internal sealed class StandaloneHost
 
         async Task WaitThenReleaseAsync(Task[] work)
         {
-            try
-            {
-                await Task.WhenAll(work).ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Whatever the stopped waiting for threw is reported by its own path; the reservation is released either way.
-            catch (Exception)
-#pragma warning restore CA1031
-            { }
-
+            await Task.WhenAll(work).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             _reservation?.Release();
         }
     }
