@@ -561,26 +561,31 @@ public sealed class Connection
     /// closed runs the handler now and returns a no-op remover.</returns>
     public Action OnClose(Action handler)
     {
-        if (_closed)
-        {
-            handler();
-            return () => { };
-        }
-
-        Action remover = () =>
-        {
-            lock (_gate)
-            {
-                _closeHandlers.Remove(handler);
-            }
-        };
-
+        Action? runNow = null;
         lock (_gate)
         {
-            _closeHandlers.Add(handler);
+            if (_closed)
+            {
+                // The close already ran; run the handler now, once.
+                runNow = handler;
+            }
+            else
+            {
+                Action remover = () =>
+                {
+                    lock (_gate)
+                    {
+                        _closeHandlers.Remove(handler);
+                    }
+                };
+
+                _closeHandlers.Add(handler);
+                return remover;
+            }
         }
 
-        return remover;
+        runNow?.Invoke();
+        return () => { };
     }
 
     /// <summary>Closes the transport; every pending command fails.</summary>
