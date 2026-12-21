@@ -9,8 +9,9 @@ namespace E2E.Tests.PreparedWorkers;
 /// <summary>
 /// Upstream: packages/e2e/tests/unit/prepared-workers.test.ts, <c>describe('EngineResources.provision')</c>. Partial: the port provisions
 /// through <see cref="PreparedEngines.PrepareWorkersAsync{TWorkerData}"/> (upstream's <c>EngineResources.provision</c> is the port's
-/// <c>PreparedEngines</c>), so the cases of <c>limit</c>, <c>overrides</c> and the non-array or non-string <c>reservedResources</c> (a typed
-/// list holds only strings) are not here.
+/// <c>PreparedEngines</c>), so the cases that need upstream's runner <c>provisionResources</c> (the allocation a <c>limit</c> caps, zero
+/// capacity, the JSON-safety of resources), <c>overrides</c>, and the non-array or non-string <c>reservedResources</c> (a typed list holds
+/// only strings) are not here.
 /// </summary>
 public sealed class EngineResourcesProvisionTests
 {
