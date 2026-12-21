@@ -2,15 +2,28 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace E2E.Mobile;
 
-/// <summary>Where one agent-device daemon answers: its base URL and the bearer token it expects, when it wants one.</summary>
-public sealed record DaemonEndpoint(Uri BaseUrl, string? Token);
+/// <summary>
+/// Where one agent-device daemon answers: its base URL and the bearer token it expects, when it wants one. A daemon
+/// whose metadata advertises agent-device's socket transport (<see cref="SocketPort"/>) answers newline-delimited JSON
+/// on the TCP loopback port instead of HTTP; <see cref="BaseUrl"/> still names its loopback origin.
+/// </summary>
+public sealed record DaemonEndpoint(Uri BaseUrl, string? Token)
+{
+    /// <summary>The TCP loopback port of the daemon's socket transport, when that is how it answers; null for HTTP.</summary>
+    public int? SocketPort { get; init; }
+
+    /// <summary>The capabilities the daemon's <c>daemon.json</c> declared, when the endpoint was read from one.</summary>
+    public IReadOnlyList<string>? Capabilities { get; init; }
+}
 
 /// <summary>
 /// The client for an agent-device daemon over HTTP JSON-RPC 2.0: <c>POST /rpc</c> with method
@@ -233,61 +246,180 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
             }
         }
 
-        JsonObject parameters;
-        if (lease)
+        JsonNode? response;
+        if (endpoint.SocketPort is { } socketPort)
         {
-            parameters = DeviceCommands.LeaseParameters(command, _settings, _session);
+            response = await SendSocketAsync(command, endpoint, socketPort, flags, meta, cancellationToken)
+                .ConfigureAwait(false);
         }
         else
         {
-            parameters = new JsonObject
+            JsonObject parameters;
+            if (lease)
             {
-                ["session"] = _session,
-                ["command"] = command.Name,
-                ["positionals"] = new JsonArray([
-                    .. command.Positionals.Select(text => (JsonNode?)JsonValue.Create(text)),
-                ]),
-            };
-            if (command.Input is { } input)
+                parameters = DeviceCommands.LeaseParameters(command, _settings, _session);
+            }
+            else
             {
-                parameters["input"] = input;
+                parameters = new JsonObject
+                {
+                    ["session"] = _session,
+                    ["command"] = command.Name,
+                    ["positionals"] = new JsonArray([
+                        .. command.Positionals.Select(text => (JsonNode?)JsonValue.Create(text)),
+                    ]),
+                };
+                if (command.Input is { } input)
+                {
+                    parameters["input"] = input;
+                }
+
+                parameters["flags"] = flags;
+                parameters["meta"] = meta;
             }
 
-            parameters["flags"] = flags;
-            parameters["meta"] = meta;
+            var request = new JsonObject
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = Interlocked.Increment(ref _requests),
+                ["method"] = command.RpcMethod,
+                ["params"] = parameters,
+            };
+            using var message = new HttpRequestMessage(
+                HttpMethod.Post,
+                new Uri(endpoint.BaseUrl.AbsoluteUri.TrimEnd('/') + "/rpc")
+            )
+            {
+                Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+            };
+            if (!string.IsNullOrEmpty(endpoint.Token))
+            {
+                message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Token);
+            }
+
+            try
+            {
+                using var reply = await _http.SendAsync(message, cancellationToken).ConfigureAwait(false);
+                var text = await reply.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                response = JsonNode.Parse(text);
+            }
+            catch (Exception cause) when (cause is HttpRequestException or JsonException)
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", $"Daemon request failed: {cause.Message}", inner: cause);
+            }
         }
 
+        return ReadDaemonResponse(response, method);
+    }
+
+    /// <summary>
+    /// Sends one request over agent-device's socket transport: newline-delimited JSON on the daemon's TCP loopback port,
+    /// with the token in the request itself (agent-device's <c>DaemonRequest</c>). Progress lines are skipped and a
+    /// response envelope is unwrapped, as agent-device's own client does; the raw <c>{ ok, data }</c> or
+    /// <c>{ ok: false, error }</c> answer is returned wrapped under <c>result</c> for <see cref="ReadDaemonResponse"/>.
+    /// </summary>
+    private async Task<JsonNode?> SendSocketAsync(
+        DeviceCommand command,
+        DaemonEndpoint endpoint,
+        int socketPort,
+        JsonObject flags,
+        JsonObject meta,
+        CancellationToken cancellationToken
+    )
+    {
         var request = new JsonObject
         {
-            ["jsonrpc"] = "2.0",
-            ["id"] = Interlocked.Increment(ref _requests),
-            ["method"] = command.RpcMethod,
-            ["params"] = parameters,
-        };
-        using var message = new HttpRequestMessage(
-            HttpMethod.Post,
-            new Uri(endpoint.BaseUrl.AbsoluteUri.TrimEnd('/') + "/rpc")
-        )
-        {
-            Content = new StringContent(request.ToJsonString(), Encoding.UTF8, "application/json"),
+            ["session"] = DeviceCommands.IsLease(command.Name) ? "default" : _session,
+            ["command"] = command.Name,
+            ["positionals"] = new JsonArray([.. command.Positionals.Select(text => (JsonNode?)JsonValue.Create(text))]),
         };
         if (!string.IsNullOrEmpty(endpoint.Token))
         {
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", endpoint.Token);
+            request["token"] = endpoint.Token;
         }
 
-        JsonNode? response;
+        if (command.Input is { } input)
+        {
+            request["input"] = input.DeepClone();
+        }
+
+        request["flags"] = flags;
+        request["meta"] = meta;
+
         try
         {
-            using var reply = await _http.SendAsync(message, cancellationToken).ConfigureAwait(false);
-            var text = await reply.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            response = JsonNode.Parse(text);
+            using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            await socket
+                .ConnectAsync(new IPEndPoint(IPAddress.Loopback, socketPort), cancellationToken)
+                .ConfigureAwait(false);
+            using var stream = new NetworkStream(socket, ownsSocket: false);
+            var bytes = Encoding.UTF8.GetBytes(request.ToJsonString() + "\n");
+            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+
+            using var reader = new StreamReader(
+                stream,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                detectEncodingFromByteOrderMarks: false,
+                bufferSize: 4096,
+                leaveOpen: true
+            );
+            while (true)
+            {
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                if (line is null)
+                {
+                    throw new AgentDeviceError("COMMAND_FAILED", "Daemon closed the socket without answering.");
+                }
+
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
+
+                JsonNode? answer;
+                try
+                {
+                    answer = JsonNode.Parse(line);
+                }
+                catch (JsonException cause)
+                {
+                    throw new AgentDeviceError(
+                        "COMMAND_FAILED",
+                        $"Daemon returned an invalid socket response: {cause.Message}",
+                        inner: cause
+                    );
+                }
+
+                if (answer is JsonObject envelope)
+                {
+                    var type = Text(envelope["type"]);
+                    if (type == "progress")
+                    {
+                        continue;
+                    }
+
+                    if (type == "response" && envelope["response"] is JsonObject wrapped)
+                    {
+                        answer = wrapped;
+                    }
+                }
+
+                return new JsonObject { ["result"] = answer?.DeepClone() };
+            }
         }
-        catch (Exception cause) when (cause is HttpRequestException or JsonException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception cause) when (cause is SocketException or IOException or OperationCanceledException)
         {
             throw new AgentDeviceError("COMMAND_FAILED", $"Daemon request failed: {cause.Message}", inner: cause);
         }
+    }
 
+    /// <summary>The answer of a daemon request, whether it came over HTTP JSON-RPC or the socket transport.</summary>
+    private JsonNode? ReadDaemonResponse(JsonNode? response, string method)
+    {
         if (response?["error"] is JsonObject error)
         {
             throw ToError(error["data"] as JsonObject, error["message"]?.GetValue<string>());
@@ -339,6 +471,12 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
 
     private async Task<bool> ReadDpCapabilityAsync(DaemonEndpoint endpoint)
     {
+        if (endpoint.SocketPort is not null)
+        {
+            // The socket transport has no GET /health: agent-device publishes the capabilities in daemon.json.
+            return endpoint.Capabilities?.Contains(DpCapability, StringComparer.Ordinal) == true;
+        }
+
         using var message = new HttpRequestMessage(
             HttpMethod.Get,
             new Uri(endpoint.BaseUrl.AbsoluteUri.TrimEnd('/') + "/health")
