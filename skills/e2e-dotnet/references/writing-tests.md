@@ -369,9 +369,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `GetByRole("listitem").Filter(hasText: message)` or scope a
   `GetByText(message)` query to the right part of the screen.
 - For a collection check, start at the owning list or table and query only
-  its items or rows. When the requirement names the whole collection, check
-  every row in that container, duplicates included. If the order can change,
-  sort copies before comparing the complete observed and expected lists.
+  its items or rows. Wait for the list or table to finish loading before
+  reading it. When the requirement names the whole collection, check every
+  row in that container, duplicates included. Check order only when
+  required: if the order can change, sort copies before comparing the
+  complete observed and expected lists (see Reads and Expect below).
 - Text matches are **exact by default**. Pass `exact: false` for a
   case-insensitive substring, or a .NET `Regex`. On the web a `Regex` runs in
   the page as the JavaScript regular expression of the same pattern (its
@@ -428,7 +430,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `<slot>` is visible when an element assigned to the slot is, where Playwright
   calls it hidden. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
-  agent never see it. On a device or a desktop app a role query skips every node
+  agent never see it. On the web, inert content, such as the page behind a
+  modal `<dialog>`, still matches a role query, as in Playwright, though
+  `Screen.TreeAsync()` leaves it out (see Inert content in
+  docs/reference/web.mdx). On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see
   Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still
   match it. Unlike upstream, a box with no size reads as visible.
@@ -485,6 +490,15 @@ mixed case, such as an SVG `viewBox`, has to be written that way.
 `ToHaveAttributeAsync` matches the name the same way.
 `IsVisibleAsync`, `IsHiddenAsync`, `CountAsync`, `AllAsync`, and
 `AllTextContentsAsync` answer from the current screen at once.
+`AllTextContentsAsync()` reads every current match's text without waiting;
+zero matches is an empty list, as for `AllAsync()`. Scope the read to the
+list or table you are checking: a single read covers the whole list only if
+all rows are present at once. Wait for the page to confirm that loading
+finished (`Screen.GetByText("Items loaded").WaitForAsync()`), since a single
+read can miss rows in a paginated or virtualized list. Use
+`ToHaveTextAsync([...])` when order matters; for a complete list of exact,
+normalized strings in any order, compare sorted copies with `ToEqual`, so
+every occurrence counts (see Expect below).
 `ScreenshotAsync(label)` waits for one visible match, scrolls it into view, and
 returns the absolute path of the engine's screenshot cut to the part of its box
 inside the viewport (an attempt artifact under `screenshots/`, masked and at the
@@ -514,7 +528,28 @@ negation, and fails when none does before the timeout. A negative
 `ToContainTextAsync` a substring or `Regex`. List forms:
 `ToHaveTextAsync(["Alpha", "Beta"])` needs exactly those matches in order;
 `ToContainTextAsync(["Alpha", "Beta"])` needs each entry in a distinct match,
-in order, extra matches allowed. On a device, a node whose centre the soft
+in order, extra matches allowed. Both list forms check order. To check a
+complete list of exact, normalized strings in any order, read every row in
+the intended list with `AllTextContentsAsync()` and compare sorted copies
+with `ToEqual`. Each string must appear the expected number of times; this
+comparison rejects extra rows and does not match substrings or regular
+expressions.
+
+`AllTextContentsAsync()` does not wait. Wait for the page to confirm that the
+current list finished loading: polling the rows alone can pass before the
+final batch arrives, and a single read can miss rows in a paginated or
+virtualized list.
+
+```csharp
+var rows = Screen.GetByRole("list", "Items").GetByRole("listitem");
+await Screen.GetByText("Items loaded").WaitForAsync();
+var actual = await rows.AllTextContentsAsync();
+Expect
+    .That(actual.Order(StringComparer.Ordinal))
+    .ToEqual(new[] { "Beta", "Alpha" }.Order(StringComparer.Ordinal));
+```
+
+On a device, a node whose centre the soft
 keyboard covers is hidden for `ToBeVisibleAsync` and `ToBeHiddenAsync`, except the keyboard's
 own keys, suggestion bar, and dock, the focused field, and a container with a
 child still showing (topic `mobile`).

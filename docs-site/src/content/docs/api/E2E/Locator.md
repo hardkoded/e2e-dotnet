@@ -70,6 +70,12 @@ Fails with `POLICY_DENIED` when any match is a secure field.
 
 **Returns:** [Task&lt;IReadOnlyList&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+Scope the read to the list or table you are checking: a single read covers the whole list only if all rows are present at once.
+Wait for the page to confirm that loading finished, such as `Screen.GetByText("Items loaded").WaitForAsync()`: this method does
+not wait, and a single read can miss rows in a paginated or virtualized list. Use list-form `ToHaveTextAsync([...])` when order
+matters; for a complete list of exact, normalized strings in any order, compare sorted copies with `ToEqual`,
+so every occurrence counts.
+
 <a id="E2E_Locator_BlurAsync_"></a>
 <a id="E2E_Locator_BlurAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 

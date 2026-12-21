@@ -100,6 +100,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
    - **Second item shown, never the first:** a test that removes, edits, or
      toggles one list item adds two (`A`, then `B`), acts on the second item
      shown, and checks the first is unchanged.
+   - **List checks:** wait for the list or table to finish loading, then
+     check the rows within it. Check order only when required. For a full
+     list comparison, count how many times each row appears (topic
+     `writing-tests`, Locators, Reads, and Expect).
    - **No mid-test assertions:** every check sits at the end.
    - **Every test runs alone:** it passes by its filter, twice in a row.
 5. Run only the test you edit:
