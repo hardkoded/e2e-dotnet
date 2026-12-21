@@ -1533,8 +1533,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return new EngineExtension
             {
                 Keyboard = (core, _, screenStep) =>
-                    WebKeyboard.Create(core, screenStep, (text, delay, operation, token) =>
-                        web.TypeTextAsync(text, false, delay, operation, token)
+                    WebKeyboard.Create(
+                        core,
+                        screenStep,
+                        new WebTabKeyboard(
+                            web.TabPressAsync,
+                            web.TabDownAsync,
+                            web.TabUpAsync,
+                            web.TabInsertTextAsync,
+                            (text, delay, operation, token) => web.TypeTextAsync(text, false, delay, operation, token)
+                        )
                     ),
             };
         };
@@ -3848,6 +3856,103 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                 }));
+
+        /// <summary>
+        /// Sends one key or chord to a tab, for whatever holds focus there: Playwright's key names, and a character off the US layout. An
+        /// unknown key is <c>INVALID_ARGUMENT</c>, without the key in the message. Upstream's <c>tabKeyboard.press</c>.
+        /// </summary>
+        public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.press",
+                "screen.keyboard.press",
+                budget =>
+                {
+                    var character = CharacterPressing.RequireCharacterPress(key, _options.BrowserName);
+                    var page = Page;
+                    return character is null
+                        ? page.Keyboard.PressAsync(key)
+                        : CharacterPressing.PressCharacterAsync(page, character, Checkpoint(budget, cancellationToken));
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
+        public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.down",
+                "screen.keyboard.down",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.DownAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyDown(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Releases a key held on a tab. Upstream's <c>tabKeyboard.up</c>.</summary>
+        public Task TabUpAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.up",
+                "screen.keyboard.up",
+                async _ =>
+                {
+                    var page = Page;
+                    await page.Keyboard.UpAsync(key).ConfigureAwait(false);
+                    WebTouch.RecordKeyUp(page, key);
+                },
+                context,
+                cancellationToken
+            );
+
+        /// <summary>Inserts text on a tab as an input method's commit would: an <c>input</c> event and no key events. Upstream's <c>tabKeyboard.insertText</c>.</summary>
+        public Task TabInsertTextAsync(string text, OperationContext context, CancellationToken cancellationToken) =>
+            TabKeyAsync(
+                "keyboard.insertText",
+                "screen.keyboard.insertText",
+                _ => Page.Keyboard.InsertTextAsync(text),
+                context,
+                cancellationToken
+            );
+
+        // One keyboard input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))), where a key Playwright does
+        // not know is the test's mistake (upstream's `sendKey`), named without the key.
+        private Task TabKeyAsync(
+            string name,
+            string api,
+            Func<OperationBudget, Task> send,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => GuardAsync(name, cancellationToken, () => InputAsync(
+                                async budget =>
+                                {
+                                    try
+                                    {
+                                        await send(budget).ConfigureAwait(false);
+                                    }
+                                    catch (Exception ex)
+                                        when (WebErrors.IsPlaywright(ex)
+                                            && ex.Message.Contains("Unknown key: ", StringComparison.Ordinal)
+                                        )
+                                    {
+                                        throw new TestException(
+                                            "INVALID_ARGUMENT",
+                                            api
+                                                + ": Unknown key; name a key such as \"Enter\", \"Digit5\", or \"ControlOrMeta+KeyA\""
+                                        );
+                                    }
+                                },
+                                name,
+                                cancellationToken,
+                                context.Timeout
+                            ))),
+                cancellationToken: cancellationToken
+            );
 
         /// <summary>
         /// Refuses focused typing when nothing that takes keystrokes has focus, in any frame of the page. Text fields and contenteditable

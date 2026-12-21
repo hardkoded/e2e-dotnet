@@ -39,4 +39,26 @@ public sealed class EngineMembersTests
         Assert.False(await screen.IsClosedAsync());
         Assert.Equal([$"whoami:{OperationContext.FirstScreen}"], windowed.Fake.ExtensionCalls);
     }
+
+    [Fact]
+    public async Task Gives_each_screen_the_keyboard_the_engine_builds_from_cores_over_that_screens_id()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior { KeyboardExtension = true, Keyboard = true }
+        );
+        var (fake, context) = (windowed.Fake, windowed.Context);
+        var id = windowed.Windows.Add("Popup");
+
+        var screens = await context.ScreensAsync();
+        var (first, popup) = (screens[0], screens[1]);
+        await ((FakeDownKeyboard)first.Keyboard).DownAsync("Shift");
+        await ((FakeDownKeyboard)popup.Keyboard).DownAsync("Alt");
+        await popup.Keyboard.PressAsync("Enter");
+        Assert.Same(first.Keyboard, first.Keyboard);
+        Assert.Equal([$"down:Shift:{OperationContext.FirstScreen}", $"down:Alt:{id}"], fake.ExtensionCalls);
+        Assert.Equal(
+            ["screen.keyboard.down:passed", "screen.keyboard.down:passed", "keyboard.press:passed"],
+            windowed.Apis()
+        );
+    }
 }
