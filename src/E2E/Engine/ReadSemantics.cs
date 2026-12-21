@@ -1055,8 +1055,9 @@ internal static class ReadSemantics
             }
             return walk.accessible ? out + generatedOf(el, "::after") : out;
           };
-          // A slot reads what is assigned to it; a host reads its light children
-          // (a slotted one skipped, its slot reads it) and then its shadow tree.
+          // A slot reads what is assigned to it; a host reads its shadow tree,
+          // plus its unslotted light children only for a hidden read with an
+          // open shadow root.
           const contentChildrenOf = (el, walk) => {
             if (el instanceof HTMLSlotElement) {
               const assigned = el.assignedNodes();
