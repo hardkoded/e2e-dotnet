@@ -4905,6 +4905,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken: cancellationToken
             );
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Best-effort handle disposal: a page that navigated or closed took the handle with it"
+        )]
         private Task<System.Text.Json.JsonElement?> EvaluateOnTabAsync(
             string expression,
             object? arg,
