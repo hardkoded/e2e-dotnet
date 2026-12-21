@@ -20,7 +20,7 @@ namespace E2E.Electron;
 /// <param name="Env">The run's environment, of which the app gets a few variables.</param>
 /// <param name="UserDataDir">The attempt's own user-data directory.</param>
 /// <param name="Attempt">The attempt the app logs to.</param>
-/// <param name="Extra">What <c>context.launch()</c> added for this attempt, over the target's arguments and the engine's <c>env</c>.</param>
+/// <param name="Extra">What <c>app.open()</c> added for this launch, over the target's arguments and the engine's <c>env</c>.</param>
 public sealed record LaunchSetup(
     string Executable,
     string ProjectRoot,
@@ -31,7 +31,7 @@ public sealed record LaunchSetup(
     LaunchExtra? Extra = null
 );
 
-/// <summary>The arguments and variables one attempt's launches add to the target's own. Upstream's <c>LaunchExtra</c>.</summary>
+/// <summary>The arguments and variables one launch adds to the target's own. Upstream's <c>LaunchExtra</c>.</summary>
 /// <param name="Args">Arguments after the target's.</param>
 /// <param name="Env">Variables over the engine's <c>env</c>.</param>
 /// <param name="Cwd">The directory the process starts in, over the engine's <c>cwd</c>.</param>

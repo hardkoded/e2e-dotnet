@@ -63,11 +63,8 @@ public sealed class FullPageTests : TestbedTest
     [Fact]
     public async Task Paints_masks_at_their_elements_positions_on_a_scrolled_page_during_a_whole_page_comparison()
     {
-        // One image pixel per CSS pixel, so the screenshot stored here has the size of the one the comparison takes. Upstream's
-        // `app.open({ launchArguments })`, which the port spells ElectronContext.LaunchAsync.
-        await ElectronContext.LaunchAsync(
-            new ElectronLaunchOptions { LaunchArguments = ["--force-device-scale-factor=1"] }
-        );
+        // One image pixel per CSS pixel, so the screenshot stored here has the size of the one the comparison takes.
+        await App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments = ["--force-device-scale-factor=1"] });
 
         async Task Load(string url) =>
             await ElectronContext.EvaluateAsync(

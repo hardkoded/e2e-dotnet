@@ -84,26 +84,24 @@ Checks the target's `app.launchArguments`: the app's own switches and Chromium's
 | `launchArguments` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
 
 <a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_"></a>
-<a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_System_Collections_Generic_IReadOnlyList_System_String__System_Collections_Generic_IReadOnlyDictionary_System_String_System_String__System_String_System_String_"></a>
+<a id="E2E_Electron_ElectronOptionsResolver_CheckLaunchOptions_E2E_Electron_ElectronAppOpenOptions_System_String_"></a>
 
-### `CheckLaunchOptions(IReadOnlyList<string>?, IReadOnlyDictionary<string, string>?, string?, string)`
+### CheckLaunchOptions(ElectronAppOpenOptions?, string)
 
 
 ```csharp
-public static CheckedLaunchOptions CheckLaunchOptions(IReadOnlyList<string>? launchArguments, IReadOnlyDictionary<string, string>? env, string? cwd, string projectRoot)
+public static CheckedLaunchOptions CheckLaunchOptions(ElectronAppOpenOptions? options, string projectRoot)
 ```
 
 
-What `context.launch()` was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
+What `app.open()` was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
 `checkLaunchOptions`; the unknown-key and wrong-type checks of its untyped bag are the C# type's.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `launchArguments` | [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) |  |
-| `env` | [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) |  |
-| `cwd` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [ElectronAppOpenOptions](/api/E2E.Electron/ElectronAppOpenOptions/) |  |
 | `projectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 **Returns:** [CheckedLaunchOptions](/api/E2E.Electron/CheckedLaunchOptions/)

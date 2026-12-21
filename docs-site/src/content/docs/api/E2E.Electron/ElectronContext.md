@@ -1,6 +1,6 @@
 ---
 title: "ElectronContext"
-description: "The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: context.LaunchAsync(), context.EvaluateAsync(..."
+description: "The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: context.EvaluateAsync(), context.Expect. The..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,7 @@ public sealed class ElectronContext : WindowContext, IAsyncDisposable
 ```
 
 
-The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: `context.LaunchAsync()`,
-`context.EvaluateAsync()`, `context.Expect`. The window calls are left out, since `ScreensAsync` and
+The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: `context.EvaluateAsync()`, `context.Expect`. The window calls are left out, since `ScreensAsync` and
 `WaitForScreenAsync` replace them, and so is `Locator`: `screen.Locator()` queries one window. Each call is a
 `context.<method>` step. Upstream's `ElectronContext` (`electron/fixtures.ts`).
 
@@ -120,7 +119,7 @@ public string UserDataDir { get; }
 
 
 The directory the app keeps its data in for this test, empty until the app writes to it. It exists before the app is launched, so a test
-can put data in it first, or pass it on with `LaunchAsync`'s `Env`. Upstream's `userDataDir`.
+can put data in it first, or pass it on with [Env](/api/E2E.Electron/ElectronAppOpenOptions/#E2E_Electron_ElectronAppOpenOptions_Env). Upstream's `userDataDir`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -152,30 +151,6 @@ Upstream's `evaluate`, whose function is sent as source text too; C# cannot prin
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;object&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_Electron_ElectronContext_LaunchAsync_"></a>
-<a id="E2E_Electron_ElectronContext_LaunchAsync_E2E_Electron_ElectronLaunchOptions_System_Threading_CancellationToken_"></a>
-
-### LaunchAsync(ElectronLaunchOptions?, CancellationToken)
-
-
-```csharp
-public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default)
-```
-
-
-Launches the app fresh, as `app.open()` does, with arguments and variables of this test's own added to the target's. They stay for
-the rest of the test: `app.open()` and `app.restart()` launch with them too. Another launch replaces
-them; it does not add to them. Upstream's `launch`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `options` | [ElectronLaunchOptions](/api/E2E.Electron/ElectronLaunchOptions/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronContext_OnDialogAsync_"></a>
 <a id="E2E_Electron_ElectronContext_OnDialogAsync_E2E_Electron_DialogHandler_System_Threading_CancellationToken_"></a>

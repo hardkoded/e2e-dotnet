@@ -26,8 +26,7 @@ public sealed class ElectronMetadata
 }
 
 /// <summary>
-/// The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: <c>context.LaunchAsync()</c>,
-/// <c>context.EvaluateAsync()</c>, <c>context.Expect</c>. The window calls are left out, since <see cref="WindowContext.ScreensAsync"/> and
+/// The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: <c>context.EvaluateAsync()</c>, <c>context.Expect</c>. The window calls are left out, since <see cref="WindowContext.ScreensAsync"/> and
 /// <c>WaitForScreenAsync</c> replace them, and so is <c>Locator</c>: <c>screen.Locator()</c> queries one window. Each call is a
 /// <c>context.&lt;method&gt;</c> step. Upstream's <c>ElectronContext</c> (<c>electron/fixtures.ts</c>).
 /// </summary>
@@ -58,10 +57,6 @@ public sealed class ElectronContext : WindowContext
 
     /// <inheritdoc cref="E2E.Electron.Electron.Menu"/>
     public ElectronMenu Menu => Electron.Menu;
-
-    /// <inheritdoc cref="E2E.Electron.Electron.LaunchAsync"/>
-    public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>
-        Electron.LaunchAsync(options, cancellationToken);
 
     /// <inheritdoc cref="E2E.Electron.Electron.WaitForUrlAsync"/>
     public Task WaitForUrlAsync(
