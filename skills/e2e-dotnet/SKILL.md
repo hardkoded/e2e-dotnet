@@ -86,6 +86,12 @@ An engine's start reads the IDs currently reserved for it with
 `EngineInitInfo.GetReservedResources`), passing the start's signal, each time
 it needs an extra resource; leased devices never query local reservations.
 
+A run with several targets prepares the engine of every target a test selects
+before the first target runs, so a guest opened on another target
+(`Context.CreateAsync` with `Target`) sees the ids that target's run-level
+prepare reserved. Two selected targets on one engine object prepare with their
+own target's run.
+
 ## Workflow
 
 1. Look at what exists: `e2e.config.json`, a test project that references
