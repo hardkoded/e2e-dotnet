@@ -15,7 +15,7 @@ internal sealed class MobileDevicePoolCoordinator
     internal static MobileDevicePoolCoordinator Shared { get; } = new();
 
     private readonly Lock _gate = new();
-    private readonly HashSet<string> _leased = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Lease> _owners = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<TaskCompletionSource<bool>> _waiters = [];
     private long _nextToken;
 
@@ -25,16 +25,22 @@ internal sealed class MobileDevicePoolCoordinator
         private int _released;
 
         /// <summary>The device entry this lease holds, as it appears in the pool.</summary>
-        internal string Device { get; } = device;
+        internal string Device { get; private set; } = device;
 
         /// <summary>A number unique among the leases this process has taken, for distinct session names.</summary>
         internal long Token { get; } = token;
+
+        /// <summary>Whether <see cref="Dispose"/> ran, so this lease no longer owns any entry.</summary>
+        internal bool IsReleased => Volatile.Read(ref _released) != 0;
+
+        /// <summary>Moves this lease to another entry; the coordinator calls it under its gate.</summary>
+        internal void MoveTo(string device) => Device = device;
 
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) == 0)
             {
-                owner.Release(Device);
+                owner.Release(this);
             }
         }
     }
@@ -54,9 +60,11 @@ internal sealed class MobileDevicePoolCoordinator
             {
                 foreach (var device in devices)
                 {
-                    if (_leased.Add(device))
+                    if (!_owners.ContainsKey(device))
                     {
-                        return new Lease(this, device, ++_nextToken);
+                        var lease = new Lease(this, device, ++_nextToken);
+                        _owners[device] = lease;
+                        return lease;
                     }
                 }
 
@@ -80,12 +88,71 @@ internal sealed class MobileDevicePoolCoordinator
         }
     }
 
-    private void Release(string device)
+    /// <summary>
+    /// Moves <paramref name="lease"/> from its device to <paramref name="device"/> when no other lease holds it, giving the old entry back
+    /// and claiming the new one in one step. False when another lease holds the new entry, or when the lease was already released.
+    /// Waiters are woken for the returned entry.
+    /// </summary>
+    internal bool TryReplace(Lease lease, string device)
     {
-        TaskCompletionSource<bool>[] waiters;
+        TaskCompletionSource<bool>[]? waiters = null;
         lock (_gate)
         {
-            _leased.Remove(device);
+            if (lease.IsReleased || !Owns(lease))
+            {
+                return false;
+            }
+
+            if (string.Equals(lease.Device, device, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (_owners.ContainsKey(device))
+            {
+                return false;
+            }
+
+            _owners.Remove(lease.Device);
+            _owners[device] = lease;
+            lease.MoveTo(device);
+            waiters = [.. _waiters];
+            _waiters.Clear();
+        }
+
+        if (waiters is not null)
+        {
+            foreach (var waiter in waiters)
+            {
+                waiter.TrySetResult(true);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The entries other leases hold, so a prepare can skip them like reservations.</summary>
+    internal IReadOnlyList<string> LeasedByOthers(Lease lease)
+    {
+        lock (_gate)
+        {
+            return [.. _owners.Where(pair => !ReferenceEquals(pair.Value, lease)).Select(pair => pair.Key)];
+        }
+    }
+
+    private bool Owns(Lease lease) => _owners.TryGetValue(lease.Device, out var owner) && ReferenceEquals(owner, lease);
+
+    private void Release(Lease lease)
+    {
+        TaskCompletionSource<bool>[] waiters = [];
+        lock (_gate)
+        {
+            if (!Owns(lease))
+            {
+                return;
+            }
+
+            _owners.Remove(lease.Device);
             waiters = [.. _waiters];
             _waiters.Clear();
         }
