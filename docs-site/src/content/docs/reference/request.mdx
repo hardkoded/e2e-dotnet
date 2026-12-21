@@ -131,7 +131,7 @@ var text = await copy.TextAsync();
 | `FormDataAsync()` | `Task<IReadOnlyList<KeyValuePair<string, string>>>` |
 
 - `Ok` is `true` for a 2xx status, from 200 to 299: the statuses [`ToBeOK`](/features/assertions/#value-checks) passes on. `StatusText` is the text the server sent with the status, empty when it sent none, as over HTTP/2.
-- `Url` is the URL after redirects when `Redirect` is `Follow`, or the requested URL when `Redirect` is `Manual`. It never has a fragment. `Redirected` says whether the call followed a redirect. `Type` is `basic`.
+- `Url` is the URL after redirects when `Redirect` is `Follow`, or the requested URL when `Redirect` is `Manual`. It never has a fragment. `Redirected` says whether the call followed a redirect; the port tells by comparing the final URL with the requested one, so a redirect loop that ends at the starting URL reads `false`. `Type` is `basic`.
 - `Headers` has `Get(name)` (`null` when absent), `Has(name)`, and `GetSetCookie()` for each cookie. Names are case-insensitive, and enumerating it gives lower-cased names.
 - `Body` is a forward-only `Stream`, or `null` on a response with no body, such as `HEAD`, 204, 205, and 304. Read a body once, through the stream or with `BytesAsync()`, `TextAsync()`, `JsonAsync<T>()`, or `FormDataAsync()`. A second read throws `InvalidOperationException`, and so does a whole-body read after you took `Body`. Check `BodyUsed` to see whether reading started.
 - Call `Clone()` before reading to get an independent copy. A copy nobody reads keeps the chunks the other one read, so avoid cloning large downloads. `Clone()` throws `InvalidOperationException` once the body was read.
