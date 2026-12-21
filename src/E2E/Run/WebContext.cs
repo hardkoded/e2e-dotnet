@@ -170,7 +170,14 @@ public sealed class WebContext : WindowContext
     public Task RouteAsync(
         string pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.RouteAsync(pattern, handler, cancellationToken);
+
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    public Task RouteAsync(
+        string pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     ) => _browser.RouteAsync(pattern, handler, options, cancellationToken);
 
@@ -178,7 +185,14 @@ public sealed class WebContext : WindowContext
     public Task RouteAsync(
         Regex pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.RouteAsync(pattern, handler, cancellationToken);
+
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    public Task RouteAsync(
+        Regex pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     ) => _browser.RouteAsync(pattern, handler, options, cancellationToken);
 
@@ -186,7 +200,14 @@ public sealed class WebContext : WindowContext
     public Task RouteAsync(
         RouteMatcher pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.RouteAsync(pattern, handler, cancellationToken);
+
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    public Task RouteAsync(
+        RouteMatcher pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     ) => _browser.RouteAsync(pattern, handler, options, cancellationToken);
 

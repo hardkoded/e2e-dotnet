@@ -529,13 +529,22 @@ internal sealed class Browser
     /// takes two, or throws fails the next step with that error, and an undecided
     /// request is aborted. A step the handler made fail, such as the <c>GotoAsync</c> whose
     /// request it left aborted, fails with the handler's error. A <c>GotoAsync</c> whose
-    /// request a handler aborted on purpose fails with <c>ACTION_FAILED</c>. <paramref name="options"/> limits the route:
-    /// <see cref="RouteOptions.Times"/> answers only the first requests that match.
+    /// request a handler aborted on purpose fails with <c>ACTION_FAILED</c>.
     /// </summary>
     public Task RouteAsync(
         string pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => RouteAsync(pattern, handler, null, cancellationToken);
+
+    /// <summary>
+    /// Adds a network route limited by <paramref name="options"/>: <see cref="RouteOptions.Times"/> answers only the first requests that
+    /// match. See <see cref="RouteAsync(string, Func{WebRoute, Task}, CancellationToken)"/>.
+    /// </summary>
+    public Task RouteAsync(
+        string pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     )
     {
@@ -547,7 +556,14 @@ internal sealed class Browser
     public Task RouteAsync(
         Regex pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => RouteAsync(pattern, handler, null, cancellationToken);
+
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    public Task RouteAsync(
+        Regex pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     )
     {
@@ -563,7 +579,14 @@ internal sealed class Browser
     public Task RouteAsync(
         RouteMatcher pattern,
         Func<WebRoute, Task> handler,
-        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => RouteAsync(pattern, handler, null, cancellationToken);
+
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    public Task RouteAsync(
+        RouteMatcher pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
         CancellationToken cancellationToken = default
     )
     {
@@ -1133,10 +1156,13 @@ internal sealed class Browser
                 count,
                 () =>
                 {
-                    var index = _routes.FindIndex(stored => stored.Handler == registered);
-                    if (index != -1)
+                    lock (_routes)
                     {
-                        _routes.RemoveAt(index);
+                        var index = _routes.FindIndex(stored => stored.Handler == registered);
+                        if (index != -1)
+                        {
+                            _routes.RemoveAt(index);
+                        }
                     }
 
                     _ = DetachRouteAsync(registered);
@@ -1144,8 +1170,25 @@ internal sealed class Browser
             );
         }
 
-        await session.RouteAsync(urlPattern.Matches, registered, Token(cancellationToken)).ConfigureAwait(false);
-        _routes.Add((wirePattern, registered));
+        // Stored before the engine can hand it a request, so a one-shot route that is spent at once finds its entry to remove.
+        lock (_routes)
+        {
+            _routes.Add((wirePattern, registered));
+        }
+
+        try
+        {
+            await session.RouteAsync(urlPattern.Matches, registered, Token(cancellationToken)).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_routes)
+            {
+                _routes.RemoveAll(stored => stored.Handler == registered);
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Unregisters a spent route from the engine. The route no longer takes requests, so a failure here (a closed session) is not an error.</summary>
@@ -1184,12 +1227,26 @@ internal sealed class Browser
     )
     {
         var session = Require(operation);
-        for (var i = _routes.Count - 1; i >= 0; i--)
+        // A route limited by `times` removes itself from a request-handler thread, so work from a snapshot.
+        (NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)[] snapshot;
+        lock (_routes)
         {
-            if (match(_routes[i]))
+            snapshot = [.. _routes];
+        }
+
+        for (var i = snapshot.Length - 1; i >= 0; i--)
+        {
+            if (match(snapshot[i]))
             {
-                await session.UnrouteAsync(_routes[i].Handler, Token(cancellationToken)).ConfigureAwait(false);
-                _routes.RemoveAt(i);
+                await session.UnrouteAsync(snapshot[i].Handler, Token(cancellationToken)).ConfigureAwait(false);
+                lock (_routes)
+                {
+                    var index = _routes.FindIndex(stored => stored.Handler == snapshot[i].Handler);
+                    if (index != -1)
+                    {
+                        _routes.RemoveAt(index);
+                    }
+                }
             }
         }
     }
