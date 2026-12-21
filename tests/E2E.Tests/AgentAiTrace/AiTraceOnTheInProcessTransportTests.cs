@@ -10,7 +10,7 @@ using E2E.Tests.AiTrace;
 namespace E2E.Tests.AgentAiTrace;
 
 // Upstream's second describe, "--ai-trace on child-process workers", has no port: the port has no workers and no runner. Each
-// test process writes its own file instead (ai-trace-<process id>.json), so there is nothing to collect across workers.
+// test process writes its own file instead (ai-trace-<process id>.json), so there is nothing to collect across workers. Tracked in #4225.
 // The model is the port's ScriptedModel, so the model id is "scripted" and the provider is "Scripted", where upstream's
 // fake model is "scripted-loop" from "fake-loop". The port has no run outcome, so the path is the one the trace file has next to the results directory.
 /// <summary>Upstream's <c>--ai-trace on the in-process transport</c> describe.</summary>

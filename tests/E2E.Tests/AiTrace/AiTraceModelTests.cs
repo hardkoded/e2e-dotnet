@@ -86,6 +86,30 @@ public sealed class AiTraceModelTests
     }
 
     [Fact]
+    public async Task Records_the_error_finish_reason_the_model_returned()
+    {
+        var recorder = new AiTraceRecorder();
+        var model = new ScriptedModel(_ => new ModelResponse
+        {
+            Content = "cut off",
+            FinishReason = ModelResponse.ErrorFinish,
+            Usage = new ModelCallUsage { InputTokens = 100, OutputTokens = 20 },
+        });
+
+        await AiTraceModel.CompleteAsync(recorder, model, Request(Redactor.None), CancellationToken.None);
+
+        var spans = SpansOf(recorder.Drain());
+        var chat = Chats(spans).Single();
+        Assert.Equal(
+            ["error"],
+            ((List<string?>)AttributesOf(chat)["gen_ai.response.finish_reasons"]!).Select(value => value!)
+        );
+        Assert.Equal(2, (int)Status(chat)["code"]!);
+        Assert.Equal("_OTHER", AttributesOf(chat)["error.type"]);
+        Assert.Equal(20L, AttributesOf(chat)["gen_ai.usage.output_tokens"]);
+    }
+
+    [Fact]
     public async Task Redacts_the_provider_metadata_of_a_tool_call()
     {
         var redactor = Redactor.ForValue(Password);

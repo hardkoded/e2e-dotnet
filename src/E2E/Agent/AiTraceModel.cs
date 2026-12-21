@@ -118,7 +118,7 @@ internal static class AiTraceModel
             callId,
             0,
             content,
-            response.ToolCalls.Count > 0 ? "tool-calls" : "stop",
+            response.FinishReason ?? (response.ToolCalls.Count > 0 ? "tool-calls" : "stop"),
             response.Usage is null ? null : Usage(response.Usage),
             new AiTraceResponse(
                 ModelId: model.Name,

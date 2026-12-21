@@ -8,8 +8,9 @@ using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
 namespace E2E.Tests.AiTrace;
 
-// The tests that need the AI SDK itself (streams that disconnect, SDK retries, runtime context, host tracing and metrics) have no port:
-// the port has no AI SDK, and AiTraceModel feeds the recorder from its own model seam. The report lists them.
+// The tests that need the AI SDK itself (a string rejection, SDK retries, wall time during sleep, streams that disconnect, runtime
+// context, host tracing and metrics) have no port: the port has no AI SDK, and AiTraceModel feeds the recorder from its own model seam.
+// They are tracked in #4225.
 /// <summary>Upstream's <c>AiTraceRecorder</c> describe.</summary>
 public sealed class AiTraceRecorderTests
 {
@@ -294,6 +295,78 @@ public sealed class AiTraceRecorderTests
 
         var chat = Named(spans, $"chat {Model}");
         Assert.DoesNotContain("gen_ai.output.messages", AttributesOf(chat).Keys);
+    }
+
+    [Fact]
+    public async Task Fails_the_model_call_and_the_generation_when_the_model_finishes_with_an_error_keeping_the_output_and_usage()
+    {
+        var recorder = new AiTraceRecorder();
+        await Generate(recorder, new Turn { Text = "cut off", FinishReason = "error" });
+
+        var spans = SpansOf(recorder.Drain());
+        var chat = Named(spans, $"chat {Model}");
+        foreach (var span in new[] { chat, Named(spans, "step 1"), Named(spans, $"invoke_agent {Model}") })
+        {
+            Assert.True(Same(O(("code", 2)), Status(span)));
+            Assert.Equal("_OTHER", AttributesOf(span)["error.type"]);
+        }
+
+        Assert.Equal(
+            ["error"],
+            ((List<string?>)AttributesOf(chat)["gen_ai.response.finish_reasons"]!).Select(value => value!)
+        );
+        Assert.Equal(20L, AttributesOf(chat)["gen_ai.usage.output_tokens"]);
+        Assert.True(
+            Same(
+                A(
+                    O(
+                        ("role", "assistant"),
+                        ("parts", A(O(("type", "text"), ("content", "cut off")))),
+                        ("finish_reason", "error")
+                    )
+                ),
+                JsonAttribute(chat, "gen_ai.output.messages")
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Records_CANCELLED_when_the_runner_cuts_a_step_while_its_body_is_still_running()
+    {
+        var recorder = new AiTraceRecorder();
+        using var cut = new CancellationTokenSource();
+        var attempt = new AiTraceActiveScope(Scope);
+        var steps = new StepRecorder(
+            "attempt",
+            new StepRecorderOptions { Cancellation = cut.Token, AiTrace = _ => attempt }
+        );
+        var release = new TaskCompletionSource();
+        try
+        {
+            await AiTraceScopes.WithAiTraceScope(attempt, async () =>
+            {
+                var cutError = await Assert.ThrowsAsync<TestException>(() =>
+                    steps.RunAsync(StepKind.Agent, "agent.act", "submit", async () =>
+                    {
+                        await Generate(recorder);
+                        cut.Cancel();
+                        await release.Task;
+                    })
+                );
+                Assert.Equal("CANCELLED", cutError.Code);
+                return 0;
+            });
+            attempt.Verdict = () => new AiTraceVerdict("passed");
+            attempt.EndMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            var step = Named(SpansOf(recorder.Drain()), "agent.act \"submit\"");
+            Assert.True(Same(O(("code", 2), ("message", "agent.act cancelled")), Status(step)));
+            Assert.Equal("CANCELLED", AttributesOf(step)["error.type"]);
+        }
+        finally
+        {
+            release.SetResult();
+        }
     }
 
     [Fact]
