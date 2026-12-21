@@ -180,6 +180,11 @@ public class App
     /// <param name="cancellationToken">Cancels the open.</param>
     public Task OpenAsync(AppOpenOptions? options = null, CancellationToken cancellationToken = default)
     {
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, "app.open option");
+        }
+
         if (_session.App.HasOpen)
         {
             return RunStepAsync("app.open", options?.Restart == true ? "{ restart: true }" : "", () =>
@@ -191,7 +196,7 @@ public class App
         {
             return RunStepAsync("app.open", "{ restart: true }", () => string.IsNullOrWhiteSpace(_baseUrl) && _pinnedApp
                     ? _session.App.OpenAppAsync(
-                        Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)),
+                        OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
                         options
                     )
                 : string.IsNullOrWhiteSpace(_baseUrl)
@@ -203,7 +208,7 @@ public class App
                     )
                 : SteerAsync(
                     "app.open",
-                    (context, token) => _session.App.RestartAsync(context.WithSignal(token)),
+                    (context, token) => _session.App.RestartAsync(OpenWithin(context, options).WithSignal(token)),
                     Token(cancellationToken)
                 ));
         }
@@ -227,7 +232,10 @@ public class App
         try
         {
             await _session
-                .App.OpenAppAsync(Lifecycle(OperationContext.Test).WithSignal(Token(cancellationToken)), options)
+                .App.OpenAppAsync(
+                    OpenWithin(Lifecycle(OperationContext.Test), options).WithSignal(Token(cancellationToken)),
+                    options
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
@@ -293,7 +301,7 @@ public class App
                 await refused.ConfigureAwait(false);
             }
 
-            var context = Lifecycle(OperationContext.Test);
+            var context = OpenWithin(Lifecycle(OperationContext.Test), openOptions);
             if (screen is not null)
             {
                 context = context with { Screen = screen };
@@ -791,6 +799,15 @@ public class App
     private CancellationToken Token(CancellationToken cancellationToken) => Time.Link(cancellationToken, _token());
 
     /// <summary>The context of an open, a restart, or a link open: <paramref name="context"/> with the lifecycle budget as its <c>Timeout</c>, or as it is outside a session.</summary>
+    /// <summary>The context of an open on <paramref name="options"/>: with its own <see cref="AppOpenOptions.Timeout"/> as the deadline when it has one; zero is no limit of the open's own. Upstream's <c>stepTimeout(requested, 'app.open') ?? lifecycleMs()</c> (<c>run/app.ts</c>).</summary>
+    private static OperationContext OpenWithin(OperationContext context, AppOpenOptions? options) =>
+        options?.Timeout is { } timeout
+            ? context with
+            {
+                Timeout = timeout == TimeSpan.Zero ? Time.Unbounded : timeout,
+            }
+            : context;
+
     private OperationContext Lifecycle(OperationContext context) =>
         LifecycleBudget is { } budget
             ? context with

@@ -75,6 +75,7 @@ public static class ElectronEngine
                     Back = surface.BackAsync,
                     Restart = surface.RestartAsync,
                     Reset = surface.ResetAsync,
+                    Close = surface.CloseAppAsync,
                     SwitchTab = surface.SwitchTabAsync,
                     CloseTab = surface.CloseTabAsync,
                 },
