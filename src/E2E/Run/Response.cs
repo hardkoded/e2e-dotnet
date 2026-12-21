@@ -78,6 +78,7 @@ public sealed class Response
     private readonly string _label;
     private readonly string _integrity;
     private Stream? _stream;
+    private readonly Lock _claim = new();
     private int _used;
 
     internal Response(
@@ -142,12 +143,15 @@ public sealed class Response
             }
 
             // A whole-body reader that already started owns the branch: a second reader would split the chunks between them.
-            if (_stream is null && BodyUsed)
+            lock (_claim)
             {
-                throw new InvalidOperationException("Body is unusable: Body has already been read.");
-            }
+                if (_stream is null && Volatile.Read(ref _used) != 0)
+                {
+                    throw new InvalidOperationException("Body is unusable: Body has already been read.");
+                }
 
-            return _stream ??= new BodyStream(this);
+                return _stream ??= new BodyStream(this);
+            }
         }
     }
 
@@ -230,9 +234,13 @@ public sealed class Response
 
     private void Claim()
     {
-        if (_stream is not null || Interlocked.Exchange(ref _used, 1) != 0)
+        // Taking the stream and starting a whole-body read exclude each other: both would drain the same branch.
+        lock (_claim)
         {
-            throw new InvalidOperationException("Body is unusable: Body has already been read.");
+            if (_stream is not null || Interlocked.Exchange(ref _used, 1) != 0)
+            {
+                throw new InvalidOperationException("Body is unusable: Body has already been read.");
+            }
         }
     }
 

@@ -444,7 +444,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         };
 
     /// <summary>
-    /// Sends one request inside a <c>resource</c> step and returns its response once the headers arrive. A refused call still opens the step and fails inside it;
+    /// Sends one request inside a <c>resource</c> step and returns its response once the headers arrive, or once the whole body matched when <c>Integrity</c> is set. A refused call still opens the step and fails inside it;
     /// its label is <c>METHOD /path</c> once the method and URL passed, else empty, so nothing a refused URL holds is shown.
     /// </summary>
     private async Task<Response> SendAsync(

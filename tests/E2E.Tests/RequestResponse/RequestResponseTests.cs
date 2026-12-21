@@ -151,4 +151,28 @@ public sealed class RequestResponseTests
             }
         });
     }
+
+    // .NET-only: `Response.Body` is a Stream, which Fetch's `body` is not, so no upstream `it` covers a stream taken during a whole-body read.
+    [Fact]
+    public async Task Refuses_a_body_stream_while_a_whole_body_read_is_pending()
+    {
+        HttpListenerResponse? held = null;
+        await using var server = RecordingServer.Start(
+            async (_, response) =>
+            {
+                held = response;
+                response.SendChunked = true;
+                await WriteAsync(response, "first").ConfigureAwait(false);
+            }
+        );
+        await RunRequestAsync(async session =>
+        {
+            var reply = await session.Request.GetAsync($"{server.Url}/events");
+            var reading = reply.TextAsync();
+            var refused = Record.Exception(() => reply.Body);
+            Expect.That(refused is InvalidOperationException).ToBe(true);
+            held!.Close();
+            Expect.That(await reading).ToBe("first");
+        });
+    }
 }
