@@ -339,6 +339,15 @@ internal sealed record RunOptions
     /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
     internal bool TargetScopedResults { get; init; }
 
+    /// <summary>
+    /// The engines a multi-target run prepared for every target before the first one ran, shared by each target's run (upstream's one
+    /// <c>EngineResources</c> of <c>provisionEngines</c>, <c>run/runner.ts</c>). The multi-target run finishes them, not the target's run.
+    /// </summary>
+    internal PreparedEngines? SharedPrepared { get; init; }
+
+    /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
+    internal HostReservations? SharedReservations { get; init; }
+
     /// <summary>How many tests failed before this target's run began, so the run's failure limit carries across targets.</summary>
     internal int FailuresBefore { get; init; }
 }
@@ -504,19 +513,9 @@ internal static partial class Runner
         Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
-        var prepared = new PreparedEngines();
-        var scheduled = ScheduledAllocations(options, config);
-        var reservations = new HostReservations(
-            (engine, target) =>
-            {
-                var allocation = prepared.AllocationOf(target) ?? scheduled.GetValueOrDefault(target);
-                return new HostFixedAllocation(
-                    prepared.ReservedResources(engine),
-                    allocation?.Workers ?? 0,
-                    allocation?.Limit
-                );
-            }
-        );
+        var prepared = options.SharedPrepared ?? new PreparedEngines();
+        var reservations = options.SharedReservations
+            ?? ReservationsOf(prepared, ScheduledAllocations(options, config));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -1203,22 +1202,28 @@ internal static partial class Runner
                 .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
-            await prepared
-                .FinishAsync(
-                    new FinishScope
-                    {
-                        RunId = AttemptReport.RunId,
-                        Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
-                        CleanupTimeout = E2EDefaults.CleanupTimeout,
-                        Notice = (target, line) =>
-                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
-                        OnFailure = failure =>
-                            exitCodes.Add(
-                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                            ),
-                    }
-                )
-                .ConfigureAwait(false);
+            // A multi-target run shares them across its targets, so it finishes them after the last one.
+            if (options.SharedPrepared is null)
+            {
+                await prepared
+                    .FinishAsync(
+                        new FinishScope
+                        {
+                            RunId = AttemptReport.RunId,
+                            Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                            Notice = (target, line) =>
+                                Console.Error.WriteLine(
+                                    $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
+                                ),
+                            OnFailure = failure =>
+                                exitCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                ),
+                        }
+                    )
+                    .ConfigureAwait(false);
+            }
         }
 
         // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
@@ -1364,9 +1369,29 @@ internal static partial class Runner
     }
 
     /// <summary>
+    /// The host reservations of a run: the fixed ids and worker count each engine's target holds, from what the run prepared and what its
+    /// scheduled targets take. Upstream's fixed reservations callback of <c>run/runner.ts</c>.
+    /// </summary>
+    private static HostReservations ReservationsOf(
+        PreparedEngines prepared,
+        IReadOnlyDictionary<string, TargetAllocation> scheduled
+    ) =>
+        new(
+            (engine, target) =>
+            {
+                var allocation = prepared.AllocationOf(target) ?? scheduled.GetValueOrDefault(target);
+                return new HostFixedAllocation(
+                    prepared.ReservedResources(engine),
+                    allocation?.Workers ?? 0,
+                    allocation?.Limit
+                );
+            }
+        );
+
+    /// <summary>
     /// What the run's scheduled targets hold before any host opens: one worker for each target whose tests run and whose engine has a
     /// <c>prepare</c> hook, as upstream's <c>provisionEngines</c> allocates for an in-process run. The target's prepare fills in its limit here
-    /// once it runs; pre-provisioning every planned target is not ported yet (follow-up #4151).
+    /// once it runs; a multi-target run prepares its planned targets up front (see <c>ProvisionEnginesAsync</c>).
     /// </summary>
     private static Dictionary<string, TargetAllocation> ScheduledAllocations(RunOptions options, E2EConfig config)
     {

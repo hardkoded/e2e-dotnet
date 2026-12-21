@@ -98,7 +98,7 @@ public sealed class TheRunCommandThroughTheCliTests
             },
             OnPrepareResult = info => new EnginePrepareResult
             {
-                ReservedResources = [info.ReservedResources.Contains("A") ? "B" : "A"],
+                ReservedResources = [new[] { "A", "B", "C" }.First(id => !info.ReservedResources.Contains(id))],
             },
         };
         var project = RunProject.CreateProject();
@@ -144,14 +144,14 @@ public sealed class TheRunCommandThroughTheCliTests
             Assert.Equal(0, outcome.ExitCode);
             var checkout = RunProject.ResultByTitle(outcome, "checkout").Attempts[0];
             Assert.True(checkout.Status == AttemptStatus.Passed, checkout.Error?.Code + ": " + checkout.Error?.Message);
-            // The two live guest hosts saw nothing, then A; the later guest saw nothing again; the phone run's prepare saw nothing.
-            // Partial: no worker processes, no capacity limit, and the guests' metadata is not read.
+            // The phone's run-level prepare (before any target runs) saw nothing; the two live guest hosts saw its A, the second also the first's B;
+            // the later guest saw A again once both closed. Partial: no worker processes, no capacity limit, and the guests' metadata is not read.
             Assert.Equal(
                 [
                     [],
                     ["A"],
-                    [],
-                    [],
+                    ["A", "B"],
+                    ["A"],
                 ],
                 prepares
             );
