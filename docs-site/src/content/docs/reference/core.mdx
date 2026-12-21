@@ -36,7 +36,7 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 | `Env` | `IReadOnlyDictionary<string, string?>` | none |
 | `OnEvent` | `Action<SessionEvent>` | none |
 
-- `Overrides` are engine-specific settings for this client alone. On a mobile target, `new MobileLaunchOptions { Device = "iPhone 17 Pro" }` selects a local device by name, simulator UDID, or Android serial; it takes precedence over `E2E_DEVICE` for that launch. On an engine without overrides the value is ignored.
+- `Overrides` are engine-specific settings for this client alone. On a mobile target, `new MobileLaunchOptions { Device = "iPhone 17 Pro" }` selects a local device by name, simulator UDID, or Android serial; it takes precedence over `E2E_DEVICE` for that launch. On a [web target](/reference/web/#per-context-options), `new WebLaunchOptions { ... }` sets `Viewport`, `Locale`, `TimezoneId`, and, for a local browser, `DedicatedProcess`; replay uses the effective settings. Electron and desktop targets take no overrides and refuse any with `INVALID_ARGUMENT`. On any other engine without overrides the value is ignored.
 - `Secrets` are values by name, 6 characters or more each. Fill one with `Secret.Create(name, value)`. A value given here is redacted from every context of the launch.
 - `Storage` is what `context.Storage.GetAsync()` read on a context of the same engine and app, restored into the first context. The same `Blob` object, in the same process, is checked as [`Storage.SetAsync`](#storage) checks it.
 - `Agents` are the agents `context.Agent` runs. Tools are `AgentTool` values: a tool factory is `INVALID_CONFIG`, since a program starts no services. The AI SDK decision provider loads on the first agent call.

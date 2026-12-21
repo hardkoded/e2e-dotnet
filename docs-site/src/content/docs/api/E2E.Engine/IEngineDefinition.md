@@ -81,13 +81,13 @@ Platform label this engine drives (`web`, `ios`, `android`, or a label of the en
 
 
 ```csharp
-Func<JsonObject?>? ReplayProfile { get; }
+Func<object?, JsonObject?>? ReplayProfile { get; }
 ```
 
 
 Effective non-secret settings that distinguish replays; null for the default profile. Upstream's `replayProfile`.
 
-**Value:** [Func&lt;JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_IEngineDefinition_Secrets_"></a>
 <a id="E2E_Engine_IEngineDefinition_Secrets"></a>

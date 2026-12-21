@@ -22,6 +22,7 @@ internal sealed class RequestApiServer : IAsyncDisposable
     private readonly Task _accepting;
     private readonly ConcurrentQueue<string> _closed = new();
     private readonly ConcurrentQueue<string> _paths = new();
+    private int _redirectLoopHits;
 
     private RequestApiServer(TcpListener listener)
     {
@@ -199,7 +200,7 @@ internal sealed class RequestApiServer : IAsyncDisposable
         }
     }
 
-    private static Responder ResponderFor(Request request, Uri url)
+    private Responder ResponderFor(Request request, Uri url)
     {
         switch (url.AbsolutePath)
         {
@@ -282,6 +283,71 @@ internal sealed class RequestApiServer : IAsyncDisposable
                         ("set-cookie", "csrf=2; Path=/"),
                     },
                     Body = Encoding.UTF8.GetBytes("redirecting"),
+                };
+            case "/api/redirect-loop":
+                return Interlocked.Increment(ref _redirectLoopHits) == 1
+                    ? new Responder
+                    {
+                        Status = 302,
+                        Reason = "Found",
+                        Headers = { ("location", "/api/redirect-loop-b") },
+                    }
+                    : new Responder { Body = Encoding.UTF8.GetBytes("ok") };
+            case "/api/redirect-loop-b":
+                return new Responder
+                {
+                    Status = 302,
+                    Reason = "Found",
+                    Headers = { ("location", "/api/redirect-loop") },
+                };
+            case "/api/redirect-infinite":
+                return new Responder
+                {
+                    Status = 302,
+                    Reason = "Found",
+                    Headers = { ("location", "/api/redirect-infinite") },
+                };
+            case "/api/redirect-external":
+                return new Responder
+                {
+                    Status = 302,
+                    Reason = "Found",
+                    Headers = { ("location", QueryValue(url, "to")) },
+                };
+            case "/api/redirect-301":
+                return new Responder
+                {
+                    Status = 301,
+                    Reason = "Moved Permanently",
+                    Headers = { ("location", "/api/echo") },
+                };
+            case "/api/redirect-302":
+                return new Responder
+                {
+                    Status = 302,
+                    Reason = "Found",
+                    Headers = { ("location", "/api/echo") },
+                };
+            case "/api/redirect-303":
+                return new Responder
+                {
+                    Status = 303,
+                    Reason = "See Other",
+                    Headers = { ("location", "/api/echo") },
+                };
+            case "/api/redirect-308":
+                return new Responder
+                {
+                    Status = 308,
+                    Reason = "Permanent Redirect",
+                    Headers = { ("location", "/api/raw") },
+                };
+            case "/api/redirect-303-raw":
+                return new Responder
+                {
+                    Status = 303,
+                    Reason = "See Other",
+                    Headers = { ("location", "/api/raw") },
                 };
             case "/api/slow":
                 return new Responder { Slow = true };
