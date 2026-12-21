@@ -223,7 +223,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
         Expect.That(ErrorOf(outcome, "redirect modes")).ToBeNull();
         var redirectError = ErrorOf(outcome, "redirect error on redirect");
         Expect.That(redirectError?.Code).ToBe("ACTION_FAILED");
-        Expect.That(redirectError?.Message).ToContain("GET /api/redirect failed: fetch failed:");
+        Expect.That(redirectError?.Message).ToBe("GET /api/redirect refused a redirect (HTTP 302)");
     }
 
     [Fact]
@@ -1401,16 +1401,26 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 using var controller = new CancellationTokenSource();
                 Expect.That(await (await request.GetAsync("/api/ok", null, controller.Token)).TextAsync()).ToBe("ok");
                 using var timeout = new CancellationTokenSource(150);
-                var settled = await CodeOfAsync(request.GetAsync("/api/hang?who=caught", null, timeout.Token));
-                Expect.That(settled).ToBe("ACTION_FAILED");
+                APIRequestError? settled = null;
+                try
+                {
+                    await request.GetAsync("/api/hang?who=caught", null, timeout.Token);
+                }
+                catch (APIRequestError caught)
+                {
+                    settled = caught;
+                }
+
+                Expect.That(settled?.Code).ToBe("ACTION_FAILED");
+                Expect.That(settled?.Kind).ToBe(APIRequestErrorKind.Aborted);
                 using var reasoned = new CancellationTokenSource();
                 reasoned.Cancel();
-                E2EException? failure = null;
+                APIRequestError? failure = null;
                 try
                 {
                     await request.GetAsync("/api/never-asked", null, reasoned.Token);
                 }
-                catch (E2EException caught)
+                catch (APIRequestError caught)
                 {
                     failure = caught;
                 }

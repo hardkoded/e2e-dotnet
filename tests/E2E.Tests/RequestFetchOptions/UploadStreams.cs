@@ -111,11 +111,12 @@ internal sealed class GateStream(string first, string last) : Stream
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
 
-/// <summary>A stream that yields nothing and never finishes a read, even when the fixture cancels it.</summary>
-internal sealed class StalledStream(bool throwOnDispose = false) : Stream
+/// <summary>A stream that yields <c>first</c> when given one, then never finishes a read, even when the fixture cancels it.</summary>
+internal sealed class StalledStream(bool throwOnDispose = false, string? first = null) : Stream
 {
     private readonly TaskCompletionSource<int> _pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _disposed;
+    private int _reads;
 
     public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -140,6 +141,13 @@ internal sealed class StalledStream(bool throwOnDispose = false) : Stream
 
     public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
+        if (first is not null && Interlocked.Increment(ref _reads) == 1)
+        {
+            var bytes = Encoding.UTF8.GetBytes(first);
+            bytes.CopyTo(buffer);
+            return ValueTask.FromResult(bytes.Length);
+        }
+
         Started.TrySetResult();
         return new ValueTask<int>(_pending.Task);
     }
@@ -214,9 +222,11 @@ internal sealed class SilentServer : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _accepting;
     private readonly ConcurrentDictionary<TcpClient, byte> _clients = new();
+    private readonly bool _redirectOnData;
 
-    public SilentServer()
+    public SilentServer(bool redirectOnData = false)
     {
+        _redirectOnData = redirectOnData;
         _listener.Start();
         Url =
             "http://127.0.0.1:"
@@ -277,7 +287,22 @@ internal sealed class SilentServer : IAsyncDisposable
         try
         {
             var buffer = new byte[4096];
-            while (await client.GetStream().ReadAsync(buffer).ConfigureAwait(false) > 0) { }
+            var answered = false;
+            while (await client.GetStream().ReadAsync(buffer).ConfigureAwait(false) > 0)
+            {
+                if (_redirectOnData && !answered)
+                {
+                    answered = true;
+                    await client
+                        .GetStream()
+                        .WriteAsync(
+                            Encoding.ASCII.GetBytes(
+                                "HTTP/1.1 302 Found\r\nLocation: /next\r\nContent-Length: 10\r\n\r\n"
+                            )
+                        )
+                        .ConfigureAwait(false);
+                }
+            }
         }
         catch (Exception)
         {
