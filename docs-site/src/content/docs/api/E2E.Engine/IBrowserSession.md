@@ -662,6 +662,29 @@ Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken can
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_Engine_IBrowserSession_SetOfflineAsync_"></a>
+<a id="E2E_Engine_IBrowserSession_SetOfflineAsync_System_Boolean_System_Threading_CancellationToken_"></a>
+
+### SetOfflineAsync(bool, CancellationToken)
+
+
+```csharp
+Task SetOfflineAsync(bool offline, CancellationToken cancellationToken)
+```
+
+
+Takes the attempt's browser offline or back online, for the rest of the attempt: every tab, every tab opened after,
+and the page's service workers. A session that does not override it fails with `UNSUPPORTED_CAPABILITY`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `offline` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Engine_IBrowserSession_SetViewportAsync_"></a>
 <a id="E2E_Engine_IBrowserSession_SetViewportAsync_System_Int32_System_Int32_System_Threading_CancellationToken_"></a>
 

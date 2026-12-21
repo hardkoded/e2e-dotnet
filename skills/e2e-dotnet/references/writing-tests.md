@@ -341,8 +341,8 @@ Members of `E2ETest` in every framework:
   (topic `agent`).
 - `Screen`: the locators below.
 - `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
-- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, and
-  responses (below). On `E2ETest` it is the `WebContext` property.
+- `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
+  (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:
   an account from `E2E_USER_<NAME>_USERNAME` and `_PASSWORD`. Service code
   (`Define.DefineService`) reads both while it starts and while it stops:
@@ -637,7 +637,12 @@ Full reference: docs/reference/context.mdx.
 
 `WebContext` is the test's context on a web target (`E2ETest.WebContext`). The
 document engine has none. Prefer `App` and `Screen`; use `WebContext` for what
-only a browser has: URL, cookies, viewport, raw keyboard and mouse.
+only a browser has: URL, cookies, viewport, offline (`SetNetworkAsync`), raw
+keyboard and mouse. `WebContext.SetNetworkAsync(WebNetworkState.Offline)` cuts
+the network of every tab and service worker for the rest of the test;
+`WebNetworkState.Online` restores it. A request that reaches the network
+fails, a navigation to a page no cache holds is `ACTION_FAILED`, and a page its
+service worker cached still loads. Every test starts online.
 
 More: docs/reference/test-behavior.mdx, "Web context details".
 

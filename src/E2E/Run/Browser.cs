@@ -753,6 +753,35 @@ internal sealed class Browser
     }
 
     /// <summary>
+    /// Takes the browser offline or back online for the rest of the attempt: every tab, every tab opened after, and the
+    /// page's service workers. Offline, a request that reaches the network fails as it does with no connection, and
+    /// <c>navigator.onLine</c> is <c>false</c>. A service worker can still answer from its cache. Every attempt starts online.
+    /// </summary>
+    public Task SetNetworkAsync(WebNetworkState state, CancellationToken cancellationToken = default) =>
+        RunStepAsync(StepKind.Resource, "context.setNetwork", NetworkLabel(state), () =>
+        {
+            if (state is not (WebNetworkState.Online or WebNetworkState.Offline))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "context.setNetwork takes Online or Offline, got "
+                        + ((int)state).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                );
+            }
+
+            return Require("setNetwork").SetOfflineAsync(state == WebNetworkState.Offline, Token(cancellationToken));
+        });
+
+    /// <summary>Upstream's <c>String(state)</c> for the step label; a value outside the enum reads as its number.</summary>
+    private static string NetworkLabel(WebNetworkState state) =>
+        state switch
+        {
+            WebNetworkState.Online => "online",
+            WebNetworkState.Offline => "offline",
+            _ => ((int)state).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+
+    /// <summary>
     /// Registers a handler for native dialogs, of every tab, for the rest of the attempt, and returns its unsubscribe. The newest
     /// registration answers. A dialog with no handler fails the next step and is dismissed; a handler that returns without calling
     /// <see cref="Dialog.AcceptAsync"/> or <see cref="Dialog.DismissAsync"/>, or throws, fails the next step with that error, and its

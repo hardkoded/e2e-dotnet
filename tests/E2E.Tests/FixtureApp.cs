@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Web;
 
@@ -87,6 +89,37 @@ internal static class FixtureApp
         </html>
         """;
 
+    // A page a service worker caches at install and serves when the network fails, as upstream's PWA.
+    private const string Pwa = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture PWA</title></head>
+        <body>
+        <h1>PWA</h1>
+        <script>
+          window.controlled = navigator.serviceWorker.register('/pwa-sw.js')
+            .then(() => navigator.serviceWorker.ready)
+            .then(() => navigator.serviceWorker.controller ?? new Promise((resolve) => {
+              navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+            }))
+            .then(() => true);
+        </script>
+        </body>
+        </html>
+        """;
+
+    // Network first: the cached page answers only when the worker's own fetch fails, as upstream's PWA_WORKER.
+    private const string PwaWorker = """
+        self.addEventListener('install', (event) => {
+          event.waitUntil(caches.open('pwa').then((cache) => cache.add('/pwa')).then(() => self.skipWaiting()));
+        });
+        self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
+        self.addEventListener('fetch', (event) => {
+          event.respondWith(fetch(event.request).catch(() =>
+            caches.match(event.request).then((cached) => cached ?? Response.error())));
+        });
+        """;
+
     private const int ScrollRows = 300;
 
     private const int ScrollRowHeight = 60;
@@ -156,22 +189,81 @@ internal static class FixtureApp
             """;
     }
 
-    /// <summary>Starts the fixture app: <c>/login</c>, <c>/form</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, and <c>/smooth-scroll</c>.</summary>
+    /// <summary>Starts the fixture app: <c>/login</c>, <c>/form</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, <c>/smooth-scroll</c>, <c>/pwa</c>, <c>/events</c>, and <c>/fresh</c>.</summary>
     public static Task<TinySite> StartAsync()
     {
-        return TinySite.StartAsync(context =>
-            TinySite.RespondAsync(
-                context,
-                context.Request.Url!.AbsolutePath switch
-                {
-                    "/form" => Form,
-                    "/page-errors" => PageErrors,
-                    "/media" => Media,
-                    "/clock" => Clock,
-                    "/smooth-scroll" => SmoothScroll(context.Request.Url!),
-                    _ => Login,
-                }
-            )
-        );
+        return TinySite.StartAsync(async context =>
+        {
+            var url = context.Request.Url!;
+            switch (url.AbsolutePath)
+            {
+                case "/form":
+                    await TinySite.RespondAsync(context, Form);
+                    return;
+                case "/page-errors":
+                    await TinySite.RespondAsync(context, PageErrors);
+                    return;
+                case "/media":
+                    await TinySite.RespondAsync(context, Media);
+                    return;
+                case "/clock":
+                    await TinySite.RespondAsync(context, Clock);
+                    return;
+                case "/smooth-scroll":
+                    await TinySite.RespondAsync(context, SmoothScroll(url));
+                    return;
+                case "/pwa":
+                    await TinySite.RespondAsync(context, Pwa);
+                    return;
+                case "/pwa-sw.js":
+                    await RespondTextAsync(context, PwaWorker, "text/javascript; charset=utf-8");
+                    return;
+                case "/events":
+                    await RespondEventsAsync(context);
+                    return;
+                case "/fresh":
+                    context.Response.Headers["Cache-Control"] = "max-age=3600";
+                    await RespondTextAsync(context, "fresh", "text/plain; charset=utf-8");
+                    return;
+                default:
+                    await TinySite.RespondAsync(context, Login);
+                    return;
+            }
+        });
+    }
+
+    private static async Task RespondTextAsync(HttpListenerContext context, string text, string contentType)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        context.Response.ContentType = contentType;
+        context.Response.ContentLength64 = bytes.Length;
+        await context.Response.OutputStream.WriteAsync(bytes);
+        context.Response.Close();
+    }
+
+    // An event stream that sends a tick every 50 ms until the client leaves, as upstream's /events.
+    [E2E.SlopwatchSuppress(
+        "SW003",
+        "The event-stream client closed or the site stopped; the fixture has nothing to report"
+    )]
+    private static async Task RespondEventsAsync(HttpListenerContext context)
+    {
+        context.Response.ContentType = "text/event-stream";
+        context.Response.Headers["Cache-Control"] = "no-store";
+        context.Response.SendChunked = true;
+        var chunk = Encoding.UTF8.GetBytes("data: tick\n\n");
+        try
+        {
+            while (true)
+            {
+                await context.Response.OutputStream.WriteAsync(chunk);
+                await context.Response.OutputStream.FlushAsync();
+                await Task.Delay(50);
+            }
+        }
+        catch (Exception)
+        {
+            // The client closed the stream or the site stopped.
+        }
     }
 }

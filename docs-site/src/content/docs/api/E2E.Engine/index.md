@@ -257,6 +257,7 @@ Public types in the `E2E.Engine` namespace.
 | [TapPointer](/api/E2E.Engine/TapPointer/) | What sends a tap the test named as a mouse action rather than a touch: Mouse is upstream's pointer: 'mouse'. An engine that emulates a touchscreen sends a mouse click for it; any other engine reads it as a tap. |
 | [TextQuery](/api/E2E.Engine/TextQuery/) | What a text query reads. Upstream's ResolveExpressionOptions.textQuery. |
 | [WebColorScheme](/api/E2E.Engine/WebColorScheme/) | The prefers-color-scheme a page reports. |
+| [WebNetworkState](/api/E2E.Engine/WebNetworkState/) | The network state context.setNetwork puts the browser in: online, or offline with requests that reach the network failing as with no connection (upstream's 'online' \| 'offline'). |
 | [WebReducedMotion](/api/E2E.Engine/WebReducedMotion/) | The prefers-reduced-motion a page reports. |
 
 ## Delegates

@@ -249,6 +249,15 @@ public interface IBrowserSession : IEngineSession
             new EngineException("UNSUPPORTED_CAPABILITY", "context.emulateMedia is not supported by this engine.")
         );
 
+    /// <summary>
+    /// Takes the attempt's browser offline or back online, for the rest of the attempt: every tab, every tab opened after,
+    /// and the page's service workers. A session that does not override it fails with <c>UNSUPPORTED_CAPABILITY</c>.
+    /// </summary>
+    Task SetOfflineAsync(bool offline, CancellationToken cancellationToken) =>
+        Task.FromException(
+            new EngineException("UNSUPPORTED_CAPABILITY", "context.setNetwork is not supported by this engine.")
+        );
+
     Task KeyboardTypeAsync(string text, CancellationToken cancellationToken);
 
     /// <summary>
@@ -270,6 +279,16 @@ public interface IBrowserSession : IEngineSession
     Task MouseDownAsync(CancellationToken cancellationToken);
 
     Task MouseUpAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>The network state <c>context.setNetwork</c> puts the browser in: online, or offline with requests that reach the network failing as with no connection (upstream's <c>'online' | 'offline'</c>).</summary>
+public enum WebNetworkState
+{
+    /// <summary>Online: every request reaches the network.</summary>
+    Online,
+
+    /// <summary>Offline: a request that reaches the network fails, and <c>navigator.onLine</c> is <c>false</c>.</summary>
+    Offline,
 }
 
 /// <summary>

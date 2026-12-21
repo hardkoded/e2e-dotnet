@@ -507,6 +507,16 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   cookie, local and session storage stay), and
   `EmulateMediaAsync(new WebMedia { ColorScheme, ReducedMotion })` (call it
   before `App.OpenAsync`; for every test, set it on the engine).
+- **Offline:** `SetNetworkAsync(WebNetworkState.Offline)` cuts the network of
+  every tab, every tab opened after, and the page's service workers until the
+  test ends or calls `SetNetworkAsync(WebNetworkState.Online)`. Offline,
+  `navigator.onLine` is `false`, a request that reaches the network fails, and
+  a navigation is `ACTION_FAILED`; a page its service worker cached still
+  loads. Every attempt starts online, and the state holds through
+  `App.RestartAsync()` and `Context.Storage.ClearAsync()`. Chromium serves a
+  fresh HTTP cache entry, Firefox any stored one, and WebKit none; a
+  connection already open, such as an event stream, stays open. See
+  [`SetNetworkAsync`](/reference/web/#setnetworkasync).
 - **Time and tabs:** `Clock` (Playwright's `Page.Clock`): install and pause
   before `App.OpenAsync`, then `RunForAsync` to fire the page's timers; only
   the page's time moves, the test's timeouts and `Expect` polling keep real

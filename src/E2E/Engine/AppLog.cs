@@ -348,6 +348,32 @@ internal static class AppLog
     /// <summary>Errors a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
     private const int MaxHeldThrows = 100;
 
+    /// <summary>Whether a context is offline, and the sessions the app log opened on its pages, which must be told too (upstream's <c>ThrownValueSessions</c>).</summary>
+    private sealed class ThrownValueSessions
+    {
+        private volatile bool _offline;
+
+        public bool Offline
+        {
+            get => _offline;
+            set => _offline = value;
+        }
+
+        /// <summary>Orders the context's network changes and the emulation of a session attached meanwhile.</summary>
+        public System.Threading.SemaphoreSlim Gate { get; } = new(1, 1);
+
+        public System.Collections.Concurrent.ConcurrentDictionary<ICDPSession, IPage> Sessions { get; } = new();
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        IBrowserContext,
+        ThrownValueSessions
+    > ContextSessions = new();
+
+    /// <summary>The record of <paramref name="context"/>'s offline state and app log sessions, made on first use (upstream's <c>sessionsOf</c>).</summary>
+    private static ThrownValueSessions SessionsOf(IBrowserContext context) =>
+        ContextSessions.GetValue(context, static _ => new ThrownValueSessions());
+
     /// <summary>A Chromium error with no stack, as for a thrown value that is no <c>Error</c>, waiting for the value's own text.</summary>
     private sealed class HeldThrow(string name, string message)
     {
@@ -394,6 +420,59 @@ internal static class AppLog
             "debug" or "trace" or "verbose" => AppLogLevel.Debug,
             _ => AppLogLevel.Info,
         };
+
+    /// <summary>
+    /// Has <paramref name="session"/> cut or restore its page's network, which a page that closed meanwhile needs no longer
+    /// (upstream's <c>emulateNetwork</c>).
+    /// </summary>
+    [SlopwatchSuppress("SW003", "The page closed first, so the session has nothing left to tell, as upstream ignores")]
+    private static async Task EmulateNetworkAsync(ICDPSession session, IPage page, bool offline)
+    {
+        try
+        {
+            await session
+                .SendAsync(
+                    "Network.emulateNetworkConditions",
+                    new Dictionary<string, object>
+                    {
+                        ["offline"] = offline,
+                        ["latency"] = 0,
+                        ["downloadThroughput"] = -1,
+                        ["uploadThroughput"] = -1,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception) when (page.IsClosed)
+        {
+            // The page closed first, so the session has nothing left to tell.
+        }
+    }
+
+    /// <summary>
+    /// Takes <paramref name="context"/> offline or back online, on the sessions the app log opened on its pages too
+    /// (upstream's <c>setContextOffline</c>).
+    /// </summary>
+    public static async Task SetContextOfflineAsync(IBrowserContext context, bool offline)
+    {
+        var record = SessionsOf(context);
+        await record.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            record.Offline = offline;
+            await context.SetOfflineAsync(offline).ConfigureAwait(false);
+            // FIXME: Chromium keeps a page online for a document a service worker serves while any session attached to the page
+            // has not asked for it offline, so each session the app log opened is told as well as Playwright's own.
+            await Task.WhenAll(
+                    record.Sessions.ToArray().Select(pair => EmulateNetworkAsync(pair.Key, pair.Value, offline))
+                )
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            record.Gate.Release();
+        }
+    }
 
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
     public static void Install(IBrowserContext context, Action<AppLogEntry> log, NavigationLog navigation)
@@ -539,9 +618,10 @@ internal static class AppLog
             }
 
             page.Close += (_, _) => StopHolding();
+            ICDPSession? session = null;
             try
             {
-                var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 session.Event("Runtime.exceptionThrown")!.OnEvent += (_, details) =>
                 {
                     if (
@@ -584,7 +664,36 @@ internal static class AppLog
             catch (Exception)
             {
                 // A tab that closed first throws nothing more, and one Chromium refused a session reports its errors as they come.
+                session = null;
                 StopHolding();
+            }
+
+            if (session is null)
+            {
+                return;
+            }
+
+            var opening = session;
+            var record = SessionsOf(context);
+            await record.Gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                if (page.IsClosed)
+                {
+                    return;
+                }
+
+                record.Sessions[opening] = page;
+                page.Close += (_, _) => record.Sessions.TryRemove(opening, out _);
+                if (record.Offline)
+                {
+                    // Keep the session recorded on failure so a later toggle retries it.
+                    await EmulateNetworkAsync(opening, page, true).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                record.Gate.Release();
             }
         }
 
@@ -706,7 +815,13 @@ internal static class AppLog
             // A persistent context has no browser of its own to name: a browser that refuses the session reports its errors as they come.
             if (MaybeChromium(context))
             {
-                _ = ReadThrownValuesAsync(page);
+                _ = ReadThrownValuesAsync(page)
+                    .ContinueWith(
+                        static task => _ = task.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
             }
 
             page.FrameNavigated += (_, frame) =>
