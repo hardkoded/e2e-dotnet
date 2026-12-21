@@ -8,7 +8,7 @@ using static E2E.Tests.AiTrace.AiTraceTestSupport;
 namespace E2E.Tests.AiTrace;
 
 // Not ported, because each needs the AI SDK: the tests of tool results that are typed arrays, transformed objects and toModelOutput
-// (the port's tools return text), and the one that reads a numeric request seed (the port sends none).
+// (the port's tools return text), and the one that reads a numeric request seed (the port sends none). Tracked in #4225.
 /// <summary>Upstream's <c>redaction and media</c> describe.</summary>
 public sealed class AiTraceRedactionAndMediaTests
 {
