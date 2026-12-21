@@ -56,10 +56,36 @@ public sealed class ElectronTests
     }
 
     [Fact]
+    public async Task Rejects_unsupported_launch_options_before_opening_a_handle()
+    {
+        var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
+        try
+        {
+            var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                engine.StartAsync(
+                    new EngineStartOptions
+                    {
+                        ProjectRoot = root.FullName,
+                        ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
+                        Overrides = new WebLaunchOptions { Locale = "fr" },
+                    },
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    [Fact]
     public void Includes_touchscreen_in_ReplayProfile_only_when_enabled()
     {
-        Assert.Null(ElectronEngine.Create().ReplayProfile!());
-        var profile = ElectronEngine.Create(new ElectronOptions { Touchscreen = true }).ReplayProfile!();
+        Assert.Null(ElectronEngine.Create().ReplayProfile!(null));
+        var profile = ElectronEngine.Create(new ElectronOptions { Touchscreen = true }).ReplayProfile!(null);
         Assert.NotNull(profile);
         Assert.Equal("""{"touchscreen":true}""", profile.ToJsonString());
     }

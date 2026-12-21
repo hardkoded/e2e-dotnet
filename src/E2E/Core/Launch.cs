@@ -414,6 +414,11 @@ public static class Launch
             Permissions = app?.Permissions,
             AllPermissions = app?.AllPermissions ?? false,
         };
+        // Shared before the engine checks the app and the overrides, so an error that echoes a secret is redacted (upstream's `shareLaunchSecrets` runs before `checkTargetApp`).
+        // Values any context learns stay shared until the last context closes and the worker ends.
+        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
+        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
+        shared(withdrawSecrets);
         var appIdentity =
             engine is not null ? TargetApps.Validate(target, engine, declaredApp, options.Overrides)
             : definition is not null ? TargetApps.Validate(target, definition, declaredApp, options.Overrides)
@@ -427,18 +432,14 @@ public static class Launch
         // The replay cache keys on the identity with the engine's replay profile folded in (upstream's `replayIdentity(target, options.overrides)`);
         // saved storage keeps the bare target identity.
         var replayIdentity =
-            engine is not null ? Sessions.ReplayIdentity(target, target, engine, resolved)
-            : definition is not null ? Sessions.ReplayIdentity(target, target, definition, resolved)
-            : Sessions.ReplayIdentity(target, target, handle!, resolved);
+            engine is not null ? Sessions.ReplayIdentity(target, target, engine, resolved, options.Overrides)
+            : definition is not null ? Sessions.ReplayIdentity(target, target, definition, resolved, options.Overrides)
+            : Sessions.ReplayIdentity(target, target, handle!, resolved, options.Overrides);
         // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
         if (options.Storage is { } storage)
         {
             StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target, options.Clock);
         }
-        // Values any context learns stay shared until the last context closes and the worker ends.
-        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
-        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
-        shared(withdrawSecrets);
         // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
         // Random, so hosts in other processes or copies of this library differ too.
         var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));

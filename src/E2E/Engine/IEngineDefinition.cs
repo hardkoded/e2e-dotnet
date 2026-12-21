@@ -32,5 +32,5 @@ public interface IEngineDefinition
     Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; }
 
     /// <summary>Effective non-secret settings that distinguish replays; null for the default profile. Upstream's <c>replayProfile</c>.</summary>
-    Func<JsonObject?>? ReplayProfile { get; }
+    Func<object?, JsonObject?>? ReplayProfile { get; }
 }

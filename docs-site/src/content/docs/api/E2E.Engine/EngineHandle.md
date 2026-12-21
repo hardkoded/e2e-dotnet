@@ -365,13 +365,13 @@ public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; }
 
 
 ```csharp
-public Func<JsonObject?>? ReplayProfile { get; }
+public Func<object?, JsonObject?>? ReplayProfile { get; }
 ```
 
 
 Effective non-secret settings that distinguish replays; null for the default profile. Upstream's `replayProfile`.
 
-**Value:** [Func&lt;JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
+**Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
 <a id="E2E_Engine_EngineHandle_Screens_"></a>
 <a id="E2E_Engine_EngineHandle_Screens"></a>

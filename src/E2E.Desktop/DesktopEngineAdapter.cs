@@ -123,6 +123,7 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
+        Internal.Options.RejectUnknownOptions("desktop launch", options.Overrides);
         DesktopOptionsResolver.RequireSupportedOS(Host.Description);
         var surface = NewSurface();
         var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);

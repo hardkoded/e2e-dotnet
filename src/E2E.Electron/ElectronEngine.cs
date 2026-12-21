@@ -70,7 +70,7 @@ public static class ElectronEngine
                     Press = (key, operation) => surface.PressKeyAsync(key, operation),
                 },
                 Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
-                ReplayProfile = () => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
+                ReplayProfile = _ => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
                 // No `Open`: an Electron app loads its own pages, so the runner serves `app.open()` with `Restart`, a fresh launch.
                 Session = new EngineSessionSpec
                 {

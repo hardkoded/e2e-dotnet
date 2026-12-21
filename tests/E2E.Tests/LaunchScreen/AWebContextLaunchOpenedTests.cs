@@ -223,6 +223,121 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await AssertCodeAsync("ACTION_FAILED", () => context.Screen.NavigateAsync("/download"));
     }
 
+    private const string Profile =
+        "(() => [innerWidth, innerHeight, navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone].join())()";
+
+    private Task<Context> LaunchWithAsync(
+        WebEngine engine,
+        object? overrides = null,
+        IReadOnlyDictionary<string, string?>? secrets = null
+    ) =>
+        Launch.LaunchAsync(
+            engine,
+            new LaunchOptions
+            {
+                App = new LaunchApp { Url = _url },
+                Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
+                Overrides = overrides,
+                Secrets = secrets,
+            }
+        );
+
+    /// <summary>Leaves out upstream's <c>surfaceOf</c> checks, and reads a shared browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
+    [Fact]
+    public async Task Partial_shares_a_browser_while_keeping_viewport_locale_and_time_zone_local_to_each_launch()
+    {
+        var launches = 0;
+        var engine = new WebEngine(
+            new WebEngineOptions
+            {
+                Headless = true,
+                Locale = "en-US",
+                TimezoneId = "UTC",
+                Viewport = new WebViewport(1024, 768),
+            }
+        )
+        {
+            LaunchLocal = (playwright, options) =>
+            {
+                Interlocked.Increment(ref launches);
+                return BrowserConnection.LaunchLocalAsync(playwright, options);
+            },
+        };
+        var options = new WebLaunchOptions
+        {
+            Locale = "pl-PL",
+            TimezoneId = "Europe/Warsaw",
+            Viewport = new WebViewport(390, 844),
+        };
+        await using var alice = (WebContext)await LaunchWithAsync(engine, options);
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            LaunchWithAsync(engine, new WebLaunchOptions { Locale = "!!" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Contains("web launch overrides", refused.Message, StringComparison.Ordinal);
+        await using var bob = (WebContext)await LaunchWithAsync(engine);
+        Assert.Equal(1, launches);
+        await Task.WhenAll(alice.App.OpenAsync(), bob.App.OpenAsync());
+        var aliceMembers = alice.Screen.Members<WebScreenMembers>();
+        var bobMembers = bob.Screen.Members<WebScreenMembers>();
+        Assert.Equal("390,844,pl-PL,Europe/Warsaw", await aliceMembers.EvaluateAsync<string>(Profile));
+        await alice.DisposeAsync();
+        Assert.Equal("1024,768,en-US,UTC", await bobMembers.EvaluateAsync<string>(Profile));
+    }
+
+    [Fact]
+    public async Task Redacts_configured_secrets_in_override_validation_errors()
+    {
+        const string Token = "not_a_locale_12345";
+        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            LaunchWithAsync(
+                engine,
+                new WebLaunchOptions { Locale = Token },
+                secrets: new Dictionary<string, string?> { ["TOKEN"] = Token }
+            )
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.DoesNotContain(Token, refused.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Reads each launched browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>, and leaves out the last check: a standalone engine closes the browser it shares with its last client, where upstream's worker keeps it until it is disposed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Partial_closes_only_the_dedicated_browser_with_its_client_dedicatedProcess_default(
+        bool dedicatedProcess
+    )
+    {
+        var launched = new List<IBrowser>();
+        var engine = new WebEngine(new WebEngineOptions { Headless = true, DedicatedProcess = dedicatedProcess })
+        {
+            LaunchLocal = async (playwright, options) =>
+            {
+                var browser = await BrowserConnection.LaunchLocalAsync(playwright, options);
+                lock (launched)
+                {
+                    launched.Add(browser);
+                }
+
+                return browser;
+            },
+        };
+        await using var first = await LaunchWithAsync(engine);
+        await using var second = await LaunchWithAsync(
+            engine,
+            new WebLaunchOptions { DedicatedProcess = !dedicatedProcess }
+        );
+        Assert.Equal(2, launched.Count);
+        var (privateClient, sharedClient) = dedicatedProcess ? (first, second) : (second, first);
+        var (browser, shared) = (launched[dedicatedProcess ? 0 : 1], launched[dedicatedProcess ? 1 : 0]);
+        Assert.NotSame(browser, shared);
+        await privateClient.DisposeAsync();
+        Assert.False(browser.IsConnected);
+        Assert.True(shared.IsConnected);
+        await sharedClient.DisposeAsync();
+    }
+
     [Fact]
     public async Task Waits_for_the_requested_load_event_and_leaves_the_first_screen_on_its_own_tab()
     {

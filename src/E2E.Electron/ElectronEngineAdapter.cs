@@ -145,7 +145,8 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         ElectronEngine.Validate(app, options, Options.ExecutablePath);
 
     /// <summary>Only a touchscreen changes what the agent sees, so only it joins the profile. Upstream's <c>replayProfile</c>.</summary>
-    JsonObject? IEngine.ReplayProfile() => Options.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null;
+    JsonObject? IEngine.ReplayProfile(object? overrides) =>
+        Options.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null;
 
     /// <summary>Downloads the project's Electron binary once in the runner, so a missing one fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
@@ -234,6 +235,7 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
             Navigation = options.Navigation ?? (_ => { }),
             Environment = options.Environment ?? (_ => { }),
             Download = options.Download,
+            Overrides = options.Overrides,
             Screen = options.Screen is { } sink ? snapshot => sink(ElectronSession.ToObservation(snapshot)) : null,
         };
     }

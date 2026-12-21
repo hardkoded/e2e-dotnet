@@ -332,18 +332,24 @@ nothing to prepare.
 **Returns:** [Task&lt;EnginePrepareResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_WebEngine_ReplayProfile_"></a>
-<a id="E2E_Engine_WebEngine_ReplayProfile"></a>
+<a id="E2E_Engine_WebEngine_ReplayProfile_System_Object_"></a>
 
-### ReplayProfile()
+### ReplayProfile(object?)
 
 
 ```csharp
-public JsonObject? ReplayProfile()
+public JsonObject? ReplayProfile(object? overrides = null)
 ```
 
 
 The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
 one never serves another. Null for the default settings. Upstream's `replayProfile` of `defineWebEngine`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `overrides` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
 
 **Returns:** [JsonObject](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonobject)
 

@@ -465,7 +465,7 @@ public interface IEngine
     /// Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
     /// agent sees, or null for the default settings (upstream's <c>replayProfile</c>). It only affects agent replay.
     /// </summary>
-    JsonObject? ReplayProfile() => null;
+    JsonObject? ReplayProfile(object? overrides = null) => null;
 
     /// <summary>
     /// The locator action kinds every session of this engine declares (<see cref="IEngineSession.ActionKinds"/>), known before a session starts, so an
