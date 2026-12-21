@@ -206,8 +206,8 @@ public sealed class Response
         CancellationToken cancellationToken = default
     )
     {
-        var type = Headers.Get("content-type") ?? "";
-        if (!type.StartsWith("application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
+        var type = (Headers.Get("content-type") ?? "").Split(';')[0].Trim();
+        if (!string.Equals(type, "application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
                 "Response.formData: Content-Type is not application/x-www-form-urlencoded."
@@ -237,6 +237,12 @@ public sealed class Response
         // Taking the stream and starting a whole-body read exclude each other: both would drain the same branch.
         lock (_claim)
         {
+            // A response with no body has nothing to own: it can be read and cloned again, as Fetch's can.
+            if (_branch is null)
+            {
+                return;
+            }
+
             if (_stream is not null || Interlocked.Exchange(ref _used, 1) != 0)
             {
                 throw new InvalidOperationException("Body is unusable: Body has already been read.");
@@ -246,6 +252,7 @@ public sealed class Response
 
     private async Task<byte[]> ReadAllAsync(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         using var buffer = new MemoryStream();
         while (
             _branch is not null && await _branch.ReadChunkAsync(cancellationToken).ConfigureAwait(false) is { } chunk
@@ -305,6 +312,7 @@ public sealed class Response
         {
             Interlocked.Exchange(ref owner._used, 1);
             // A cancelled body fails the next read, also when the current chunk still has bytes.
+            cancellationToken.ThrowIfCancellationRequested();
             owner._branch!.ThrowIfFailed();
             if (buffer.Length == 0 || _finished)
             {
@@ -555,6 +563,8 @@ internal sealed class BodyTee
         {
             while (true)
             {
+                // A reader's own token ends its read even when chunks are already queued for it.
+                cancellationToken.ThrowIfCancellationRequested();
                 lock (tee._gate)
                 {
                     if (_released)

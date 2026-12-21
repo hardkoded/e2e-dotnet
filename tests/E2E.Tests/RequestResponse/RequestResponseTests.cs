@@ -175,4 +175,33 @@ public sealed class RequestResponseTests
             Expect.That(await reading).ToBe("first");
         });
     }
+
+    // .NET-only: the lock, the no-body claim and the reader token belong to `Response`, which Fetch's `Response` does not expose this way.
+    [Fact]
+    public async Task Reads_a_response_with_no_body_again_and_refuses_a_form_with_a_suffixed_media_type()
+    {
+        await using var server = RecordingServer.Start(
+            async (_, response) =>
+            {
+                response.ContentType = "application/x-www-form-urlencoded-json";
+                await WriteAsync(response, "n=1").ConfigureAwait(false);
+                response.Close();
+            }
+        );
+        await RunRequestAsync(async session =>
+        {
+            var empty = await session.Request.HeadAsync($"{server.Url}/form");
+            Expect.That(await empty.TextAsync()).ToBe("");
+            Expect.That(await empty.TextAsync()).ToBe("");
+            Expect.That(empty.BodyUsed).ToBe(false);
+            Expect.That(empty.Clone().Body is null).ToBe(true);
+            var suffixed = await session.Request.GetAsync($"{server.Url}/form");
+            var refused = await Record.ExceptionAsync(() => suffixed.Clone().FormDataAsync());
+            Expect.That(refused is InvalidOperationException).ToBe(true);
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+            var read = await Record.ExceptionAsync(() => suffixed.Clone().TextAsync(cancelled.Token));
+            Expect.That(read is OperationCanceledException).ToBe(true);
+        });
+    }
 }
