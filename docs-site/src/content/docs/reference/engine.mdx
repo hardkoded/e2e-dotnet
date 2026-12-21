@@ -67,6 +67,7 @@ The body of one target. Upstream's `Engine`, without the members that belong to 
 | `StartAsync(options, cancellationToken)` | `Task<IEngineSession>` | `init` and `startAttempt` |
 | `IPreparableEngine.PrepareAsync`, `FinishAsync` | [hooks](#prepare-and-finish) | `prepare`, `finish` |
 | `IDoctorEngine.DoctorAsync` | [hook](#doctor) | `doctor` |
+| [`ReplayProfile()`](#replayprofile) | `JsonObject?`. Defaults to `null` | `replayProfile` |
 
 `Name` is what the report records in `run.targets[].engine` and what the replay cache keys on. `Version` is recorded in reports and sessions: a saved session never restores across engine versions, and a cached trace replays across them and re-finds its nodes.
 
@@ -292,7 +293,7 @@ A failure of `PrepareAsync` ends the run before any test:
 | A cancel when the token asked for it | `CANCELLED`. |
 | Any other exception | Infrastructure `ENGINE_FAILURE`. |
 
-`EnginePrepareInfo`, `EngineFinishInfo`, and `EngineInitInfo` each carry `HostId`, set when a `Launch.LaunchAsync` host holds the target, a random token no other host has, the same in `PrepareAsync`, the engine's start, and `FinishAsync`. An engine that names what it holds after the target (a device session) adds it to keep hosts apart; `MobileEngine` names the session `e2e-<target>-<HostId>-<slot>`. `EnginePrepareInfo` carries `RunId`, `TargetName`, `HostId`, `Slots`, `Env`, `ProjectRoot`, `Log`, `ReservedResources`, and `Overrides` (the launch's engine-specific settings, upstream's `overrides`). To reserve devices across targets, return their IDs in `EnginePrepareResult.ReservedResources` (each a non-empty string). Later `PrepareAsync` calls for the same engine name receive those IDs in `EnginePrepareInfo.ReservedResources`, so the engine skips them; `MobileEngine` excludes the devices from its pool. Returning an ID that is already reserved for the engine fails with `UNSUPPORTED_CAPABILITY`, and an empty ID fails with `ENGINE_FAILURE`. The run's reservations last until the run finishes. A host a test opens beside its own runtime (a context `Context.CreateAsync` creates on another target or on the engine's sibling) also receives the ids reserved by the run and by the other live hosts of the same engine, and releases the ids its own `PrepareAsync` reserved when it closes. `EnginePrepareResult.Workers` lowers the worker cap (`1` to `Slots`), which the port has no runner to apply, and `Env` is handed to every start in `EngineStartOptions.Env`. The run's own variables win on a clash.
+`EnginePrepareInfo`, `EngineFinishInfo`, and `EngineInitInfo` each carry `HostId`, set when a `Launch.LaunchAsync` host holds the target, a random token no other host has, the same in `PrepareAsync`, the engine's start, and `FinishAsync`. An engine that names what it holds after the target (a device session) adds it to keep hosts apart; `MobileEngine` names the session `e2e-<target>-<HostId>-<slot>`. `EnginePrepareInfo` carries `RunId`, `TargetName`, `HostId`, `Slots`, `Env`, `ProjectRoot`, `Log`, `ReservedResources`, and `Overrides` (the launch's engine-specific settings, upstream's `overrides`). To reserve devices across targets, return their IDs in `EnginePrepareResult.ReservedResources` (each a non-empty string). Later `PrepareAsync` calls for the same engine name receive those IDs in `EnginePrepareInfo.ReservedResources`, so the engine skips them; `MobileEngine` excludes the devices from its pool. Returning an ID that is already reserved for the engine fails with `UNSUPPORTED_CAPABILITY`, and an empty ID fails with `ENGINE_FAILURE`. The run's reservations last until the run finishes. A host a test opens beside its own runtime (a context `Context.CreateAsync` creates on another target or on the engine's sibling) also receives the ids reserved by the run and by the other live hosts of the same engine, and releases the ids its own `PrepareAsync` reserved when it closes. `EnginePrepareResult.Workers` lowers the worker cap (`1` to `Slots`), which the port has no runner to apply, and `Env` is handed to every start in `EngineStartOptions.Env`. The run's own variables win on a clash. Call `EngineStartOptions<TWorkerData>.GetReservedResources` (or `EngineInitInfo.GetReservedResources`) with the start's signal each time an extra resource is needed: it returns the ids reserved by the run's prepares and its other live hosts, and the port releases its own reservation after the read, as upstream's `EngineHost` does.
 
 `FinishAsync` runs once per run and target after every worker is gone, on every exit path, whenever prepare was called, within `EngineFinishInfo.CleanupTimeout`. It is never cancelled by an interrupt, because an interrupted run is exactly when a leased device must still be released. A failure is a cleanup error. The finish hooks of all prepared targets share one cleanup timeout, and a hook that ignores its token is abandoned at the deadline with `CLEANUP_TIMEOUT`.
 
@@ -306,6 +307,10 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 ```
 
 `e2e doctor` gives the call 30 seconds and cancels its token then, or when interrupted. A throw becomes one failed `engine` check. `EngineDoctorCheck(Id, Status, Message)` takes an id in kebab case (`browser`, `toolchain`; `node`, `config`, `runtime`, `engine`, and `model` are `e2e doctor`'s own) and an `EngineDoctorStatus` of `Pass`, `Warn` (something a run handles on its own, slower), `Fail`, or `Skip`. `EngineDoctorInfo` carries `TargetName`, `ProjectRoot`, `App` (an `EngineAppInfo`), `Env`, `Headed`, and `Log`.
+
+#### ReplayProfile
+
+Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngine` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
 
 #### StartAsync
 
@@ -341,7 +346,7 @@ public async Task<IEngineSession> StartAsync(EngineStartOptions options, Cancell
 | `Overrides` | `overrides` | The engine-specific settings of this client, such as a mobile launch's `Device`. |
 | `OnTiming` | `onTiming` | With `E2E_DEBUG=1`, records one completed phase in milliseconds. Use a fixed name such as `mobile.snapshot`. Keep arguments and app content out of phase names. Null without debugging. |
 
-`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `Log`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it.
+`ResolveSecret` is `internal`: see [Not in the port](#not-in-the-port). `EngineInitInfo` (`RunId`, `TargetName`, `HostId`, `WorkerSlot`, `Env`, `Headed`, `Log`, `GetReservedResources`) exists for the web engine's browser provider leases and the desktop engine's `Attach`; no engine hook receives it.
 
 #### Failures reported as `Failure` events
 

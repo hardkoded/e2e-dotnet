@@ -292,32 +292,6 @@ public sealed partial class DevicePool
         return bindings[slot];
     }
 
-    /// <summary>
-    /// The local device ids bound to this run's slots, so a context opened beside a worker's never takes a recycling slot's device.
-    /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
-    /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
-    /// </summary>
-    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
-    {
-        // A leased pool reserves nothing: upstream's `prepareLeased` hands its workers no `reservedDevices`, and no other context opens on a lease.
-        if (_leases is not null)
-        {
-            return [];
-        }
-
-        // Only what a prepare bound: a worker started without one reserves nothing, and the source's fallback is no reservation.
-        IReadOnlyList<SlotBinding>? bindings;
-        lock (_bound)
-        {
-            bindings = _bound.GetValueOrDefault((owner.TargetName, owner.HostId));
-        }
-
-        bindings ??= DeviceBindings.Decode(
-            env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId))
-        );
-        return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
-    }
-
     /// <summary>Local device ids reserved across all targets, even while workers restart. Upstream's <c>reservations</c>.</summary>
     internal IReadOnlySet<string> Reservations(IEnumerable<string>? ids = null) =>
         (ids ?? []).Select(id => DeviceBindings.ReservationId(_options.Platform, id)).ToHashSet(StringComparer.Ordinal);
@@ -866,7 +840,8 @@ public sealed partial class DevicePool
                     binding,
                     new SessionOwner(info.TargetName, info.HostId, info.RunId),
                     info.Log,
-                    cancellationToken
+                    cancellationToken,
+                    sessions
                 )
                 .ConfigureAwait(false);
         }
@@ -915,13 +890,15 @@ public sealed partial class DevicePool
     /// The device a local binding without an id drives, by id: the one booted device of that name when the inventory lists
     /// exactly one, else the one agent-device boots for the selection (a shut-down simulator, an AVD by name, or the newest
     /// when nothing is named) under a session of its own, closed right after, so the device's own session can be named after
-    /// it. Upstream's <c>identify</c>.
+    /// it. A boot cancelled before it landed is closed once it does, and with <paramref name="sessions"/> that close is one
+    /// <c>provision</c> waits for and reports. Upstream's <c>identify</c>.
     /// </summary>
     private async Task<SlotBinding> IdentifyAsync(
         SlotBinding binding,
         SessionOwner owner,
         Action<string> log,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        WarmedSessions? sessions = null
     )
     {
         if (binding.Device is { } named)
@@ -971,12 +948,23 @@ public sealed partial class DevicePool
         }
         finally
         {
-            await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
-
             // A boot cancelled before it landed opens its session when it does; that session is closed then.
-            if (cancellationToken.IsCancellationRequested && boot is not null)
+            if (cancellationToken.IsCancellationRequested && boot is not null && sessions is not null)
             {
-                _ = boot.ContinueWith(_ => CloseQuietlyAsync(client, CancellationToken.None), TaskScheduler.Default);
+                _ = sessions.AbandonBoot(boot, client, session);
+            }
+            else
+            {
+                await CloseQuietlyAsync(client, CancellationToken.None).ConfigureAwait(false);
+
+                // A boot cancelled before it landed opens its session when it does; that session is closed then.
+                if (cancellationToken.IsCancellationRequested && boot is not null)
+                {
+                    _ = boot.ContinueWith(
+                        _ => CloseQuietlyAsync(client, CancellationToken.None),
+                        TaskScheduler.Default
+                    );
+                }
             }
         }
     }

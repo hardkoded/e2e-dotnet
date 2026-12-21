@@ -5,10 +5,11 @@
 using System.Globalization;
 using System.Text;
 using E2E.Cli.Report;
+using E2E.Cli.SessionTools;
 using E2E.Internal;
 using E2E.Reports;
 
-namespace E2E.Cli.Mcp;
+namespace E2E.Cli.Session;
 
 /// <summary>
 /// The lines a session that ran a test opens with (upstream's <c>mcp/test-outcome.ts</c>): how the test ended, the failure with the line it
@@ -40,7 +41,8 @@ internal static class TestOutcome
         string projectRoot,
         RunPhase phase = RunPhase.Body,
         IReadOnlyList<Exception>? secondary = null,
-        string? expectedFailure = null
+        string? expectedFailure = null,
+        SessionGateway gateway = SessionGateway.Mcp
     )
     {
         ArgumentNullException.ThrowIfNull(steps);
@@ -140,7 +142,7 @@ internal static class TestOutcome
             lines.AddRange(shown.Select(step => "  " + StepLine(step, nesting(step.Index))));
         }
 
-        lines.Add(NextSteps(name, failure));
+        lines.Add(NextSteps(name, failure, gateway));
         return redact(string.Join('\n', lines));
     }
 
@@ -195,11 +197,11 @@ internal static class TestOutcome
         };
 
     /// <summary>What the session is for now, and how to run the test again.</summary>
-    private static string NextSteps(string name, Exception? failure) =>
+    private static string NextSteps(string name, Exception? failure, SessionGateway gateway) =>
         failure is null
             ? "The session is on the screen the test ended on."
             : "The session is on the screen where the test stopped: observe and locate from here, and act out the test's next lines to check them too, then fix the test file. "
-                + "Its tear-down already ran. To run the fixed test from the start, close_session, then open_session {test: \""
-                + name
-                + "\"}.";
+                + "Its tear-down already ran. To run the fixed test from the start, "
+                + SessionHints.For(gateway).RerunTest(name)
+                + ".";
 }

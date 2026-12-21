@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 
 namespace E2E.Cli.Tests.Services;
@@ -146,7 +147,7 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "phone" });
+            var opening = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "phone" });
             var phone = SessionId(opening);
 
             Assert.Equal(
@@ -173,8 +174,8 @@ public sealed partial class E2eMcpTests
         var host = HostWithLog(_ => NeedsChainConfig(), (_, _) => { });
         try
         {
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-            var phone = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "phone" }));
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+            var phone = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "phone" }));
 
             await host.CloseAsync("done", shop);
 
@@ -211,7 +212,7 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var opening = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
             var web = SessionId(opening);
 
             Assert.Equal(["start a", "start b", "start c"], EventLines());
@@ -246,8 +247,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             Assert.Equal(["start c", "start a"], EventLines());
 
@@ -282,8 +283,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             Assert.Equal(["start b", "start a"], EventLines());
 
@@ -317,8 +318,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start b", "start a", "start x"]));
             await host.CloseAsync("done", first);
@@ -367,11 +368,11 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start delay"]));
 
-            var reopening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start delay", "start a", "start b"]));
 
@@ -419,16 +420,16 @@ public sealed partial class E2eMcpTests
         try
         {
             var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
-                host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
             );
             Assert.Equal("SERVICE_START_FAILED", failure.Code);
             Assert.Equal("service \"c\" failed to start: c is down", failure.Message);
             Assert.Equal(["start a", "start c", "stop a"], EventLines());
 
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
 
             var second = await Assert.ThrowsAnyAsync<E2EException>(() =>
-                host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
             );
             Assert.Equal("SERVICE_START_FAILED", second.Code);
             Assert.Equal(["start a", "start c"], EventLines()[3..]);
@@ -459,8 +460,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+            var opening = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
             var web = SessionId(opening);
 
             Assert.Equal(["start a", "start b", "start c", "start d"], EventLines());
@@ -498,8 +499,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             Assert.Equal(["start a", "start c"], EventLines());
 
@@ -536,8 +537,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             await host.CloseAsync("done", first);
 
@@ -565,8 +566,8 @@ public sealed partial class E2eMcpTests
                     : ConfigFor([("web", [], null)], ("b", Needing("b", autoStart: true))),
             (_, _) => { }
         );
-        await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
-        await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
         await host.CloseAllAsync("done");
 
         Assert.Equal(["stop a", "stop b"], EventLines()[2..].Order(StringComparer.Ordinal).ToArray());
@@ -588,8 +589,8 @@ public sealed partial class E2eMcpTests
         try
         {
             var openings = await Task.WhenAll(
-                host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }),
-                host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }),
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
             );
             var shop = SessionId(openings[0]);
             var web = SessionId(openings[1]);
@@ -634,8 +635,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-            var web = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+            var web = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             var closed = await Task.WhenAll(host.CloseAsync("done", shop), host.CloseAsync("done", web));
 
             Assert.Contains("a failed to stop", closed[0], StringComparison.Ordinal);
@@ -656,7 +657,7 @@ public sealed partial class E2eMcpTests
             _ => ConfigFor([("web", [], null)], ("a", FailingStop("a", autoStart: true))),
             (_, _) => { }
         );
-        await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
         Assert.Contains("a failed to stop", await host.CloseAllAsync("done"), StringComparison.Ordinal);
     }
@@ -678,11 +679,11 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start a"]));
 
-            var reopening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start a", "start b"]));
             proceed.SetResult();
@@ -735,8 +736,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             await host.CloseAsync("done", first);
 
@@ -780,8 +781,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             await host.CloseAsync("done", first);
 
@@ -821,8 +822,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
-            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+            await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             var closing = host.CloseAllAsync("done");
 
@@ -882,11 +883,11 @@ public sealed partial class E2eMcpTests
         using var webOpen = new CancellationTokenSource();
         try
         {
-            var shop = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }, shopOpen.Token);
+            var shop = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }, shopOpen.Token);
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start a"]));
 
-            var web = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, webOpen.Token);
+            var web = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }, webOpen.Token);
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start a", "start b"]));
             await shopOpen.CancelAsync();
@@ -903,8 +904,14 @@ public sealed partial class E2eMcpTests
             Assert.False(closing.IsCompleted);
 
             stopping.SetResult();
-            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => shop)).Code);
-            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => web)).Code);
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (await Assert.ThrowsAsync<InfrastructureException>(() => shop)).Code
+            );
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (await Assert.ThrowsAsync<InfrastructureException>(() => web)).Code
+            );
             await closing;
 
             Assert.Equal(
@@ -949,20 +956,23 @@ public sealed partial class E2eMcpTests
         using var cancelled = new CancellationTokenSource();
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             var closing = host.CloseAsync("done", first);
 
             await WaitForAsync(() => EventLines().SequenceEqual(["start a", "stopping a"]));
 
-            var abandoned = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, cancelled.Token);
+            var abandoned = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }, cancelled.Token);
 
             await loaded[1].Task.WaitAsync(Patience);
             await Task.Delay(50);
             await cancelled.CancelAsync();
 
-            Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<E2EException>(() => abandoned)).Code);
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (await Assert.ThrowsAsync<InfrastructureException>(() => abandoned)).Code
+            );
 
-            var reopening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             await loaded[2].Task.WaitAsync(Patience);
             await Task.Delay(50);
@@ -1015,8 +1025,8 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-            var web = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+            var web = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             var shopClosing = host.CloseAsync("done", shop);
 
             await WaitForAsync(() => EventLines().Contains("app stopping"));
@@ -1024,7 +1034,7 @@ public sealed partial class E2eMcpTests
 
             Assert.Contains("stop y", EventLines());
 
-            await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             Assert.Equal(2, EventLines().Count(line => line == "start y"));
             Assert.DoesNotContain("app stop", EventLines());

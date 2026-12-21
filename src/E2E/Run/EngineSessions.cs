@@ -97,6 +97,12 @@ internal sealed record EngineSessionsOptions
     /// The engine-specific settings of the client this worker opens for, as upstream's <c>EngineStartOptions.overrides</c>.
     /// </summary>
     public object? Overrides { get; init; }
+
+    /// <summary>
+    /// Where the host reserves its place on the target's engine, so a worker's start sees the resource ids the run and its other live hosts reserved
+    /// (upstream's <c>reserveHost</c> of <c>EngineHost</c>). Null starts a worker with no reservations reader.
+    /// </summary>
+    public ReserveHost? ReserveHost { get; init; }
 }
 
 /// <summary>
@@ -328,6 +334,24 @@ internal sealed class EngineSessions
                                         Worker = _options.WorkerData,
                                         Headed = _options.Headed,
                                         Overrides = _options.Overrides,
+                                        GetReservedResources = _options.ReserveHost is { } reserveHost
+                                            ? async signal =>
+                                            {
+                                                var reservation = reserveHost(engine.Name, _options.TargetName);
+                                                try
+                                                {
+                                                    return (
+                                                        await HostReservations
+                                                            .AvailabilityAsync(reservation, engine.Name, signal)
+                                                            .ConfigureAwait(false)
+                                                    ).ReservedResources;
+                                                }
+                                                finally
+                                                {
+                                                    reservation.Release();
+                                                }
+                                            }
+                                            : null,
                                         Signal = signal,
                                         OnNotice = line => _options.OnNotice?.Invoke(line),
                                     }

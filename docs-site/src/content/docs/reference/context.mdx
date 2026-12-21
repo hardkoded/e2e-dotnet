@@ -170,7 +170,7 @@ Assert.That(await popup.Errors.SnapshotAsync(), Is.Empty);
 
 Both throw `UNSUPPORTED_CAPABILITY` on an engine that declares no keyboard. A `Locator` has no `Keyboard`: its `PressAsync` and `FillAsync` send keys to its element.
 
-On the web engine, read the web keyboard with `((WebKeyboard)Screen.Keyboard)`. A negative `WebTypeOptions.Delay` throws `INVALID_ARGUMENT` before any step runs.
+On the web engine, read the web keyboard with `((WebKeyboard)Screen.Keyboard)`. It replaces `PressAsync` with Playwright's key names (an unknown key throws `INVALID_ARGUMENT`) and adds `DownAsync(key)`, `UpAsync(key)` and `InsertTextAsync(text)`, each a `screen.keyboard.*` step on the screen's own tab; see [`Keyboard` on the web target](/reference/web#keyboard). A negative `WebTypeOptions.Delay` throws `INVALID_ARGUMENT` before any step runs.
 
 ### App logs and errors
 

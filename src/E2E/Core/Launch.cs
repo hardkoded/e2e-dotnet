@@ -324,6 +324,7 @@ public static class Launch
                             output,
                             secrets,
                             worker.AppIdentity,
+                            worker.ReplayAppIdentity,
                             worker.StorageIdentity,
                             options,
                             agents is not null && agents.TryGetValue("default", out var configured)
@@ -355,6 +356,7 @@ public static class Launch
         StandaloneHost Worker,
         Action<SessionEvent>? OnEvent,
         string AppIdentity,
+        string ReplayAppIdentity,
         string StorageIdentity,
         string Target,
         string HostId,
@@ -422,6 +424,12 @@ public static class Launch
             : definition is not null ? Sessions.TargetIdentity(target, target, definition, resolved)
             : Sessions.TargetIdentity(target, target, handle!, resolved);
         var storageIdentity = Sessions.StorageIdentity(targetIdentity);
+        // The replay cache keys on the identity with the engine's replay profile folded in (upstream's `replayIdentity(target, options.overrides)`);
+        // saved storage keeps the bare target identity.
+        var replayIdentity =
+            engine is not null ? Sessions.ReplayIdentity(target, target, engine, resolved)
+            : definition is not null ? Sessions.ReplayIdentity(target, target, definition, resolved)
+            : Sessions.ReplayIdentity(target, target, handle!, resolved);
         // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
         if (options.Storage is { } storage)
         {
@@ -461,6 +469,7 @@ public static class Launch
             worker,
             onEvent,
             targetIdentity.AppIdentity,
+            replayIdentity.AppIdentity,
             storageIdentity,
             target,
             hostId,
@@ -562,6 +571,7 @@ internal sealed class LaunchFamily
     private readonly HostOutput _output;
     private readonly IReadOnlyDictionary<string, Secret> _secrets;
     private readonly string _appIdentity;
+    private readonly string _replayAppIdentity;
     private readonly string _engineName;
     private readonly CacheConfig _cacheConfig;
     private readonly string _storageIdentity;
@@ -595,6 +605,7 @@ internal sealed class LaunchFamily
         HostOutput output,
         IReadOnlyDictionary<string, Secret> secrets,
         string appIdentity,
+        string replayAppIdentity,
         string storageIdentity,
         LaunchOptions options,
         AgentOptions agent,
@@ -618,6 +629,7 @@ internal sealed class LaunchFamily
         _output = output;
         _secrets = secrets;
         _appIdentity = appIdentity;
+        _replayAppIdentity = replayAppIdentity;
         _engineName = definition?.Name ?? engine?.Name ?? handle!.Name;
         _cacheConfig = cacheConfig;
         _storageIdentity = storageIdentity;
@@ -829,7 +841,7 @@ internal sealed class LaunchFamily
                         0,
                         "@e2e-dev/core",
                         $"core:{request.Name ?? "default"}",
-                        new CacheTargetIdentity(_target, _target, _engineName, _appIdentity)
+                        new CacheTargetIdentity(_target, _target, _engineName, _replayAppIdentity)
                     );
             own.Opening = OpeningRedaction.RedactOpening(() =>
                 _host.OpenAttemptAsync(SessionOptions(own, request, state), linked.Token, hosted: true)
@@ -1115,6 +1127,7 @@ internal sealed class LaunchFamily
             ProjectRoot = _projectRoot,
             ResultsDirectory = _output.Dir,
             AppIdentity = _appIdentity,
+            ReplayAppIdentity = _replayAppIdentity,
             BaseUrl = _options.App?.Url,
             BasicAuth = _options.App?.BasicAuth,
             BundleId = _options.App?.BundleId,

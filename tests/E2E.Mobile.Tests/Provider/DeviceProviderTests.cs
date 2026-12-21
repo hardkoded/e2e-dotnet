@@ -103,6 +103,55 @@ public sealed class DeviceProviderTests
         }
     }
 
+    /// <summary>A provider whose acquire awaits its cancellation token, for sibling cancellation and interruption tests.</summary>
+    private sealed class CancellingProvider(
+        string name,
+        Func<DeviceRequest, CancellationToken, Task<DeviceLease>> acquire,
+        Action<DeviceLease>? released = null
+    ) : IDeviceProvider
+    {
+        public string Name => name;
+
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
+            acquire(request, cancellationToken);
+
+        public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
+        {
+            released?.Invoke(lease);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A provider over another that can replace the acquire call, as upstream's spread of a scripted provider does.</summary>
+    private sealed class WrappedProvider(
+        IDeviceProvider inner,
+        Func<DeviceRequest, CancellationToken, Task<DeviceLease>> acquire
+    ) : IDeviceProvider
+    {
+        public string Name => inner.Name;
+
+        public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
+            acquire(request, cancellationToken);
+
+        public Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        ) => inner.ReleaseAsync(lease, context, cancellationToken);
+    }
+
+    private static async Task WaitForAbortAsync(CancellationToken cancellationToken)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = cancellationToken.Register(() => cancelled.TrySetResult());
+        await cancelled.Task.ConfigureAwait(false);
+    }
+
     /// <summary>A lease with extra fields of the provider's own: only the declared ones travel to a worker.</summary>
     private sealed class BookkeepingLease : DeviceLease
     {
@@ -613,6 +662,67 @@ public sealed class DeviceProviderTests
         );
         await h.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
+
+        // Slots still queued are cancelled: the run fails with the real failure, and a lease granted after the cancel is released.
+        var late = new List<DeviceLease>();
+        var queued = new CancellingProvider(
+            "queued",
+            async (request, token) =>
+            {
+                if (request.Slot == 1)
+                {
+                    throw new InvalidOperationException("no capacity");
+                }
+
+                if (request.Slot == 3)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), token).ConfigureAwait(false);
+                }
+
+                await WaitForAbortAsync(token).ConfigureAwait(false);
+                if (request.Slot == 0)
+                {
+                    throw new InvalidOperationException("could not stop queued session");
+                }
+
+                return new DeviceLease { Id = $"q-{request.Slot}", Daemon = new DeviceDaemon("https://d.example") };
+            },
+            late.Add
+        );
+        var queuedHarness = Over(queued);
+        var lines = new List<string>();
+        var preparing = queuedHarness.Engine.PrepareAsync(
+            queuedHarness.PrepareInfo(4, log: lines.Add),
+            CancellationToken.None
+        );
+        var queuedFailure = await Assert.ThrowsAsync<EngineException>(() => preparing);
+        Assert.Contains("could not lease a device: no capacity", queuedFailure.Message, StringComparison.Ordinal);
+        Assert.Contains(lines, line => line.Contains("could not stop queued session", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("slot 4", StringComparison.Ordinal));
+        Assert.Contains("could not stop queued session", queuedFailure.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("slot 4", queuedFailure.Message, StringComparison.Ordinal);
+        Assert.Equal(["q-2"], late.Select(lease => lease.Id));
+    }
+
+    [Fact]
+    public async Task Cancels_a_pending_acquire_on_run_interruption_and_releases_its_late_lease_without_booting()
+    {
+        var cloud = new ToyCloud();
+        var queued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var device = new WrappedProvider(cloud, async (request, token) =>
+        {
+            queued.TrySetResult();
+            await WaitForAbortAsync(token).ConfigureAwait(false);
+            return await cloud.AcquireAsync(request, token).ConfigureAwait(false);
+        });
+        var h = Over(device);
+        using var abort = new CancellationTokenSource();
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(1), abort.Token);
+        await queued.Task;
+        await abort.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => preparing);
+        Assert.Equal(["lease-0"], cloud.Released.Select(lease => lease.Id));
+        Assert.Empty(h.Fake.Methods());
     }
 
     [Fact]

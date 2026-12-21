@@ -88,6 +88,9 @@ public sealed record MobileStartInfo
     /// <summary>Engine-specific settings for this launch, as upstream's <c>EngineLaunchOptions.overrides</c>: <see cref="MobileLaunchOptions.Device"/> names a local device.</summary>
     public object? Overrides { get; init; }
 
+    /// <summary>The host's <c>getReservedResources</c> reader, when a launch may open a device beside the worker's.</summary>
+    internal Func<CancellationToken, Task<IReadOnlySet<string>>>? ReadReservedDevices { get; init; }
+
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
     /// <summary>The environment the worker reads its binding from, never the process environment.</summary>

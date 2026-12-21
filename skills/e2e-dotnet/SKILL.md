@@ -16,14 +16,15 @@ Read the one reference that matches the request before doing anything else.
 Each stands on its own; a reference names another topic only for a side
 trip. The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
-`e2e://guide/<topic>`. Differences from the TypeScript
+`e2e://guide/<topic>`, and `e2e session` drives the same live
+session from a shell without an MCP client. Differences from the TypeScript
 [e2e-inc/e2e](https://github.com/e2e-inc/e2e) are listed in
 `COMPATIBILITY.md` in the e2e-dotnet repo.
 
 | When you are | Topic | Read |
 | --- | --- | --- |
 | Adding e2e, writing `e2e.config.json`, signing in to a model, picking a provider, `e2e init`, `e2e doctor` | `setup` | [references/setup.md](references/setup.md) |
-| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` | `mcp` | [references/mcp.md](references/mcp.md) |
+| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` or `e2e session` | `mcp` | [references/mcp.md](references/mcp.md) |
 | Writing or fixing a test (fixture members, locators, actions, matchers, `WebContext`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |
@@ -61,9 +62,13 @@ A handle's `Extend` adds its own members, recorded steps and agent tools: a test
 reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.App`) and
 `Expect.Of<TSurface>(member)`. `EngineExtension.Keyboard` builds each screen's
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
-On the web engine `Screen.Keyboard` is a `WebKeyboard`: pass
-`new WebTypeOptions { Delay = ... }` to `TypeAsync` for paced typing on the
-test's budget (`screen.keyboard.type`).
+On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
+Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
+holds a key until `UpAsync(key)`, `InsertTextAsync(text)` inserts text with an
+`input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
+`TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). On Electron,
+`ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
+delay and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.
@@ -75,6 +80,11 @@ Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <na
 `create-verification-skill` writes a project-local `verify-<app>` skill.
 `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium,
 Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
+
+An engine's start reads the IDs currently reserved for it with
+`EngineStartOptions<TWorkerData>.GetReservedResources` (or
+`EngineInitInfo.GetReservedResources`), passing the start's signal, each time
+it needs an extra resource; leased devices never query local reservations.
 
 ## Workflow
 
@@ -97,6 +107,10 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
    - **Second item shown, never the first:** a test that removes, edits, or
      toggles one list item adds two (`A`, then `B`), acts on the second item
      shown, and checks the first is unchanged.
+   - **List checks:** wait for the list or table to finish loading, then
+     check the rows within it. Check order only when required. For a full
+     list comparison, count how many times each row appears (topic
+     `writing-tests`, Locators, Reads, and Expect).
    - **No mid-test assertions:** every check sits at the end.
    - **Every test runs alone:** it passes by its filter, twice in a row.
 5. Run only the test you edit:
@@ -136,21 +150,21 @@ Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
   `WebContext.WaitForURLAsync` waits on the active tab. A string is a URL glob (a
   URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
   default timeout is the test timeout.
-- **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`).
+- **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile()` (a `JsonObject`, or `null` for the defaults).
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again.
-- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `WebResponse` (`Status`, `Ok`, `StatusText`, `Url`, `Headers`, `BodyAsync`, `TextAsync`, `JsonAsync<T>`); check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
-- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...). On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone.
+- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
+- **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Target` opens
+  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. `Target` opens
   it on another configured target (its engine, app, and permissions; that
   target may not declare `app.command`, and `Session` cannot be restored
   there). `Name` is 1 to

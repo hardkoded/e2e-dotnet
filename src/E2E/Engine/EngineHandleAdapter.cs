@@ -164,6 +164,7 @@ public static class EngineHandleAdapter
                     (EnginePrepareResult?)await preparable.PrepareAsync(info, info.Signal).ConfigureAwait(false)
                 : null,
             Finish = engine is IPreparableEngine finishing ? info => finishing.FinishAsync(info, info.Signal) : null,
+            ReplayProfile = engine.ReplayProfile,
             Doctor = engine is IDoctorEngine doctor ? info => doctor.DoctorAsync(info, info.Signal) : null,
             Dispose = engine is IDisposableEngine disposable
                 ? context => disposable.DisposeAsync(context, context.Signal)

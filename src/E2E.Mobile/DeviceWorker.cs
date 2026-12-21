@@ -42,6 +42,24 @@ internal sealed class DeviceWorker
 
     /// <summary><c>settings locale</c> changes still pending, including one its caller abandoned past its budget (upstream's <c>localeChanges</c>).</summary>
     public HashSet<Task> LocaleChanges { get; } = [];
+
+    /// <summary>
+    /// True while the worker's agent-device session is device-only (no app launched yet), persisting across handle reuse until an app opens or
+    /// the session closes (upstream's <c>deviceOnlySession</c>).
+    /// </summary>
+    public bool DeviceOnlySession { get; set; }
+
+    /// <summary>The in-flight device-only session open shared by concurrent device commands before <c>app.open()</c> (upstream's <c>openingDeviceSession</c>).</summary>
+    public Task? OpeningDeviceSession { get; set; }
+
+    /// <summary>Guards <see cref="OpeningDeviceSession"/>.</summary>
+    public object OpeningDeviceSessionGate { get; } = new();
+
+    /// <summary>
+    /// The surface of the attempt using this worker, so a late device-only open can check whether the current handle already has an app open.
+    /// .NET-only: upstream's surface outlives its handles and checks its own <c>handle.session</c>.
+    /// </summary>
+    public MobileSurface? ActiveSurface { get; set; }
 }
 
 /// <summary>The locale a restore puts back: <c>null</c> is agent-device's <c>reset</c>. Upstream's <c>{ locale: string | null }</c>.</summary>

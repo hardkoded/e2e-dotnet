@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile.Tests.EnginePool;
@@ -78,6 +79,98 @@ public sealed class PrepareTests
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", other.Code);
         Assert.Equal(2, h.Fake.Methods().Count(method => method == "devices.boot"));
+    }
+
+    [Theory]
+    [InlineData(true, "closed", "warm")]
+    [InlineData(false, "refused", "warm")]
+    // A configured name with no booted match boots first to learn its id; that session reports alike.
+    [InlineData(false, "refused", "cold")]
+    public async Task Uses_the_post_boot_close_when_prepare_was_cancelled(
+        bool earlyRefusal,
+        string postBoot,
+        string start
+    )
+    {
+        var h = Harness.Create(options => options with { Device = start == "warm" ? null : "iPhone 16e" });
+        if (start == "warm")
+        {
+            h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(Booted("A")));
+        }
+
+        var boot = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int landed = 0;
+        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, async (_, _) =>
+        {
+            var value = await boot.Task.ConfigureAwait(false);
+            Volatile.Write(ref landed, 1);
+            return value ?? new JsonObject();
+        });
+        var closedAfterBoot = new List<bool>();
+        var gate = new object();
+        h.Fake.Respond(DeviceMethods.SessionsClose, _ =>
+        {
+            var afterBoot = Volatile.Read(ref landed) == 1;
+            lock (gate)
+            {
+                closedAfterBoot.Add(afterBoot);
+            }
+
+            if (!afterBoot && earlyRefusal)
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", "early close refused");
+            }
+
+            if (afterBoot && postBoot == "refused")
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", "late close refused");
+            }
+
+            return new JsonObject();
+        });
+        using var cancel = new CancellationTokenSource();
+        var lines = new List<string>();
+        var preparing = h.Engine.PrepareAsync(h.PrepareInfo(1, log: lines.Add), cancel.Token);
+        await Eventually(() => h.Fake.Methods().Contains(DeviceMethods.DevicesBoot));
+        await cancel.CancelAsync();
+        await Eventually(() =>
+        {
+            lock (gate)
+            {
+                return closedAfterBoot.SequenceEqual([false]);
+            }
+        });
+        boot.SetResult(new JsonObject());
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => preparing);
+        Assert.Contains("cancelled", failure.Message, StringComparison.OrdinalIgnoreCase);
+        await Eventually(() =>
+        {
+            lock (gate)
+            {
+                return closedAfterBoot.Count == 2;
+            }
+        });
+        lock (gate)
+        {
+            Assert.Equal([false, true], closedAfterBoot);
+        }
+
+        Assert.DoesNotContain("a warmed session did not close: early close refused", lines);
+        var rollback = lines
+            .Where(line => line.StartsWith("cleanup after failed prepare:", StringComparison.Ordinal))
+            .ToList();
+        var session =
+            start == "warm"
+                ? Regex.Escape(Harness.SessionFor("ios", 0))
+                : $"e2e-{Regex.Escape(SessionNames.Owner)}-boot-[0-9a-f]{{8}}";
+        if (postBoot == "refused")
+        {
+            Assert.Matches($"\"{session}\" \\(late close refused\\)", Assert.Single(rollback));
+        }
+        else
+        {
+            Assert.Empty(rollback);
+        }
     }
 
     /// <summary>Waits for what a stalled call does on another thread, bounded so a test that never gets there fails.</summary>

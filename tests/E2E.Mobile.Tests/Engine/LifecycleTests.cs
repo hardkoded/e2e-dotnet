@@ -170,6 +170,34 @@ public sealed class LifecycleTests
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
         Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
+
+        // A provider's lease is the only device a worker may drive, and it never queries local reservations.
+        var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
+        var preparedLease = await leased.Engine.PrepareAsync(leased.PrepareInfo(), CancellationToken.None);
+        var leasedWorker = MobileEngine.BuildEngine(leased.Engine.Runtime);
+        EngineInitInfo LeaseInfo() =>
+            new()
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = Harness.WorkerEnv(preparedLease),
+                ProjectRoot = leased.Root,
+                Log = _ => { },
+                GetReservedResources = _ =>
+                    throw new InvalidOperationException("leased devices never query local reservations"),
+            };
+        await leasedWorker.Init!(LeaseInfo());
+        await StartAttempt(leasedWorker);
+        var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
+        {
+            var other = leasedWorker.Sibling!();
+            await other.Init!(LeaseInfo());
+            await StartAttempt(other, "a2");
+        });
+        Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
+        await EndAttempt(leasedWorker);
+        await leased.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
         await EndAttempt(root);
     }
 
@@ -220,16 +248,19 @@ public sealed class LifecycleTests
         await EndAttempt(root);
     }
 
+    // Not ported: the launch overrides half of upstream's `it` (open({ overrides: { device } })), since the port has no launch overrides
+    // (follow-up #4177).
     [Fact]
-    public async Task Never_steals_a_device_reserved_for_another_worker_slot_during_context_create()
+    public async Task Partial_Keeps_worker_slots_reserved_and_rechecks_dedicated_clients_before_each_device_acquisition()
     {
         var h = Harness.Create(options => options with { Device = null, Devices = null });
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "A", "A", true), ("ios", "B", "B", true)));
         var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2), CancellationToken.None);
         var worker0 = Harness.Create(options => options with { Device = null, Devices = null });
         worker0.Fake.Respond(DeviceMethods.DevicesList, _ =>
-            Inventory(("ios", "A", "A", true), ("ios", "B", "B", true))
+            Inventory(("ios", "A", "A", true), ("ios", "B", "B", true), ("ios", "C", "C", true))
         );
+        var held = new List<string>([.. prepared.ReservedResources!, "C"]);
         var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
         await root.Init!(
             new EngineInitInfo
@@ -240,6 +271,7 @@ public sealed class LifecycleTests
                 Env = Harness.WorkerEnv(prepared),
                 ProjectRoot = worker0.Root,
                 Log = _ => { },
+                GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
             }
         );
         await StartAttempt(root);
@@ -257,6 +289,7 @@ public sealed class LifecycleTests
                     Env = Harness.WorkerEnv(prepared),
                     ProjectRoot = worker0.Root,
                     Log = _ => { },
+                    GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
                 }
             );
             await StartAttempt(second, "a2");

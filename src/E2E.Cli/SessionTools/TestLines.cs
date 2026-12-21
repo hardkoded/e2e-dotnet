@@ -69,6 +69,9 @@ internal sealed class TestLineOptions
 
     /// <summary>Whether the session's agent has a model or custom executor, so tests can call <c>Agent.ActAsync</c>. Upstream's <c>hasAgent</c>.</summary>
     public bool? HasAgent { get; init; }
+
+    /// <summary>Which gateway serves the session, for where the guide pointer directs the reader. Upstream's <c>gateway</c>.</summary>
+    public SessionGateway? Gateway { get; init; }
 }
 
 /// <summary>
@@ -298,7 +301,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
             Description =
                 "The test lines this session's actions printed so far, in order, as a draft test body. They are the Screen.* and App.* calls that repeat each action, with a comment where an action has none. "
                 + guidance
-                + " See topic writing-tests, Structure.",
+                + " See "
+                + Guide()
+                + ".",
             InputSchema = JsonSerializer.SerializeToElement(
                 new
                 {
@@ -339,7 +344,9 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
         var (lead, place) = _options.TestRan is { } ran
             ? (
                 "Test lines from this session's actions after test " + ran + " stopped, " + count,
-                "Put them in that test where it stopped, in place of the line that failed or after its last step. Keep the test's checks together at its end, with one that checks its outcome. See topic writing-tests, Structure."
+                "Put them in that test where it stopped, in place of the line that failed or after its last step. Keep the test's checks together at its end, with one that checks its outcome. See "
+                    + Guide()
+                    + "."
                     + frameImport
             )
             : (
@@ -347,10 +354,18 @@ internal sealed partial class SessionTestLines(TestLineOptions options)
                 "Split these lines into tests, one behavior each: its arrange lines, the act under test, then its checks together at the end. Every test needs a check of its outcome; add one where none is here. A check of a screen the flow later leaves belongs to its own test. Name a locator a test uses twice."
                     + agentGuidance
                     + frameImport
-                    + " See topic writing-tests, Structure."
+                    + " See "
+                    + Guide()
+                    + "."
             );
         return string.Join('\n', [lead, "", .. body, "", place]);
     }
+
+    /// <summary>Where the session's opening and draft point the reader: the e2e-dotnet skill for the CLI, the guide topic over MCP.</summary>
+    private string Guide() =>
+        _options.Gateway == SessionGateway.Cli
+            ? "the e2e-dotnet skill: " + SessionHints.CliSkillGuide
+            : "topic writing-tests, Structure";
 
     /// <summary>
     /// The queries a node's own fields give, in the order the skill recommends: role and name, then label, placeholder, text,

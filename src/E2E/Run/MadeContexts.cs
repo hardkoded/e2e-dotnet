@@ -72,6 +72,10 @@ internal sealed record SessionTargetRuntime(
             definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
             : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
             : Sessions.TargetIdentity(target.Name, target.Platform, engine!, resolvedApp);
+        var replayIdentity =
+            definition is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, definition, resolvedApp)
+            : handle is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, handle, resolvedApp)
+            : Sessions.ReplayIdentity(target.Name, target.Platform, engine!, resolvedApp);
         return new SessionTargetRuntime(
             target,
             engine,
@@ -79,7 +83,12 @@ internal sealed record SessionTargetRuntime(
             definition,
             hookApp,
             identity.AppIdentity,
-            new CacheTargetIdentity(identity.TargetId, identity.Platform, identity.EngineName, identity.AppIdentity)
+            new CacheTargetIdentity(
+                replayIdentity.TargetId,
+                replayIdentity.Platform,
+                replayIdentity.EngineName,
+                replayIdentity.AppIdentity
+            )
         );
     }
 }
@@ -406,6 +415,7 @@ internal sealed class MadeContexts : IContextMaker
                 LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(dest.App.LaunchArgumentValues),
                 HookApp = destination.HookApp,
                 AppIdentity = destination.AppIdentity,
+                ReplayAppIdentity = destination.CacheTarget?.AppIdentity,
             };
         }
 

@@ -533,6 +533,62 @@ public sealed class ObservationTests
     }
 
     [Fact]
+    public async Task Masks_a_secure_field_on_a_screenshot_that_came_back_turned_90_degrees_from_the_screen()
+    {
+        var h = Harness.Create();
+        // An iOS simulator in landscape can capture in portrait: a third of 390x844 for an 844x390 screen.
+        var png = PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200));
+        h.Fake.Respond(DeviceMethods.CaptureScreenshot, options =>
+        {
+            File.WriteAllBytes(options!["path"]!.GetValue<string>(), png);
+            return new JsonObject { ["path"] = options["path"]!.GetValue<string>() };
+        });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.NodesOnly([
+                N("e1", index: 0, depth: 0, type: "application", label: "Bank", rect: R(0, 0, 844, 390)),
+                N(
+                    "e2",
+                    index: 1,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "SecureTextField",
+                    label: "Password",
+                    rect: R(100, 210, 300, 45)
+                ),
+            ]);
+            snapshot["viewport"] = new JsonObject { ["width"] = 844, ["height"] = 390 };
+            return snapshot;
+        });
+        var session = await OpenAttempt(h);
+
+        var capture = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(30),
+            CancellationToken.None
+        );
+        Assert.Equal(1, capture.Pixels!.MaskedRegionCount);
+        var shots = new[] { capture.Pixels.Png, (await session.ScreenshotAsync(CancellationToken.None)).Png };
+        foreach (var shot in shots)
+        {
+            var image = PngCodec.Decode(shot);
+            int[] At(int x, int y)
+            {
+                var at = (y * image.Width + x) * image.Channels;
+                return [image.Pixels[at], image.Pixels[at + 1], image.Pixels[at + 2]];
+            }
+
+            // The field turned clockwise, then counterclockwise: nothing says which way the image is turned.
+            Assert.Equal([0, 0, 0], At(50, 80));
+            Assert.Equal([0, 0, 0], At(75, 200));
+            Assert.Equal([200, 200, 200], At(50, 200));
+            Assert.Equal([200, 200, 200], At(75, 80));
+            // Where the field would sit on an upright image is left alone.
+            Assert.Equal([200, 200, 200], At(20, 77));
+        }
+    }
+
+    [Fact]
     public async Task Is_an_empty_screen_before_any_app_is_open_when_no_app_is_pinned_and_a_fault_when_one_is()
     {
         var free = Harness.Create(pinned: false);

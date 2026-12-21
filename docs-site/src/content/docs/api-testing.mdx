@@ -15,7 +15,7 @@ public sealed class UsersApiTests : E2ETest
     {
         var response = await Request.GetAsync("/api/users");
         Expect.That(response).ToBeOK();
-        Expect.That(response.Headers["content-type"]).ToContain("application/json");
+        Expect.That(response.Headers.Get("content-type")).ToContain("application/json");
         var users = await response.JsonAsync<List<User>>();
         Expect.That(users!).ToHaveLength(3);
         Expect.That(users!.Select(user => user.Name).ToArray()).ToEqual(new[] { "Ada", "Grace", "Linus" });
@@ -23,7 +23,7 @@ public sealed class UsersApiTests : E2ETest
 }
 ```
 
-Each call is a step in the report, such as `GET /api/users`, and fails the test when it runs past `actionTimeout`. With `Integrity`, the call checks the response body against the digest. On a test class the fixture is `Request` (the same object as `Context.Request`).
+Each call is a step in the report, such as `GET /api/users`, that ends when the response headers arrive, and fails the test when the headers take longer than `actionTimeout`. The body stays unread until you read it, once: call `response.Clone()` first to read it twice. With `Integrity`, the call waits for the whole body and checks it against the digest. On a test class the fixture is `Request` (the same object as `Context.Request`).
 
 [`Expect.That(response).ToBeOK()`](/features/assertions/#value-checks) requires a 2xx status. When it fails, it names the status and the response's origin and path.
 

@@ -636,7 +636,13 @@ public abstract class E2EFixture
             definition is not null ? Sessions.TargetIdentity(TargetName, declared.Platform, definition, resolvedApp)
             : handle is null ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
+        // Replay cache entries key on the identity with the engine's replay profile folded in; sessions and storage on the bare target's.
         var identity = sessionIdentity.AppIdentity;
+        var replayIdentity = (
+            definition is not null ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp)
+            : handle is null ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp)
+            : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp)
+        ).AppIdentity;
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
         var (restore, saves, consumed) = SessionNames(testMethod);
@@ -699,6 +705,7 @@ public abstract class E2EFixture
             ProjectRoot = ProjectRoot,
             Env = RunEnvironment,
             Notice = PrepareNotice,
+            ReserveHost = Reservations.Reserve,
         };
         var prepared =
             definition is not null
@@ -771,6 +778,7 @@ public abstract class E2EFixture
                     Registry = Config.Secrets,
                     Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                     AppIdentity = identity,
+                    ReplayAppIdentity = replayIdentity,
                     Sessions = sessions,
                     ResolveTarget = ResolveSessionTarget,
                     ReserveHost = Reservations.Reserve,

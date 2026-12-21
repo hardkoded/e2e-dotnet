@@ -131,6 +131,7 @@ public static class EngineHandleBridge
             Secrets = handle?.Secrets ?? engine?.Secrets,
             Validate = handle?.Validate,
             Doctor = handle?.Doctor,
+            ReplayProfile = handle?.ReplayProfile ?? (engine is null ? null : engine.ReplayProfile),
             Prepare = ToPrepare(handle, engine, start),
             Start = async options =>
             {
@@ -150,6 +151,7 @@ public static class EngineHandleBridge
                                     ProjectRoot = options.ProjectRoot,
                                     App = options.App,
                                     Log = options.OnNotice,
+                                    GetReservedResources = options.GetReservedResources,
                                     Signal = options.Signal,
                                 }
                             )

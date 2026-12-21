@@ -7,6 +7,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
 
@@ -142,15 +143,15 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var ios = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "ios" }));
+            var ios = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "ios" }));
 
             Assert.Equal(["start alpha", "start gamma"], EventLines());
 
-            var web = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var web = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             Assert.Equal(["start alpha", "start gamma", "start beta"], EventLines());
 
-            var secondWeb = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var secondWeb = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             await host.CloseAsync("done", web);
 
             Assert.Equal(["start alpha", "start gamma", "start beta"], EventLines());
@@ -185,7 +186,7 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" });
+            var opening = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
             Assert.Contains(
                 "Services: alpha, beta. Every session open on this config file that uses one of them shares it.",
@@ -209,7 +210,7 @@ public sealed partial class E2eMcpTests
         );
         try
         {
-            var web = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var web = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             var result = await host.CallAsync(web, "record", Json("""{"what":"from web"}"""), CancellationToken.None);
 
             Assert.NotEqual(true, result.IsError);
@@ -234,16 +235,16 @@ public sealed partial class E2eMcpTests
         );
 
         var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
         );
         Assert.Equal("SERVICE_START_FAILED", failure.Code);
         Assert.Equal("service \"beta\" failed to start: beta is down", failure.Message);
         Assert.Equal(["start alpha", "start beta", "stop alpha"], EventLines());
 
-        var ios = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "ios" }));
+        var ios = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "ios" }));
 
         var second = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" })
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
         );
         Assert.Equal("SERVICE_START_FAILED", second.Code);
         Assert.Equal(["start alpha", "start beta", "stop alpha", "start alpha", "start beta"], EventLines());
@@ -266,7 +267,7 @@ public sealed partial class E2eMcpTests
         });
 
         using var request = new CancellationTokenSource();
-        var opening = host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }, request.Token);
+        var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }, request.Token);
 
         await WaitForAsync(() => EventLines().Contains("start beta"));
         await request.CancelAsync();
@@ -333,8 +334,8 @@ public sealed partial class E2eMcpTests
         });
 
         var appStart = $"app start {port} none";
-        var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-        var blog = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "blog" }));
+        var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+        var blog = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "blog" }));
 
         Assert.Equal(["start payments", appStart], EventLines());
 
@@ -386,8 +387,8 @@ public sealed partial class E2eMcpTests
         });
 
         var appStart = $"app start {port} http://beta.test";
-        var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
-        var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+        var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+        var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
         Assert.Equal(["start alpha", "start beta", "start payments", appStart], EventLines());
 
@@ -444,8 +445,8 @@ public sealed partial class E2eMcpTests
 
         try
         {
-            var shop = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "shop" }));
-            var blog = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "blog" }));
+            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
+            var blog = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "blog" }));
 
             await ExitAppAsync(port);
             await WaitForAsync(() => warnings.Any(warning => warning.StartsWith("app: ", StringComparison.Ordinal)));
@@ -515,9 +516,9 @@ public sealed partial class E2eMcpTests
 
         try
         {
-            var first = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
             // The edited config drops beta, so only the app command holds it once the first session closes.
-            var second = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "web" }));
+            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
 
             await host.CloseAsync("done", first);
             await ExitAppAsync(port);

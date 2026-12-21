@@ -123,6 +123,7 @@ On Electron 45 and newer, `navigator.maxTouchPoints` reads `1`, while older rele
 
 - `TapAsync()`, `DoubleTapAsync()`, `TapAsync(new TapOptions { Count = ... })`, `TapAsync(new TapOptions { Position = ... })`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, `Screen.TapAtAsync()`, `Screen.DoubleTapAtAsync()`, `Screen.SwipeAsync()`, file-chooser button taps in `SetInputFilesAsync()`, and agent taps, long presses, drags, and swipes send touch input.
 - `ClickAsync()`, `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and [`ElectronContext.Mouse`](#mouse) stay mouse input, so one test can use both.
+- `Touchscreen = true` joins the engine's [replay profile](/reference/engine#replayprofile), so replay-cache entries recorded with touch never serve a mouse target, and the other way round.
 - Pages match `(pointer: coarse)` and `(hover: none)`. A menu shown only under `@media (hover: hover)` stays hidden, even though `HoverAsync()` still moves the mouse.
 - Touch events include any modifier keys held with `ElectronContext.Keyboard.DownAsync()`, plus a tap's own `Modifiers`. Keys you hold with `ElectronContext.Keyboard.DownAsync()` stay down after the gesture.
 - A touch tap, long press, drag, or swipe that closes its own window succeeds as long as the app stays open; see [Windows and the active window](#windows-and-the-active-window).
@@ -242,7 +243,7 @@ Every async member is a recorded step named `context.<method>`. The [config](/re
 
 - `LaunchAsync`: the test's timeout, or its own `Timeout`.
 - `WaitForDownloadAsync` and `Menu.ClickAsync`: the action timeout, or their own `timeout`.
-- `Keyboard.TypeAsync`: the action timeout plus `delay` for each character.
+- `Keyboard.TypeAsync`: the test's timeout when paced (`delay` greater than zero), else the action timeout.
 - `WaitForUrlAsync`: the assertion timeout, or its own `timeout`.
 - Every other async member: the action timeout.
 - `UserDataDir`, `Windows`, `ActiveWindow`, and `Locator` are not steps.
@@ -429,7 +430,7 @@ await ElectronContext.Keyboard.TypeAsync("hello", TimeSpan.FromMilliseconds(20))
 
 - Input goes to whatever holds focus in the active window. Prefer a locator's `PressAsync()` and `FillAsync()` when there is an element to name.
 - `PressAsync` takes one key with its modifiers. `DownAsync` holds one key until `UpAsync` releases it; each takes one key without modifiers, and a held modifier applies to the keys and mouse events after it, across windows too. `UpAsync` sends its key-up event to the active window, and closing or crashing every window where a key went down releases it. One keyboard serves every window: pressing a key that is held releases it, in whichever window. Releasing `ShiftLeft` keeps `Shift` held while `ShiftRight` is, and releasing the plain `Shift` releases both. A held `Shift` does not shift a character passed to `PressAsync` or `TypeAsync`: pass `"A"` or `"!"`, not `"a"` or `"1"`.
-- `TypeAsync` types plain text key by key, `delay` apart (default none). `InsertTextAsync` sends input events and no key events, as an input method's commit does.
+- `TypeAsync` types plain text key by key, `delay` apart (default none); a positive `delay` runs on the test's timeout instead of the action timeout. `InsertTextAsync` sends input events and no key events, as an input method's commit does.
 - A shortcut the page handles works. A menu accelerator does not, and `before-input-event` never receives the keys, unless `PressAsync` is given `native: true`. Otherwise trigger a menu item with [`Menu`](#menu) or [`EvaluateAsync`](#evaluateasync).
 - With `native: true`, `PressAsync` sends the key through macOS to the active window's OS window, as a keyboard does, so the menu takes its accelerators and `before-input-event` receives the key. With the app in the background, only the menu takes it. It runs on macOS only, with Accessibility permission for the app that starts e2e, through the desktop engine's native driver (`E2E.Desktop`, which `E2E.Electron` references). The window must be on screen and be the app's key window. A native press is the exception to the held-key rule above: it goes through macOS, where a held `Shift` shifts the key, so `PressAsync("1", native: true)` types `!`.
 

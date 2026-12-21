@@ -598,14 +598,15 @@ public sealed class ExpoSimulatorsTests : IDisposable
     {
         using var cancel = new CancellationTokenSource();
         _eas.OnCreate = () => cancel.Cancel();
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Provider().AcquireAsync(Request(), cancel.Token)
-        );
+        var acquiring = Provider().AcquireAsync(Request(), cancel.Token);
+        var failure = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquiring);
         Assert.Contains(
             "simulator session s1 did not become ready: cancelled; stopped it",
             failure.Message,
             StringComparison.Ordinal
         );
+        Assert.Equal(cancel.Token, failure.CancellationToken);
+        Assert.IsAssignableFrom<OperationCanceledException>(failure.InnerException);
         Assert.Equal(["create", "state", "stop"], _eas.Operations);
     }
 

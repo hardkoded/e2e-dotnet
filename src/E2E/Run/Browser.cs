@@ -1243,9 +1243,9 @@ public sealed record RouteMatcher
 }
 
 /// <summary>
-/// An HTTP response: what the <c>request</c> fixture, <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>, and a route's <c>FetchAsync</c> return.
-/// A body reader fails with <c>ACTION_FAILED</c> if the body cannot be read. <c>WaitForResponseAsync</c> can return before the body
-/// finishes, so its readers may wait for it.
+/// A response from <see cref="Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/> or a route's <c>FetchAsync</c>.
+/// Its body readers are repeatable and may wait for the body to finish. A body reader fails with <c>ACTION_FAILED</c> if the body
+/// cannot be read.
 /// </summary>
 public class WebResponse
 {
@@ -1254,7 +1254,6 @@ public class WebResponse
     private readonly Task<byte[]>? _bytes;
     private readonly TimeSpan _actionTimeout;
     private readonly Func<CancellationToken> _token;
-    private readonly string? _jsonLabel;
 
     internal WebResponse(BrowserResponse response, TimeSpan actionTimeout, Func<CancellationToken> token)
     {
@@ -1269,30 +1268,6 @@ public class WebResponse
         _token = token;
     }
 
-    /// <summary>
-    /// The response the <c>request</c> fixture buffered inside its step (upstream's <c>webResponse</c> of <c>run/request.ts</c>). The body is
-    /// already read, so its readers never wait, and <see cref="JsonAsync{T}"/> names the call instead of quoting the body.
-    /// </summary>
-    internal WebResponse(
-        string url,
-        int status,
-        string statusText,
-        IReadOnlyDictionary<string, string> headers,
-        byte[] body,
-        string label
-    )
-    {
-        Url = url;
-        Status = status;
-        StatusText = statusText;
-        Headers = headers;
-        _body = Task.FromResult(System.Text.Encoding.UTF8.GetString(body));
-        _bytes = Task.FromResult(body);
-        _actionTimeout = Time.Unbounded;
-        _token = () => CancellationToken.None;
-        _jsonLabel = label;
-    }
-
     /// <summary>Response URL.</summary>
     public string Url { get; }
 
@@ -1300,7 +1275,7 @@ public class WebResponse
     public int Status { get; }
 
     /// <summary>
-    /// Whether <see cref="Status"/> is 2xx, 200 to 299: the statuses <c>toBeOK</c> passes on, from the <c>request</c> fixture or the web engine.
+    /// Whether <see cref="Status"/> is 2xx, 200 to 299: the statuses <c>toBeOK</c> passes on.
     /// </summary>
     public bool Ok => HttpStatus.IsOkStatus(Status);
 
@@ -1361,16 +1336,7 @@ public class WebResponse
     public async Task<T?> JsonAsync<T>(CancellationToken cancellationToken = default)
     {
         var text = await TextAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            return JsonSerializer.Deserialize<T>(text, JsonDefaults.Options);
-        }
-        catch (JsonException) when (_jsonLabel is not null)
-        {
-            // V8's own error quotes the start of the text, which can be part of a secret the ledger only redacts whole, so the error
-            // names the call and quotes nothing (upstream's parseBody).
-            throw new JsonException($"the response body of {_jsonLabel} is not valid JSON");
-        }
+        return JsonSerializer.Deserialize<T>(text, JsonDefaults.Options);
     }
 }
 
@@ -1563,11 +1529,13 @@ public sealed class BrowserMouse
 public sealed class FrameScreen : Screen
 {
     private readonly IReadOnlyList<string> _frames;
+    private readonly Screen _origin;
 
     internal FrameScreen(Screen screen, IReadOnlyList<string> frames)
         : base(screen, Scope(frames))
     {
         _frames = frames;
+        _origin = screen;
     }
 
     /// <summary>Creates a web-only CSS or XPath locator inside this frame.</summary>
@@ -1578,7 +1546,7 @@ public sealed class FrameScreen : Screen
     /// <summary>Creates a screen query scope inside an iframe nested in this frame.</summary>
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector) =>
-        new(Root, [.. _frames, RequireSelector("frameLocator", selector)]);
+        new(_origin, [.. _frames, RequireSelector("frameLocator", selector)]);
 
     /// <summary>
     /// The scope for the innermost of <paramref name="frames"/> (outermost first). Every query and both escape hatches compile through

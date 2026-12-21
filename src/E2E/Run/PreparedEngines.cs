@@ -36,6 +36,12 @@ internal sealed record PrepareScope
 
     /// <summary>.NET-only: hears the late dispose failure of a worker start that outlived its launch budget. See <see cref="EngineSessionsOptions.OnLateCleanupFailure"/>.</summary>
     public Action<Exception>? OnCleanupFailure { get; init; }
+
+    /// <summary>
+    /// Where a worker's start reads the resource ids reserved for its engine, as upstream's <c>EngineHost</c> passes its <c>reserveHost</c>. Null
+    /// starts workers with no reservations reader.
+    /// </summary>
+    public ReserveHost? ReserveHost { get; init; }
 }
 
 /// <summary>What <see cref="PreparedEngines.DisposeAsync"/> is given. Upstream's <c>PreparedDisposeScope</c> (<c>run/provision.ts</c>).</summary>
@@ -640,6 +646,7 @@ internal sealed class PreparedEngines
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
                         Overrides = scope.Overrides,
+                        ReserveHost = scope.ReserveHost,
                         Start = new EngineStartOptions
                         {
                             TargetName = targetName,
@@ -703,6 +710,7 @@ internal sealed class PreparedEngines
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
                         Overrides = scope.Overrides,
+                        ReserveHost = scope.ReserveHost,
                         Start = new EngineStartOptions
                         {
                             TargetName = targetName,

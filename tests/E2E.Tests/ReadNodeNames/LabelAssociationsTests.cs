@@ -84,4 +84,45 @@ public sealed class LabelAssociationsTests(ChromiumPage chromium) : IClassFixtur
         Assert.Equal(300, checkboxes);
         Assert.Equal(0, await chromium.Page.EvaluateAsync<int>("() => globalThis.counter.reads"));
     }
+
+    [Fact]
+    public async Task Reads_labels_on_a_page_that_replaced_the_global_Document_as_MooTools_does()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <label>Name <input data-testid="name"></label>
+            <label for="email">Email</label><input id="email" data-testid="email">
+            <script>window.Document = function Document() {};</script>
+            """
+        );
+        async Task<JsonElement> ReadAsync(object filter) =>
+            await chromium
+                .Page.Locator("html")
+                .EvaluateAsync<JsonElement>(
+                    ReadSemantics.Function,
+                    new
+                    {
+                        testIdAttribute = "data-testid",
+                        secureFieldSelector = E2E.Engine.ReadNode.SecureFieldSelector,
+                        mode = new
+                        {
+                            kind = "all",
+                            maxNodes = 1_000,
+                            idSeed = 1,
+                            filter,
+                        },
+                    }
+                );
+        static string? StringOf(JsonElement node, string name) =>
+            node.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+        var labelled = (await ReadAsync(new { kind = "label" }))
+            .GetProperty("nodes")
+            .EnumerateArray()
+            .Where(node => StringOf(node, "testId") is not null)
+            .Select(node => (StringOf(node, "testId")!, StringOf(node, "name")))
+            .ToList();
+        Assert.Equal(new[] { ("name", (string?)"Name"), ("email", (string?)"Email") }, labelled);
+    }
 }

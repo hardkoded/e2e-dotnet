@@ -346,6 +346,13 @@ Creates a lazy role query. `img` is read as `image`. A role query never matches 
 
 **Returns:** [Locator](/api/E2E/Locator/)
 
+A role query never matches a node hidden from the accessibility tree: one that does not render, or one under `aria-hidden`.
+On the web, inert content, such as the page behind a modal `<dialog>`, still matches, as in Playwright, though
+`TreeAsync` leaves it out (see Inert content in the web reference). On the other query kinds,
+[Visible](/api/E2E/TextMatchOptions/#E2E_TextMatchOptions_Visible) keeps only nodes that render, the same check `ToBeVisibleAsync()` makes, so an
+`aria-hidden` node that still paints counts as visible. On a device or a desktop app a role query skips every node the engine
+marks hidden, which can include one scrolled out of view.
+
 <a id="E2E_Screen_GetByTestId_"></a>
 <a id="E2E_Screen_GetByTestId_E2E_TextMatch_"></a>
 

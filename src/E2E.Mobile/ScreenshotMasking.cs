@@ -15,8 +15,8 @@ public abstract record PointScale
 {
     private PointScale() { }
 
-    /// <summary>The image's width over <paramref name="PointWidth"/>; without a positive one, the rectangles are in image pixels.</summary>
-    public sealed record ByWidth(double? PointWidth = null) : PointScale;
+    /// <summary>The image's width over <paramref name="PointWidth"/>; without a positive one, the rectangles are in image pixels. An image turned 90 degrees from the <paramref name="PointWidth"/> by <paramref name="PointHeight"/> screen is masked at both turns.</summary>
+    public sealed record ByWidth(double? PointWidth = null, double? PointHeight = null) : PointScale;
 
     /// <summary>The image is <paramref name="Screen"/> at <paramref name="Density"/>, with the screen at its top left.</summary>
     public sealed record ByDensity(double Density, ViewportSize? Screen) : PointScale;
@@ -35,8 +35,10 @@ public static class ScreenshotMasking
     /// least its height, else the result is null (upstream's <c>'size-mismatch'</c>): the width proves the image is at that density, with the
     /// screen at its top left, which the placement takes for granted. Rows below the screen are a system bar the window leaves out.
     /// Rectangles in the <see cref="PointScale.Physical"/> screen's pixels are already the image's, wherever a system bar puts the screen in it,
-    /// and an image smaller than that screen is null. Returns <paramref name="bytes"/> itself when there is nothing to mask. Throws
-    /// <see cref="InvalidDataException"/> when the bytes are not a whole PNG.
+    /// and an image smaller than that screen is null. An image that is portrait where the <see cref="PointScale.ByWidth.PointWidth"/> by
+    /// <see cref="PointScale.ByWidth.PointHeight"/> screen is landscape, or the reverse, is that screen turned 90 degrees, as an iOS simulator's
+    /// capture can be in landscape. Nothing says which way, so each rectangle is painted where either turn puts it. Returns <paramref name="bytes"/>
+    /// itself when there is nothing to mask. Throws <see cref="InvalidDataException"/> when the bytes are not a whole PNG.
     /// </summary>
     public static byte[]? MaskPng(byte[] bytes, IReadOnlyList<Rect> rects, PointScale? scale = null)
     {
@@ -47,6 +49,7 @@ public static class ScreenshotMasking
 
         var image = ImageOps.DecodePng(bytes);
         var factor = 1.0;
+        ViewportSize? turned = null;
         switch (scale)
         {
             case PointScale.ByDensity { Density: var density, Screen: var screen }:
@@ -72,12 +75,24 @@ public static class ScreenshotMasking
                 }
 
                 break;
-            case PointScale.ByWidth { PointWidth: { } width } when double.IsFinite(width) && width > 0:
-                factor = image.Width / width;
+            case PointScale.ByWidth byWidth when byWidth.PointWidth is { } width && double.IsFinite(width) && width > 0:
+                if (
+                    byWidth.PointHeight is { } pointHeight
+                    && pointHeight > 0
+                    && (image.Width - image.Height) * (width - pointHeight) < 0
+                )
+                {
+                    turned = new ViewportSize(width, pointHeight);
+                }
+
+                factor = image.Width / (turned?.Height ?? width);
                 break;
         }
 
-        foreach (var points in rects)
+        var boxes = turned is { } turnedScreen
+            ? rects.SelectMany(rect => QuarterTurns(rect, turnedScreen)).ToList()
+            : rects;
+        foreach (var points in boxes)
         {
             var rect = new Rect(points.X * factor, points.Y * factor, points.Width * factor, points.Height * factor);
             // Clamp in double before the cast, so a huge or non-finite rect cannot wrap around to an empty box.
@@ -100,4 +115,11 @@ public static class ScreenshotMasking
 
         return ImageOps.EncodePng(image);
     }
+
+    /// <summary>Where a rectangle on <paramref name="screen"/> lands once the screen is turned 90 degrees, clockwise and counterclockwise.</summary>
+    private static IReadOnlyList<Rect> QuarterTurns(Rect rect, ViewportSize screen) =>
+        [
+            new Rect(screen.Height - rect.Y - rect.Height, rect.X, rect.Height, rect.Width),
+            new Rect(rect.Y, screen.Width - rect.X - rect.Width, rect.Height, rect.Width),
+        ];
 }

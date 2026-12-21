@@ -399,6 +399,7 @@ internal sealed class StandaloneHost
             ReservedResources = held.ReservedResources,
             Overrides = _options.Overrides,
             OnCleanupFailure = failure => Add([failure]),
+            ReserveHost = reserve,
         };
         var prepared =
             _options.Definition is { } definition

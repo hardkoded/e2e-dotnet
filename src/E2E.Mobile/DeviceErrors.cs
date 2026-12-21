@@ -213,6 +213,12 @@ public static partial class DeviceErrors
         AgentDeviceErrors.Normalize(cause).Code == "SESSION_NOT_FOUND"
         || Details(cause).GetValueOrDefault("reason") is NoSessionReason;
 
+    /// <summary>Whether agent-device refused a device-only <c>apps.open</c> because the named session is already active (for example, a concurrent open won the race). Upstream's <c>isSessionAlreadyActive</c>.</summary>
+    public static bool IsSessionAlreadyActive(Exception cause) => SessionAlreadyActive().IsMatch(Message(cause));
+
+    [GeneratedRegex(@"\bsession already active\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex SessionAlreadyActive();
+
     /// <summary>
     /// Fails <paramref name="operation"/> on an Android device that reports no display density to convert its coordinates to
     /// density-independent pixels (dp) with, naming <c>Coordinates = Px</c>. Upstream's <c>densityUnknown</c>.

@@ -120,7 +120,8 @@ internal static class AttachFixture
     public static async Task<EngineHandle> StartUnpreparedAsync(
         Harness h,
         Action<string>? log = null,
-        string attemptId = "a1"
+        string attemptId = "a1",
+        Func<Task<IReadOnlyList<string>>>? getReservedResources = null
     )
     {
         var handle = MobileEngine.BuildEngine(h.Engine.Runtime);
@@ -133,6 +134,7 @@ internal static class AttachFixture
                 Env = new Dictionary<string, string?>(),
                 ProjectRoot = h.Root,
                 Log = log ?? (_ => { }),
+                GetReservedResources = getReservedResources is null ? null : _ => getReservedResources(),
             }
         );
         await handle.StartAttempt!(Attempt(h, attemptId));

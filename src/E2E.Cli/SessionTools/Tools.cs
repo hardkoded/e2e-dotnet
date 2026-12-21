@@ -159,34 +159,330 @@ internal static partial class Tools
     /// What a session's opening says of its first screen: which one it is, that later results are changes against it, and the tool that
     /// shows it (upstream's <c>firstScreenLine</c>).
     /// </summary>
-    public static string FirstScreenLine(ScreenPresenter screen, ExecutorObservation observation)
+    public static string FirstScreenLine(
+        ScreenPresenter screen,
+        ExecutorObservation observation,
+        SessionGateway gateway = SessionGateway.Mcp
+    )
     {
         ArgumentNullException.ThrowIfNull(screen);
         ArgumentNullException.ThrowIfNull(observation);
+        var hints = SessionHints.For(gateway);
         var named = "Screen: " + screen.Unlisted(observation);
         return observation.TreeUnavailable
-            ? named + "; call {tool: \"screenshot\"} shows it."
+            ? named + "; " + hints.CallExample("screenshot") + " shows it."
             : named
-                + ", not listed. Action results report changes against it; call {tool: \"observe\"} lists its nodes.";
+                + ", not listed. Action results report changes against it; "
+                + hints.CallExample("observe")
+                + " lists its nodes.";
     }
 
     /// <summary>
     /// One catalog line: the name, the argument names (<c>?</c> marks an optional one), the first sentence of
     /// the description, and the read-only mark. <c>- tap {target}: Tap or click one node.</c>
     /// </summary>
-    public static string CatalogLine(string name, CatalogTool tool, bool readOnly)
+    public static string CatalogLine(string name, CatalogTool tool, bool readOnly) =>
+        CatalogLine(name, tool, readOnly, static text => text);
+
+    /// <summary>The same line with its name, signature, and description passed through <paramref name="redact"/>.</summary>
+    public static string CatalogLine(string name, CatalogTool tool, bool readOnly, Func<string, string> redact)
     {
+        ArgumentNullException.ThrowIfNull(redact);
         var schema = ToolJsonSchema(tool);
-        var required = (schema["required"] as JsonArray)
-            ?.Select(key => key?.GetValue<string>())
-            .ToHashSet(StringComparer.Ordinal)
+        var args = (schema["properties"] as JsonObject)
+            ?.Select(property => IsRequired(schema, property.Key) ? property.Key : property.Key + "?")
+            .ToList()
             ?? [];
+        var signature = args.Count == 0 ? name : name + " {" + string.Join(", ", args) + "}";
+        return "- "
+            + redact(signature)
+            + ": "
+            + FirstSentence(redact(ToolDescription(name, tool)))
+            + (readOnly ? " [read-only]" : "");
+    }
+
+    private static bool IsRequired(JsonObject schema, string key)
+    {
+        return (schema["required"] as JsonArray)?.Any(required => required?.GetValue<string>() == key) == true;
+    }
+
+    /// <summary>A tool's name and argument names, <c>?</c> marking an optional one: <c>tap {target, modifiers?}</c>.</summary>
+    public static string ToolSignature(string name, CatalogTool tool)
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        var schema = ToolJsonSchema(tool);
+        var args = (schema["properties"] as JsonObject)
+            ?.Select(property => IsRequired(schema, property.Key) ? property.Key : property.Key + "?")
+            .ToList()
+            ?? [];
+        return args.Count == 0 ? name : name + " {" + string.Join(", ", args) + "}";
+    }
+
+    /// <summary>
+    /// Builds the structured contract of one catalog tool from a single schema conversion (upstream's <c>toolContract</c>).
+    /// </summary>
+    public static ToolContract ToolContract(
+        string name,
+        CatalogTool tool,
+        bool readOnly,
+        bool project,
+        Func<string, string>? redact = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        redact ??= static text => text;
+        var schema = ToolJsonSchema(tool);
+        var required = new HashSet<string>(
+            (schema["required"] as JsonArray)?.Select(key => key?.GetValue<string>()).OfType<string>() ?? [],
+            StringComparer.Ordinal
+        );
         var args = (schema["properties"] as JsonObject)
             ?.Select(property => required.Contains(property.Key) ? property.Key : property.Key + "?")
             .ToList()
             ?? [];
         var signature = args.Count == 0 ? name : name + " {" + string.Join(", ", args) + "}";
-        return "- " + signature + ": " + FirstSentence(ToolDescription(name, tool)) + (readOnly ? " [read-only]" : "");
+        return new ToolContract(
+            redact(name),
+            redact(ToolDescription(name, tool)),
+            redact(signature),
+            readOnly,
+            project,
+            RedactSchema(schema, redact) is JsonNode redacted
+                ? JsonSerializer.SerializeToElement(redacted, SchemaWriterOptions)
+                : JsonSerializer.SerializeToElement(schema, SchemaWriterOptions)
+        );
+    }
+
+    private static readonly HashSet<string> SchemaMaps = new(
+        [
+            "properties",
+            "patternProperties",
+            "$defs",
+            "definitions",
+            "dependentSchemas",
+            "dependentRequired",
+            "dependencies",
+        ],
+        StringComparer.Ordinal
+    );
+
+    private static readonly HashSet<string> SchemaValues = new(
+        ["default", "const", "enum", "examples", "example"],
+        StringComparer.Ordinal
+    );
+
+    private static readonly HashSet<string> SchemaKeywords = new(
+        [
+            "$id",
+            "$ref",
+            "$schema",
+            "type",
+            "title",
+            "description",
+            "format",
+            "pattern",
+            "required",
+            "items",
+            "additionalItems",
+            "contains",
+            "additionalProperties",
+            "propertyNames",
+            "allOf",
+            "anyOf",
+            "oneOf",
+            "not",
+            "if",
+            "then",
+            "else",
+            "minimum",
+            "maximum",
+            "exclusiveMinimum",
+            "exclusiveMaximum",
+            "multipleOf",
+            "minLength",
+            "maxLength",
+            "minItems",
+            "maxItems",
+            "uniqueItems",
+            "minProperties",
+            "maxProperties",
+            "readOnly",
+            "writeOnly",
+            "contentEncoding",
+            "contentMediaType",
+            "nullable",
+        ],
+        StringComparer.Ordinal
+    );
+
+    private static readonly HashSet<string> JsonSchemaTypes = new(
+        ["string", "number", "integer", "boolean", "object", "array", "null"],
+        StringComparer.Ordinal
+    );
+
+    private static bool IsSchemaTypeToken(JsonNode? value)
+    {
+        if (value is JsonValue scalar && scalar.TryGetValue<string>(out var type))
+        {
+            return JsonSchemaTypes.Contains(type);
+        }
+
+        return value is JsonArray array
+            && array.All(item =>
+                item is JsonValue member && member.TryGetValue<string>(out var part) && JsonSchemaTypes.Contains(part)
+            );
+    }
+
+    /// <summary>Redacts literal data inside a schema (<c>default</c>, <c>const</c>, <c>enum</c>, <c>examples</c>, custom <c>x-*</c> extensions), including numeric PINs.</summary>
+    private static JsonNode? RedactSchemaData(JsonNode? value, Func<string, string> redact)
+    {
+        switch (value)
+        {
+            case JsonValue scalar when scalar.TryGetValue<string>(out var text):
+                return JsonValue.Create(redact(text));
+            case JsonValue scalar when scalar.TryGetValue<decimal>(out _) || scalar.TryGetValue<double>(out _):
+                var numberText = scalar.ToJsonString();
+                var redactedNumber = redact(numberText);
+                return redactedNumber == numberText ? scalar.DeepClone() : JsonValue.Create(redactedNumber);
+            case JsonArray array:
+                var mapped = new JsonArray();
+                foreach (var item in array)
+                {
+                    mapped.Add(RedactSchemaData(item, redact));
+                }
+
+                return mapped;
+            case JsonObject obj:
+                var redactedObject = new JsonObject();
+                foreach (var property in obj)
+                {
+                    redactedObject[redact(property.Key)] = RedactSchemaData(property.Value, redact);
+                }
+
+                return redactedObject;
+            default:
+                return value?.DeepClone();
+        }
+    }
+
+    /// <summary>
+    /// Redacts user-defined strings, property names, and literal data inside a JSON Schema while keeping standard keywords and
+    /// <c>type</c> tokens intact. Numeric constraint keywords matching a secret are omitted rather than turned into invalid strings.
+    /// Upstream's <c>redactSchema</c>.
+    /// </summary>
+    public static JsonNode? RedactSchema(JsonNode? value, Func<string, string> redact)
+    {
+        ArgumentNullException.ThrowIfNull(redact);
+        switch (value)
+        {
+            case JsonValue scalar when scalar.TryGetValue<string>(out var text):
+                return JsonValue.Create(redact(text));
+            case JsonArray array:
+                var items = new JsonArray();
+                foreach (var item in array)
+                {
+                    items.Add(RedactSchema(item, redact));
+                }
+
+                return items;
+            case JsonObject obj:
+                var result = new JsonObject();
+                foreach (var property in obj)
+                {
+                    var key = property.Key;
+                    var child = property.Value;
+                    if (key == "type" && IsSchemaTypeToken(child))
+                    {
+                        result[key] = child?.DeepClone();
+                    }
+                    else if (SchemaMaps.Contains(key) && child is JsonObject mappedChild)
+                    {
+                        var mapped = new JsonObject();
+                        foreach (var entry in mappedChild)
+                        {
+                            mapped[redact(entry.Key)] = RedactSchema(entry.Value, redact);
+                        }
+
+                        result[key] = mapped;
+                    }
+                    else if (SchemaValues.Contains(key))
+                    {
+                        result[key] = RedactSchemaData(child, redact);
+                    }
+                    else if (SchemaKeywords.Contains(key))
+                    {
+                        if (
+                            child is JsonValue number
+                            && (number.TryGetValue<decimal>(out _) || number.TryGetValue<double>(out _))
+                            && redact(number.ToJsonString()) != number.ToJsonString()
+                        )
+                        {
+                            continue;
+                        }
+
+                        result[key] = RedactSchema(child, redact);
+                    }
+                    else
+                    {
+                        result[redact(key)] = RedactSchemaData(child, redact);
+                    }
+                }
+
+                return result;
+            default:
+                return value?.DeepClone();
+        }
+    }
+
+    private const string SafeImageMimePattern = @"^image/[a-z0-9][a-z0-9.+-]*\z";
+
+    /// <summary>
+    /// Strips MIME parameters (which could smuggle secrets) while keeping valid <c>image/*</c> base types (including
+    /// <c>image/svg+xml</c> and <c>image/avif</c>). Falls back to <c>application/octet-stream</c> if invalid or if
+    /// <paramref name="redact"/> flags the subtype. Upstream's <c>normalizeImageMimeType</c>.
+    /// </summary>
+    public static string NormalizeImageMimeType(string mimeType, Func<string, string>? redact = null)
+    {
+        var baseType = mimeType.ToLowerInvariant().Split(';')[0].Trim();
+        var normalized = baseType == "image/jpg" ? "image/jpeg" : baseType;
+        if (!SafeImageMime().IsMatch(normalized))
+        {
+            return "application/octet-stream";
+        }
+
+        return redact is not null && redact(normalized) != normalized ? "application/octet-stream" : normalized;
+    }
+
+    [GeneratedRegex(SafeImageMimePattern)]
+    private static partial Regex SafeImageMime();
+
+    /// <summary>
+    /// The same result with every text part passed through <paramref name="redact"/> and every image MIME type normalized
+    /// (upstream's <c>redactResult</c>).
+    /// </summary>
+    public static CallToolResult RedactResult(CallToolResult result, Func<string, string> redact)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(redact);
+        return new CallToolResult
+        {
+            Content =
+            [
+                .. result.Content.Select<ContentBlock, ContentBlock>(block =>
+                    block switch
+                    {
+                        TextContentBlock text => new TextContentBlock { Text = redact(text.Text) },
+                        ImageContentBlock image => new ImageContentBlock
+                        {
+                            Data = image.Data,
+                            MimeType = NormalizeImageMimeType(image.MimeType, redact),
+                        },
+                        _ => block,
+                    }
+                ),
+            ],
+            IsError = result.IsError,
+        };
     }
 
     /// <summary>The full contract of one tool: its description and the JSON Schema of its arguments.</summary>
@@ -227,6 +523,38 @@ internal static partial class Tools
         return TrailingPunctuation().Replace(sentence[..length], "") + "…";
     }
 
+    /// <summary>Explains why a name cannot be called on this target (upstream's <c>unavailableSessionTool</c>).</summary>
+    public static ConfigurationException UnavailableSessionTool(
+        string target,
+        SessionCatalog catalog,
+        string name,
+        SessionGateway gateway = SessionGateway.Mcp
+    )
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+        if (SessionCatalog.IsGrammarVerb(name))
+        {
+            return new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                "tool \""
+                    + name
+                    + "\" is not available in this session: the engine of target \""
+                    + target
+                    + "\" declares no such action; "
+                    + SessionHints.For(gateway).ToolsName
+                    + " lists what it can do"
+            );
+        }
+
+        return new ConfigurationException(
+            "UNKNOWN_TOOL",
+            "tool \""
+                + name
+                + "\" is not available in this session; tools: "
+                + string.Join(", ", catalog.Entries.Select(pair => pair.Key))
+        );
+    }
+
     /// <summary>
     /// Validates the arguments against the tool's own schema and runs it. The server's <c>call</c> tool takes
     /// any object, so this is where a wrong argument is caught, before the tool runs.
@@ -235,7 +563,8 @@ internal static partial class Tools
         string name,
         CatalogTool tool,
         JsonElement args,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        SessionGateway gateway = SessionGateway.Mcp
     )
     {
         ArgumentNullException.ThrowIfNull(tool);
@@ -261,15 +590,15 @@ internal static partial class Tools
                     + name
                     + ": "
                     + string.Join("; ", issues.Select(issue => issue.ToString()))
-                    + "; tools {tool: "
-                    + JsonSerializer.Serialize(name, Json)
-                    + "} shows its arguments"
+                    + "; "
+                    + SessionHints.For(gateway).ToolDetailExample(name)
+                    + " shows its arguments"
             );
         }
 
         if (cancellationToken.IsCancellationRequested)
         {
-            throw new E2EException(EngineErrorCodes.Cancelled, "the tool call was cancelled");
+            throw new InfrastructureException(EngineErrorCodes.Cancelled, "the tool call was cancelled");
         }
 
         return await ResultFromOutputAsync(
