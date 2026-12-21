@@ -194,7 +194,7 @@ public sealed class EngineFixtureContext
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
             EngineStepBudget.HarnessBudget { Name: "test" } => _screen.Engine.BudgetDeadline is { } deadline
-                ? deadline.Remaining(_screen.Engine.Clock.GetUtcNow())
+                ? _screen.Engine.OperationWithin(deadline).Timeout ?? _screen.Engine.ActionTimeout
                 : _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
                 ?? E2EDefaults.TestTimeout,

@@ -167,8 +167,8 @@ public sealed class ElectronKeyboard
         return _electron.RunAsync(
             "keyboard.type",
             $"{length} chars",
-            null,
-            paced ? ElectronDefault.Test : ElectronDefault.Action,
+            paced ? _electron.TestBudget() : null,
+            ElectronDefault.Action,
             cancellationToken,
             async operation =>
             {
@@ -744,7 +744,7 @@ internal sealed class Electron
         var defaulted = fallback switch
         {
             ElectronDefault.Assertion => E2EDefaults.AssertionTimeout,
-            ElectronDefault.Test => TestBudget(),
+            ElectronDefault.Test => E2EDefaults.TestTimeout,
             _ => ActionTimeout,
         };
         // A call that owns its timeout (a wait, a launch) takes the harness's only for the action default, as upstream's `context.operation()` does.
@@ -754,10 +754,10 @@ internal sealed class Electron
     }
 
     /// <summary>
-    /// The test budget a call falls back to when it declares <c>'test'</c>: the time left in the test, or the action timeout in a session with no
-    /// deadline, as upstream's <c>resolvedBudget</c> reads it. Without a harness, the default test timeout.
+    /// The test budget for a paced <c>keyboard.type</c>: the time left in the test, or the action timeout in a session with no deadline, as upstream's
+    /// <c>resolvedBudget</c> reads it. Without a harness, the default test timeout.
     /// </summary>
-    private TimeSpan TestBudget()
+    internal TimeSpan TestBudget()
     {
         if (Context?.Root.Engine is not { } engine)
         {
