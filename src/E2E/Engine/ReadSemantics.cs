@@ -1183,7 +1183,7 @@ internal static class ReadSemantics
             if (labels.length > 0) {
               const joined = accnameOnly
                 ? labels.map(accnameOf).filter((text) => text !== "").join(" ").trim()
-                : labels.map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el))).join(" ").trim();
+                : labels.map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el))).filter((text) => text !== "").join(" ").trim();
               if (joined !== "") return joined;
             }
             if (accnameOnly && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
