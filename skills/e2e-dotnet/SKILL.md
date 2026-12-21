@@ -63,7 +63,9 @@ reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
 On the web engine `Screen.Keyboard` is a `WebKeyboard`: pass
 `new WebTypeOptions { Delay = ... }` to `TypeAsync` for paced typing on the
-test's budget (`screen.keyboard.type`).
+test's budget (`screen.keyboard.type`). On Electron,
+`ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
+delay and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. Every
 step an extension builds fails first with a pending `error` event of the handle.

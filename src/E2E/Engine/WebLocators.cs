@@ -274,13 +274,15 @@ internal static class WebLocators
     /// A role query's string name as a pattern for the name the browser computes, which keeps the private-use glyphs of an icon font the
     /// tree drops (<c>in-page/read-semantics.ts</c>): "Login" matches the browser's " Login", the button a person reads as Login. A
     /// glyph may stand wherever the name has a space or begins or ends. Exact is whole and case-sensitive, else a case-insensitive
-    /// substring, as Playwright matches a string name. Upstream's <c>glyphTolerantName</c> returns a <c>RegExp</c> with the <c>u</c> flag;
+    /// substring, as Playwright matches a string name. Zero-width spaces and soft hyphens are dropped from the query, as Playwright drops
+    /// them from the name it compares against. Upstream's <c>glyphTolerantName</c> returns a <c>RegExp</c> with the <c>u</c> flag;
     /// Microsoft.Playwright cannot send that flag for a .NET <see cref="Regex"/>, so this is the regular expression written as a selector
     /// attribute value (<c>/source/u</c>), with upstream's <c>selectorSafeRegExp</c> applied: a quote or the second <c>&gt;</c> of
     /// <c>&gt;&gt;</c> becomes the hex escape the flag accepts. Playwright escapes both itself, except under <c>u</c> or <c>v</c>, where a
     /// backslash-quote is a syntax error and a bare quote opens a string that swallows every part chained after it.
     /// </summary>
-    internal static string GlyphTolerantName(string name, bool exact) => TolerantPattern(name, exact, GlyphOrSpace);
+    internal static string GlyphTolerantName(string name, bool exact) =>
+        TolerantPattern(Regex.Replace(name, "[\u200b\u00ad]", ""), exact, GlyphOrSpace);
 
     /// <summary>
     /// A string placeholder query as a pattern for the raw attribute, which Playwright compares as written: core compares both sides after
@@ -343,7 +345,13 @@ internal static class WebLocators
 
     // The role selector getByRole compiles to (Playwright's getByRoleSelector), written here because a string name is a pattern with the u
     // flag, which Microsoft.Playwright cannot send through getByRole: the properties in Playwright's order, then name.
-    private static string RoleSelector(LocatorExpression query, TextMatch? name, bool exact, bool includeHidden)
+    private static string RoleSelector(
+        LocatorExpression query,
+        TextMatch? name,
+        bool exact,
+        bool includeHidden,
+        bool stringName = false
+    )
     {
         var role = AriaRoleByContractRole.GetValueOrDefault(query.Role!, query.Role!);
         var selector = new StringBuilder("internal:role=").Append(role);
@@ -371,15 +379,36 @@ internal static class WebLocators
 
         if (name is not null)
         {
-            selector
-                .Append("[name=")
-                .Append(name.Pattern is { } regex ? RegexForSelector(regex) : GlyphTolerantName(name.Text!, exact))
-                .Append(']');
+            selector.Append("[name=");
+            if (name.Pattern is { } regex)
+            {
+                selector.Append(RegexForSelector(regex));
+            }
+            else if (stringName)
+            {
+                selector.Append(EscapeForAttributeSelector(Regex.Replace(name.Text!, "[\u200b\u00ad]", ""), exact));
+            }
+            else
+            {
+                selector.Append(GlyphTolerantName(name.Text!, exact));
+            }
+
+            selector.Append(']');
         }
 
         Add("pressed", query.Pressed);
         return selector.ToString();
     }
+
+    /// <summary>
+    /// Playwright's <c>escapeForAttributeSelector</c> for a string role name: a quoted value with the <c>s</c> (whole and case-sensitive) or
+    /// <c>i</c> (substring, comparing upper-cased text) flag.
+    /// </summary>
+    private static string EscapeForAttributeSelector(string value, bool exact) =>
+        "\""
+        + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
+        + "\""
+        + (exact ? "s" : "i");
 
     /// <summary>
     /// The one table of query kinds: each declares its Playwright getter or its CSS candidate set. An exact label query is the one kind whose
@@ -391,9 +420,20 @@ internal static class WebLocators
         switch (query.Kind)
         {
             case "role":
-                return new Candidates.Playwright(roots =>
-                    roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden))
-                );
+                // Upstream's Chromium role match compares a non-exact string name on upper-cased text, as Playwright's string name does, and
+                // allows an icon glyph where the query has a space, as the glyph-tolerant pattern does. A union of both keeps each.
+                return query.Value is { Pattern: null } && !query.Exact
+                    ? new Candidates.Playwright(roots =>
+                    {
+                        var upper = roots.Locator(
+                            RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, stringName: true)
+                        );
+                        var glyph = roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden));
+                        return upper.Or(glyph);
+                    })
+                    : new Candidates.Playwright(roots =>
+                        roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden))
+                    );
             case "label":
                 return query.Value!.Pattern is null && query.Exact
                     ? new Candidates.Engine(

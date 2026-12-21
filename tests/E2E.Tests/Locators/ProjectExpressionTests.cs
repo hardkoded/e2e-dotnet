@@ -314,6 +314,19 @@ public sealed class ProjectExpressionTests
     }
 
     [Fact]
+    public void Drops_zero_width_spaces_and_soft_hyphens_from_a_role_name_as_Playwright_drops_them_from_the_name_it_matches()
+    {
+        var broken = new LocatorExpression
+        {
+            Kind = "role",
+            Role = "button",
+            Value = "Pass\u00adwort\u200b",
+            Exact = true,
+        };
+        Assert.Equal([Roots, ExactRoleName("button", "Passwort")], Chain(Project(broken).Locator));
+    }
+
+    [Fact]
     public void Defers_positions_on_a_displayValue_query_until_its_candidates_are_value_filtered()
     {
         var projected = Project(
