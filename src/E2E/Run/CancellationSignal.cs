@@ -23,7 +23,7 @@ public sealed class CancellationSignal : IDisposable
     private readonly Exception? _timeoutReason;
     private volatile Exception? _reason;
     private bool _cancelled;
-    private bool _cancelling;
+    private int _cancelling;
     private bool _disposePending;
     private int _disposed;
 
@@ -93,7 +93,6 @@ public sealed class CancellationSignal : IDisposable
 
     private void CancelCore(Exception? reason, bool throwIfDisposed)
     {
-        var loser = false;
         lock (_gate)
         {
             if (throwIfDisposed)
@@ -106,13 +105,7 @@ public sealed class CancellationSignal : IDisposable
                 return;
             }
 
-            if (_cancelled)
-            {
-                // A concurrent cancel won and already published the reason. Cancel the source here too, outside the gate, so the token is
-                // cancelled before this call returns without waiting for the winner's callbacks (a second Cancel returns at once).
-                loser = true;
-            }
-            else
+            if (!_cancelled)
             {
                 _reason = reason;
                 if (reason is null)
@@ -125,22 +118,12 @@ public sealed class CancellationSignal : IDisposable
                 }
 
                 _cancelled = true;
-                _cancelling = true;
-            }
-        }
-
-        if (loser)
-        {
-            try
-            {
-                _source.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The winner finished and the signal was disposed meanwhile; the token was cancelled before that.
             }
 
-            return;
+            // A concurrent cancel may have won and already published the reason. Every caller cancels the source itself, outside the gate,
+            // so the token is cancelled before this call returns without waiting for another caller's callbacks (a second Cancel returns at
+            // once). Each caller is counted so that disposal waits for all of them, not only the winner.
+            _cancelling++;
         }
 
         try
@@ -149,22 +132,25 @@ public sealed class CancellationSignal : IDisposable
         }
         finally
         {
-            bool disposePending;
+            bool dispose;
             lock (_gate)
             {
-                _cancelling = false;
-                disposePending = _disposePending;
-                _disposePending = false;
+                _cancelling--;
+                dispose = _cancelling == 0 && _disposePending;
+                if (dispose)
+                {
+                    _disposePending = false;
+                }
             }
 
-            if (disposePending)
+            if (dispose)
             {
                 DisposeCore();
             }
         }
     }
 
-    /// <summary>Disposes the signal; when a cancel is in flight, cleanup is deferred to that cancel's finally.</summary>
+    /// <summary>Disposes the signal; while any cancel is in flight, cleanup is deferred to the last cancel's finally.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -175,9 +161,9 @@ public sealed class CancellationSignal : IDisposable
             }
 
             _disposed = 1;
-            if (_cancelling)
+            if (_cancelling > 0)
             {
-                // Defer cleanup to the in-flight cancel's finally; waiting could deadlock with a cancellation callback that disposes the signal.
+                // Defer cleanup to the last in-flight cancel's finally; waiting could deadlock with a cancellation callback that disposes the signal.
                 _disposePending = true;
                 return;
             }

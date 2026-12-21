@@ -143,4 +143,30 @@ public sealed class CancellationSignalTests
         Expect.That(done.Wait(5000)).ToBe(true);
         Assert.Throws<ObjectDisposedException>(() => _ = signal.Token);
     }
+
+    [Fact]
+    public async Task A_concurrent_cancel_returns_without_waiting_and_disposal_waits_for_every_cancel()
+    {
+        var signal = new CancellationSignal();
+        var first = new InvalidOperationException("first");
+        var inCallback = new ManualResetEventSlim(false);
+        var release = new ManualResetEventSlim(false);
+        signal.Token.Register(() =>
+        {
+            inCallback.Set();
+            release.Wait(5000);
+        });
+        var winner = Task.Run(() => signal.Cancel(first));
+        Expect.That(inCallback.Wait(5000)).ToBe(true);
+
+        // The losing cancel returns while the winner's callback is still running, and keeps the first reason.
+        signal.Cancel(new InvalidOperationException("second"));
+        Expect.That(signal.Reason).ToBe(first);
+
+        // Disposal during the running callback is deferred until the winner finishes.
+        signal.Dispose();
+        release.Set();
+        await winner.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Throws<ObjectDisposedException>(() => _ = signal.Token);
+    }
 }
