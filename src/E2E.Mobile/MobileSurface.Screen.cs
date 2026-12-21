@@ -156,6 +156,25 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
+    /// Runs a device command that changes the screen (the home screen, a dismissed alert, a rotation, a fold, a locale change) through
+    /// <see cref="DeviceCommandAsync{T}"/> and records it as an action, so a control that arrives with the change waits out the transition budget
+    /// before a test acts on it, as it does after a tap. Upstream's <c>deviceScreenCommand</c>.
+    /// </summary>
+    internal async Task<T> DeviceScreenCommandAsync<T>(
+        string label,
+        Func<IDeviceClient, CancellationToken, Task<T>> run,
+        CancellationToken cancellationToken
+    )
+    {
+        var before = _latestScreen;
+        // The screen can change even when the command fails.
+        _unchangedCapture = null;
+        var result = await DeviceCommandAsync(label, run, cancellationToken).ConfigureAwait(false);
+        MarkAction(before);
+        return result;
+    }
+
+    /// <summary>
     /// Records an action the device received: the screen as it was projected before it, and when it returned. The
     /// transition budget counts from the return, since the input lands late in the command's own round trip.
     /// </summary>
@@ -1931,7 +1950,8 @@ internal sealed partial class MobileSurface
 
     /// <summary>
     /// How <see cref="RedactSecure"/> places secure bounds on a screenshot: as they are on Android under <see cref="MobileCoordinates.Px"/>, at
-    /// the capture's density under dp, and by the image's width over <paramref name="viewport"/>'s otherwise. Under
+    /// the capture's density under dp, and by the image's width over <paramref name="viewport"/>'s otherwise, where an image turned 90 degrees
+    /// from <paramref name="viewport"/> is masked at both turns. Under
     /// <see cref="MobileCoordinates.Px"/> the image is checked against the capture's screen, reported or read off its nodes. Under dp it is
     /// checked against the screen only when agent-device reported it, and withheld otherwise (see <see cref="LearnScreen"/>). Upstream's <c>maskScale</c>.
     /// </summary>
@@ -1945,7 +1965,7 @@ internal sealed partial class MobileSurface
         var screen = projected.ScreenReported ? projected.Screen : null;
         return projected.Density is { } density
             ? new PointScale.ByDensity(density, screen)
-            : new PointScale.ByWidth(viewport?.Width);
+            : new PointScale.ByWidth(viewport?.Width, viewport?.Height);
     }
 
     /// <summary>

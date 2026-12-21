@@ -50,6 +50,22 @@ The app the target declares, as upstream's `EngineStartOptions.app`: what an eng
 
 **Value:** [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/)
 
+<a id="E2E_Engine_EngineStartOptions_1_GetReservedResources_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_GetReservedResources"></a>
+
+### GetReservedResources
+
+
+```csharp
+public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+```
+
+
+Returns IDs currently reserved for this engine. Call it with the start's signal each time an extra resource is needed. Upstream's
+`getReservedResources`.
+
+**Value:** [Func&lt;CancellationToken, Task&lt;IReadOnlyList&lt;string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineStartOptions_1_Headed_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_Headed"></a>
 

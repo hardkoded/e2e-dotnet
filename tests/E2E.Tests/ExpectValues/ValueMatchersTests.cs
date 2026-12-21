@@ -204,7 +204,7 @@ public sealed class ValueMatchersTests
         FailsWith(() => Expect.That(5).Not.ToBeGreaterThan((double)new BigInteger(3)), "not to be greater than 3");
     }
 
-    /// <summary>A response as <c>request</c> returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>
+    /// <summary>A response as the web engine returns it; only <c>Url</c> and <c>Status</c> matter to <c>ToBeOK</c>.</summary>
     internal static WebResponse Response(int status, string url = "https://api.test/orders") =>
         new(
             new BrowserResponse

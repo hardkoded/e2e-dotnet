@@ -571,6 +571,7 @@ public sealed class E2ESession : IAsyncDisposable
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
+                    ReserveHost = options.ReserveHost,
                 }
             );
         LaunchedSession launched;
@@ -735,6 +736,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Actor = options.ContextOwner?.Key,
                 AgentCache = options.AgentCache,
                 AppIdentity = options.AppIdentity!,
+                ReplayAppIdentity = options.ReplayAppIdentity!,
                 CacheWrite = cache?.Mode == CacheMode.ReadWrite,
                 ReplayEligible = cache?.ReplayEligible ?? false,
                 CacheStrict = options.CacheStrict,
@@ -1111,7 +1113,7 @@ public sealed class E2ESession : IAsyncDisposable
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token, named),
             };
             var request = new RequestFixture(
-                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout)
+                new RequestWiring(scope.Steps, budget, Urls.BaseOf(baseUrl), options.ActionTimeout, scope.Ended.Token)
             );
             var context = new TestContext
             {
@@ -1303,7 +1305,7 @@ public sealed class E2ESession : IAsyncDisposable
                                         scope.TargetName,
                                         scope.EnginePlatform,
                                         scope.EngineName,
-                                        scope.AppIdentity
+                                        scope.ReplayAppIdentity
                                     )
                                 )
                             );
@@ -3624,6 +3626,12 @@ public sealed record E2ESessionOptions
     /// <c>SessionIdentity.appIdentity</c>). Unset, entries key on the <c>test</c> environment alone.
     /// </summary>
     public string? AppIdentity { get; init; }
+
+    /// <summary>
+    /// <see cref="AppIdentity"/> with the engine's replay profile folded in, which the replay cache keys on (upstream's <c>replayIdentity</c>).
+    /// Saved storage keys on <see cref="AppIdentity"/>. Unset, entries key on <see cref="AppIdentity"/>.
+    /// </summary>
+    public string? ReplayAppIdentity { get; init; }
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }

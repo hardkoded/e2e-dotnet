@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.Tests.Helpers;
 using E2E.Engine;
 
@@ -56,13 +57,13 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         var port = FreePort();
         var host = Host(port);
 
-        var first = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var first = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         var appStart = $"app start {port} http://alpha.test";
 
         Assert.Equal(["start alpha", "start beta", "env", appStart], EventLines());
         Assert.Contains("Services: alpha, beta.", first, StringComparison.Ordinal);
 
-        var second = await host.OpenAsync(new Mcp.OpenSessionOptions());
+        var second = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
 
         Assert.Equal(["start alpha", "start beta", "env", appStart, "env"], EventLines());
 
@@ -94,7 +95,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             .WithService("inbox", Define.DefineService(_ => Reading(reads)));
         var host = Host(_ => config);
 
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
 
         // Upstream's `host.close()` closes every session and waits for the pools to drain, so the stop code has run when it returns.
         var closed = await host.CloseAllAsync("done");
@@ -121,8 +122,8 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         var port = FreePort();
         var host = Host(port);
 
-        await host.CloseAsync("done", SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions())));
-        await host.OpenAsync(new Mcp.OpenSessionOptions());
+        await host.CloseAsync("done", SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())));
+        await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
         await host.CloseAllAsync("done");
 
         var appStart = $"app start {port} http://alpha.test";
@@ -157,7 +158,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         try
         {
-            var opening = await host.OpenAsync(new Mcp.OpenSessionOptions());
+            var opening = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
             var id = SessionId(opening);
 
             Assert.Contains("Records a line through the alpha service.", opening, StringComparison.Ordinal);
@@ -193,7 +194,9 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 )
         );
 
-        var failure = await Assert.ThrowsAnyAsync<E2EException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
 
         Assert.Equal("INVALID_CONFIG", failure.Code);
         Assert.Contains("alpha is not ready", failure.Message, StringComparison.Ordinal);
@@ -219,9 +222,11 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         });
         try
         {
-            var id = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions()));
+            var id = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
 
-            var failure = await Assert.ThrowsAnyAsync<E2EException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+            );
 
             Assert.Equal("INVALID_CONFIG", failure.Code);
             Assert.Contains("alpha is not ready", failure.Message, StringComparison.Ordinal);
@@ -244,7 +249,9 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     {
         var host = Host(FreePort(), failing: "beta");
 
-        var failure = await Assert.ThrowsAsync<EngineException>(() => host.OpenAsync(new Mcp.OpenSessionOptions()));
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
 
         Assert.Equal("SERVICE_START_FAILED", failure.Code);
         Assert.Equal("service \"beta\" failed to start: beta is down", failure.Message);
@@ -256,15 +263,17 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     public async Task Frees_an_unrelated_session_slot_while_another_app_is_still_stopping()
     {
         var host = Host(FreePort(), held: true);
-        var slow = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "fake" }));
-        var other = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }));
+        var slow = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "fake" }));
+        var other = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "independent" }));
         var closing = host.CloseAsync("done", slow);
         try
         {
             await WaitForAsync(() => EventLines().Contains("app stopping"));
             var closed = await host.CloseAsync("done", other).WaitAsync(Patience);
             Assert.Contains($"Session {other} closed", closed, StringComparison.Ordinal);
-            var next = SessionId(await host.OpenAsync(new Mcp.OpenSessionOptions { Target = "independent" }));
+            var next = SessionId(
+                await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "independent" })
+            );
             Assert.NotEmpty(next);
             Assert.DoesNotContain("app stop", EventLines());
             Assert.DoesNotContain("stop alpha", EventLines());

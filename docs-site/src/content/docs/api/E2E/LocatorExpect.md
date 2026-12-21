@@ -372,6 +372,11 @@ Waits for each entry to be contained by a distinct match, in order. Extra matche
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+Both list forms check order. To check a complete list of exact, normalized strings in any order, read every row in the intended list
+with [AllTextContentsAsync(CancellationToken)](/api/E2E/Locator/#E2E_Locator_AllTextContentsAsync_System_Threading_CancellationToken_) and compare sorted copies with
+`ToEqual`. Each string must appear the expected number of times. This comparison rejects
+extra rows and does not match substrings or regular expressions.
+
 <a id="E2E_LocatorExpect_ToHaveAccessibleNameAsync_"></a>
 <a id="E2E_LocatorExpect_ToHaveAccessibleNameAsync_E2E_TextMatch_System_Nullable_System_Boolean__System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 
@@ -587,6 +592,11 @@ Waits for exactly as many matches as entries, each with its entry's text, in ord
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+Both list forms check order. To check a complete list of exact, normalized strings in any order, read every row in the intended list
+with [AllTextContentsAsync(CancellationToken)](/api/E2E/Locator/#E2E_Locator_AllTextContentsAsync_System_Threading_CancellationToken_) and compare sorted copies with
+`ToEqual`. Each string must appear the expected number of times. This comparison rejects
+extra rows and does not match substrings or regular expressions.
 
 <a id="E2E_LocatorExpect_ToHaveValueAsync_"></a>
 <a id="E2E_LocatorExpect_ToHaveValueAsync_E2E_TextMatch_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>

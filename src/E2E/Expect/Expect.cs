@@ -551,6 +551,12 @@ public sealed class LocatorExpect
     }
 
     /// <summary>Waits for exactly as many matches as entries, each with its entry's text, in order.</summary>
+    /// <remarks>
+    /// Both list forms check order. To check a complete list of exact, normalized strings in any order, read every row in the intended list
+    /// with <see cref="Locator.AllTextContentsAsync(CancellationToken)"/> and compare sorted copies with
+    /// <see cref="ValueExpectation{T}.ToEqual(object?)"/>. Each string must appear the expected number of times. This comparison rejects
+    /// extra rows and does not match substrings or regular expressions.
+    /// </remarks>
     public Task ToHaveTextAsync(
         IReadOnlyList<TextMatch> expected,
         bool? ignoreCase = null,
@@ -573,6 +579,12 @@ public sealed class LocatorExpect
     }
 
     /// <summary>Waits for each entry to be contained by a distinct match, in order. Extra matches are allowed.</summary>
+    /// <remarks>
+    /// Both list forms check order. To check a complete list of exact, normalized strings in any order, read every row in the intended list
+    /// with <see cref="Locator.AllTextContentsAsync(CancellationToken)"/> and compare sorted copies with
+    /// <see cref="ValueExpectation{T}.ToEqual(object?)"/>. Each string must appear the expected number of times. This comparison rejects
+    /// extra rows and does not match substrings or regular expressions.
+    /// </remarks>
     public Task ToContainTextAsync(
         IReadOnlyList<TextMatch> expected,
         bool? ignoreCase = null,

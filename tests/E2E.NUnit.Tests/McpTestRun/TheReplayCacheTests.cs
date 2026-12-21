@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
@@ -120,12 +121,12 @@ public sealed class TheReplayCacheTests
         );
         try
         {
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions());
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
             var id = Regex
                 .Match(opened, @"^Session (\S+) open", RegexOptions.None, TimeSpan.FromSeconds(5))
                 .Groups[1]
                 .Value;
-            Assert.That(id, Is.Not.Empty, opened);
+            Assert.That(id, Is.Not.Empty, opened.Text);
             var drafted = await sessions.CallAsync(id, "test_lines", null, CancellationToken.None);
             var text = string.Join(
                 '\n',

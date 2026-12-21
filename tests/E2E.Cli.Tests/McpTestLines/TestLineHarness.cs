@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Engine;
 

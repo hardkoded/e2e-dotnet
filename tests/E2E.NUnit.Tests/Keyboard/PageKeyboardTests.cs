@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using static E2E.NUnit.Tests.Helpers;
 
 namespace E2E.NUnit.Tests.Keyboard;
@@ -9,9 +10,8 @@ namespace E2E.NUnit.Tests.Keyboard;
 /// <summary>
 /// <c>test.describe('page keyboard')</c> of upstream's <c>apps/testbed/tests/keyboard.e2e.ts</c> (Playwright's <c>page-keyboard.spec.ts</c>).
 /// <c>PressSequentiallyAsync</c> stands for <c>page.type(selector, text)</c>, and an element press of a key <c>Locator.PressAsync</c> does
-/// not name (a code like <c>Digit5</c>) is a focus and a keyboard press. Not ported, as upstream: should send a character with insertText,
-/// insertText should only emit input event (no <c>keyboard.insertText</c>); should expose keyIdentifier in webkit (WebKit only); should
-/// dispatch insertText after context menu was opened (no <c>keyboard.insertText</c>, and <c>mouse.down</c> presses only the primary button);
+/// not name (a code like <c>Digit5</c>) is a focus and a keyboard press. Not ported, as upstream: should expose keyIdentifier in webkit (WebKit only); should
+/// dispatch insertText after context menu was opened (<c>mouse.down</c> presses only the primary button);
 /// should type after context menu was opened (<c>mouse.down</c> presses only the primary button).
 /// </summary>
 public sealed class PageKeyboardTests : PlaywrightTest
@@ -91,6 +91,39 @@ public sealed class PageKeyboardTests : PlaywrightTest
 
         await textarea.PressAsync("b");
         Assert.That(await TextareaValueAsync(), Is.EqualTo("a"));
+    }
+
+    [Test]
+    public async Task Should_send_a_character_with_insertText()
+    {
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("textarea").FocusAsync();
+        var keyboard = (WebKeyboard)Screen.Keyboard;
+        await keyboard.InsertTextAsync("嗨");
+        Assert.That(await TextareaValueAsync(), Is.EqualTo("嗨"));
+        await WebContext.EvaluateAsync<object>(
+            "() => window.addEventListener('keydown', (e) => e.preventDefault(), true)"
+        );
+        await keyboard.InsertTextAsync("a");
+        Assert.That(await TextareaValueAsync(), Is.EqualTo("嗨a"));
+    }
+
+    [Test]
+    public async Task InsertText_should_only_emit_input_event()
+    {
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("textarea").FocusAsync();
+        await WebContext.EvaluateAsync<object>(
+            """
+            () => {
+              window.events = [];
+              for (const type of ['keydown', 'keyup', 'keypress', 'input'])
+                document.addEventListener(type, (e) => window.events.push(e.type));
+            }
+            """
+        );
+        await ((WebKeyboard)Screen.Keyboard).InsertTextAsync("hello world");
+        Assert.That(await WebContext.EvaluateAsync<string[]>("events"), Is.EqualTo(new[] { "input" }));
     }
 
     [Test]
@@ -544,14 +577,20 @@ public sealed class PageKeyboardTests : PlaywrightTest
     }
 
     [Test]
-    public async Task Should_throw_on_unknown_keys()
+    public async Task Should_throw_on_unknown_keys_and_press_a_character_no_US_key_types()
     {
         await WebContext.GotoAsync("/empty.html");
-        foreach (var key in new[] { "NotARealKey", "ё", "😊" })
-        {
-            var error = await Assert.CatchAsync(() => WebContext.Keyboard.PressAsync(key));
-            Assert.That(error!.Message, Does.Contain($"Unknown key: \"{key}\""));
-        }
+        var keyboard = (WebKeyboard)Screen.Keyboard;
+        var error = await Assert.CatchAsync<E2EException>(() => keyboard.PressAsync("NotARealKey"));
+        Assert.That(error!.Message, Does.Contain("Unknown key"));
+        Assert.That(error.Message, Does.Not.Contain("NotARealKey"));
+        Assert.That(error.Code, Is.EqualTo("INVALID_ARGUMENT"));
+
+        await WebContext.GotoAsync("/input/textarea.html");
+        await WebContext.Locator("textarea").TapAsync();
+        await keyboard.PressAsync("ё");
+        await keyboard.PressAsync("😊");
+        Assert.That(await TextareaValueAsync(), Is.EqualTo("ё😊"));
     }
 
     [Test]

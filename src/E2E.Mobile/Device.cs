@@ -306,17 +306,13 @@ internal sealed class Device
             await Setting("context.setLocation", "location", "on", cancellationToken).ConfigureAwait(false);
         }
 
-        await Session
-            .CommandAsync(
+        await Setting(
                 "context.setLocation",
-                DeviceMethods.SettingsUpdate,
-                Session.Selection.ToArgs(
-                    ("setting", JsonValue.Create("location")),
-                    ("state", JsonValue.Create("set")),
-                    ("latitude", JsonValue.Create(coordinates.Latitude)),
-                    ("longitude", JsonValue.Create(coordinates.Longitude))
-                ),
-                cancellationToken
+                "location",
+                "set",
+                cancellationToken,
+                ("latitude", JsonValue.Create(coordinates.Latitude)),
+                ("longitude", JsonValue.Create(coordinates.Longitude))
             )
             .ConfigureAwait(false);
     }
@@ -353,7 +349,7 @@ internal sealed class Device
     /// <summary>Rotates the device.</summary>
     public Task SetOrientationAsync(DeviceOrientation orientation, CancellationToken cancellationToken = default) =>
         RunAsync("context.setOrientation", orientation.WireName(), () =>
-            Session.ScreenCommandAsync(
+            Session.DeviceScreenCommandAsync(
                 "context.setOrientation",
                 (client, token) =>
                     client.CallAsync(
@@ -547,9 +543,7 @@ internal sealed class Device
 
     private async Task<ForegroundApp> ForegroundAppCoreAsync(CancellationToken cancellationToken)
     {
-        var state = await Session
-            .CommandAsync("context.foregroundApp", DeviceMethods.CommandAppState, new JsonObject(), cancellationToken)
-            .ConfigureAwait(false);
+        var state = await Session.ForegroundAppAsync(cancellationToken).ConfigureAwait(false);
         if (Text(state?["package"]) is { } package)
         {
             return new ForegroundApp(package, package);
@@ -561,7 +555,7 @@ internal sealed class Device
     /// <summary>Sends the device to its home screen.</summary>
     public Task HomeAsync(CancellationToken cancellationToken = default) =>
         RunAsync("context.home", "", () =>
-            Session.ScreenCommandAsync(
+            Session.DeviceScreenCommandAsync(
                 "context.home",
                 (client, token) => client.CallAsync(DeviceMethods.CommandHome, Session.Selection.ToArgs(), token),
                 cancellationToken
@@ -581,7 +575,7 @@ internal sealed class Device
         {
             Buttons.RequireHardwareButton(button);
             var input = Session.InputBudget("context.pressButton", cancellationToken);
-            return Session.ScreenCommandAsync(
+            return Session.DeviceScreenCommandAsync(
                 "context.pressButton",
                 (client, token) =>
                     input.SendAsync(
@@ -607,7 +601,7 @@ internal sealed class Device
         {
             Remote.RequireRemoteKey(key);
             var input = Session.InputBudget("context.pressRemote", cancellationToken);
-            return Session.ScreenCommandAsync(
+            return Session.DeviceScreenCommandAsync(
                 "context.pressRemote",
                 (client, token) =>
                     input.SendAsync(signal => Remote.PressRemoteAsync(client, key, Session.Selection, signal), token),
@@ -623,7 +617,7 @@ internal sealed class Device
     /// </summary>
     public Task ShakeAsync(CancellationToken cancellationToken = default) =>
         RunAsync("context.shake", "", () =>
-            Session.ScreenCommandAsync(
+            Session.DeviceScreenCommandAsync(
                 "context.shake",
                 (client, token) => client.CallAsync(DeviceMethods.CommandShake, Session.Selection.ToArgs(), token),
                 cancellationToken
@@ -668,7 +662,7 @@ internal sealed class Device
         RunAsync("context.unlock", "", () => LockScreenAsync("context.unlock", "unlock", cancellationToken));
 
     private Task LockScreenAsync(string label, string action, CancellationToken cancellationToken) =>
-        Session.ScreenCommandAsync(
+        Session.DeviceScreenCommandAsync(
             label,
             (client, token) =>
                 client.CallAsync(
@@ -694,7 +688,7 @@ internal sealed class Device
         RunAsync("context.isLocked", "", () => IsLockedCoreAsync(cancellationToken));
 
     private Task<bool> IsLockedCoreAsync(CancellationToken cancellationToken) =>
-        Session.CommandAsync(
+        Session.DeviceCommandAsync(
             "context.isLocked",
             (client, token) => LockState.ReadLockedAsync(client, Session.Selection, token),
             cancellationToken
@@ -703,7 +697,7 @@ internal sealed class Device
     /// <summary>Accepts or dismisses the visible system alert.</summary>
     public Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default) =>
         RunAsync("context.alert", action == AlertAction.Accept ? "accept" : "dismiss", () =>
-            Session.ScreenCommandAsync(
+            Session.DeviceScreenCommandAsync(
                 "context.alert",
                 (client, token) =>
                     client.CallAsync(
@@ -765,10 +759,14 @@ internal sealed class Device
     private async Task<string> ClipboardCoreAsync(CancellationToken cancellationToken)
     {
         var result = await Session
-            .CommandAsync(
+            .DeviceCommandAsync(
                 "context.clipboard",
-                DeviceMethods.CommandClipboard,
-                Session.Selection.ToArgs(("action", JsonValue.Create("read"))),
+                (client, token) =>
+                    client.CallAsync(
+                        DeviceMethods.CommandClipboard,
+                        Session.Selection.ToArgs(("action", JsonValue.Create("read"))),
+                        token
+                    ),
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -786,10 +784,17 @@ internal sealed class Device
             "context.setClipboard",
             text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chars",
             () =>
-                Session.CommandAsync(
+                Session.DeviceCommandAsync(
                     "context.setClipboard",
-                    DeviceMethods.CommandClipboard,
-                    Session.Selection.ToArgs(("action", JsonValue.Create("write")), ("text", JsonValue.Create(text))),
+                    (client, token) =>
+                        client.CallAsync(
+                            DeviceMethods.CommandClipboard,
+                            Session.Selection.ToArgs(
+                                ("action", JsonValue.Create("write")),
+                                ("text", JsonValue.Create(text))
+                            ),
+                            token
+                        ),
                     cancellationToken
                 )
         );
@@ -809,13 +814,26 @@ internal sealed class Device
             ? context.RunOperationAsync(StepKind.Resource, api, label, body, null, EngineStepBudget.None)
             : body();
 
-    private Task Setting(string label, string setting, string state, CancellationToken cancellationToken) =>
-        Session.CommandAsync(
+    private Task Setting(
+        string label,
+        string setting,
+        string state,
+        CancellationToken cancellationToken,
+        params (string Key, JsonNode? Value)[] more
+    )
+    {
+        (string Key, JsonNode? Value)[] fields =
+        [
+            ("setting", JsonValue.Create(setting)),
+            ("state", JsonValue.Create(state)),
+            .. more,
+        ];
+        return Session.DeviceCommandAsync(
             label,
-            DeviceMethods.SettingsUpdate,
-            Session.Selection.ToArgs(("setting", JsonValue.Create(setting)), ("state", JsonValue.Create(state))),
+            (client, token) => client.CallAsync(DeviceMethods.SettingsUpdate, Session.Selection.ToArgs(fields), token),
             cancellationToken
         );
+    }
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;

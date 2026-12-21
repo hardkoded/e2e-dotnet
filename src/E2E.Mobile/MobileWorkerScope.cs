@@ -133,6 +133,18 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     }
 
     /// <summary>
+    /// The device ids another worker or target reserved, as the worker's start reads them. Upstream's <c>getReservedResources</c> called with the
+    /// start's signal and normalized through <see cref="DevicePool.Reservations"/>; empty when the host passes no reader.
+    /// </summary>
+    private async Task<IReadOnlySet<string>> ReservedDevicesAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> ids = _init?.GetReservedResources is { } read
+            ? await read(cancellationToken).ConfigureAwait(false)
+            : [];
+        return runtime.Pool.Reservations(ids);
+    }
+
+    /// <summary>
     /// A worker without <c>prepare</c>'s data: the first free device the pool may drive, under the first slot's session of a run id of
     /// its own. Null for a prepared worker, which drives the device <c>prepare</c> bound. Upstream's <c>startUnprepared</c>.
     /// </summary>
@@ -154,7 +166,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                     context.Signal,
                     new AttachContext
                     {
-                        ReservedDevices = runtime.Pool.Reservations(runtime.Pool.ReservedDevices(owner, env)),
+                        ReservedDevices = await ReservedDevicesAsync(context.Signal).ConfigureAwait(false),
                         TargetName = _target,
                         Env = env,
                     }
@@ -170,12 +182,15 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         }
 
         var session = runtime.Pool.Session(owner, 0);
+        IReadOnlySet<string> skip = runtime.Pool.DrivesLocalDevices
+            ? await ReservedDevicesAsync(context.Signal).ConfigureAwait(false)
+            : new HashSet<string>(StringComparer.Ordinal);
         var binding = await runtime
             .Pool.AcquireAsync(
                 owner,
                 env,
                 session,
-                new HashSet<string>(StringComparer.Ordinal),
+                skip,
                 new AcquireOptions { Primary = true },
                 _init?.Log ?? (static _ => { }),
                 context.Signal
@@ -293,7 +308,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         var env = _init?.Env ?? new Dictionary<string, string?>();
         var owner = new SessionOwner(_target, _init?.HostId, _init?.RunId);
         var skip = runtime.DrivenDevices();
-        skip.UnionWith(runtime.Pool.ReservedDevices(owner, env));
+        if (runtime.Pool.DrivesLocalDevices)
+        {
+            skip.UnionWith(await ReservedDevicesAsync(cancellationToken).ConfigureAwait(false));
+        }
+
         skip.UnionWith(refused);
         var session = runtime.Pool.ContextSessionFor(surface.SessionName);
         var binding = await runtime

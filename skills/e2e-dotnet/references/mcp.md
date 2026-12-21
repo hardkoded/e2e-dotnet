@@ -27,6 +27,7 @@ Not ported: the project's own tools. `e2e init --yes` registers the server in
 ## Contents
 
 - Setup
+- Driving from the shell: `e2e session`
 - Tools
 - The catalog
 - Workflow
@@ -95,6 +96,25 @@ Flags: `--config <path>`, `--target <name>`, `--headed`, `--max-sessions <n>`
 `<secret:name>`.
 
 Full reference: docs/coding-agents.mdx.
+
+## Driving from the shell: `e2e session`
+
+When the client has no MCP server, `e2e session` drives the same live session from a shell over a detached background daemon. The first `open` starts the daemon for the project config (or the current directory when there is no config); later commands talk to it over a user-private Unix socket or Windows named pipe with a bearer token. It exits once no sessions, calls, or connections remain.
+
+```bash
+e2e session open [--target <name>] [--headed] [--config <path>]
+e2e session open --engine @e2e-dev/web --url http://localhost:3000
+e2e session list [--all] [--json]
+e2e session tools [tool] [--session <id>] [--json]
+e2e session call <tool> [args-json] [--session <id>] [--file <field=path>] [--out <path>] [--json]
+e2e session close [--session <id>] [--all]
+```
+
+- `open` accepts `--config`, `--target`, `--headed`, `--path`, `--test` (one test to run first, matching `open_session {test}`), `--engine` with `--url` or `--app <json>`, and `--json`. In the port, `--engine` package names are built-in platforms.
+- `tools` lists the catalog or one tool's contract; `call` validates arguments, runs the tool, and prints its redacted result. Pass arguments as JSON or `-` for stdin, or `--file <field=path>` (use `field=-` for stdin). Inline images save at mode `0600` to `--out <path>` or the session artifact directory.
+- `close` ends one session, or every session with `--all` (which stops the daemon). With `--json`, every command prints one object: `{ "ok": true, ... }`, or `{ "ok": false, "code", "category", "message" }`; a failed `call` also carries `sessionId` and `content`.
+- The daemon keeps the environment of the `open` that started it. Set `E2E_SESSION_DIR` to move its sockets, metadata, and redacted crash logs; on POSIX the directory must be owned by you with mode `0700`. A `SIGINT` during a call cancels that call and exits `130`, leaving the session open.
+- The port has no `run_code`, held-test `--attach`, or JS project tool factories in `e2e session`; use the catalog tools the session lists.
 
 ## Tools
 

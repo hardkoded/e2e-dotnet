@@ -52,7 +52,8 @@ public sealed class NetworkTests : E2ETest
     {
         var response = await Request.GetAsync("/api/users");
         Assert.That(response.Status, Is.EqualTo(200));
-        Assert.That(response.Headers["content-type"], Is.EqualTo("application/json"));
+        Expect.That(response).ToBeOK();
+        Assert.That(response.Headers.Get("content-type"), Is.EqualTo("application/json"));
         var users = await response.JsonAsync<JsonArray>();
         Assert.That(
             users?.Select(user => user?["name"]?.GetValue<string>()).ToArray(),

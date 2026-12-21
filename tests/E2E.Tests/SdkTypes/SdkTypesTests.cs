@@ -240,6 +240,49 @@ public sealed class SdkTypesTests
         Assert.Same(entries, new APIRequestFetchOptions { Headers = entries }.Headers);
     }
 
+    // The Fetch Response lines of the request commit (e2e-inc/e2e#3404) in upstream's "request" test, as reflection checks of the public
+    // API instead of the type checker. Not portable: C# has no `@ts-expect-error`, so the two refused calls (`body()` as a method and
+    // `json<T>()`) are not checked, and `blob()` has no counterpart (hardkoded/e2e-dotnet#4141 tracks it and multipart `formData()`).
+    [Fact]
+    public void Partial_request_returns_a_Fetch_Response()
+    {
+        foreach (
+            var name in new[]
+            {
+                "FetchAsync",
+                "GetAsync",
+                "PostAsync",
+                "PutAsync",
+                "PatchAsync",
+                "DeleteAsync",
+                "HeadAsync",
+            }
+        )
+        {
+            Assert.Equal(typeof(Task<Response>), typeof(APIRequest).GetMethod(name)!.ReturnType);
+        }
+
+        Assert.Equal(typeof(int), typeof(Response).GetProperty(nameof(Response.Status))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.Ok))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(Response).GetProperty(nameof(Response.StatusText))!.PropertyType);
+        Assert.Equal(typeof(Headers), typeof(Response).GetProperty(nameof(Response.Headers))!.PropertyType);
+        Assert.Equal(typeof(Stream), typeof(Response).GetProperty(nameof(Response.Body))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.BodyUsed))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(Response).GetProperty(nameof(Response.Redirected))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(Response).GetProperty(nameof(Response.Type))!.PropertyType);
+        Assert.Equal(typeof(Response), typeof(Response).GetMethod(nameof(Response.Clone))!.ReturnType);
+        Assert.Equal(typeof(Task<byte[]>), typeof(Response).GetMethod(nameof(Response.BytesAsync))!.ReturnType);
+        Assert.Equal(
+            typeof(IReadOnlyList<string>),
+            typeof(Headers).GetMethod(nameof(Headers.GetSetCookie))!.ReturnType
+        );
+        Assert.Equal(typeof(string), typeof(Headers).GetMethod(nameof(Headers.Get))!.ReturnType);
+        // A browser response keeps its own readers, and now has `Ok` and `StatusText` for certain.
+        Assert.Equal(typeof(bool), typeof(WebResponse).GetProperty(nameof(WebResponse.Ok))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(WebResponse).GetProperty(nameof(WebResponse.StatusText))!.PropertyType);
+        Assert.Equal(typeof(Task<byte[]>), typeof(WebResponse).GetMethod(nameof(WebResponse.BodyAsync))!.ReturnType);
+    }
+
     // The streamed uploads and Fetch options lines of the request commit (e2e-inc/e2e#3415) in upstream's "request" test. Upstream checks
     // them with the type checker; here they are reflection checks of the public API. Not portable: C# has no async iterable body (the
     // port streams a StreamContent), no duplex option (a stream needs none), and no credentials or mode options to reject at compile time.

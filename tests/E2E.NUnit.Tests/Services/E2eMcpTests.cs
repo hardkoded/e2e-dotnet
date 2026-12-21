@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.NUnit.Tests.McpTestRun;
 
 namespace E2E.NUnit.Tests.Services;
@@ -25,13 +26,13 @@ public sealed class E2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(
-                new E2E.Cli.Mcp.OpenSessionOptions
+                new E2E.Cli.Session.OpenSessionOptions
                 {
                     Test = typeof(ServicesFixture).FullName + "." + nameof(ServicesFixture.Reads_a_service),
                 }
             );
 
-            Assert.That(opened, Does.StartWith("Test \"").And.Contain("ended without failing"));
+            Assert.That(opened.Text, Does.StartWith("Test \"").And.Contain("ended without failing"));
 
             await sessions.CloseAllAsync("done");
 

@@ -293,6 +293,8 @@ internal sealed partial class MobileSurface
     /// <summary>Associates the launch argument and display name with the canonical bundle id (upstream's <c>rememberApp</c>).</summary>
     private void RememberApp(string? target, string? bundle, string? name)
     {
+        _worker.DeviceOnlySession = false;
+        _appClosed = false;
         var id = bundle ?? (target is null ? null : _launchedIds.GetValueOrDefault(target) ?? target);
         if (id is null || target is null)
         {
@@ -494,15 +496,19 @@ internal sealed partial class MobileSurface
     {
         try
         {
-            await CommandAsync(
+            await DeviceCommandAsync(
                     "permission all grant",
-                    DeviceMethods.SettingsUpdate,
-                    Selection.ToArgs(
-                        ("setting", JsonValue.Create("permission")),
-                        ("permission", JsonValue.Create("all")),
-                        ("state", JsonValue.Create(PermissionState.Grant.WireName())),
-                        ("app", JsonValue.Create(app))
-                    ),
+                    (client, token) =>
+                        client.CallAsync(
+                            DeviceMethods.SettingsUpdate,
+                            Selection.ToArgs(
+                                ("setting", JsonValue.Create("permission")),
+                                ("permission", JsonValue.Create("all")),
+                                ("state", JsonValue.Create(PermissionState.Grant.WireName())),
+                                ("app", JsonValue.Create(app))
+                            ),
+                            token
+                        ),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -523,15 +529,19 @@ internal sealed partial class MobileSurface
     {
         try
         {
-            await CommandAsync(
+            await DeviceCommandAsync(
                     $"permission {permission.WireName()} {state.WireName()}",
-                    DeviceMethods.SettingsUpdate,
-                    Selection.ToArgs(
-                        ("setting", JsonValue.Create("permission")),
-                        ("permission", JsonValue.Create(permission.WireName())),
-                        ("state", JsonValue.Create(state.WireName())),
-                        ("app", app is null ? null : JsonValue.Create(app))
-                    ),
+                    (client, token) =>
+                        client.CallAsync(
+                            DeviceMethods.SettingsUpdate,
+                            Selection.ToArgs(
+                                ("setting", JsonValue.Create("permission")),
+                                ("permission", JsonValue.Create(permission.WireName())),
+                                ("state", JsonValue.Create(state.WireName())),
+                                ("app", app is null ? null : JsonValue.Create(app))
+                            ),
+                            token
+                        ),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -635,8 +645,9 @@ internal sealed partial class MobileSurface
     /// <summary>
     /// Terminates the session's app, then ends the session. agent-device's bare <c>close</c> ends the session and
     /// leaves the app running, so the next <see cref="OpenAppAsync"/> would resume it mid-flow. A close that names the
-    /// app terminates it first. The app is the one the session last observed, else the pinned one. With neither known
-    /// there is nothing to terminate and only the session ends.
+    /// app terminates it first. The app is the pinned one when this handle launched it; after a link or device-only recovery
+    /// ended the session without launching it, only the session ends. A handle with no session open sends nothing. Upstream's
+    /// <c>closeApp</c>.
     /// </summary>
     public async Task CloseAppAsync(CancellationToken cancellationToken = default)
     {
@@ -647,16 +658,98 @@ internal sealed partial class MobileSurface
             );
         }
 
-        var app = _appIdentity ?? PinnedApp;
-        await CommandAsync(
-                "app.close",
-                DeviceMethods.AppsClose,
-                Selection.ToArgs(("app", app is null ? null : JsonValue.Create(app))),
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        _appSession = false;
+        // Block new recovery opens while close is in flight, but commit appClosed only once close succeeds or confirms nothing is open.
+        _closingApp = true;
+        try
+        {
+            while (true)
+            {
+                Task? opening;
+                lock (_worker.OpeningDeviceSessionGate)
+                {
+                    opening = _worker.OpeningDeviceSession;
+                }
+
+                if (opening is null)
+                {
+                    break;
+                }
+
+                await Timing
+                    .RaceAbortAsync(
+                        () =>
+                            opening.ContinueWith(
+                                static _ => { },
+                                CancellationToken.None,
+                                TaskContinuationOptions.ExecuteSynchronously,
+                                TaskScheduler.Default
+                            ),
+                        cancellationToken,
+                        "app.close"
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            var app = PinnedApp;
+            if (app is null || !_launchedIds.ContainsKey(app))
+            {
+                if (!_appSession && !_worker.DeviceOnlySession)
+                {
+                    _appClosed = true;
+                    return;
+                }
+
+                // A link or device-only recovery may have opened a session without launching the pinned app. Leave other app processes running.
+                await CommandAsync("app.close", DeviceMethods.SessionsClose, null, cancellationToken)
+                    .ConfigureAwait(false);
+                ForgetRemovedApp(null, null, closed: true);
+                _worker.DeviceOnlySession = false;
+                _appClosed = true;
+                return;
+            }
+
+            await CommandAsync(
+                    "app.close",
+                    DeviceMethods.AppsClose,
+                    Selection.ToArgs(("app", JsonValue.Create(app))),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            ForgetRemovedApp(app, app, closed: true);
+            _worker.DeviceOnlySession = false;
+            _appClosed = true;
+        }
+        finally
+        {
+            _closingApp = false;
+        }
+    }
+
+    /// <summary>Forgets the launch aliases and session marker of an app uninstalled, reset, or closed; <paramref name="closed"/> clears the app session too. Upstream's <c>forgetRemovedApp</c>.</summary>
+    private void ForgetRemovedApp(string? target, string? removed, bool closed = false)
+    {
+        string? Canonical(string? name) => name is null ? null : _launchedIds.GetValueOrDefault(name) ?? name;
+        var ids = new HashSet<string?> { Canonical(target), Canonical(removed) };
+        if (closed)
+        {
+            _appSession = false;
+        }
+
+        if (_pinnedId is not null && ids.Contains(_pinnedId))
+        {
+            _pinnedId = null;
+        }
+
+        _appIdentity = null;
+        _launching = false;
         ScreenReplaced();
+        foreach (var (alias, id) in _launchedIds.ToList())
+        {
+            if (ids.Contains(id))
+            {
+                _launchedIds.Remove(alias);
+            }
+        }
     }
 
     /// <summary>
@@ -843,7 +936,7 @@ internal sealed partial class MobileSurface
     /// as <c>UNSUPPORTED_OPERATION</c>.
     /// </summary>
     public Task FoldAsync(FoldPose pose, CancellationToken cancellationToken = default) =>
-        ScreenCommandAsync(
+        DeviceScreenCommandAsync(
             "context.fold",
             (client, token) =>
                 client.CallAsync(
@@ -862,7 +955,7 @@ internal sealed partial class MobileSurface
     public async Task SetLocaleAsync(string? locale, CancellationToken cancellationToken = default)
     {
         var tag = E2E.Mobile.Locale.RequireLocale(locale);
-        await ScreenCommandAsync(
+        await DeviceScreenCommandAsync(
                 "context.setLocale",
                 (client, token) =>
                 {
@@ -997,10 +1090,17 @@ internal sealed partial class MobileSurface
             );
         }
 
-        return CommandAsync(
+        return DeviceCommandAsync(
             "context.clearKeychain",
-            DeviceMethods.SettingsUpdate,
-            Selection.ToArgs(("setting", JsonValue.Create("reset-keychain")), ("state", JsonValue.Create("clear"))),
+            (client, token) =>
+                client.CallAsync(
+                    DeviceMethods.SettingsUpdate,
+                    Selection.ToArgs(
+                        ("setting", JsonValue.Create("reset-keychain")),
+                        ("state", JsonValue.Create("clear"))
+                    ),
+                    token
+                ),
             cancellationToken
         );
     }

@@ -465,19 +465,19 @@ public sealed class ValueExpectation<T>
     }
 
     /// <summary>
-    /// Requires a <see cref="WebResponse"/> whose status is 2xx (200 to 299), as <c>request</c>, <c>WaitForResponseAsync</c>, and a route's
-    /// <c>FetchAsync</c> return it. The failure names the status and the URL's origin and path; the body is never read. A value that is not
-    /// a <see cref="WebResponse"/> fails with <c>toBeOK requires a response</c>, negated too, and its text is never printed.
+    /// Requires a response whose status is 2xx (200 to 299): the <see cref="Response"/> <c>request</c> returns, or the <see cref="WebResponse"/>
+    /// <c>WaitForResponseAsync</c> and a route's <c>FetchAsync</c> return. The failure names the status and the URL's origin and path; the body
+    /// is never read. A value that is neither fails with <c>toBeOK requires a response</c>, negated too, and its text is never printed.
     /// </summary>
     public void ToBeOK()
     {
-        if (_actual is not WebResponse response)
+        var (status, url) = _actual switch
         {
-            throw Failure("toBeOK requires a response, got " + KindOf(_actual));
-        }
+            Response fetched => (fetched.Status, fetched.Url),
+            WebResponse web => (web.Status, web.Url),
+            _ => throw Failure("toBeOK requires a response, got " + KindOf(_actual)),
+        };
 
-        var status = response.Status;
-        var url = response.Url;
         Check(
             HttpStatus.IsOkStatus(status),
             () => $"expected a 2xx status, got {status.ToString(CultureInfo.InvariantCulture)}{ResponseSource(url)}",
