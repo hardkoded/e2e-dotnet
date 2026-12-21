@@ -15,6 +15,22 @@ internal sealed record NormalizedRoutePattern(string? Method, object Url);
 
 internal static partial class Routes
 {
+    /// <summary>The validated <c>times</c> of the route options, or <c>null</c> when the route has no limit.</summary>
+    public static int? RouteTimes(E2E.RouteOptions? options)
+    {
+        if (options?.Times is not { } times)
+        {
+            return null;
+        }
+
+        if (times < 1)
+        {
+            throw new TestException("INVALID_ARGUMENT", "context.route option times must be a positive safe integer");
+        }
+
+        return times;
+    }
+
     public static string PathOf(string url)
     {
         if (string.IsNullOrWhiteSpace(url))
@@ -247,4 +263,46 @@ internal static partial class Routes
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9+.-]*:")]
     private static partial Regex SchemePattern();
+}
+
+/// <summary>
+/// Counts the requests a <c>times</c>-limited route admits, and detaches the route once every admitted request settled.
+/// </summary>
+internal sealed class RouteLimit(int times, Action detach)
+{
+    private readonly object _gate = new();
+    private int _remaining = times;
+    private int _running;
+    private bool _detached;
+
+    public bool Admit()
+    {
+        lock (_gate)
+        {
+            if (_remaining == 0)
+            {
+                return false;
+            }
+
+            _remaining--;
+            _running++;
+            return true;
+        }
+    }
+
+    public void Settle()
+    {
+        lock (_gate)
+        {
+            _running--;
+            if (_remaining > 0 || _running > 0 || _detached)
+            {
+                return;
+            }
+
+            _detached = true;
+        }
+
+        detach();
+    }
 }

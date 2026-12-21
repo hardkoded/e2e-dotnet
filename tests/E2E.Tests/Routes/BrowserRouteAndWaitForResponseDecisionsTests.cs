@@ -1043,7 +1043,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     /// is that server, with a configured header and a project root that holds
     /// <c>quote.json</c>. The page is open on the server's root.
     /// </summary>
-    private static async Task WithRoutesAsync(
+    internal static async Task WithRoutesAsync(
         Func<RouteSession, Task> body,
         Func<IRoute, RouteFetchOptions, Task<IAPIResponse>>? fetchRoute = null
     )
@@ -1120,13 +1120,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record Reply(string? ContentType, string Body);
+    internal sealed record Reply(string? ContentType, string Body);
 
     private sealed record Reply2(int Status, string Body);
 
     private sealed record DialogAnswers(bool Confirmed, string? Prompt);
 
-    private sealed record Echo(string Path, string Method, Dictionary<string, string> Headers, string Body);
+    internal sealed record Echo(string Path, string Method, Dictionary<string, string> Headers, string Body);
 
     /// <summary>Cancels a download the test caught, once it arrived, so a body that never finishes does not outlive the test.</summary>
     private static async Task CancelAsync(Task<IDownload> started)
@@ -1366,7 +1366,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             }
         });
 
-    private sealed record RouteSession(
+    internal sealed record RouteSession(
         CountingSite Site,
         CountingSite Unlisted,
         CountingSite Listed,

@@ -529,34 +529,46 @@ internal sealed class Browser
     /// takes two, or throws fails the next step with that error, and an undecided
     /// request is aborted. A step the handler made fail, such as the <c>GotoAsync</c> whose
     /// request it left aborted, fails with the handler's error. A <c>GotoAsync</c> whose
-    /// request a handler aborted on purpose fails with <c>ACTION_FAILED</c>.
+    /// request a handler aborted on purpose fails with <c>ACTION_FAILED</c>. <paramref name="options"/> limits the route:
+    /// <see cref="RouteOptions.Times"/> answers only the first requests that match.
     /// </summary>
-    public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken = default)
+    public Task RouteAsync(
+        string pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        return RouteCoreAsync(pattern, handler, cancellationToken);
+        return RouteCoreAsync(pattern, handler, options, cancellationToken);
     }
 
-    /// <summary>Adds a network route for the URLs <paramref name="pattern"/> matches. See <see cref="RouteAsync(string, Func{WebRoute, Task}, CancellationToken)"/>.</summary>
-    public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken = default)
+    /// <summary>Adds a network route for the URLs <paramref name="pattern"/> matches. See <see cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)"/>.</summary>
+    public Task RouteAsync(
+        Regex pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        return RouteCoreAsync(pattern, handler, cancellationToken);
+        return RouteCoreAsync(pattern, handler, options, cancellationToken);
     }
 
     /// <summary>
     /// Adds a network route narrowed to one HTTP method. The method is case-insensitive and matches exactly that method: <c>GET</c> does
     /// not answer <c>HEAD</c>. A request of another method steps aside for the routes registered before this one, and then for the
-    /// network, as if the URL had not matched. See <see cref="RouteAsync(string, Func{WebRoute, Task}, CancellationToken)"/>.
+    /// network, as if the URL had not matched. See <see cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)"/>.
     /// </summary>
     public Task RouteAsync(
         RouteMatcher pattern,
         Func<WebRoute, Task> handler,
+        RouteOptions? options = null,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(pattern);
-        return RouteCoreAsync(pattern, handler, cancellationToken);
+        return RouteCoreAsync(pattern, handler, options, cancellationToken);
     }
 
     /// <summary>Removes every route added with the same glob.</summary>
@@ -1053,48 +1065,103 @@ internal sealed class Browser
             return session.WaitForRequestAsync(matches, budget, Token(cancellationToken));
         });
 
-    private Task RouteCoreAsync(object pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken)
+    private Task RouteCoreAsync(
+        object pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(handler);
         return RunStepAsync(StepKind.Resource, "context.route", Routes.PatternLabel(pattern), () =>
-            RouteStepAsync(pattern, handler, cancellationToken)
+            RouteStepAsync(pattern, handler, options, cancellationToken)
         );
     }
 
-    private async Task RouteStepAsync(object pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken)
+    private async Task RouteStepAsync(
+        object pattern,
+        Func<WebRoute, Task> handler,
+        RouteOptions? options,
+        CancellationToken cancellationToken
+    )
     {
         var wirePattern = Routes.ToRoutePattern("context.route", pattern);
+        var times = Routes.RouteTimes(options);
         var urlPattern = UrlGlob.UrlPattern(wirePattern.Url, BaseHref);
         var session = Require("route");
+        RouteLimit? limit = null;
+        Func<IBrowserRoute, Task>? registered = null;
+
         async Task Decide(IBrowserRoute engineRoute)
         {
-            // A route narrowed to another method steps aside for the routes registered before it, exactly as if its URL
-            // had not matched: the request still reaches an older route, or the network.
-            if (!Routes.MethodMatches(wirePattern, engineRoute.Request.Method))
+            // A route narrowed to another method, or one whose `times` are spent, steps aside for the routes registered
+            // before it, exactly as if its URL had not matched: the request still reaches an older route, or the network.
+            if (!Routes.MethodMatches(wirePattern, engineRoute.Request.Method) || limit?.Admit() == false)
             {
                 await engineRoute.FallbackAsync().ConfigureAwait(false);
                 return;
             }
 
-            var route = new WebRoute(
-                engineRoute,
-                url => Routes.Resolve(_baseUrl, url),
-                file => System.IO.Path.GetFullPath(file, _projectRoot),
-                _actionTimeout,
-                _token
-            );
-            await handler(route).ConfigureAwait(false);
-            if (!route.Decided)
+            try
             {
-                throw new TestException(
-                    "ACTION_FAILED",
-                    "route handler returned without calling fulfill, continue, fallback, or abort"
+                var route = new WebRoute(
+                    engineRoute,
+                    url => Routes.Resolve(_baseUrl, url),
+                    file => System.IO.Path.GetFullPath(file, _projectRoot),
+                    _actionTimeout,
+                    _token
                 );
+                await handler(route).ConfigureAwait(false);
+                if (!route.Decided)
+                {
+                    throw new TestException(
+                        "ACTION_FAILED",
+                        "route handler returned without calling fulfill, continue, fallback, or abort"
+                    );
+                }
+            }
+            finally
+            {
+                limit?.Settle();
             }
         }
 
-        await session.RouteAsync(urlPattern.Matches, Decide, Token(cancellationToken)).ConfigureAwait(false);
-        _routes.Add((wirePattern, Decide));
+        registered = Decide;
+        if (times is { } count)
+        {
+            limit = new RouteLimit(
+                count,
+                () =>
+                {
+                    var index = _routes.FindIndex(stored => stored.Handler == registered);
+                    if (index != -1)
+                    {
+                        _routes.RemoveAt(index);
+                    }
+
+                    _ = DetachRouteAsync(registered);
+                }
+            );
+        }
+
+        await session.RouteAsync(urlPattern.Matches, registered, Token(cancellationToken)).ConfigureAwait(false);
+        _routes.Add((wirePattern, registered));
+    }
+
+    /// <summary>Unregisters a spent route from the engine. The route no longer takes requests, so a failure here (a closed session) is not an error.</summary>
+    private async Task DetachRouteAsync(Func<IBrowserRoute, Task> handler)
+    {
+        try
+        {
+            if (_session is { } session)
+            {
+                await session.UnrouteAsync(handler, Token(default)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception)
+        {
+            // Best effort, like upstream's `void surface.detachRoute`.
+        }
     }
 
     private Task UnrouteCoreAsync(object pattern, CancellationToken cancellationToken) =>
@@ -1138,7 +1205,7 @@ internal sealed class Browser
 }
 
 /// <summary>
-/// One request a <see cref="Browser.RouteAsync(string, Func{WebRoute, Task}, CancellationToken)"/>
+/// One request a <see cref="Browser.RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)"/>
 /// handler intercepted. Take exactly one decision. Each validates its options before
 /// it decides, so a rejected option leaves the request undecided, and the request is aborted.
 /// </summary>
@@ -1185,7 +1252,7 @@ public sealed class WebRoute
     /// <summary>Answers the request.</summary>
     public async Task FulfillAsync(RouteFulfillResponse response)
     {
-        var decision = RouteOptions.ParseFulfill(response, _resolvePath);
+        var decision = Internal.RouteOptions.ParseFulfill(response, _resolvePath);
         Decide("fulfill");
         await _route.FulfillAsync(decision).ConfigureAwait(false);
     }
@@ -1193,7 +1260,7 @@ public sealed class WebRoute
     /// <summary>Sends the request to the network once, skipping every other route.</summary>
     public async Task ContinueAsync(RouteContinueOverrides? overrides = null)
     {
-        var decision = RouteOptions.ParseContinue(overrides, _route.Request.Url, _resolveUrl);
+        var decision = Internal.RouteOptions.ParseContinue(overrides, _route.Request.Url, _resolveUrl);
         Decide("continue");
         await _route.ContinueAsync(decision).ConfigureAwait(false);
     }
@@ -1223,8 +1290,18 @@ public sealed class WebRoute
     }
 }
 
+/// <summary>Options for <see cref="Browser.RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)"/>.</summary>
+public sealed record RouteOptions
+{
+    /// <summary>
+    /// How many matching requests the route handles. Later ones go to the routes registered before it, or the network.
+    /// It must be at least 1.
+    /// </summary>
+    public int? Times { get; init; }
+}
+
 /// <summary>
-/// A URL pattern narrowed to one HTTP method, for <see cref="Browser.RouteAsync(RouteMatcher, Func{WebRoute, Task}, CancellationToken)"/>,
+/// A URL pattern narrowed to one HTTP method, for <see cref="Browser.RouteAsync(RouteMatcher, Func{WebRoute, Task}, RouteOptions, CancellationToken)"/>,
 /// <see cref="Browser.UnrouteAsync(RouteMatcher, CancellationToken)"/> and
 /// <see cref="Browser.WaitForResponseAsync(RouteMatcher, TimeSpan?, CancellationToken)"/> and
 /// <see cref="Browser.WaitForRequestAsync(RouteMatcher, TimeSpan?, CancellationToken)"/>. Set <see cref="Method"/> and exactly one of
