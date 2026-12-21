@@ -96,9 +96,15 @@ await using var engine = new WebEngine(new WebEngineOptions
         CdpEndpoint = _ => Task.FromResult<CdpTarget>(endpoint),
     },
 });
+
+await using var session = await Launch.LaunchAsync(
+    engine,
+    new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } }
+);
+await session.App.OpenAsync();
 ```
 
-Each attempt creates an isolated browser context when `ReconnectEndpoint` is omitted. Disposing the session closes that context. The browser owner still controls browser shutdown and any connection-link revocation. If the CDP connection needs headers, return a `CdpTarget` with `Endpoint` and `Headers`. For a dedicated browser whose active tab must survive a transport dropout, see [Recovering a CDP transport](#recovering-a-cdp-transport).
+`Launch.LaunchAsync` attaches to the remote browser and creates the attempt. `App.OpenAsync` opens the configured app URL. Each attempt creates an isolated browser context when `ReconnectEndpoint` is omitted. Disposing the session closes that context. The browser owner still controls browser shutdown and any connection-link revocation. If the CDP connection needs headers, return a `CdpTarget` with `Endpoint` and `Headers`. For a dedicated browser whose active tab must survive a transport dropout, see [Recovering a CDP transport](#recovering-a-cdp-transport).
 
 #### Recovering a CDP transport
 
