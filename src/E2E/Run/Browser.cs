@@ -1192,6 +1192,7 @@ internal sealed class Browser
     }
 
     /// <summary>Unregisters a spent route from the engine. The route no longer takes requests, so a failure here (a closed session) is not an error.</summary>
+    [SlopwatchSuppress("SW003", "Best-effort detach of a spent route: the session may already be closed")]
     private async Task DetachRouteAsync(Func<IBrowserRoute, Task> handler)
     {
         try
