@@ -854,6 +854,47 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
+    public Task Reports_nothing_when_the_tab_that_sent_a_routed_request_closes_before_the_handler_decides() =>
+        WithRoutesAsync(async routes =>
+        {
+            var requested = new TaskCompletionSource();
+            var released = new TaskCompletionSource();
+            var decided = new TaskCompletionSource<string>();
+            await routes.Browser.RouteAsync("**/popup", route =>
+                route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body = "<script>fetch(\"/api/held\")</script>",
+                    }
+                )
+            );
+            await routes.Browser.RouteAsync("**/api/held", async route =>
+            {
+                requested.TrySetResult();
+                await released.Task;
+                try
+                {
+                    await route.FulfillAsync(new RouteFulfillResponse { Body = "late" });
+                    decided.TrySetResult("fulfilled");
+                }
+                catch (Exception cause)
+                {
+                    decided.TrySetResult(cause.ToString()!);
+                }
+            });
+            await routes.Page.EvaluateAsync("() => { window.open('/popup', '_blank'); }");
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var operation = OperationContext.Test with { Timeout = TimeSpan.FromSeconds(10) };
+            var popup = (await routes.Engine.ScreensAsync(operation, CancellationToken.None))[1];
+            Assert.NotNull(popup);
+            await routes.Engine.CloseScreenAsync(popup.Id, operation, CancellationToken.None);
+            released.TrySetResult();
+            Assert.Equal("fulfilled", await decided.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Null(await routes.ReportedFailureAsync());
+        });
+
+    [Fact]
     public async Task Sets_a_cookie_with_a_relative_url_on_the_base_URL()
     {
         using var site = await TinySite.StartAsync("<!DOCTYPE html><html><body></body></html>");
@@ -942,6 +983,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
                         WebEngine.SurfaceOf(session.Engine)!.Page(),
+                        session.Engine,
                         attached,
                         async () =>
                         {
@@ -1216,6 +1258,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         WebScreenMembers Screen,
         string ProjectRoot,
         IPage Page,
+        IEngineSession Engine,
         List<string> Attached,
         Func<Task> RestartAsync,
         Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps,

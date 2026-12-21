@@ -400,6 +400,30 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     }
 
     [Fact]
+    public async Task Reports_the_name_an_Error_inherits_from_its_class_apart_from_its_message()
+    {
+        await using var opened = await StartAsync();
+        await opened.GotoAsync("/");
+        // A script of the page's own: what a function screen.evaluate ran throws arrives with no exception object.
+        await opened.Session.EvaluateAsync(
+            "(source) => { document.body.append(Object.assign(document.createElement('script'), { textContent: source })); return null; }",
+            "class DeviceError extends Error { get name() { return 'Media Error'; } }\nsetTimeout(() => { throw new DeviceError('Audio disconnected'); });\nsetTimeout(() => { throw new DeviceError('Audio disconnected: '.repeat(6)); });",
+            hasArg: true,
+            CancellationToken.None
+        );
+
+        // V8 shortens a message of more than 100 characters in the preview.
+        await PollAsync(() => opened.Errors.Count >= 2);
+        Assert.Equal(
+            [
+                ("Media Error", "Audio disconnected"),
+                ("Media Error", string.Concat(Enumerable.Repeat("Audio disconnected: ", 6))),
+            ],
+            opened.Errors.Select(entry => (entry.Error?.Name, entry.Error?.Message))
+        );
+    }
+
+    [Fact]
     public async Task Reports_the_values_a_worker_throws_and_rejects_with_in_Chromium_at_once()
     {
         await using var opened = await StartAsync();

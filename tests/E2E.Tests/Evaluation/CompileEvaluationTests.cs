@@ -31,8 +31,25 @@ public sealed class CompileEvaluationTests
     [Fact]
     public async Task Leaves_a_page_global_of_any_name_visible_to_the_source()
     {
-        await RunAsync("<script>window.result = 'page value'; window.value = 'page value'</script>", async session =>
-            Assert.Equal(["page value", "page value"], await EvaluateAsync<string[]>(session, "[result, value]"))
+        await RunAsync(
+            "<script>window.result = 'page value'; window.value = 'page value'; window.arg = 'page value'</script>",
+            async session =>
+            {
+                Assert.Equal(
+                    ["page value", "page value", "page value"],
+                    await EvaluateAsync<string[]>(session, "[result, value, arg]")
+                );
+                var withArg = await ((IBrowserSession)session).EvaluateAsync(
+                    "(input) => [arg, input]",
+                    "test value",
+                    hasArg: true,
+                    CancellationToken.None
+                );
+                Assert.Equal(
+                    ["page value", "test value"],
+                    System.Text.Json.JsonSerializer.Deserialize<string[]>(withArg!.Value)!
+                );
+            }
         );
     }
 

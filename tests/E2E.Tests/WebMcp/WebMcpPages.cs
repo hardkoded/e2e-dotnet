@@ -45,6 +45,19 @@ internal static class WebMcpPages
         </script>
         """;
 
+    /// <summary>A page whose tool says whether it runs with the transient user activation a person's input gives.</summary>
+    public const string Activation = """
+        <!doctype html>
+        <title>activation</title>
+        <script>
+          const context = document.modelContext ?? navigator.modelContext;
+          context?.registerTool({
+            name: 'activation', description: 'Says whether the page has user activation', inputSchema: { type: 'object' },
+            execute: async () => ({ content: [{ type: 'text', text: String(navigator.userActivation.isActive) }] }),
+          });
+        </script>
+        """;
+
     /// <summary>The messages of the throwing tools of <see cref="Odd"/>: text an engine would otherwise read as the browser's own report.</summary>
     public static readonly IReadOnlyDictionary<string, string> BrowserLikeMessages = new Dictionary<string, string>
     {

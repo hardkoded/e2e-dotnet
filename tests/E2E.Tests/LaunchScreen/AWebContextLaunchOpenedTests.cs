@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net;
+using System.Text.Json;
 using E2E.Engine;
 using Microsoft.Playwright;
 
@@ -24,6 +25,67 @@ public sealed class AWebContextLaunchOpenedTests
             BrowserName.Webkit => File.Exists(playwright.Webkit.ExecutablePath),
             _ => true,
         };
+    }
+
+    [Fact]
+    public async Task Locates_again_a_field_the_app_replaces_as_it_takes_focus_for_focus_and_press()
+    {
+        using var site = await TinySite.StartAsync(async context =>
+        {
+            if (context.Request.Url!.AbsolutePath == "/lazy-editor")
+            {
+                await TinySite.RespondAsync(
+                    context,
+                    """
+                    <!doctype html><label>Formula bar <input value="Total"></label><script>
+                      const original = document.querySelector('input');
+                      original.addEventListener('focus', () => {
+                        const upgraded = original.cloneNode();
+                        upgraded.value = original.value;
+                        original.replaceWith(upgraded);
+                        upgraded.focus();
+                      }, { once: true });
+                    </script>
+                    """
+                );
+                return;
+            }
+
+            await TinySite.RespondAsync(context, "<!doctype html><title>Form</title><input aria-label=\"Name\">");
+        });
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(new WebEngineOptions { Headless = true })),
+                Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
+                BaseUrl = site.Url,
+                TestTitle = "a web context launch() opened",
+            }
+        );
+        var formula = session.Screen.GetByRole("textbox", "Formula bar");
+        var members = session.Screen.Members<WebScreenMembers>();
+        async Task<JsonElement> FocusedSelectionAsync() =>
+            await members.EvaluateAsync<JsonElement>(
+                """
+                () => {
+                  const input = document.querySelector('input');
+                  return [document.activeElement === input, input.selectionStart, input.selectionEnd];
+                }
+                """
+            );
+        await session.Screen.NavigateAsync("/lazy-editor");
+        await formula.FocusAsync();
+        var focused = await FocusedSelectionAsync();
+        Assert.True(focused[0].GetBoolean());
+        Assert.Equal(0, focused[1].GetInt32());
+        Assert.Equal(0, focused[2].GetInt32());
+        await session.Screen.NavigateAsync("/lazy-editor");
+        await formula.PressAsync("ControlOrMeta+a");
+        var selected = await FocusedSelectionAsync();
+        Assert.True(selected[0].GetBoolean());
+        Assert.Equal(0, selected[1].GetInt32());
+        Assert.Equal(5, selected[2].GetInt32());
+        session.Complete(null);
     }
 
     // Firefox and WebKit run where Playwright's builds are installed; without one the test returns at once, as upstream's
