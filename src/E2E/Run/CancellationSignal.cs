@@ -9,14 +9,23 @@ namespace E2E;
 /// <summary>
 /// .NET-only: a token source that carries a cancel reason, standing in for upstream's <c>AbortController</c> and <c>AbortSignal.reason</c>.
 /// A <see cref="CancellationToken"/> carries no reason of its own. Cancel through this signal and pass <see cref="Token"/> to a call: when the
-/// call aborts, <see cref="Exception.InnerException"/> holds the reason by identity, and failure messages and reports leave it out.
+/// call aborts, <see cref="Exception.InnerException"/> holds the reason by identity, and e2e's failure messages and reports leave it out.
+/// Keep the signal alive until the calls using it finish: dispose it after they settle, and note that logging the raw exception can still show
+/// the reason through <see cref="Exception.InnerException"/>.
 /// </summary>
 public sealed class CancellationSignal : IDisposable
 {
+    private readonly object _gate = new();
     private readonly CancellationTokenSource _source;
     private readonly CancellationToken _token;
+    private readonly CancellationTokenSource? _timer;
+    private readonly CancellationTokenRegistration _timerRegistration;
+    private readonly Exception? _timeoutReason;
     private volatile Exception? _reason;
-    private int _cancelled;
+    private bool _cancelled;
+    private bool _cancelling;
+    private bool _disposePending;
+    private int _cancelThreadId;
     private int _disposed;
 
     /// <summary>Creates a signal that aborts only when cancelled through <see cref="Cancel"/>.</summary>
@@ -26,15 +35,13 @@ public sealed class CancellationSignal : IDisposable
         _token = _source.Token;
     }
 
-    private CancellationSignal(CancellationTokenSource source, Exception? reason)
+    private CancellationSignal(CancellationTokenSource timer, Exception timeoutReason)
     {
-        _source = source;
-        _token = source.Token;
-        _reason = reason;
-        if (reason is not null)
-        {
-            CancelReasons.Set(_token, reason);
-        }
+        _source = new CancellationTokenSource();
+        _token = _source.Token;
+        _timer = timer;
+        _timeoutReason = timeoutReason;
+        _timerRegistration = timer.Token.Register(static state => ((CancellationSignal)state!).TimeoutElapsed(), this);
     }
 
     /// <summary>The token to hand to a call.</summary>
@@ -42,8 +49,11 @@ public sealed class CancellationSignal : IDisposable
     {
         get
         {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            return _token;
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed != 0, this);
+                return _token;
+            }
         }
     }
 
@@ -75,38 +85,105 @@ public sealed class CancellationSignal : IDisposable
     public static CancellationSignal Timeout(TimeSpan timeout) =>
         new(new CancellationTokenSource(timeout), new TimeoutException("The signal timed out."));
 
-    /// <summary>Cancels the signal, keeping <paramref name="reason"/> for the calls it aborts; the first cancel wins.</summary>
+    /// <summary>
+    /// Cancels the signal, keeping <paramref name="reason"/> for the calls it aborts. The first cancel wins, through this call or a
+    /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable.
+    /// </summary>
     public void Cancel(Exception? reason = null)
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_token.IsCancellationRequested || Interlocked.CompareExchange(ref _cancelled, 1, 0) != 0)
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed != 0, this);
+            if (_cancelled)
+            {
+                return;
+            }
+
+            _reason = reason;
+            if (reason is null)
+            {
+                CancelReasons.Remove(_token);
+            }
+            else
+            {
+                CancelReasons.Set(_token, reason);
+            }
+
+            _cancelled = true;
+            _cancelling = true;
+            _cancelThreadId = Environment.CurrentManagedThreadId;
+        }
+
+        try
         {
             _source.Cancel();
-            return;
         }
-
-        _reason = reason;
-        if (reason is null)
+        finally
         {
-            CancelReasons.Remove(_token);
-        }
-        else
-        {
-            CancelReasons.Set(_token, reason);
-        }
+            bool disposePending;
+            lock (_gate)
+            {
+                _cancelling = false;
+                _cancelThreadId = 0;
+                Monitor.PulseAll(_gate);
+                disposePending = _disposePending;
+                _disposePending = false;
+            }
 
-        _source.Cancel();
+            if (disposePending)
+            {
+                DisposeCore();
+            }
+        }
     }
 
-    /// <summary>Disposes the token source and forgets its reason.</summary>
+    /// <summary>Disposes the token source and forgets its reason once in-flight calls have released it.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        lock (_gate)
         {
-            return;
+            if (_disposed != 0)
+            {
+                return;
+            }
+
+            _disposed = 1;
+            if (_cancelling)
+            {
+                // A cancellation callback on this thread may dispose its own signal; finish in Cancel's cleanup instead of waiting on itself.
+                if (_cancelThreadId == Environment.CurrentManagedThreadId)
+                {
+                    _disposePending = true;
+                    return;
+                }
+
+                while (_cancelling)
+                {
+                    Monitor.Wait(_gate);
+                }
+            }
         }
 
+        DisposeCore();
+    }
+
+    private void DisposeCore()
+    {
         CancelReasons.Remove(_token);
+        _timerRegistration.Dispose();
+        _timer?.Dispose();
         _source.Dispose();
+    }
+
+    private void TimeoutElapsed()
+    {
+        try
+        {
+            Cancel(_timeoutReason);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The signal was disposed as the deadline fired.
+        }
     }
 }

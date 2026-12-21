@@ -195,8 +195,7 @@ public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken can
 ```
 
 
-Types plain text key by key, `delay` apart; a positive delay runs on the test timeout instead of the action timeout.
-Upstream's `type`.
+Types plain text key by key, `delay` apart; a positive delay runs on the test timeout instead of the action timeout. Upstream's `type`.
 
 **Parameters**
 

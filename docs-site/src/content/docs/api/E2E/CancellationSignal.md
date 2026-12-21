@@ -21,7 +21,9 @@ public sealed class CancellationSignal : IDisposable
 
 .NET-only: a token source that carries a cancel reason, standing in for upstream's `AbortController` and `AbortSignal.reason`.
 A [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) carries no reason of its own. Cancel through this signal and pass [Token](#E2E_CancellationSignal_Token) to a call: when the
-call aborts, [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds the reason by identity, and failure messages and reports leave it out.
+call aborts, [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds the reason by identity, and e2e's failure messages and reports leave it out.
+Keep the signal alive until the calls using it finish: dispose it after they settle, and note that logging the raw exception can still show
+the reason through [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -111,7 +113,8 @@ public void Cancel(Exception? reason = null)
 ```
 
 
-Cancels the signal, keeping `reason` for the calls it aborts; the first cancel wins.
+Cancels the signal, keeping `reason` for the calls it aborts. The first cancel wins, through this call or a
+[Timeout(TimeSpan)](#E2E_CancellationSignal_Timeout_System_TimeSpan_) deadline, and its reason is recorded before cancellation becomes observable.
 
 **Parameters**
 
@@ -130,7 +133,7 @@ public void Dispose()
 ```
 
 
-Disposes the token source and forgets its reason.
+Disposes the token source and forgets its reason once in-flight calls have released it.
 
 <a id="E2E_CancellationSignal_Timeout_"></a>
 <a id="E2E_CancellationSignal_Timeout_System_TimeSpan_"></a>

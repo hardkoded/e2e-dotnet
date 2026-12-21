@@ -28,28 +28,6 @@ main process's console is read. An app that opens no inspector has none of this.
 
 ## Methods
 
-<a id="E2E_Electron_MainProcess_BindAsync_"></a>
-<a id="E2E_Electron_MainProcess_BindAsync_System_String_System_Action_System_String__"></a>
-
-### `BindAsync(string, Action<string>)`
-
-
-```csharp
-public Task BindAsync(string name, Action<string> handler)
-```
-
-
-Registers a runtime binding in the main process: `handler` gets each payload the app sends to it. Upstream's `bind`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `handler` | [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
 <a id="E2E_Electron_MainProcess_Close_"></a>
 <a id="E2E_Electron_MainProcess_Close"></a>
 

@@ -308,7 +308,7 @@ public Task ToBeOKAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The matcher of the same name on `ValueExpectation<T>`: `toBeOK`, on a read that returns a [Response](/api/E2E/Response/) or a [WebResponse](/api/E2E/WebResponse/).
+The matcher of the same name on `ValueExpectation<T>`: `toBeOK`, on a read that returns a [WebResponse](/api/E2E/WebResponse/).
 
 **Parameters**
 

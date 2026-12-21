@@ -44,7 +44,7 @@ public enum APIRequestErrorKind
 
     /// <summary>
     /// The caller's <see cref="CancellationToken"/> was canceled. When it was canceled through a <see cref="CancellationSignal"/>,
-    /// <see cref="Exception.InnerException"/> holds that signal's reason; reports leave it out.
+    /// <see cref="Exception.InnerException"/> holds that signal's reason; e2e reports leave it out.
     /// </summary>
     Aborted,
 }
@@ -53,7 +53,7 @@ public enum APIRequestErrorKind
 /// A request that failed after validation, including a failed integrity check (upstream's <c>APIRequestError</c>). Its
 /// <see cref="E2EException.Code"/> is <c>ACTION_FAILED</c>. Invalid options and expired test or hook budgets keep their own error codes.
 /// When the caller's signal aborts the call, <see cref="Exception.InnerException"/> holds the reason a <see cref="CancellationSignal"/>
-/// carries, left out of reports and failure messages.
+/// carries, left out of e2e reports and failure messages; logging the exception itself can still show it through its inner exception.
 /// </summary>
 public sealed class APIRequestError : TestException
 {
@@ -501,6 +501,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     )
     {
         var prepared = Prepare(api, readMethod, url, options);
+        // Keeps the signal's reason while this call settles, even when the caller disposes its signal right after cancelling.
+        using var callerReason = CancelReasons.Retain(cancellationToken);
         try
         {
             return await wiring

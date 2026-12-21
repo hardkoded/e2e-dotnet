@@ -298,22 +298,6 @@ string Version { get; }
 
 ## Methods
 
-<a id="E2E_Engine_IEngine_ReplayProfile_"></a>
-<a id="E2E_Engine_IEngine_ReplayProfile"></a>
-
-### ReplayProfile()
-
-
-```csharp
-JsonObject? ReplayProfile()
-```
-
-
-Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
-agent sees, or null for the default settings (upstream's `replayProfile`). It only affects agent replay.
-
-**Returns:** [JsonObject](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonobject)
-
 <a id="E2E_Engine_IEngine_StartAsync_"></a>
 <a id="E2E_Engine_IEngine_StartAsync_E2E_Engine_EngineStartOptions_System_Threading_CancellationToken_"></a>
 

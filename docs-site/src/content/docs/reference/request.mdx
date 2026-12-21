@@ -210,7 +210,7 @@ catch (APIRequestError error) when (error.Kind == APIRequestErrorKind.Aborted)
 }
 ```
 
-A .NET `CancellationToken` carries no cancel reason of its own. To give an abort a reason, cancel a `CancellationSignal` and pass its `Token`: the reason (an `Exception`) is kept by identity on `APIRequestError.InnerException`, like upstream's `error.cause` and `signal.reason`. e2e omits it from failure messages and reports. `CancellationSignal.Timeout(TimeSpan)` aborts with a `TimeoutException` after the delay, and `CancellationSignal.Aborted(reason)` starts already aborted. A plain `CancellationTokenSource` carries no reason, so an aborted call's `InnerException` is null.
+A .NET `CancellationToken` carries no cancel reason of its own. To give an abort a reason, cancel a `CancellationSignal` and pass its `Token`: the reason (an `Exception`) is kept by identity on `APIRequestError.InnerException`, like upstream's `error.cause` and `signal.reason`. e2e omits it from failure messages and reports. The exception itself still holds it: `APIRequestError.ToString()` and application code that logs the raw exception can still show the reason. `CancellationSignal.Timeout(TimeSpan)` aborts with a `TimeoutException` after the delay, and `CancellationSignal.Aborted(reason)` starts already aborted. A plain `CancellationTokenSource` carries no reason, so an aborted call's `InnerException` is null. Keep the signal alive until the calls using its token finish before disposing it.
 
 ```csharp
 using var signal = new CancellationSignal();

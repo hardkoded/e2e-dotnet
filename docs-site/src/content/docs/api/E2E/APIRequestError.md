@@ -22,7 +22,7 @@ public sealed class APIRequestError : TestException, ISerializable
 A request that failed after validation, including a failed integrity check (upstream's `APIRequestError`). Its
 [Code](/api/E2E/E2EException/#E2E_E2EException_Code) is `ACTION_FAILED`. Invalid options and expired test or hook budgets keep their own error codes.
 When the caller's signal aborts the call, [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds the reason a [CancellationSignal](/api/E2E/CancellationSignal/)
-carries, left out of reports and failure messages.
+carries, left out of e2e reports and failure messages; logging the exception itself can still show it through its inner exception.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Exception](https://learn.microsoft.com/dotnet/api/system.exception) → [E2EException](/api/E2E/E2EException/) → [TestException](/api/E2E/TestException/)
 
