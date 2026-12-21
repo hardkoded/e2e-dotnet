@@ -274,6 +274,19 @@ internal static class AiTraceModel
 }
 
 /// <summary>
+/// No upstream equivalent (see <see cref="AiTraceModel"/>): the AI SDK's one <c>generateText</c> call spans all the turns of an agent
+/// loop, so the loop holds its generation open and ends it when it exits, including on error.
+/// </summary>
+internal sealed class AiTraceGeneration(AiTraceRecorder? recorder) : IDisposable
+{
+    /// <summary>The key the loop's turns share.</summary>
+    public object Key { get; } = new();
+
+    /// <summary>Ends the generation; safe to call more than once.</summary>
+    public void Dispose() => recorder?.EndGeneration(Key);
+}
+
+/// <summary>
 /// No upstream equivalent (see <see cref="AiTraceModel"/>): one model turn whose generation is still open. The AI SDK ends the step and
 /// the generation after the turn's tools ran, and runs each tool under <c>executeTool</c> with the generation's call id.
 /// </summary>
