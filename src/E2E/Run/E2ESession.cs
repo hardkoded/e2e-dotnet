@@ -571,6 +571,7 @@ public sealed class E2ESession : IAsyncDisposable
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
+                    ReserveHost = options.ReserveHost,
                 }
             );
         LaunchedSession launched;

@@ -446,6 +446,12 @@ public sealed record EngineStartOptions<TWorkerData>
     /// <summary>The run asked for a visible surface (<c>--headed</c>).</summary>
     public bool Headed { get; init; }
 
+    /// <summary>
+    /// Returns IDs currently reserved for this engine. Call it with the start's signal each time an extra resource is needed. Upstream's
+    /// <c>getReservedResources</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+
     /// <summary>Aborts on interrupt and when the start exceeds the launch timeout.</summary>
     public CancellationToken Signal { get; init; }
 
@@ -542,6 +548,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                             ProjectRoot = options.ProjectRoot,
                             Worker = options.Worker is TWorkerData worker ? worker : default,
                             Headed = options.Headed,
+                            GetReservedResources = options.GetReservedResources,
                             Signal = options.Signal,
                             OnNotice = options.OnNotice,
                         }

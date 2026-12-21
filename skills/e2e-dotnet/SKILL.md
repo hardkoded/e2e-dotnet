@@ -76,6 +76,11 @@ Two sibling skills install with `npx skills add hardkoded/e2e-dotnet --skill <na
 `migrate-to-e2e` moves an existing Playwright .NET, Selenium .NET, Appium,
 Cypress, Detox, Maestro, or TesterArmy suite to e2e one slice at a time.
 
+An engine's start reads the IDs currently reserved for it with
+`EngineStartOptions<TWorkerData>.GetReservedResources` (or
+`EngineInitInfo.GetReservedResources`), passing the start's signal, each time
+it needs an extra resource; leased devices never query local reservations.
+
 ## Workflow
 
 1. Look at what exists: `e2e.config.json`, a test project that references

@@ -699,6 +699,7 @@ public abstract class E2EFixture
             ProjectRoot = ProjectRoot,
             Env = RunEnvironment,
             Notice = PrepareNotice,
+            ReserveHost = Reservations.Reserve,
         };
         var prepared =
             definition is not null

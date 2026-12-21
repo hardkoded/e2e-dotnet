@@ -59,6 +59,22 @@ The run's environment with what prepare left in it.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Engine_EngineInitInfo_GetReservedResources_"></a>
+<a id="E2E_Engine_EngineInitInfo_GetReservedResources"></a>
+
+### GetReservedResources
+
+
+```csharp
+public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+```
+
+
+Returns the ids currently reserved for this engine across the run and its live hosts. Call it with the start's signal each time an extra
+resource, such as a device, is needed. Upstream's `getReservedResources` of `EngineStartOptions`.
+
+**Value:** [Func&lt;CancellationToken, Task&lt;IReadOnlyList&lt;string&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_EngineInitInfo_Headed_"></a>
 <a id="E2E_Engine_EngineInitInfo_Headed"></a>
 
