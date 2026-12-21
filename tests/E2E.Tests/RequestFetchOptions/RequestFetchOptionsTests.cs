@@ -288,6 +288,47 @@ public sealed class RequestFetchOptionsTests
         Expect.That(ErrorOf(outcome, "request")).ToBeNull();
     }
 
+    // .NET-only: a streamed upload's 303 becomes a bodyless GET that can follow later redirects.
+    [Fact]
+    public async Task Streamed_upload_303_follows_a_later_redirect_as_a_GET_without_a_body()
+    {
+        await using var server = new RequestRecordingServer(request =>
+        {
+            if (request.Target == "/redirect/303")
+            {
+                return new RequestRecordingServer.Response(303, "See Other", [("location", "/after")], []);
+            }
+
+            if (request.Target == "/after")
+            {
+                return new RequestRecordingServer.Response(302, "Found", [("location", "/done")], []);
+            }
+
+            return RequestRecordingServer.Response.Ok("done");
+        });
+        var outcome = await RunAsync(new InMemoryTest("request", async session =>
+            {
+                var followed = await session.Request.PostAsync(
+                    $"{server.Url}/redirect/303",
+                    new APIRequestOptions { Body = new StreamContent(new MemoryStream([1])) }
+                );
+                Expect
+                    .That((followed.Status, followed.Redirected, followed.Url))
+                    .ToBe((200, true, $"{server.Url}/done"));
+                Expect.That(await followed.TextAsync()).ToBe("done");
+            }));
+        Expect.That(ErrorOf(outcome, "request")).ToBeNull();
+        Expect
+            .That(
+                server
+                    .Requests.Select(request =>
+                        $"{request.Method} {request.Target} {(request.Body.Length == 0 ? "" : "body")}"
+                    )
+                    .ToArray()
+            )
+            .ToEqual(new[] { "POST /redirect/303 body", "GET /after ", "GET /done " });
+    }
+
     /// <summary>
     /// Partial: the port has no locked stream state and streams carry no chunks, so the locked-stream and async-iterator cases of upstream
     /// are checked through a used <see cref="StreamContent"/> instead.
