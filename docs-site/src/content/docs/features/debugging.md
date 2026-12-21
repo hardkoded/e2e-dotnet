@@ -98,7 +98,9 @@ debugger to stop at a line.
 
 `Screen.StartRecordingAsync` and `Screen.StopRecordingAsync` record one span into
 `recordings/001-<name>.<ext>` beside `video/`. The engine has one recorder, so a
-start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records.
+start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records,
+and with `INVALID_ARGUMENT` while another recording is running or its stop is
+still finishing.
 
 A video masks nothing: secrets show. Keep `video` off unless you need it, and
 do not share the files. A mode set on a target is required: an engine that

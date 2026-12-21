@@ -60,11 +60,14 @@ internal sealed partial class SessionRecordings
 
     private static readonly object AttemptHolder = new();
 
+    /// <summary>Held while a span's stop is still in the engine, so no start overlaps it (upstream's <c>'stopping'</c>).</summary>
+    private static readonly object StoppingHolder = new();
+
     private readonly ITargetSession _session;
     private readonly string _targetName;
     private readonly bool _recordsVideo;
 
-    // Either AttemptHolder, a Span, or null.
+    // Either AttemptHolder, StoppingHolder, a Span, or null.
     private object? _holder;
     private int _spans;
 
@@ -140,7 +143,7 @@ internal sealed partial class SessionRecordings
 
     /// <summary>
     /// Starts a span. Refused when the engine records no video, while the attempt's video records, and while another span
-    /// records. A start that fails is stopped, so the next one begins from nothing.
+    /// records or stops. A start that fails is stopped, so the next one begins from nothing.
     /// </summary>
     public Task StartSpanAsync(string? name, CancellationToken cancellationToken) =>
         StartSpanAsync(name, OperationContext.Test, cancellationToken);
@@ -214,8 +217,20 @@ internal sealed partial class SessionRecordings
             );
         }
 
-        _holder = null;
-        var segments = await StopVideoAsync(context, cancellationToken).ConfigureAwait(false);
+        _holder = StoppingHolder;
+        IReadOnlyList<SessionVideoSegment> segments;
+        try
+        {
+            segments = await StopVideoAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (ReferenceEquals(_holder, StoppingHolder))
+            {
+                _holder = null;
+            }
+        }
+
         var ids = new List<string>();
         var videos = new List<RecordedVideo>();
         var directory = Path.GetFullPath(sink.Dir);

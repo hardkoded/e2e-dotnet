@@ -10,13 +10,14 @@ namespace E2E.Tests.ReadNodeChecked;
 public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     [Fact]
-    public async Task Lists_closed_select_choices_but_excludes_explicitly_hidden_options_and_optgroups()
+    public async Task Partial_Lists_closed_select_choices_but_excludes_explicitly_hidden_options_and_optgroups()
     {
         await chromium.Page.SetContentAsync(
             """
             <select aria-label="Plan">
               <option data-testid="visible" selected value="internal-token">Visible</option>
               <option data-testid="disabled" disabled>Disabled</option>
+              <option data-testid="labelled" label="Compact layout">Compact</option>
               <option data-testid="hidden" hidden>Hidden</option>
               <option data-testid="display" style="display:none">No display</option>
               <option data-testid="visibility" style="visibility:hidden">No visibility</option>
@@ -36,6 +37,11 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
         var disabled = Node(nodes, "disabled");
         Assert.Equal("Disabled", disabled.Name);
         Assert.True(disabled.Disabled);
+        // Its label attribute names an option in place of its text.
+        var labelled = Node(nodes, "labelled");
+        Assert.Equal("option", labelled.Role);
+        Assert.Equal("Compact layout", labelled.Name);
+        // Not ported (#4169): Playwright's role selector names the option by its text until Microsoft.Playwright 1.66.0.
         Assert.Contains(nodes, node => node.TestId == "restored");
         Assert.Contains(nodes, node => node.TestId == "visibility");
         foreach (var id in new[] { "hidden", "display", "aria", "group", "inert" })
@@ -44,7 +50,7 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
         }
 
         Assert.Equal(
-            ["Visible", "Disabled", "No visibility", "Inert", "Restored"],
+            ["Visible", "Disabled", "Compact", "No visibility", "Inert", "Restored"],
             await chromium.Page.GetByRole(AriaRole.Option).AllTextContentsAsync()
         );
     }

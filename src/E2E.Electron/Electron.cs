@@ -145,7 +145,10 @@ public sealed class ElectronKeyboard
     public Task UpAsync(string key, CancellationToken cancellationToken = default) =>
         HoldAsync("up", key, cancellationToken);
 
-    /// <summary>Types plain text key by key, <paramref name="delay"/> apart. Upstream's <c>type</c>.</summary>
+    /// <summary>
+    /// Types plain text key by key, <paramref name="delay"/> apart; a positive delay runs on the test timeout instead of the action timeout.
+    /// Upstream's <c>type</c>.
+    /// </summary>
     public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
     {
         var pause = delay ?? TimeSpan.Zero;
@@ -159,24 +162,28 @@ public sealed class ElectronKeyboard
 
         var typed = PlainText(text, "type");
         var length = typed.EnumerateRunes().Count();
-        // One budget for the whole text: the action timeout, and the time its delays ask on top.
+        // A delay per character can outlast the action timeout: paced typing gets the test's, as upstream's `paced` decides.
+        var paced = pause > TimeSpan.Zero;
+        var timeout = paced
+            ? (
+                _electron.Context is { } context
+                    ? context.ResolvedBudget(EngineStepBudget.Test) ?? _electron.ActionTimeout
+                    : E2EDefaults.TestTimeout
+            )
+            : (TimeSpan?)null;
         return _electron.RunAsync(
             "keyboard.type",
             $"{length} chars",
-            null,
+            timeout,
             ElectronDefault.Action,
             cancellationToken,
             async operation =>
             {
-                var withDelays = operation with
-                {
-                    Timeout = (operation.Timeout ?? _electron.ActionTimeout) + (pause * length),
-                };
                 await _electron
                     .Surface.InputAsync(
                         "keyboard.type",
                         (window, budget) => Actions.TypeKeysAsync(window, typed, pause, budget),
-                        withDelays
+                        operation
                     )
                     .ConfigureAwait(false);
                 return true;

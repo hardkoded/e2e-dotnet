@@ -187,7 +187,9 @@ public sealed class RoleMappingTests
         Assert.Equal(("image", "Close"), (nodes["titled"].Role, nodes["titled"].Name));
         Assert.Equal(("image", "Labelled"), (nodes["labelled"].Role, nodes["labelled"].Name));
         Assert.False(nodes.ContainsKey("decorative"));
-        Assert.Equal(("link", "Home"), (nodes["home"].Role, nodes["home"].Name));
+        // A presentational svg's title names nothing, not even the link around it.
+        Assert.Equal("link", nodes["home"].Role);
+        Assert.Null(nodes["home"].Name);
         Assert.DoesNotContain(tree, node => node.Role is "presentation" or "none");
 
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);

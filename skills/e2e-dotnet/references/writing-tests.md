@@ -624,6 +624,8 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   the keyboard is a `WebKeyboard`:
   `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = ... })`
   types a character at a time on the test's budget (`screen.keyboard.type`).
+  On Electron, `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an
+  optional `TimeSpan` delay; a positive delay runs on the test's timeout.
   `DismissAsync()` hides the on-screen keyboard where the engine has one
   (`CanDismiss`).
 - The agent acts on the active screen, which a popup does not become. Call

@@ -12,7 +12,7 @@ namespace E2E.Tests.ReadNodeNames;
 public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     [Fact]
-    public async Task Reads_an_embedded_control_by_its_value_as_the_role_selector_does()
+    public async Task Partial_Reads_an_embedded_control_by_its_value_as_the_role_selector_does()
     {
         const string html = """
             <button data-testid="textbox">Flash the screen <input value="3"> times</button>
@@ -20,6 +20,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <button data-testid="textarea">Note <textarea>hi</textarea> end</button>
             <button data-testid="aria-label-ignored">Name <input aria-label="ignored" value="v"> end</button>
             <button data-testid="select">Pick <select><option>A</option><option selected>B</option></select> now</button>
+            <button data-testid="option-label">Pick <select><option label="Large">L</option></select> now</button>
             <div role="button" data-testid="no-selection">Choose <select><option>A</option><option>B</option></select> now</div>
             <div role="button" data-testid="multiple">Pick <select multiple><option selected>A</option><option selected>B</option></select> now</div>
             <div role="button" data-testid="aria-listbox">Pick <div role="listbox"><div role="option" aria-selected="true">X</div><div role="option">Y</div></div> now</div>
@@ -69,7 +70,14 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             ("labelled-checkbox", "row", "Done Audit"),
             ("file", "row", "Report Choose File"),
         };
-        await AssertNamesAsync(html, cases);
+        // Not ported (#4169): Playwright's role selector names the native option by its text until Microsoft.Playwright
+        // 1.66.0, so `option-label`'s name is checked on the reader alone.
+        await AssertNamesAsync(html, cases, async _ =>
+        {
+            var nodes = await CaptureByTestIdAsync();
+            Assert.Equal("button", nodes["option-label"].Role);
+            Assert.Equal("Pick Large now", nodes["option-label"].Name);
+        });
     }
 
     [Fact]
@@ -116,6 +124,8 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <input type="image" src="{{Pixel}}" alt="Go" data-testid="image-input">
             <button data-testid="presentational-alt"><img src="{{Pixel}}" role="presentation" alt="icon">Dismiss</button>
             <button data-testid="presentational-title"><span role="none" title="Tip"></span>Open</button>
+            <button data-testid="presentational-svg"><svg role="presentation" width="10" height="10"><title>Star icon</title></svg>Bookmark guide</button>
+            <button data-testid="svg-desc"><svg role="presentation" width="10" height="10"><desc>Five points</desc></svg>Save</button>
             """,
             [
                 ("img", "button", "Search"),
@@ -132,6 +142,8 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 // A presentational icon has no alt or title of its own to add.
                 ("presentational-alt", "button", "Dismiss"),
                 ("presentational-title", "button", "Open"),
+                ("presentational-svg", "button", "Bookmark guide"),
+                ("svg-desc", "button", "Save"),
             ]
         );
     }
