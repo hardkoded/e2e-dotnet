@@ -129,7 +129,9 @@ public sealed class RequestResponseTests
             Expect.That(copy.Headers.GetSetCookie()).ToEqual(new[] { "a=1", "b=2" });
             Expect.That(Encoding.UTF8.GetString(await copy.Clone().BytesAsync())).ToBe("name=Ada");
             Expect.That(Encoding.UTF8.GetString(await copy.Clone().BytesAsync())).ToBe("name=Ada");
-            Expect.That(Encoding.UTF8.GetString(await (await copy.Clone().BlobAsync()).ToArrayAsync())).ToBe("name=Ada");
+            var blob = await copy.Clone().BlobAsync();
+            Expect.That(blob.Type).ToBe("application/x-www-form-urlencoded");
+            Expect.That(Encoding.UTF8.GetString(await blob.ToArrayAsync())).ToBe("name=Ada");
             Expect.That((await copy.FormDataAsync()).First(pair => pair.Key == "name").Value).ToBe("Ada");
             Expect.That(response.BodyUsed).ToBe(false);
             Expect.That(await response.TextAsync()).ToBe("name=Ada");

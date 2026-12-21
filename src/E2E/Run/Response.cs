@@ -124,7 +124,7 @@ internal static class MultipartForm
                 throw Bad();
             }
 
-            position += 2;
+            // The CRLF that ends the boundary line also starts the header block, so a part with no headers has its terminator right there.
             var headerEnd = latin.IndexOf("\r\n\r\n", position, StringComparison.Ordinal);
             var next = latin.IndexOf("\r\n" + delimiter, position, StringComparison.Ordinal);
             if (headerEnd < 0 || next < 0 || headerEnd > next)
@@ -132,7 +132,7 @@ internal static class MultipartForm
                 throw Bad();
             }
 
-            var headers = latin[position..headerEnd].Split("\r\n");
+            var headers = headerEnd == position ? [] : latin[(position + 2)..headerEnd].Split("\r\n");
             var dataStart = headerEnd + 4;
             var data = body[dataStart..next];
             string? name = null,
@@ -192,7 +192,9 @@ internal static class MultipartForm
             System.Text.RegularExpressions.RegexOptions.IgnoreCase,
             TimeSpan.FromSeconds(1)
         );
-        return !match.Success ? null : match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value;
+        return !match.Success ? null
+            : match.Groups[1].Success ? match.Groups[1].Value
+            : match.Groups[2].Value;
     }
 }
 
