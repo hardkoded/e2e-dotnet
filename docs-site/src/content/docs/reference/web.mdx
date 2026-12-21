@@ -142,6 +142,8 @@ Inside a frame, `Locator(css)` takes a CSS or XPath selector and no options, and
 
 The agent's observation shows a frame from another site, such as a hosted card field, as an `iframe` node with none of its content. A frame is from another site when its document is not on the app's site (the registrable domain of the app's URL). Frames inside the app's own site, and `about:blank` and `srcdoc` documents, are read as part of the page. The agent reaches an off-site frame's content through script steps with `screen.FrameLocator`, or through pixels: judge its content with `Vision = VisionMode.On`. A frame from another site does not count toward the observation's node budget, and its absence is not truncation. An `Agent.ActAsync` whose only change is in that frame records no replay, so it runs live on every run.
 
+Inside iframes moved or scaled by CSS transforms, `BoundingBoxAsync()`, `TapAsync(new TapOptions { Position = ... })`, `ClickAsync` with a `Position`, and `Locator.ScreenshotAsync()` match where elements appear on screen, and so does the box the agent's observation shows for an element in such a frame. For other transforms, `BoundingBoxAsync()` returns `null`, and positioned actions and `Locator.ScreenshotAsync()` fail with `LOCATOR_NOT_FOUND`. Chromium supports any transform that keeps the frame upright and unmirrored, while Firefox and WebKit support 2D moves and positive scales.
+
 #### `Keyboard`
 
 On a web target `Screen.Keyboard` is a `WebKeyboard`, whose `TypeAsync` takes `WebTypeOptions` with a `Delay` between keys:

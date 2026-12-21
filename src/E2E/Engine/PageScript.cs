@@ -1369,24 +1369,6 @@ internal static class PageScript
         (els) => els.map((el) => el.tagName === "IFRAME" || el.tagName === "FRAME")
         """;
 
-    // Where an iframe element's content box, the box its document's viewport
-    // fills, sits inside its border box: past the border and the padding.
-    public const string FrameInset = """
-        (el) => {
-          const style = getComputedStyle(el);
-          const left = Number.parseFloat(style.paddingLeft) || 0;
-          const top = Number.parseFloat(style.paddingTop) || 0;
-          const right = Number.parseFloat(style.paddingRight) || 0;
-          const bottom = Number.parseFloat(style.paddingBottom) || 0;
-          return {
-            x: el.clientLeft + left,
-            y: el.clientTop + top,
-            width: Math.max(0, el.clientWidth - left - right),
-            height: Math.max(0, el.clientHeight - top - bottom),
-          };
-        }
-        """;
-
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something
     // names the element, else positional from body. It can be positional or local to a shadow root, so a recorder must verify it against
     // the observed frame before using it in a test. Takes the test id attribute, which names an element like name does. A selector

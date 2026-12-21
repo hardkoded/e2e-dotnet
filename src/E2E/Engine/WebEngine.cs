@@ -2694,7 +2694,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                     if (frame.InFrame)
                     {
-                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it.
+                        // A node read in a frame is in the top-level viewport's space, as the observation tree reports it, the frame's scale included.
+                        if (frame.Scale is { } scale)
+                        {
+                            ScaleBoxes([raw], scale);
+                        }
+
                         Place([raw], frame.Content, frame.Bounds);
                     }
                 }
@@ -2871,8 +2876,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     is null;
                         }
 
-                        var content = await ContentBoxAsync(frames[^1], budget).ConfigureAwait(false);
-                        var scope = new ObservedScope(target, new FrameScope(hidden, InFrame: true, content, content));
+                        var scope = new ObservedScope(
+                            target,
+                            await FrameGeometryAsync(frames, hidden, budget).ConfigureAwait(false)
+                        );
                         var found = await LocateNowAsync(probe.Source, budget, cancellationToken, scope)
                             .ConfigureAwait(false);
                         return [.. found.Select(node => node with { FramePath = probe.Path })];
@@ -2979,8 +2986,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            // Read the border and inset of every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
-            var contents = new List<WebRect?>();
+            // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
             var handles = new List<IElementHandle>();
             try
             {
@@ -2991,22 +2997,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     if (elementHandles.Count != 1)
                     {
-                        contents.Add(null);
-                        continue;
+                        return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
                     }
 
-                    var handle = elementHandles[0];
-                    handles.Add(handle);
-                    var content = await ContentBoxAsync(handle, budget).ConfigureAwait(false);
-                    if (content is null)
-                    {
-                        contents.Add(null);
-                    }
-                    else
-                    {
-                        contents.Add(content);
-                    }
+                    handles.Add(elementHandles[0]);
                 }
+
+                return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
             }
             finally
             {
@@ -3015,61 +3012,101 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     WebSupport.DisposeQuietly(handle);
                 }
             }
+        }
 
-            // A frame with no box shows nothing of the frames inside it.
-            foreach (var content in contents)
+        /// <summary>
+        /// What <see cref="FrameTransform.ReadFrame"/> reads of an iframe element. Chromium also draws a frame upright through a transform
+        /// that is more than a move and a scale (a 3D one, a perspective): such a frame is scaled by its drawn size over its laid-out size
+        /// (upstream's <c>frameGeometry</c> in <c>chromium/page.ts</c>).
+        /// </summary>
+        private async Task<FrameRead> ReadFrameElementAsync(IElementHandle element, OperationBudget budget)
+        {
+            var read = await budget
+                .WithinAsync(element.EvaluateAsync<FrameRead>(FrameTransform.ReadFrame))
+                .ConfigureAwait(false);
+            if (
+                read.Scale is not null
+                || read.Box is null
+                || Page.Context.Browser?.BrowserType.Name != "chromium"
+                || !await FrameUpright.IsDrawnUprightAsync(Page, element, budget).ConfigureAwait(false)
+            )
             {
-                if (content is null)
+                return read;
+            }
+
+            read.Scale = new FrameScale
+            {
+                X = FrameTransform.DrawnRatio(read.Box.Width, read.Width),
+                Y = FrameTransform.DrawnRatio(read.Box.Height, read.Height),
+            };
+            return read;
+        }
+
+        /// <summary>
+        /// Where the innermost of the iframe elements in <paramref name="frames"/> (outermost first) draws its document in the top-level
+        /// viewport, through the transform each of them has. Each frame is read in the document around it; the origin and scale of
+        /// the frames before it carry its box into the top-level viewport, and the clip is the part of every frame's content box showing.
+        /// A frame with no box, or one a transform does more to than move and scale, shows nothing of its document. Upstream's <c>frameGeometry</c>.
+        /// </summary>
+        private async Task<FrameScope> FrameGeometryAsync(
+            IReadOnlyList<IElementHandle> frames,
+            bool hidden,
+            OperationBudget budget
+        )
+        {
+            var scale = new FrameScale();
+            var origin = new FrameRect();
+            WebRect? bounds = null;
+            WebRect? content = null;
+            var first = true;
+            var clipped = false;
+            foreach (var handle in frames)
+            {
+                var read = await ReadFrameElementAsync(handle, budget).ConfigureAwait(false);
+                if (read.Box is null || read.Scale is null)
                 {
                     return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
                 }
-            }
 
-            // The innermost frame's content box is where its document's viewport starts; the clip is the part of every frame's content box showing.
-            WebRect? bounds = contents[0]!;
-            for (var index = 1; index < contents.Count; index++)
-            {
-                var clipped = IntersectRect(bounds!, contents[index]!);
-                if (clipped is null)
+                var border = new FrameRect
                 {
-                    bounds = null;
-                    break;
+                    X = origin.X + (read.Box.X * scale.X),
+                    Y = origin.Y + (read.Box.Y * scale.Y),
+                    Width = read.Box.Width * scale.X,
+                    Height = read.Box.Height * scale.Y,
+                };
+                scale = new FrameScale { X = scale.X * read.Scale.X, Y = scale.Y * read.Scale.Y };
+                var inset = FrameTransform.ScaleRect(read.Inset, scale);
+                origin = new FrameRect { X = border.X + inset.X, Y = border.Y + inset.Y };
+                content = new WebRect
+                {
+                    X = border.X + inset.X,
+                    Y = border.Y + inset.Y,
+                    Width = inset.Width,
+                    Height = inset.Height,
+                };
+                if (!clipped)
+                {
+                    bounds = first ? content : IntersectRect(bounds!, content);
+                    clipped = bounds is null;
                 }
 
-                bounds = clipped;
+                first = false;
             }
 
-            return new FrameScope(hidden, InFrame: true, contents[^1]!, bounds);
-        }
-
-        /// <summary>The content box of one iframe element in the top-level viewport, where its document's viewport starts; null for a frame with no box. Upstream's <c>frameGeometry</c> reads one frame the same way.</summary>
-        private static async Task<WebRect?> ContentBoxAsync(IElementHandle handle, OperationBudget budget)
-        {
-            var border = await budget.WithinAsync(handle.BoundingBoxAsync()).ConfigureAwait(false);
-            if (border is null)
-            {
-                return null;
-            }
-
-            var inset = await budget
-                .WithinAsync(handle.EvaluateAsync<WebRect>(PageScript.FrameInset))
-                .ConfigureAwait(false);
-            if (inset is null)
-            {
-                return null;
-            }
-
-            return new WebRect
-            {
-                X = border.X + inset.X,
-                Y = border.Y + inset.Y,
-                Width = inset.Width,
-                Height = inset.Height,
-            };
+            return content is null
+                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
+                : new FrameScope(hidden, InFrame: true, content, bounds, scale);
         }
 
         /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
-        private sealed record FrameScope(bool Hidden, bool InFrame, WebRect? Content, WebRect? Bounds);
+        private sealed record FrameScope(
+            bool Hidden,
+            bool InFrame,
+            WebRect? Content,
+            WebRect? Bounds,
+            FrameScale? Scale = null
+        );
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
         private static WebRect? IntersectRect(WebRect a, WebRect b)
@@ -6213,7 +6250,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     continue;
                 }
 
-                var (owner, inset) = await budget.WithinAsync(OwnerOfAsync(child)).ConfigureAwait(false);
+                var (owner, geometry) = await budget.WithinAsync(OwnerOfAsync(child, budget)).ConfigureAwait(false);
                 if (owner is not null && owners.TryGetValue(owner, out var node))
                 {
                     // A frame whose navigation has not committed shows nothing yet.
@@ -6247,7 +6284,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         continue;
                     }
 
-                    node.Children = PlaceInFrame(read, node.Rect, inset);
+                    node.Children = PlaceInFrame(read, node, geometry);
                     if (node.Hidden)
                     {
                         // The frame element's own hidden state, read in the document around it, counts for every node in its document.
@@ -6565,14 +6602,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task<(string? Ref, WebRect? Inset)> OwnerOfAsync(IFrame frame)
+        private async Task<(string? Ref, FrameRead? Geometry)> OwnerOfAsync(IFrame frame, OperationBudget budget)
         {
             try
             {
                 var element = await frame.FrameElementAsync().ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
                 var owner = await element.EvaluateAsync<string?>(PageScript.RefOf).ConfigureAwait(false);
-                return (owner, await element.EvaluateAsync<WebRect?>(PageScript.FrameInset).ConfigureAwait(false));
+                return (owner, await ReadFrameElementAsync(element, budget).ConfigureAwait(false));
             }
             catch (PlaywrightException)
             {
@@ -6609,24 +6646,85 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Moves a child document's boxes into the top-level viewport's space: shifted by the frame element's content box
-        /// and clipped to it, so a node that overflows its frame claims no point of the page around it. A box left empty
-        /// by the clip, or inside a frame with no box, is dropped. A frame under a CSS transform is not unwound.
+        /// Moves a child document's boxes into the top-level viewport's space: scaled by the transform the frame element is drawn
+        /// with, shifted by the frame element's content box and clipped to it, so a node that overflows its frame claims no point of the
+        /// page around it. A box left empty by the clip, or inside a frame with no box or one a transform does more to than move and
+        /// scale, is dropped. The frame node itself takes the box it is drawn in (upstream's <c>withFrameBox</c>, <c>scaledChild</c> and
+        /// <c>withoutBoxes</c>).
         /// </summary>
-        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebRect? border, WebRect? inset)
+        private static List<WebNode> PlaceInFrame(List<WebNode> nodes, WebNode frame, FrameRead? geometry)
         {
-            WebRect? content =
-                border is null || inset is null
+            if (frame.Rect is null || geometry is null)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            var box = geometry.Box;
+            if (frame.Origin is { } corner)
+            {
+                frame.Origin = box is null
                     ? null
-                    : new WebRect
-                    {
-                        X = border.X + inset.X,
-                        Y = border.Y + inset.Y,
-                        Width = inset.Width,
-                        Height = inset.Height,
-                    };
+                    : new WebPoint { X = corner.X + box.X - frame.Rect.X, Y = corner.Y + box.Y - frame.Rect.Y };
+            }
+
+            frame.Rect = box is null
+                ? null
+                : new WebRect
+                {
+                    X = box.X,
+                    Y = box.Y,
+                    Width = box.Width,
+                    Height = box.Height,
+                };
+            if (box is null || geometry.Scale is not { } scale)
+            {
+                Place(nodes, null, null);
+                return nodes;
+            }
+
+            ScaleBoxes(nodes, scale);
+            var inset = FrameTransform.ScaleRect(geometry.Inset, scale);
+            var content = new WebRect
+            {
+                X = box.X + inset.X,
+                Y = box.Y + inset.Y,
+                Width = inset.Width,
+                Height = inset.Height,
+            };
             Place(nodes, content, content);
             return nodes;
+        }
+
+        /// <summary>Scales the boxes of every node, and of the nodes inside it, about the origin of their viewport (upstream's <c>scaledChild</c>).</summary>
+        private static void ScaleBoxes(List<WebNode>? nodes, FrameScale scale)
+        {
+            if (scale.X == 1 && scale.Y == 1)
+            {
+                return;
+            }
+
+            foreach (var node in nodes ?? [])
+            {
+                if (node.Rect is { } rect)
+                {
+                    node.Rect = new WebRect
+                    {
+                        X = rect.X * scale.X,
+                        Y = rect.Y * scale.Y,
+                        Width = rect.Width * scale.X,
+                        Height = rect.Height * scale.Y,
+                    };
+                }
+
+                if (node.Origin is { } origin)
+                {
+                    node.Origin = new WebPoint { X = origin.X * scale.X, Y = origin.Y * scale.Y };
+                }
+
+                ScaleBoxes(node.Children, scale);
+                ScaleBoxes(node.Inline, scale);
+            }
         }
 
         /// <summary>Reads every node of a hidden frame's document as hidden, the frames nested in it included.</summary>
