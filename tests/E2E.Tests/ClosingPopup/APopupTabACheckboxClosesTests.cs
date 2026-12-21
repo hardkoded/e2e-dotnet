@@ -121,16 +121,11 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
         }
     }
 
-    /// <summary>
-    /// Partial: upstream's Firefox and WebKit rows expect the disabled box to fail with <c>ACTION_FAILED</c> naming "element is not enabled", from a
-    /// Playwright call that times out waiting for it. Playwright for .NET rejects that call at once as the page closes, with no input sent, which the
-    /// port reports as <c>ENGINE_FAILURE</c> (issue filed). Upstream's own Chromium engine, which expects <c>APP_NOT_OPEN</c>, has no port.
-    /// </summary>
     [Theory]
     [InlineData(BrowserName.Chromium)]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Fails_a_check_whose_popup_tab_closes_before_its_click_goes_out_while_a_cover_blocks_it_or_it_stays_disabled_PARTIAL_a_disabled_box_fails_ENGINE_FAILURE_not_ACTION_FAILED(
+    public async Task Fails_a_check_whose_popup_tab_closes_before_its_click_goes_out_while_a_cover_blocks_it_or_it_stays_disabled(
         BrowserName browser
     )
     {
@@ -154,7 +149,9 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
         foreach (var box in boxes)
         {
             var shown = await OpenAsync(session, "Open disabled");
-            Assert.Equal("ENGINE_FAILURE", await FailureCodeAsync(() => box(shown).CheckAsync()));
+            var error = await FailureAsync(() => box(shown).CheckAsync());
+            Assert.Equal("ACTION_FAILED", error.Code);
+            Assert.Contains("element is not enabled", error.Message, StringComparison.Ordinal);
         }
     }
 

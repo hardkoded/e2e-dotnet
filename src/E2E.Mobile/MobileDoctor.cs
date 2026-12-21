@@ -72,7 +72,7 @@ internal sealed partial class MobileRuntime
 
         // The daemon that holds an attached session is the user's: the check reaches it only when it runs, and never starts one.
         var client = found is not null
-            ? CreateClient("e2e-doctor", new DeviceConnection { AttachOnly = true })
+            ? CreateClient("e2e-doctor", new DeviceConnection { AttachOnly = true, ReadEnvironment = ReadEnvironment })
             : CreateClient(Options.Session ?? "e2e-doctor", null);
         var checks = new List<EngineDoctorCheck>();
         if (found is not null)

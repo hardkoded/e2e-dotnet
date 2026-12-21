@@ -70,6 +70,11 @@ internal sealed record StandaloneHostOptions
     /// <c>reserveHost</c>; null uses the process's (<see cref="Standalone.DefaultReservations"/>).
     /// </summary>
     public ReserveHost? ReserveHost { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client this host opens, as upstream's <c>StandaloneHostOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
@@ -159,6 +164,7 @@ internal static class Standalone
                     ),
                     CleanupTimeout = options.CleanupTimeout,
                     LaunchTimeout = options.LaunchTimeout,
+                    Overrides = options.Overrides,
                     Notice = options.OnNotice is { } onNotice ? (_, line) => onNotice(line) : null,
                     CancellationToken = cancellationToken,
                 }
@@ -391,6 +397,7 @@ internal sealed class StandaloneHost
             Notice = Notice,
             Headed = _options.Headed,
             ReservedResources = held.ReservedResources,
+            Overrides = _options.Overrides,
             OnCleanupFailure = failure => Add([failure]),
             ReserveHost = reserve,
         };

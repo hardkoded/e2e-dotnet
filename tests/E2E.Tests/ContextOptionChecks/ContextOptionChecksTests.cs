@@ -30,4 +30,29 @@ public sealed class ContextOptionChecksTests
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
         Assert.Equal($"{api} signal must be an AbortSignal", refused.Message);
     }
+
+    /// <summary>.NET-only: checks of <c>checkOverrides</c> (<c>run/context-options.ts</c>) its typed <see cref="ContextOptions"/> reaches only through the public C# API.</summary>
+    [Fact]
+    public void RefusesOverridesThatAreNotObjectsOrContainASecretAndAcceptsPlainJsonSettings()
+    {
+        var refused = Assert.Throws<TestException>(() => E2E.ContextOptionChecks.CheckOverrides("launch", 42));
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Equal("launch overrides must be an object", refused.Message);
+
+        var array = Assert.Throws<TestException>(() =>
+            E2E.ContextOptionChecks.CheckOverrides("launch", new object[] { "device" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", array.Code);
+        Assert.Equal("launch overrides must be an object", array.Message);
+
+        var secret = Secret.Create("token", "123456");
+        var denied = Assert.Throws<ConfigurationException>(() =>
+            E2E.ContextOptionChecks.CheckOverrides("launch", new Dictionary<string, object?> { ["token"] = secret })
+        );
+        Assert.Equal("POLICY_DENIED", denied.Code);
+        Assert.Equal("launch overrides must not contain a Secret", denied.Message);
+
+        var plain = new Dictionary<string, object?> { ["device"] = "iPhone 17" };
+        Assert.Same(plain, E2E.ContextOptionChecks.CheckOverrides("launch", plain));
+    }
 }

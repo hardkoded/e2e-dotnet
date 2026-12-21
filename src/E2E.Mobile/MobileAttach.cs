@@ -50,9 +50,9 @@ internal sealed record AttachContext
 /// boots a device, or closes the user's session. Upstream's <c>mobile/src/attach.ts</c>.
 /// </summary>
 /// <remarks>
-/// .NET-only: the port starts and reaches its own daemon (<see cref="AgentDeviceDaemon.DefaultStateDirectory"/>) rather than agent-device's
-/// default one, so a session is attachable when it is open on the daemon in <c>AGENT_DEVICE_STATE_DIR</c>, or in that directory when the
-/// variable is unset. The listing and the worker of an attached session only reach a daemon that already runs there.
+/// The listing and the worker of an attached session reach the daemon agent-device's own CLI uses: a daemon already running in
+/// <c>AGENT_DEVICE_STATE_DIR</c> (or <c>~/.agent-device</c> when unset), over either transport it advertises, or a remote daemon at
+/// <c>AGENT_DEVICE_DAEMON_BASE_URL</c>. They never start one.
 /// </remarks>
 internal static class MobileAttach
 {
@@ -251,7 +251,7 @@ internal static class MobileAttach
         try
         {
             var listing = requested == "e2e-inventory" ? "e2e-session-list" : "e2e-inventory";
-            var connection = new DeviceConnection { AttachOnly = true };
+            var connection = new DeviceConnection { AttachOnly = true, ReadEnvironment = runtime.ReadEnvironment };
             open = await ListSessionsAsync(runtime.CreateClient(listing, connection), cancellationToken)
                 .ConfigureAwait(false);
         }
@@ -447,7 +447,7 @@ internal static class MobileAttach
             ClaimKind.Provision,
             found.Requested
         );
-        var bindings = new[] { AttachedBinding(found) };
+        var bindings = new[] { AttachedBinding(found, info.Device) };
         return (
             new MobilePrepareResult
             {

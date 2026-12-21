@@ -215,6 +215,12 @@ public sealed record ContextOptions
 
     /// <summary>Cancels opening the context and every operation on it. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
     public CancellationToken? Signal { get; init; }
+
+    /// <summary>
+    /// Engine-specific settings for this client alone, as upstream's <c>overrides</c>: on a device target,
+    /// <c>MobileLaunchOptions.Device</c> selects one local device for it. Null uses the engine defaults.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>What owns the <see cref="Context"/> of an attempt: the contexts <see cref="Context.CreateAsync"/> makes beside it, and for a made context its end. Upstream's <c>ContextOwner</c> (<c>run/fixtures.ts</c>).</summary>

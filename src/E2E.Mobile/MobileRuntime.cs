@@ -435,6 +435,7 @@ internal sealed partial class MobileRuntime
         && Options.Devices is { Count: > 0 }
         && Options.Device is null
         && Options.Provider is null
+        && info.Device is null
         && string.IsNullOrWhiteSpace(info.Env.GetValueOrDefault(DevicePool.DeviceVariable));
 
     private string? CoordinatedRunId(string runId)
@@ -588,6 +589,8 @@ internal sealed partial class MobileRuntime
     internal async Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(info);
+        var device = Pool.LaunchDevice(info.Overrides);
+        info = info with { Device = device };
         if (info.Slots > 0 && Pool.DrivesLocalDevices)
         {
             var attached = await MobileAttach
@@ -596,6 +599,7 @@ internal sealed partial class MobileRuntime
                     cancellationToken,
                     new AttachContext
                     {
+                        Device = device,
                         ReservedDevices = info.ReservedDevices,
                         TargetName = info.TargetName,
                         Env = info.Env,
@@ -773,6 +777,7 @@ internal sealed partial class MobileRuntime
                     App = Options.App,
                     Log = info.Log,
                     ReservedDevices = Pool.Reservations(info.ReservedResources),
+                    Overrides = info.Overrides,
                 },
                 cancellationToken
             )

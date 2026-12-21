@@ -324,7 +324,9 @@ A paired iPhone or iPad that is reachable (USB or network) counts as booted and 
 
 Set `E2E_DEVICE` in the run's environment to drive one device in place of the target's `Device` or `Devices`, whatever the run planned: a name, a simulator UDID, an emulator serial, or a phone's id. A target that leases its devices from a provider ignores it.
 
-Without `MobileOptions.Device`, a booted simulator or emulator that another tool holds through its own agent-device session is skipped, and the run drives the free ones. When every booted device is held, the run fails at `prepare` with `ENGINE_FAILURE`, naming the holding sessions. A booted device nothing holds, such as one you are using by hand, is still in the pool: name the device to keep the run off it. A pooled device that another agent-device session claims while the run prepares is swapped for the next free one. With none free, a run with several workers goes on with one worker fewer. A device a short-lived agent-device command refused after the boot stays with its slot when none other is free, since that claim ends with the command. A provider-leased device is never swapped.
+A context created with `ContextOptions.Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }`, or a launch with `LaunchOptions.Overrides`, selects one local device for that client alone, by name, simulator UDID, or Android serial. It takes precedence over `E2E_DEVICE` for that client, and a launch naming another device than an attached session refuses with `INVALID_CONFIG`. Without an override, a second context on the same target uses another free device from the configured pool or the booted devices, or the one device `E2E_DEVICE` names; a same-target context with no free device, or on a leased pool, fails with `UNSUPPORTED_CAPABILITY`.
+
+Without `MobileOptions.Device`, a booted simulator or emulator that another tool holds through its own agent-device session is skipped, and the run drives the free ones. When every booted device is held, the run fails at `prepare` with `ENGINE_FAILURE`, naming the holding sessions. A booted device nothing holds, such as one you are using by hand, is still in the pool: name the device to keep the run off it. A pooled device that another agent-device session claims while the run prepares is swapped for the next free one. With none free, a run with several workers goes on with one worker fewer. A device a short-lived agent-device command refused after the boot stays with its slot when none other is free, since that claim ends with the command. A named device or a provider-leased device is never swapped.
 
 `prepare` boots each device, and starts the iOS automation runner (iOS only), so a cold boot on CI is never charged against the launch timeout. It doesn't open the app: the first `App.OpenAsync()` launches it, once, with the target's launch arguments and permissions. Before that first `App.OpenAsync()`, a screen read fails with `APP_NOT_OPEN` on iOS and reads whatever is on screen on Android, so start each test with `App.OpenAsync()`. On a reused device, automatic video can show the previous foreground app until `App.OpenAsync()` runs. A build the suite installs itself comes up with `App.Members<MobileApp>().InstallAsync()` once per device, and `App.OpenAsync` then launches it (`MobileAppTest` installs and opens the build for you). Each device logs one line of how long those steps took, a failed step included. A cold iOS simulator:
 
@@ -351,16 +353,16 @@ The target runs on one worker, on the session's device, and leaves the session o
 
 - `AGENT_DEVICE_SESSION` wins over `Session`. A blank value is ignored. A target whose devices a provider leases never attaches.
 - Name the session by its address, such as `cwd:<hash>:default`, or by its name when only one open session has it (`npx agent-device session list`).
-- The target runs on the session's device, in place of `Device`. With `E2E_DEVICE` set too, it must name that device.
+- The target runs on the session's device, in place of `Device`. With `E2E_DEVICE` or a launch's `MobileLaunchOptions.Device` (`ContextOptions.Overrides` or `LaunchOptions.Overrides`) set too, it must name that device.
 - `App.OpenAsync()` relaunches the app inside the session. If the session's owner is already recording video, starting video fails without stopping theirs.
 - A second context opened beside it still takes another free device, under a session of its own.
 - Only one target or session in a process can attach to a given open session at once. Across processes nothing stops a second one, so attach one run at a time.
-- Unlike agent-device's own CLI, the port reaches the daemon in `AGENT_DEVICE_STATE_DIR`, or `~/.agent-device/e2e-dotnet` when it isn't set. It only lists a daemon that already runs there, and never starts one to attach, so open the session on that daemon.
+- The target reaches the daemon agent-device's own CLI uses: one already running in `AGENT_DEVICE_STATE_DIR` (`~/.agent-device` when unset), over either transport it advertises (its socket or HTTP), or a remote daemon at `AGENT_DEVICE_DAEMON_BASE_URL` (with `AGENT_DEVICE_DAEMON_AUTH_TOKEN` when it wants one). It only reaches a daemon that already runs, and never starts one to attach, so open the session on that daemon.
 
 | Throws | When |
 | --- | --- |
 | `ENGINE_FAILURE` | `AGENT_DEVICE_SESSION` names a session that is not open or no daemon answers, or the requested name matches several open sessions. |
-| `INVALID_CONFIG` | The session is on the other platform, is a session e2e opened itself, or `E2E_DEVICE` names a device other than the session's. |
+| `INVALID_CONFIG` | The session is on the other platform, is a session e2e opened itself, or `E2E_DEVICE` or a launch's `MobileLaunchOptions.Device` names a device other than the session's. |
 | `UNSUPPORTED_CAPABILITY` | Another target in the same run already drives the session's device, or another target or session in the same process already attached to the session. |
 
 ## Run the app in another language

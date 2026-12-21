@@ -643,9 +643,15 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
     private static void SetCount(AiTraceSpan span, string key, object? value)
     {
-        if (value is int or long)
+        // OTLP encodes an integer as an int64, so a number outside it is left out, as upstream's attributes() does (Math.abs(value) < 2 ** 63).
+        switch (value)
         {
-            span.Attributes[key] = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            case int or long:
+                span.Attributes[key] = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+                break;
+            case double number when double.IsFinite(number) && Math.Abs(number) < 9223372036854775808.0:
+                span.Attributes[key] = number == Math.Floor(number) ? (object)(long)number : number;
+                break;
         }
     }
 

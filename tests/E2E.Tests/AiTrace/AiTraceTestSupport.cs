@@ -161,6 +161,8 @@ internal static class AiTraceTestSupport
 
         public string ModelId { get; init; } = Model;
 
+        public object? Usage { get; init; }
+
         public object? ProviderMetadata { get; init; } = O(("gateway", O(("cost", "0.0001"))));
 
         public IReadOnlyList<IReadOnlyDictionary<string, object?>>? Tools_ { get; init; }
@@ -241,11 +243,15 @@ internal static class AiTraceTestSupport
                 0,
                 content,
                 turn.Tools.Count > 0 ? "tool-calls" : "stop",
-                O(
-                    ("inputTokens", 100),
-                    ("outputTokens", 20),
-                    ("inputTokenDetails", O(("cacheReadTokens", 40), ("cacheWriteTokens", 5), ("noCacheTokens", 55)))
-                ),
+                turn.Usage
+                    ?? O(
+                        ("inputTokens", 100),
+                        ("outputTokens", 20),
+                        (
+                            "inputTokenDetails",
+                            O(("cacheReadTokens", 40), ("cacheWriteTokens", 5), ("noCacheTokens", 55))
+                        )
+                    ),
                 new AiTraceResponse("r1", turn.ModelId, DateTimeOffset.UnixEpoch),
                 turn.ProviderMetadata
             )

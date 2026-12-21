@@ -6,6 +6,7 @@ using System.Collections;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -65,9 +66,141 @@ public sealed class Headers : IEnumerable<KeyValuePair<string, string>>
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+/// <summary>One entry of the form <see cref="Response.FormDataAsync"/> returns: a text <see cref="Value"/>, or a <see cref="File"/>.</summary>
+public sealed class FormDataEntry
+{
+    internal FormDataEntry(string key, string value)
+    {
+        Key = key;
+        Value = value;
+    }
+
+    internal FormDataEntry(string key, Blob file, string fileName)
+    {
+        Key = key;
+        File = file;
+        FileName = fileName;
+    }
+
+    /// <summary>The field name.</summary>
+    public string Key { get; }
+
+    /// <summary>The text value; <c>null</c> when the entry is a file.</summary>
+    public string? Value { get; }
+
+    /// <summary>The file, <c>null</c> when the entry is text. Its <see cref="Blob.Type"/> is the part's lower-cased <c>content-type</c>.</summary>
+    public Blob? File { get; }
+
+    /// <summary>The <c>filename</c> of the part (upstream's <c>File.name</c>); <c>null</c> when the entry is text.</summary>
+    public string? FileName { get; }
+}
+
+internal static class MultipartForm
+{
+    internal static List<FormDataEntry> Parse(byte[] body, string contentType)
+    {
+        var boundary = BoundaryOf(contentType) ?? throw Bad();
+        var latin = Encoding.Latin1.GetString(body);
+        var delimiter = "--" + boundary;
+        var entries = new List<FormDataEntry>();
+        var position = latin.IndexOf(delimiter, StringComparison.Ordinal);
+        if (position < 0)
+        {
+            throw Bad();
+        }
+
+        var closed = false;
+        while (!closed)
+        {
+            position += delimiter.Length;
+            if (latin.AsSpan(position).StartsWith("--"))
+            {
+                closed = true;
+                break;
+            }
+
+            if (!latin.AsSpan(position).StartsWith("\r\n"))
+            {
+                throw Bad();
+            }
+
+            // The CRLF that ends the boundary line also starts the header block, so a part with no headers has its terminator right there.
+            var headerEnd = latin.IndexOf("\r\n\r\n", position, StringComparison.Ordinal);
+            var next = latin.IndexOf("\r\n" + delimiter, position, StringComparison.Ordinal);
+            if (headerEnd < 0 || next < 0 || headerEnd > next)
+            {
+                throw Bad();
+            }
+
+            var headers = headerEnd == position ? [] : latin[(position + 2)..headerEnd].Split("\r\n");
+            var dataStart = headerEnd + 4;
+            var data = body[dataStart..next];
+            string? name = null,
+                file = null,
+                type = "";
+            foreach (var header in headers)
+            {
+                var colon = header.IndexOf(':');
+                if (colon < 0)
+                {
+                    continue;
+                }
+
+                var key = header[..colon].Trim();
+                var value = header[(colon + 1)..].Trim();
+                if (string.Equals(key, "content-disposition", StringComparison.OrdinalIgnoreCase))
+                {
+                    name = Parameter(value, "name");
+                    file = Parameter(value, "filename");
+                }
+                else if (string.Equals(key, "content-type", StringComparison.OrdinalIgnoreCase))
+                {
+                    type = value.ToLowerInvariant();
+                }
+            }
+
+            if (name is null)
+            {
+                throw Bad();
+            }
+
+            name = Utf8(name);
+            entries.Add(
+                file is null
+                    ? new FormDataEntry(name, Encoding.UTF8.GetString(data))
+                    : new FormDataEntry(name, Blob.FromBytes(data, type), Utf8(file))
+            );
+            position = next + 2;
+        }
+
+        return entries;
+
+        static InvalidOperationException Bad() => new("Response.formData: the multipart body could not be parsed.");
+    }
+
+    private static string? BoundaryOf(string contentType) =>
+        Parameter(contentType, "boundary") is { Length: > 0 } boundary ? boundary : null;
+
+    // Header values were read as Latin-1 bytes; browsers and servers write them as UTF-8.
+    private static string Utf8(string latin) => Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(latin));
+
+    private static string? Parameter(string header, string name)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            header,
+            "(?:^|;)\\s*" + name + "\\s*=\\s*(?:\"([^\"]*)\"|([^;\\s]*))",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+            TimeSpan.FromSeconds(1)
+        );
+        return !match.Success ? null
+            : match.Groups[1].Success ? match.Groups[1].Value
+            : match.Groups[2].Value;
+    }
+}
+
 /// <summary>
 /// What a <c>request</c> call returns once the response headers arrive (the Fetch <c>Response</c> upstream returns). The body is not read
-/// yet: read it once, with <see cref="TextAsync"/>, <see cref="JsonAsync{T}"/>, <see cref="BytesAsync"/>, <see cref="FormDataAsync"/>,
+/// yet: read it once, with <see cref="TextAsync"/>, <see cref="JsonAsync{T}"/>, <see cref="BytesAsync"/>, <see cref="FormDataAsync"/>, <see cref="BlobAsync"/>,
 /// or in chunks from <see cref="Body"/>, or <see cref="Clone"/> the response first. Reads fail with <see cref="OperationCanceledException"/>
 /// when the call's signal aborts or the attempt ends, and an unfinished body is cancelled then.
 /// </summary>
@@ -199,32 +332,48 @@ public sealed class Response
     }
 
     /// <summary>
-    /// Parses an <c>application/x-www-form-urlencoded</c> body into its name and value pairs, in order (upstream's <c>formData()</c>). Fails
-    /// with <see cref="InvalidOperationException"/> for any other content type.
+    /// Reads the body to its end as a <see cref="Blob"/> whose <see cref="Blob.Type"/> is the lower-cased <c>content-type</c> (upstream's
+    /// <c>blob()</c>).
     /// </summary>
-    public async Task<IReadOnlyList<KeyValuePair<string, string>>> FormDataAsync(
-        CancellationToken cancellationToken = default
-    )
+    public async Task<Blob> BlobAsync(CancellationToken cancellationToken = default) =>
+        Blob.FromBytes(
+            await BytesAsync(cancellationToken).ConfigureAwait(false),
+            (Headers.Get("content-type") ?? "").ToLowerInvariant()
+        );
+
+    /// <summary>
+    /// Parses an <c>application/x-www-form-urlencoded</c> or <c>multipart/form-data</c> body into its entries, in order (upstream's
+    /// <c>formData()</c>). A multipart part with a <c>filename</c> is an entry whose <see cref="FormDataEntry.File"/> is set. Fails with
+    /// <see cref="InvalidOperationException"/> for any other content type, or a multipart body that does not parse.
+    /// </summary>
+    public async Task<IReadOnlyList<FormDataEntry>> FormDataAsync(CancellationToken cancellationToken = default)
     {
-        var type = (Headers.Get("content-type") ?? "").Split(';')[0].Trim();
-        if (!string.Equals(type, "application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
+        var contentType = Headers.Get("content-type") ?? "";
+        var type = contentType.Split(';')[0].Trim();
+        var multipart = string.Equals(type, "multipart/form-data", StringComparison.OrdinalIgnoreCase);
+        if (!multipart && !string.Equals(type, "application/x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Response.formData: Content-Type is not application/x-www-form-urlencoded."
+                "Response.formData: Content-Type is not application/x-www-form-urlencoded or multipart/form-data."
             );
         }
 
+        if (multipart)
+        {
+            return MultipartForm.Parse(await BytesAsync(cancellationToken).ConfigureAwait(false), contentType);
+        }
+
         var text = await TextAsync(cancellationToken).ConfigureAwait(false);
-        var pairs = new List<KeyValuePair<string, string>>();
+        var entries = new List<FormDataEntry>();
         foreach (var part in text.Split('&', StringSplitOptions.RemoveEmptyEntries))
         {
             var equals = part.IndexOf('=');
             var name = equals < 0 ? part : part[..equals];
             var value = equals < 0 ? "" : part[(equals + 1)..];
-            pairs.Add(new KeyValuePair<string, string>(Decode(name), Decode(value)));
+            entries.Add(new FormDataEntry(Decode(name), Decode(value)));
         }
 
-        return pairs;
+        return entries;
 
         static string Decode(string text) => Uri.UnescapeDataString(text.Replace('+', ' '));
     }
