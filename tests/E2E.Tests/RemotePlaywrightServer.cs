@@ -39,6 +39,7 @@ internal sealed partial class RemotePlaywrightServer : IAsyncDisposable
         var info = new ProcessStartInfo(node)
         {
             UseShellExecute = false,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };

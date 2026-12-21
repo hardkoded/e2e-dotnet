@@ -112,6 +112,10 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true
 
 `Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`. Upstream's `navigationEvent` makes the same default.
 
+#### SetCookiesAsync
+
+`WebContext.SetCookiesAsync([...])` sets cookies. A `url` cookie's path is the URL's directory without its final slash (the RFC 6265 default): `https://example.com/api/login` sets path `/api`, not `/api/`. Pass `domain` and `path` to choose another scope. A relative URL resolves against the base URL, a non-http(s) URL is `POLICY_DENIED`, and a cookie that gives both `url` and a `domain` or `path` is `INVALID_ARGUMENT`.
+
 #### Web responses
 
 `WebContext.WaitForResponseAsync` and a route's `Route.FetchAsync()` return a `WebResponse` (`PageResponse` adds `Request`). `WebResponse.Ok` is `true` for a 2xx status, from 200 to 299 (the rule `Expect.That(response).ToBeOK()` holds to, not Playwright's `Ok()`, which also passes status 0); `WebResponse.StatusText` is the text the server sent with the status, empty over HTTP/2.  The `request` fixture returns a [`Response`](/reference/request#response), whose body is read once.

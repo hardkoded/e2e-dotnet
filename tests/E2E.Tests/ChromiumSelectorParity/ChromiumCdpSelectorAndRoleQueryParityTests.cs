@@ -12,9 +12,7 @@ namespace E2E.Tests.ChromiumSelectorParity;
 /// <c>packages/web/tests/integration/chromium-selector-parity.test.ts</c>. The port drives Chromium through Playwright, so a raw
 /// selector is Playwright's own; each case runs the engine and Playwright side by side and compares the <c>data-testid</c> of every
 /// match. The direct <c>querySelectorAllDeep</c> check of upstream's last <c>it</c> has no counterpart here, since the port has no
-/// CDP node-ops engine, so that test is <c>Partial_</c> and checks the same page through the engine. The raw role accname test
-/// is <c>Partial_</c> too: Playwright names a native option by its text until Microsoft.Playwright 1.66.0, so upstream's
-/// option-label name assertions wait on #4169.
+/// CDP node-ops engine, so that test is <c>Partial_</c> and checks the same page through the engine.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
@@ -131,7 +129,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Aligns_raw_role_accname_descendant_exclusions_table_figure_captions_aria_owns_block_separators_placeholder_types_and_prohibited_roles()
+    public async Task Aligns_raw_role_accname_descendant_exclusions_table_figure_captions_aria_owns_block_separators_placeholder_types_and_prohibited_roles()
     {
         await SetContentAsync(
             """
@@ -167,8 +165,8 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             "role=option",
             ["opt-shown-override", "opt-vis", "opt-label", "opt-label-inner"]
         );
-        // Not ported (#4169): Playwright's role selector names native options by their text until Microsoft.Playwright 1.66.0,
-        // so `role=option[name="Compact layout"]` and `role=button[name="Pick Large"]` have no counterpart here yet.
+        await ExpectSameAsPlaywrightAsync("role=option[name=\"Compact layout\"]", ["opt-label"]);
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"Pick Large\"]", ["opt-label-btn"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Inbox Unread\"]", ["status-btn"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Alpha Beta\"]", ["empty-block"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"AlphaBeta\"]", []);

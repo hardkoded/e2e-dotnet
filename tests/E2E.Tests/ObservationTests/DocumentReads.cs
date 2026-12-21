@@ -124,6 +124,8 @@ internal sealed class DocumentReads
 
         public Task<Dictionary<string, IJSHandle>> GetPropertiesAsync() => inner.GetPropertiesAsync();
 
+        public Task<System.Text.Json.JsonElement?> JsonValueAsync() => inner.JsonValueAsync();
+
         public Task<T> JsonValueAsync<T>() => inner.JsonValueAsync<T>();
 
         public IElementHandle? AsElement() => inner.AsElement();
