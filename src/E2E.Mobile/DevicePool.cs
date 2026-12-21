@@ -206,6 +206,12 @@ public sealed partial class DevicePool
     internal IDeviceProvider? Recorder => _leases?.Recorder;
 
     /// <summary>
+    /// The device provider when its service supports persisted storage read, replace, and cleanup on its leased devices. Null for a local
+    /// pool, or a provider without <see cref="IDeviceProvider.Storage"/>. Upstream's <c>storageProvider</c>.
+    /// </summary>
+    internal IDeviceProvider? StorageProvider => _leases?.StorageProvider;
+
+    /// <summary>
     /// The agent-device session worker slot <paramref name="slot"/> of run <paramref name="runId"/> drives on target
     /// <paramref name="targetName"/>: <c>&lt;prefix&gt;-h&lt;host&gt;-p&lt;pid&gt;-&lt;runId&gt;-t&lt;target hash&gt;-&lt;slot&gt;</c>, where
     /// <c>&lt;prefix&gt;</c> is <c>session</c> or <c>e2e</c>. Every run and nested <c>launch()</c> has a run id of its own (even with the
