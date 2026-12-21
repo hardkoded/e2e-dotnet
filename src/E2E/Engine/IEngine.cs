@@ -1392,6 +1392,12 @@ public sealed record EngineInitInfo
     public required Action<string> Log { get; init; }
 
     /// <summary>
+    /// Returns the ids currently reserved for this engine across the run and its live hosts. Call it with the start's signal each time an extra
+    /// resource, such as a device, is needed. Upstream's <c>getReservedResources</c> of <c>EngineStartOptions</c>.
+    /// </summary>
+    public Func<CancellationToken, Task<IReadOnlyList<string>>>? GetReservedResources { get; init; }
+
+    /// <summary>
     /// Upstream's <c>signal</c>: aborts when the host abandons the call. Set when the info crosses the engine protocol; a hook the host calls
     /// in process takes its own token, and this stays the default, never canceled.
     /// </summary>

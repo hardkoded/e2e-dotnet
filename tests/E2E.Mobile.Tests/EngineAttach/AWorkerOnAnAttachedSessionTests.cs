@@ -331,11 +331,8 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         Assert.Equal("the app is already running; pass { restart: true }", failure.Message);
     }
 
-    // Not ported: the second half of upstream's `it`, a start whose `getReservedResources` names the session's device. The port's worker init
-    // carries no reserved-resources reader, so a device another target of the run reserved is refused only at provision (see
-    // Refuses_a_device_another_target_of_the_run_already_drives).
     [Fact]
-    public async Task Partial_Attaches_a_worker_started_without_provision_checked_as_provision_checks_it_and_never_closes_the_session()
+    public async Task Attaches_a_worker_started_without_provision_checked_as_provision_checks_it_and_never_closes_the_session()
     {
         var h = Attached(Listed(Open("mine")));
         var lines = new List<string>();
@@ -351,7 +348,12 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         );
         Untouched(h);
 
-        // E2E_DEVICE naming another device refuses the start.
+        // A device another target of the run reserved, or E2E_DEVICE naming another, refuses the start.
+        var reserved = Attached(Listed(Open("mine")));
+        var refusal = await Assert.ThrowsAnyAsync<ConfigurationException>(() =>
+            StartUnpreparedAsync(reserved, getReservedResources: () => Task.FromResult<IReadOnlyList<string>>([Udid]))
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refusal.Code);
         var pinned = Attached(Listed(Open("mine")));
         pinned.Environment["E2E_DEVICE"] = "iPhone 16e";
         var failure = await Assert.ThrowsAnyAsync<ConfigurationException>(() => StartUnpreparedAsync(pinned));

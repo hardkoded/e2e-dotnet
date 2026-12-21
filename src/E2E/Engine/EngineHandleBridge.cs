@@ -151,6 +151,7 @@ public static class EngineHandleBridge
                                     ProjectRoot = options.ProjectRoot,
                                     App = options.App,
                                     Log = options.OnNotice,
+                                    GetReservedResources = options.GetReservedResources,
                                     Signal = options.Signal,
                                 }
                             )

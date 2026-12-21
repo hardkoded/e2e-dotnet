@@ -276,32 +276,6 @@ public sealed partial class DevicePool
         return bindings[slot];
     }
 
-    /// <summary>
-    /// The local device ids bound to this run's slots, so a context opened beside a worker's never takes a recycling slot's device.
-    /// Upstream's <c>MobileWorkerData.reservedDevices</c>, which <c>placeAll</c> hands every worker; the port's workers read the run's
-    /// bindings from its environment, so the list is read from the same place. Empty for a run that bound no local device.
-    /// </summary>
-    internal IReadOnlyList<string> ReservedDevices(SessionOwner owner, IReadOnlyDictionary<string, string?> env)
-    {
-        // A leased pool reserves nothing: upstream's `prepareLeased` hands its workers no `reservedDevices`, and no other context opens on a lease.
-        if (_leases is not null)
-        {
-            return [];
-        }
-
-        // Only what a prepare bound: a worker started without one reserves nothing, and the source's fallback is no reservation.
-        IReadOnlyList<SlotBinding>? bindings;
-        lock (_bound)
-        {
-            bindings = _bound.GetValueOrDefault((owner.TargetName, owner.HostId));
-        }
-
-        bindings ??= DeviceBindings.Decode(
-            env.GetValueOrDefault(DeviceBindings.Variable(owner.TargetName, owner.HostId))
-        );
-        return [.. (bindings ?? []).Select(DeviceBindings.DeviceKey).OfType<string>()];
-    }
-
     /// <summary>Local device ids reserved across all targets, even while workers restart. Upstream's <c>reservations</c>.</summary>
     internal IReadOnlySet<string> Reservations(IEnumerable<string>? ids = null) =>
         (ids ?? []).Select(id => DeviceBindings.ReservationId(_options.Platform, id)).ToHashSet(StringComparer.Ordinal);
