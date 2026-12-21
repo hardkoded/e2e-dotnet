@@ -417,11 +417,11 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
 attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
-empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.LaunchAsync`, `context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`, `LaunchAsync`,
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`,
 `EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
 `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
+`ToHaveClassAsync`. `App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments, Env, Cwd })` adds arguments, variables, and a directory of the test's own to one launch (a running app refuses them without `Restart`; the next launch uses the target's defaults). With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; `Screen`
 stays on the first window while the context's calls and the agent follow the

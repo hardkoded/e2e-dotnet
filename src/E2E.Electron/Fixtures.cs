@@ -74,8 +74,11 @@ public interface IElectronExpectation
     Task ToHaveClassAsync(Locator target, TextMatch expected, ElectronExpectOptions? options = null);
 }
 
-/// <summary>What <c>context.launch</c> adds to the target's own launch arguments and the engine's <c>env</c>. Upstream's <c>ElectronLaunchOptions</c>.</summary>
-public sealed record ElectronLaunchOptions
+/// <summary>
+/// What <c>App.OpenAsync(options)</c> takes on an Electron target: arguments and variables of the test's own over the target's for one launch. A
+/// running app refuses them without <c>Restart</c>. The next launch uses the target's defaults. Upstream's <c>ElectronAppOpenOptions</c>.
+/// </summary>
+public record ElectronAppOpenOptions : AppOpenOptions
 {
     /// <summary>Arguments after the target's <c>app.launchArguments</c>: the app's own switches and Chromium's.</summary>
     public IReadOnlyList<string>? LaunchArguments { get; init; }
@@ -85,9 +88,6 @@ public sealed record ElectronLaunchOptions
 
     /// <summary>The directory the app's process starts in, over the engine's <c>cwd</c>: absolute, or relative to the project root.</summary>
     public string? Cwd { get; init; }
-
-    /// <summary>How long the launch may take. Default: the test's timeout.</summary>
-    public TimeSpan? Timeout { get; init; }
 }
 
 /// <summary>What a session on an <see cref="ElectronEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="ElectronContext"/>. Upstream's <c>ElectronFixtures</c>.</summary>

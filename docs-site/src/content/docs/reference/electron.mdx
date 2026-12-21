@@ -168,7 +168,7 @@ The app is the target's `app`, documented under [the app under test](/reference/
 
 #### Launch arguments
 
-The engine starts every app with switches of its own, before the target's `app.launchArguments` and a test's [`LaunchAsync`](#launchasync), and on macOS one after them. An app with a strict argument parser must allow them.
+The engine starts every app with switches of its own, before the target's `app.launchArguments` and a test's [`App.OpenAsync`](#appopenasync), and on macOS one after them. An app with a strict argument parser must allow them.
 
 | Switch | Why |
 | --- | --- |
@@ -182,11 +182,11 @@ The engine starts every app with switches of its own, before the target's `app.l
 | `--touch-events=enabled` | Only when `Touchscreen` is `true`: enables touch events in every window from its first script. |
 | `-ApplePersistenceIgnoreState YES` | On macOS only, after your arguments: an app the engine killed is not asked, in a modal alert, whether to reopen its windows. macOS reads the setting only as two arguments, so the app's `process.argv` ends with both, `-ApplePersistenceIgnoreState` and then `YES`, which is no switch. An app that opens its leftover arguments as files or URLs must skip both. |
 
-`app.launchArguments` and `LaunchAsync` with `LaunchArguments` must not set `--user-data-dir`, `--inspect`, `--inspect-brk`, `--inspect-brk-node`, `--inspect-port`, `--debug-port`, `--inspect-publish-uid`, `--remote-debugging-port`, or `--remote-debugging-pipe`, with `-` or `--` (or `/` on Windows) and in any letter case: the engine owns them.
+`app.launchArguments` and `App.OpenAsync` with `LaunchArguments` must not set `--user-data-dir`, `--inspect`, `--inspect-brk`, `--inspect-brk-node`, `--inspect-port`, `--debug-port`, `--inspect-publish-uid`, `--remote-debugging-port`, or `--remote-debugging-pipe`, with `-` or `--` (or `/` on Windows) and in any letter case: the engine owns them.
 
 #### Environment
 
-The app does not inherit the runner's environment, so model keys and CI tokens stay out of it. It is started with these variables of the run's environment, then the engine's [`Env`](#env), then a test's [`LaunchAsync`](#launchasync) `Env`:
+The app does not inherit the runner's environment, so model keys and CI tokens stay out of it. It is started with these variables of the run's environment, then the engine's [`Env`](#env), then a test's [`App.OpenAsync`](#appopenasync) `Env`:
 
 | Kind | Variables |
 | --- | --- |
@@ -213,7 +213,7 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 ### The Electron context
 
-An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`): the app's members are flat on it (`ElectronContext.LaunchAsync`, `ElectronContext.EvaluateAsync`, `ElectronContext.Keyboard`, `ElectronContext.Mouse`, `ElectronContext.WaitForDownloadAsync`, `ElectronContext.OnDialogAsync`, `ElectronContext.WaitForUrlAsync`, `ElectronContext.Expect`, `ElectronContext.UserDataDir`), each a `context.<method>` step. Windows are screens: `ScreensAsync` and `WaitForScreenAsync` return them, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `ElectronContext.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch).
+An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`): the app's members are flat on it (`ElectronContext.EvaluateAsync`, `ElectronContext.Keyboard`, `ElectronContext.Mouse`, `ElectronContext.WaitForDownloadAsync`, `ElectronContext.OnDialogAsync`, `ElectronContext.WaitForUrlAsync`, `ElectronContext.Expect`, `ElectronContext.UserDataDir`), each a `context.<method>` step. Windows are screens: `ScreensAsync` and `WaitForScreenAsync` return them, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `ElectronContext.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch).
 
 `ElectronContext` is what a test asks of the app itself, not of a control in a window.
 
@@ -221,7 +221,7 @@ An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`): the app
 [Test]
 public async Task Opens_on_saved_settings()
 {
-    await ElectronContext.LaunchAsync(new ElectronLaunchOptions { LaunchArguments = ["--skip-onboarding"] });
+    await App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments = ["--skip-onboarding"] });
     await Expect.That(Screen.GetByRole("heading", new() { Name = "Projects" })).ToBeVisibleAsync();
 }
 ```
@@ -229,7 +229,6 @@ public async Task Opens_on_saved_settings()
 | Member | Returns |
 | --- | --- |
 | [`UserDataDir`](#userdatadir) | `string` |
-| [`LaunchAsync`](#launchasync) | `Task` |
 | [`EvaluateAsync`](#evaluateasync) | `Task<object?>` |
 | [`WaitForDownloadAsync`](#waitfordownloadasync) | `Task<ElectronDownload>` |
 | [`OnDialogAsync`](#ondialogasync) | `Task<Func<Task>>` |
@@ -241,7 +240,6 @@ public async Task Opens_on_saved_settings()
 
 Every async member is a recorded step named `context.<method>`. The [config](/reference/config/) sets each member's budget:
 
-- `LaunchAsync`: the test's timeout, or its own `Timeout`.
 - `WaitForDownloadAsync` and `Menu.ClickAsync`: the action timeout, or their own `timeout`.
 - `Keyboard.TypeAsync`: the test's timeout when paced (`delay` greater than zero), else the action timeout.
 - `WaitForUrlAsync`: the assertion timeout, or its own `timeout`.
@@ -263,30 +261,34 @@ The types the entries use are under [Types](#types).
 File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
 ```
 
-- It exists before the app is launched and is empty until the app writes to it, so a test can put data in it first, or pass it on with [`LaunchAsync`](#launchasync) `Env`.
+- It exists before the app is launched and is empty until the app writes to it, so a test can put data in it first, or pass it on with [`App.OpenAsync`](#appopenasync) `Env`.
 - Each attempt gets a new directory under the OS temp directory, named `e2e-electron-<random>`. It is deleted when the attempt ends.
-- `App.RestartAsync()` keeps it. `Context.Storage.ClearAsync()` empties it and leaves the app closed.
+- `App.RestartAsync()`, `App.CloseAsync()`, and `App.OpenAsync()` with `Restart` keep it. `Context.Storage.ClearAsync()` empties it and leaves the app closed.
 
 | Throws | When |
 | --- | --- |
 | `INVALID_STATE` | It is read outside a test. |
 
-#### `LaunchAsync`
+#### `App.OpenAsync`
 
 ```csharp
-Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default);
+Task OpenAsync(AppOpenOptions? options = null, CancellationToken cancellationToken = default);
 ```
 
+On an Electron target, pass an `ElectronAppOpenOptions` to launch the app with arguments and variables of the test's own added to the target's. The engine waits for a window to load. A running app is left as it is; `Restart` quits it and launches it fresh on the same user-data directory.
+
 ```csharp
-await ElectronContext.LaunchAsync(new ElectronLaunchOptions
+await App.OpenAsync(new ElectronAppOpenOptions
 {
     LaunchArguments = ["--skip-onboarding"],
     Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = ElectronContext.UserDataDir },
 });
+await App.OpenAsync(new ElectronAppOpenOptions { Restart = true }); // fresh, with the target's defaults
 ```
 
 | Option | Type | Default |
 | --- | --- | --- |
+| `Restart` | `bool` | `false` |
 | `LaunchArguments` | `IReadOnlyList<string>?` | none |
 | `Env` | `IReadOnlyDictionary<string, string>?` | none |
 | `Cwd` | `string?` | the engine's `Cwd` |
@@ -294,17 +296,19 @@ await ElectronContext.LaunchAsync(new ElectronLaunchOptions
 
 - `LaunchArguments` go after the target's `app.launchArguments`.
 - `Env` goes over the engine's [`Env`](#env). `Cwd` replaces the engine's [`Cwd`](#cwd), absolute or relative to the project root.
-- A running app is quit first, and the app launches fresh, as `App.OpenAsync(new AppOpenOptions { Restart = true })` does. `App.OpenAsync()` alone keeps a running app.
-- The options stay for the rest of the test: `App.OpenAsync()` and `App.RestartAsync()` launch with them too. Another `LaunchAsync()` replaces them; it does not add to them.
+- Overrides apply to one launch. Both `App.OpenAsync()` after a close and `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` use the target's defaults.
+- With the app running, `LaunchArguments`, `Env`, and `Cwd` need `Restart = true`.
 
 | Throws | When |
 | --- | --- |
 | `POLICY_DENIED` | A secret anywhere in the options. |
+| `INVALID_ARGUMENT` | The options name an option other than these five. |
+| `INVALID_ARGUMENT` | Launch options while the app runs, without `Restart = true`. |
 | `INVALID_ARGUMENT` | `LaunchArguments` sets a switch the engine owns (see [Launch arguments](#launch-arguments)). |
 | `INVALID_ARGUMENT` | `Env` has a `null` value, an empty variable name or one containing `=`, or sets `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`, in any letter case. |
 | `INVALID_ARGUMENT` | `Cwd` is empty, or names a path that is not a directory. |
 
-A launch that fails throws what `App.OpenAsync()` does; see [The app under test](#the-app-under-test).
+A launch that fails throws what the first launch does; see [The app under test](#the-app-under-test).
 
 #### `EvaluateAsync`
 
@@ -641,11 +645,11 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 - **Password fields:** password values can't be read and are painted black in screenshots, below the window's edge too in a `FullPage` one. If a password field sits inside a closed shadow root where masks can't reach, screenshots of that window are withheld with `POLICY_DENIED`. A page script that replaces a built-in the reader calls, such as `Element.prototype.matches`, can hide a password field from e2e, which then reads its value as a plain field's. See [where redaction stops](/reference/security/#redaction).
 - **Local file boundary:** if a window navigates to a `file:` path outside your app's directory, the agent gets no observation, screenshots and video frames of it are refused, and the engine lists it as a screen with an empty title. The app's directory is what the main process reports, else `app.appPath`, else the directory or `.asar` archive of the first local page the app showed. When `app.appPath` names a main script, it is the script's package inside the project. When none is known, every `file:` page is outside.
 - **Inspector port:** window automation runs over a private pipe, while the main process listens on an unauthenticated loopback port for [`EvaluateAsync`](#evaluateasync) during each test.
-- **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `LaunchAsync` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.
+- **Secrets:** `EvaluateAsync` and a window's `EvaluateAsync` refuse an argument that is or holds a secret with `POLICY_DENIED`, and so does every `Keyboard` method given a `Secret`. `App.OpenAsync`'s `ElectronAppOpenOptions` takes only strings, so a `Secret` cannot reach its arguments or variables. Fill a secret into a field with a locator's `FillAsync()`.
 
 ## Types
 
-`ElectronEngine`, `ElectronOptions`, `ElectronFixtures`, `ElectronContext`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronLaunchOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+`ElectronEngine`, `ElectronOptions`, `ElectronFixtures`, `ElectronContext`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronAppOpenOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
 
 ```csharp
 public sealed class ElectronMenu
@@ -662,12 +666,11 @@ public sealed record ElectronMenuItem(
     IReadOnlyList<ElectronMenuItem>? Submenu = null
 );
 
-public sealed record ElectronLaunchOptions
+public record ElectronAppOpenOptions : AppOpenOptions
 {
     public IReadOnlyList<string>? LaunchArguments { get; init; }
     public IReadOnlyDictionary<string, string>? Env { get; init; }
     public string? Cwd { get; init; }
-    public TimeSpan? Timeout { get; init; }
 }
 
 public sealed class Dialog

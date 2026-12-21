@@ -81,7 +81,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 
 ## Launch with per-test arguments
 
-`ElectronContext.LaunchAsync()` quits a running app and launches it again, as `App.OpenAsync(new AppOpenOptions { Restart = true })` does, and adds arguments and environment variables for this test to the target's. `Cwd` sets the directory the process starts in. `App.OpenAsync()` and `App.RestartAsync()` keep them until the test ends. Another `LaunchAsync()` replaces them.
+`App.OpenAsync(new ElectronAppOpenOptions { ... })` adds arguments and environment variables to the target's for one launch. `Cwd` sets the directory the process starts in for that launch. The next launch uses the target's defaults unless you pass the options again. If the app is running, include `Restart = true`.
 
 `ElectronContext.UserDataDir` exists before the app is launched, so a test can put data in it first:
 
@@ -90,7 +90,7 @@ The `ElectronContext` controls the app itself: its launch, main process, keys, m
 public async Task Opens_on_saved_settings()
 {
     File.WriteAllText(Path.Combine(ElectronContext.UserDataDir, "settings.json"), "{\"theme\":\"dark\"}");
-    await ElectronContext.LaunchAsync(new ElectronLaunchOptions
+    await App.OpenAsync(new ElectronAppOpenOptions
     {
         LaunchArguments = ["--skip-onboarding"],
         Env = new Dictionary<string, string> { ["APP_DATA_PATH"] = ElectronContext.UserDataDir },
