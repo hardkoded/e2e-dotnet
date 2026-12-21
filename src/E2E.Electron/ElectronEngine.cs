@@ -75,6 +75,7 @@ public static class ElectronEngine
                 Session = new EngineSessionSpec
                 {
                     Back = surface.BackAsync,
+                    OpenApp = (options, operation) => surface.OpenAppAsync(options, operation),
                     Restart = surface.RestartAsync,
                     Reset = surface.ResetAsync,
                     Close = surface.CloseAppAsync,

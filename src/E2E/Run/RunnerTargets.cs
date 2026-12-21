@@ -28,9 +28,7 @@ internal static partial class Runner
         // runtime on another target sees the ids that target's run-level prepare reserved.
         // .NET-only: prepare state is keyed by the engine object, so two planned targets that run on one engine object keep preparing per target run.
         var prepared = SharesEngineObject(options, config) ? null : new PreparedEngines();
-        var reservations = prepared is null
-            ? null
-            : new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
+        var reservations = prepared is null ? null : ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
         try
         {

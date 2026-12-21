@@ -159,12 +159,12 @@ public sealed class ContextCreateTests
     }
 
     [Fact]
-    public async Task Partial_Reserves_the_target_limit_until_a_dedicated_host_closes_and_releases_it_after_a_failed_start()
+    public async Task Reserves_the_target_limit_until_a_dedicated_host_closes_and_releases_it_after_a_failed_start()
     {
         var starts = 0;
         var deskEngine = new CoreFakeEngine
         {
-            OnPrepareResult = _ => new EnginePrepareResult { ReservedResources = ["desktop"] },
+            OnPrepareResult = _ => new EnginePrepareResult { ReservedResources = ["desktop"], Limit = 1 },
             OnStart = _ =>
             {
                 if (Interlocked.Increment(ref starts) == 1)
@@ -189,11 +189,13 @@ public sealed class ContextCreateTests
                             var failed = await Assert.ThrowsAnyAsync<Exception>(() => Open("failed", "desk"));
                             Assert.Contains("startup failed", failed.Message, StringComparison.Ordinal);
                             var first = Open("first", "desk");
-                            // Partial: upstream's limit makes this a busy retryable ENGINE_FAILURE; the port has no prepare limit, so the
-                            // active host's reservation refuses the overlapping id instead.
-                            var second = await Assert.ThrowsAsync<E2EException>(() => Open("second", "desk"));
-                            Assert.Equal("UNSUPPORTED_CAPABILITY", second.Code);
-                            Assert.Contains("already reserved", second.Message, StringComparison.Ordinal);
+                            var second = await Assert.ThrowsAsync<EngineException>(() => Open("second", "desk"));
+                            var (category, code, _, retryable) = ErrorSerializer.Classify(second);
+                            Assert.Equal("infrastructure", category);
+                            Assert.Equal("ENGINE_FAILURE", code);
+                            Assert.True(retryable);
+                            Assert.Equal("ENGINE_FAILURE", second.Code);
+                            Assert.True(second.Retryable);
                             var other = await Assert.ThrowsAsync<E2EException>(() => Open("other", "alias"));
                             Assert.Equal("UNSUPPORTED_CAPABILITY", other.Code);
                             var opened = await first;
@@ -225,6 +227,66 @@ public sealed class ContextCreateTests
             var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "guests").Attempts[0];
             Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
             Assert.Equal(3, starts);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Counts_a_scheduled_runtime_against_the_destination_limit_without_requiring_resource_IDs()
+    {
+        var deskEngine = new CoreFakeEngine { OnPrepareResult = _ => new EnginePrepareResult { Limit = 1 } };
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new("site", async session =>
+                        {
+                            var context = session.Context.Context!;
+                            var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                                context.CreateAsync(new ContextOptions { Name = "other", Target = "desk" })
+                            );
+                            Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+                            Assert.Contains(
+                                "no free runtime slots (limit 1)",
+                                refused.Message,
+                                StringComparison.Ordinal
+                            );
+                        }) { Targets = ["site"] }, new("desk", _ => Task.CompletedTask) { Targets = ["desk"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Engine: new CoreFakeEngine()),
+                        ["desk"] = new(Engine: deskEngine),
+                    },
+                    Config = """
+                    {
+                      "cache": "off",
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" } },
+                        { "name": "desk", "app": { "url": "https://counter.test" } }
+                      ]
+                    }
+                    """,
+                    BaseUrl = "https://counter.test",
+                }
+            );
+
+            var selected = outcome.Report.Run.Results.Where(result => result.Selected).ToList();
+            Assert.True(
+                outcome.ExitCode == 0,
+                string.Join(
+                    "; ",
+                    selected.Select(result =>
+                        $"{result.TargetId} {result.TitlePath[^1]}: {result.Status} {result.Attempts.FirstOrDefault()?.Error?.Code} {result.Attempts.FirstOrDefault()?.Error?.Message}"
+                    )
+                )
+            );
+            Assert.Equal([R.ResultStatus.Passed, R.ResultStatus.Passed], selected.Select(result => result.Status));
         }
         finally
         {

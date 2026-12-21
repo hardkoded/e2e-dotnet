@@ -439,6 +439,13 @@ public sealed record EnginePrepareResult<TWorkerData>
 
     /// <summary>Resource ids this prepare reserved for the engine across the run. Upstream's <c>reservedResources</c> of <c>EngineProvisionResult</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>
+    /// The most runtimes this target runs at once, from <c>0</c> up, across the run and every dedicated host. Null when the engine has no
+    /// known limit. A dedicated host refuses when the limit is full: <c>UNSUPPORTED_CAPABILITY</c> when the run's scheduled workers fill it, or
+    /// a retryable <c>ENGINE_FAILURE</c> when another dedicated host holds the last slot. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.
+    /// </summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>Handed to <see cref="Engine{TWorkerData}.Start"/>, once per worker or host (upstream's <c>EngineStartOptions</c>).</summary>
@@ -560,6 +567,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                         Workers = prepared.Workers?.Select(worker => (object)worker!).ToList(),
                         Dispose = prepared.Dispose,
                         ReservedResources = prepared.ReservedResources,
+                        Limit = prepared.Limit,
                     };
                 }
                 : null,

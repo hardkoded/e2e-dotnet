@@ -515,7 +515,7 @@ internal static partial class Runner
         var errors = new List<Exception>();
         var prepared = options.SharedPrepared ?? new PreparedEngines();
         var reservations = options.SharedReservations
-            ?? new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
+            ?? ReservationsOf(prepared, ScheduledAllocations(options, config));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -1368,7 +1368,77 @@ internal static partial class Runner
         public void Dispose() => restore();
     }
 
-    /// <summary>The exit code of the first failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
+    /// <summary>
+    /// The host reservations of a run: the fixed ids and worker count each engine's target holds, from what the run prepared and what its
+    /// scheduled targets take. Upstream's fixed reservations callback of <c>run/runner.ts</c>.
+    /// </summary>
+    private static HostReservations ReservationsOf(
+        PreparedEngines prepared,
+        IReadOnlyDictionary<string, TargetAllocation> scheduled
+    ) =>
+        new(
+            (engine, target) =>
+            {
+                var allocation = prepared.AllocationOf(target) ?? scheduled.GetValueOrDefault(target);
+                return new HostFixedAllocation(
+                    prepared.ReservedResources(engine),
+                    allocation?.Workers ?? 0,
+                    allocation?.Limit
+                );
+            }
+        );
+
+    /// <summary>
+    /// What the run's scheduled targets hold before any host opens: one worker for each target whose tests run and whose engine has a
+    /// <c>prepare</c> hook, as upstream's <c>provisionEngines</c> allocates for an in-process run. The target's prepare fills in its limit here
+    /// once it runs; a multi-target run prepares its planned targets up front (see <c>ProvisionEnginesAsync</c>).
+    /// </summary>
+    private static Dictionary<string, TargetAllocation> ScheduledAllocations(RunOptions options, E2EConfig config)
+    {
+        var allocations = new Dictionary<string, TargetAllocation>(StringComparer.Ordinal);
+        foreach (var target in options.AllTargets ?? config.Targets)
+        {
+            var scheduled = options.Tests.Tests.Any(test =>
+            {
+                var declared = InMemoryRegistration.TargetsOptionOf(test);
+                return declared is null || declared.Contains(target.Name, StringComparer.Ordinal);
+            });
+            if (!scheduled || !HasPrepareHook(options, target))
+            {
+                continue;
+            }
+
+            // The port's runner is in-process, where upstream's runWorkers is one, so a scheduled target takes one worker.
+            allocations[target.Name] = new TargetAllocation(1, null);
+        }
+
+        return allocations;
+    }
+
+    // Whether the target's engine declares a prepare hook the port runs (an in-tree engine or handle that prepares, or a v2 engine's Prepare).
+    private static bool HasPrepareHook(RunOptions options, TargetConfig target)
+    {
+        var runtime = RuntimeForTarget(options, target);
+        if (runtime?.Engine is { } engine)
+        {
+            return engine is IPreparableEngine;
+        }
+
+        if (runtime?.Handle is { } handle)
+        {
+            return handle.Prepare is not null;
+        }
+
+        if (target.Engine is { } definition && definition is IErasedEngine)
+        {
+            return EngineDefinitions.Of(definition).Prepare is not null;
+        }
+
+        return target.EngineHandle is { Prepare: not null };
+    }
+
+    /// <summary>
+    /// The exit code of the first failure of a suite hook that ended a scope, noted on stderr as a worker fixture's teardown failure is.</summary>
     private static IEnumerable<int> FailureCodes(Exception? failure, E2EConfig config)
     {
         if (failure is null)

@@ -55,7 +55,7 @@ internal static class ErrorSerializer
         category switch
         {
             "configuration" => new ConfigurationException(code, message),
-            "infrastructure" when retryable => new EngineException(code, message, true) { Mapped = true },
+            "infrastructure" when retryable => new EngineException(code, message) { Mapped = true, Retryable = true },
             "infrastructure" => new InfrastructureException(code, message),
             "test" => new TestException(code, message),
             _ => new E2EException(code, message),

@@ -85,6 +85,10 @@ An engine's start reads the IDs currently reserved for it with
 `EngineStartOptions<TWorkerData>.GetReservedResources` (or
 `EngineInitInfo.GetReservedResources`), passing the start's signal, each time
 it needs an extra resource; leased devices never query local reservations.
+`EnginePrepareResult.Limit` caps how many runtimes the target runs at once
+(`0` or more); a dedicated context refuses when the limit is full
+(`UNSUPPORTED_CAPABILITY` when scheduled workers hold it, a retryable
+`ENGINE_FAILURE` when another dedicated host does).
 
 A run with several targets prepares the engine of every target a test selects
 before the first target runs, so a guest opened on another target
@@ -163,6 +167,7 @@ own target's run.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again.
+- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new AppOpenOptions { Restart = true })` quits it and launches it again on the same data.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
