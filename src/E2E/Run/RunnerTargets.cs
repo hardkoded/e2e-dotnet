@@ -173,8 +173,8 @@ internal static partial class Runner
 
     /// <summary>
     /// Prepares the engine of every target before the first target runs, one after another, as upstream's <c>provisionEngines</c> does: what a
-    /// target's prepare reserves is what a later target's guest host is told. Partial: only a target whose runtime is an <see cref="IEngine"/>
-    /// (<see cref="InMemoryTargetEngine.Engine"/>) is prepared here; an engine definition or handle prepares with its target's run.
+    /// target's prepare reserves is what a later target's guest host is told. An in-tree engine, an engine handle, and a declared engine
+    /// definition are all prepared here, the hooks told the target's configured app. Partial: the guest metadata and overrides are not ported.
     /// A prepare that fails ends the run, as upstream's does.
     /// </summary>
     private static async Task ProvisionEnginesAsync(
@@ -204,18 +204,40 @@ internal static partial class Runner
                 ReserveHost = reservations.Reserve,
             };
             // A target no test runs on is not provisioned.
-            if (
-                !TargetIsPlanned(options, target)
-                || RuntimeForTarget(options, target)?.Engine is not IPreparableEngine engine
-            )
+            if (!TargetIsPlanned(options, target))
             {
                 continue;
             }
 
+            // The engine the target's fixture runs, chosen as the fixture chooses it: a declared definition, then a handle, then an in-tree engine.
+            var runtime = RuntimeForTarget(options, target);
+            var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var handle = definition is null ? target.EngineHandle ?? runtime?.Handle : null;
+            var engine = handle is null && definition is null ? runtime?.Engine : null;
+            if (definition is null && handle is null && engine is not IPreparableEngine)
+            {
+                continue;
+            }
+
+            // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`
+            // (the app is not running yet, so it has no assigned port).
+            var app = TargetApps.EngineAppInfoOf(
+                TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+            );
+
             // A prepare that fails ends the run, as upstream's `recordFailure(cause, 'launch')` does; the run's finish still releases what it started.
-            await prepared
-                .PrepareAsync((IEngine)engine, target.Name, 1, scope, stop.Token, shared: true)
-                .ConfigureAwait(false);
+            _ =
+                definition is not null
+                    ? await prepared
+                        .PrepareAsync(definition, target.Name, 1, scope, app, stop.Token, shared: true)
+                        .ConfigureAwait(false)
+                : handle is not null
+                    ? await prepared
+                        .PrepareAsync(handle, target.Name, 1, scope, app, stop.Token, shared: true)
+                        .ConfigureAwait(false)
+                : await prepared
+                    .PrepareAsync(engine!, target.Name, 1, scope, stop.Token, shared: true)
+                    .ConfigureAwait(false);
         }
     }
 
@@ -231,8 +253,9 @@ internal static partial class Runner
             }
 
             var runtime = RuntimeForTarget(options, target);
-            object? engine = runtime?.Engine
-                ?? (object?)runtime?.Handle
+            object? engine = (target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null)
+                ?? (object?)runtime?.Engine
+                ?? runtime?.Handle
                 ?? options.Engine
                 ?? (object?)options.EngineHandle;
             if (engine is not null && !seen.Add(engine))
