@@ -34,7 +34,7 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Fixing a failed run: trace page, error codes, a visible browser, replay misses, every model call | `debugging` | [references/debugging.md](references/debugging.md) |
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
 | Driving a browser, device, or Mac app from plain code, or running per-test sessions from your own runner (`E2EHost`) | `host` | [references/host.md](references/host.md) |
-| Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices) | `mobile` | [references/mobile.md](references/mobile.md) |
+| Testing an iOS or Android app (`MobileEngine`, `MobileContext`, hosted devices; parallel `MobileAppTest` fixtures on `MobileOptions.Devices` lease one device each and swap a held device for the next free pool entry) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
 | Testing an Electron app (`ElectronEngine`, `ElectronTest`, `ElectronContext`) | `setup` | [references/setup.md](references/setup.md#electron-targets) |
@@ -89,6 +89,12 @@ it needs an extra resource; leased devices never query local reservations.
 (`0` or more); a dedicated context refuses when the limit is full
 (`UNSUPPORTED_CAPABILITY` when scheduled workers hold it, a retryable
 `ENGINE_FAILURE` when another dedicated host does).
+
+A run with several targets prepares the engine of every target a test selects
+before the first target runs, so a guest opened on another target
+(`Context.CreateAsync` with `Target`) sees the ids that target's run-level
+prepare reserved. Two selected targets on one engine object prepare with their
+own target's run.
 
 ## Workflow
 
@@ -161,7 +167,7 @@ it needs an extra resource; leased devices never query local reservations.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again.
-- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new AppOpenOptions { Restart = true })` quits it and launches it again on the same data.
+- **Electron app:** `App.OpenAsync()` launches the app, or keeps the one that runs once a quit it started has ended or been cancelled by the app (an app that opens no inspector is not waited for). `App.OpenAsync(new ElectronAppOpenOptions { Restart = true })` quits it and launches it again on the same data. `ElectronAppOpenOptions` also takes `LaunchArguments`, `Env` and `Cwd`, added to the target's for that one launch (the next launch uses the target's defaults); a running app refuses them without `Restart` with `INVALID_ARGUMENT`.
 - **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. A `CancellationSignal` gives a cancel a reason: the aborted call's `InnerException` holds it by identity, and e2e's failure text and reports omit it (`APIRequestError.ToString()` can still show it). `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
@@ -198,7 +204,10 @@ it needs an extra resource; leased devices never query local reservations.
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
   takes every tab and service worker offline, and `WebNetworkState.Online`
-  restores them; every attempt starts online.
+  restores them; every attempt starts online. `Screen.NavigateAsync()` and the
+  first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
+  so a stalled image does not hold them; `Screen.BackAsync()`,
+  `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

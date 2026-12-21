@@ -24,6 +24,81 @@ public sealed class AppSteeringHooksTests
         session.Complete();
     }
 
+    // Partial: upstream also passes `null`, `[]` and `{ restart: 'yes' }` to app.open() and expects INVALID_ARGUMENT; a C# caller can pass
+    // only an AppOpenOptions or null (meaning no options), and Restart is a bool. The fake timers upstream uses to keep Date fixed are not
+    // needed: the timeout is asserted as the operation's Timeout.
+    [Fact]
+    public async Task Partial_Validates_core_open_options_and_spends_the_timeout_before_passing_engine_options_on()
+    {
+        object? given = null;
+        OperationContext? call = null;
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                Name = "fake",
+                Version = "1",
+                Platform = "fake",
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [] })),
+                Session = new EngineSessionSpec
+                {
+                    OpenApp = (options, operation) =>
+                    {
+                        given = options;
+                        call = operation;
+                        return Task.CompletedTask;
+                    },
+                },
+            }
+        );
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = engine,
+                TestTitle = "open options",
+                CacheEnabled = false,
+            }
+        );
+
+        var refused = await Assert.ThrowsAsync<TestException>(() =>
+            session.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromMilliseconds(-1) })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Null(given);
+        Assert.Null(call);
+
+        await session.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromMilliseconds(123), Restart = true });
+        var options = Assert.IsType<AppOpenOptions>(given);
+        Assert.True(options.Restart);
+        Assert.Null(options.Timeout);
+        Assert.Equal(TimeSpan.FromMilliseconds(123), call!.Timeout);
+        session.Complete();
+    }
+
+    // .NET-only: upstream's web engine always has an openApp hook, so core makes one call with the spent timeout. The port's engines without
+    // that hook open the web page through session.open in core (`OpenAtAsync`), and a restart runs restart + open in core; both take the
+    // open's timeout as upstream's openApp would.
+    [Fact]
+    public async Task App_open_hands_its_timeout_to_the_open_and_restart_hooks_of_a_web_target_without_openApp()
+    {
+        var calls = new List<string>();
+        var operations = new List<OperationContext>();
+        await using var session = await StartAsync(calls, "http://127.0.0.1:4599", operations: operations);
+
+        await session.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromMilliseconds(123) });
+        Assert.Equal([TimeSpan.FromMilliseconds(123)], operations.Select(call => call.Timeout));
+
+        operations.Clear();
+        calls.Clear();
+        await session.App.OpenAsync(new AppOpenOptions { Restart = true, Timeout = TimeSpan.FromMilliseconds(321) });
+        Assert.Equal(["restart", "open http://127.0.0.1:4599/"], calls);
+        Assert.Equal(
+            [TimeSpan.FromMilliseconds(321), TimeSpan.FromMilliseconds(321)],
+            operations.Select(call => call.Timeout)
+        );
+        session.Complete();
+    }
+
     [Fact]
     public async Task BaseUrl_has_no_trailing_slash_so_a_template_joins_a_path_onto_it_app_open_hands_the_raw_path_to_the_engine()
     {
@@ -160,13 +235,22 @@ public sealed class AppSteeringHooksTests
         Exception? restartFailure = null,
         bool links = true,
         Action? back = null,
-        Func<string, Exception>? openFailure = null
+        Func<string, Exception>? openFailure = null,
+        List<OperationContext>? operations = null
     )
     {
         return E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new SteerableEngine(calls, device, restartFailure, links, back, openFailure).Handle,
+                EngineHandle = new SteerableEngine(
+                    calls,
+                    device,
+                    restartFailure,
+                    links,
+                    back,
+                    openFailure,
+                    operations
+                ).Handle,
                 BaseUrl = baseUrl,
                 TestTitle = "steerable",
                 CacheEnabled = false,
@@ -180,7 +264,8 @@ public sealed class AppSteeringHooksTests
         Exception? restartFailure,
         bool links,
         Action? back,
-        Func<string, Exception>? openFailure
+        Func<string, Exception>? openFailure,
+        List<OperationContext>? operations
     )
     {
         /// <summary>The handle of this engine.</summary>
@@ -200,6 +285,7 @@ public sealed class AppSteeringHooksTests
                             device && links
                                 ? (url, context) =>
                                 {
+                                    operations?.Add(context);
                                     calls.Add("navigate " + url);
                                     return Task.CompletedTask;
                                 }
@@ -208,6 +294,7 @@ public sealed class AppSteeringHooksTests
                             ? null
                             : (url, context) =>
                             {
+                                operations?.Add(context);
                                 // An engine with no address to open refuses before it does anything, as upstream's does.
                                 if (string.IsNullOrWhiteSpace(url))
                                 {
@@ -226,6 +313,7 @@ public sealed class AppSteeringHooksTests
                             },
                         Back = context =>
                         {
+                            operations?.Add(context);
                             if (back is null)
                             {
                                 return Task.FromException(
@@ -241,6 +329,7 @@ public sealed class AppSteeringHooksTests
                         },
                         Restart = context =>
                         {
+                            operations?.Add(context);
                             if (restartFailure is not null)
                             {
                                 return Task.FromException(restartFailure);
@@ -251,6 +340,7 @@ public sealed class AppSteeringHooksTests
                         },
                         Reset = context =>
                         {
+                            operations?.Add(context);
                             calls.Add("reset");
                             return Task.CompletedTask;
                         },

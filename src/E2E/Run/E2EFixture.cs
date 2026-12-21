@@ -707,155 +707,170 @@ public abstract class E2EFixture
             Notice = PrepareNotice,
             ReserveHost = Reservations.Reserve,
         };
-        var prepared =
-            definition is not null
-                ? await Prepared
-                    .PrepareAsync(definition, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
-                    .ConfigureAwait(false)
-            : handle is not null
-                ? await Prepared
-                    .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
-                    .ConfigureAwait(false)
-            : await Prepared
-                .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
-                .ConfigureAwait(false);
-        var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
-        EngineSessions? workerSessions = null;
-        if (definition is not null)
+        try
         {
-            await Prepared
-                .StartWorkerOnceAsync(
-                    definition,
-                    TargetName,
-                    prepareScope,
-                    workerEnv ?? RunEnvironment,
-                    hookApp,
-                    prepared?.Workers?[0],
-                    LaunchTimeout,
-                    CleanupTimeout,
-                    cancellationToken
+            var prepared =
+                definition is not null
+                    ? await Prepared
+                        .PrepareAsync(definition, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
+                        .ConfigureAwait(false)
+                : handle is not null
+                    ? await Prepared
+                        .PrepareAsync(handle, TargetName, 1, prepareScope, hookApp, cancellationToken, shared: true)
+                        .ConfigureAwait(false)
+                : await Prepared
+                    .PrepareAsync(engine!, TargetName, 1, prepareScope, cancellationToken, shared: true)
+                    .ConfigureAwait(false);
+            var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
+            EngineSessions? workerSessions = null;
+            if (definition is not null)
+            {
+                await Prepared
+                    .StartWorkerOnceAsync(
+                        definition,
+                        TargetName,
+                        prepareScope,
+                        workerEnv ?? RunEnvironment,
+                        hookApp,
+                        prepared?.Workers?[0],
+                        LaunchTimeout,
+                        CleanupTimeout,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                workerSessions = Prepared.Worker(definition);
+            }
+            else if (handle is not null)
+            {
+                await Prepared
+                    .StartWorkerOnceAsync(
+                        handle,
+                        TargetName,
+                        prepareScope,
+                        workerEnv ?? RunEnvironment,
+                        hookApp,
+                        LaunchTimeout,
+                        CleanupTimeout,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                workerSessions = Prepared.Worker(handle);
+            }
+
+            // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
+            // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
+            if (engine is WebEngine perTest)
+            {
+                perTest.DisposeOwned = false;
+            }
+
+            _session = await E2ESession
+                .LaunchAsync(
+                    new E2ESessionOptions
+                    {
+                        Engine = engine,
+                        EngineHandle = handle,
+                        Definition = definition,
+                        WorkerData = prepared?.Workers?[0],
+                        HookApp = hookApp,
+                        Services = services,
+                        OffersGuests = true,
+                        FailOnAppError = failOnAppError,
+                        FailOnAppErrorFromTest = failOnAppErrorOption == true,
+                        Registry = Config.Secrets,
+                        Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
+                        AppIdentity = identity,
+                        ReplayAppIdentity = replayIdentity,
+                        Sessions = sessions,
+                        ResolveTarget = ResolveSessionTarget,
+                        ReserveHost = Reservations.Reserve,
+                        RunEnvironment = RunEnvironment,
+                        TargetScopedResults = TargetScopedResults,
+                        Model = defaultModel,
+                        Judge = defaultJudge,
+                        AgentExecutor = AgentExecutor,
+                        ArtifactStore = ArtifactStore,
+                        AgentSystem = AgentSystem,
+                        AgentTools = agentTools,
+                        AgentToolFactories = agentToolFactories,
+                        AgentContext = AgentContext,
+                        JudgmentTimeout = JudgmentTimeout,
+                        MaxObservationBytes = MaxObservationBytes,
+                        MaxInputTokens = MaxInputTokens,
+                        MaxContextBytes = MaxContextBytes,
+                        ProviderOptions = ProviderOptions,
+                        Agents = agents,
+                        Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,
+                        TestAgentContext = TestAgentOptions.AgentContext(GetType(), testMethod),
+                        BaseUrl = baseUrl,
+                        Permissions = Permissions,
+                        // A fixture that overrides Permissions with a map replaces the target's 'all', as upstream's one value does.
+                        AllPermissions = AllPermissions && Permissions is null,
+                        BasicAuth = DeclaredTarget.App.BasicAuth,
+                        BundleId = DeclaredTarget.App.BundleId,
+                        AppPath = DeclaredTarget.App.AppPath,
+                        LaunchArguments = DeclaredTarget.App.LaunchArguments,
+                        LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(
+                            DeclaredTarget.App.LaunchArgumentValues
+                        ),
+                        ProjectRoot = ProjectRoot,
+                        TargetName = TargetName,
+                        UpdateSnapshots = UpdateSnapshots,
+                        Ci = Ci,
+                        SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
+                        IgnoreSnapshots = IgnoreSnapshots,
+                        ResultsDirectory = ResultsDirectory,
+                        RerunDir = HostRun.RerunDir,
+                        Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),
+                        CacheEnabled = cacheMode != CacheMode.Off,
+                        CacheMode = cacheMode,
+                        CacheStrict = CacheStrict,
+                        CacheStrictSource = HostedConfig.Cache.StrictSource,
+                        TestTitle = title,
+                        TestFile = TestFile,
+                        SerialGroup = InSerialGroup,
+                        LaunchesSerialGroup = LaunchesSerialGroup,
+                        TestMethod = testMethod?.Name,
+                        Debug = Debug,
+                        AiTrace = AiTrace,
+                        Trace = Trace,
+                        Video = Video,
+                        VideoRecording = GivenVideo,
+                        Shared = Shared,
+                        MemberId = SerialMemberId,
+                        ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
+                        TestTimeout = TestTimeout,
+                        LaunchTimeout = LaunchTimeout,
+                        CleanupTimeout = CleanupTimeout,
+                        ActionTimeout = ActionTimeout,
+                        AssertionTimeout = AssertionTimeout,
+                        StepTimeout = StepTimeout,
+                        ReplayTimeout = ReplayTimeout,
+                        MaxModelCalls = MaxModelCalls,
+                        MaxSteps = MaxSteps,
+                        Attempt = attempt,
+                        OnSoftFailure = onSoftFailure,
+                        Models = Prepared.Models,
+                        TestFailed = testFailed,
+                    },
+                    workerEnv,
+                    cancellationToken,
+                    null,
+                    workerSessions
                 )
                 .ConfigureAwait(false);
-            workerSessions = Prepared.Worker(definition);
+            _session.IsRuntimeSkip = IsRuntimeSkip;
         }
-        else if (handle is not null)
+        catch
         {
-            await Prepared
-                .StartWorkerOnceAsync(
-                    handle,
-                    TargetName,
-                    prepareScope,
-                    workerEnv ?? RunEnvironment,
-                    hookApp,
-                    LaunchTimeout,
-                    CleanupTimeout,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            workerSessions = Prepared.Worker(handle);
-        }
+            // An engine built for this attempt whose prepare leased a per-attempt resource gives it back once the attempt cannot start.
+            if (engine is IUnstartedAttemptRelease release)
+            {
+                await release.ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
+            }
 
-        // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
-        // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
-        if (engine is WebEngine perTest)
-        {
-            perTest.DisposeOwned = false;
+            throw;
         }
-
-        _session = await E2ESession
-            .LaunchAsync(
-                new E2ESessionOptions
-                {
-                    Engine = engine,
-                    EngineHandle = handle,
-                    Definition = definition,
-                    WorkerData = prepared?.Workers?[0],
-                    HookApp = hookApp,
-                    Services = services,
-                    OffersGuests = true,
-                    FailOnAppError = failOnAppError,
-                    FailOnAppErrorFromTest = failOnAppErrorOption == true,
-                    Registry = Config.Secrets,
-                    Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
-                    AppIdentity = identity,
-                    ReplayAppIdentity = replayIdentity,
-                    Sessions = sessions,
-                    ResolveTarget = ResolveSessionTarget,
-                    ReserveHost = Reservations.Reserve,
-                    RunEnvironment = RunEnvironment,
-                    TargetScopedResults = TargetScopedResults,
-                    Model = defaultModel,
-                    Judge = defaultJudge,
-                    AgentExecutor = AgentExecutor,
-                    ArtifactStore = ArtifactStore,
-                    AgentSystem = AgentSystem,
-                    AgentTools = agentTools,
-                    AgentToolFactories = agentToolFactories,
-                    AgentContext = AgentContext,
-                    JudgmentTimeout = JudgmentTimeout,
-                    MaxObservationBytes = MaxObservationBytes,
-                    MaxInputTokens = MaxInputTokens,
-                    MaxContextBytes = MaxContextBytes,
-                    ProviderOptions = ProviderOptions,
-                    Agents = agents,
-                    Agent = TestAgentOptions.Agent(GetType(), testMethod) ?? RunAgent,
-                    TestAgentContext = TestAgentOptions.AgentContext(GetType(), testMethod),
-                    BaseUrl = baseUrl,
-                    Permissions = Permissions,
-                    // A fixture that overrides Permissions with a map replaces the target's 'all', as upstream's one value does.
-                    AllPermissions = AllPermissions && Permissions is null,
-                    BasicAuth = DeclaredTarget.App.BasicAuth,
-                    BundleId = DeclaredTarget.App.BundleId,
-                    AppPath = DeclaredTarget.App.AppPath,
-                    LaunchArguments = DeclaredTarget.App.LaunchArguments,
-                    LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(DeclaredTarget.App.LaunchArgumentValues),
-                    ProjectRoot = ProjectRoot,
-                    TargetName = TargetName,
-                    UpdateSnapshots = UpdateSnapshots,
-                    Ci = Ci,
-                    SnapshotPathTemplate = HostedConfig.SnapshotPathTemplate,
-                    IgnoreSnapshots = IgnoreSnapshots,
-                    ResultsDirectory = ResultsDirectory,
-                    RerunDir = HostRun.RerunDir,
-                    Cache = cacheMode == CacheMode.Off ? null : CacheStore ?? new FileStepCache(CacheDirectory),
-                    CacheEnabled = cacheMode != CacheMode.Off,
-                    CacheMode = cacheMode,
-                    CacheStrict = CacheStrict,
-                    CacheStrictSource = HostedConfig.Cache.StrictSource,
-                    TestTitle = title,
-                    TestFile = TestFile,
-                    SerialGroup = InSerialGroup,
-                    LaunchesSerialGroup = LaunchesSerialGroup,
-                    TestMethod = testMethod?.Name,
-                    Debug = Debug,
-                    AiTrace = AiTrace,
-                    Trace = Trace,
-                    Video = Video,
-                    VideoRecording = GivenVideo,
-                    Shared = Shared,
-                    MemberId = SerialMemberId,
-                    ArtifactSegments = ArtifactDirSegments is { } segments ? _ => segments : null,
-                    TestTimeout = TestTimeout,
-                    LaunchTimeout = LaunchTimeout,
-                    CleanupTimeout = CleanupTimeout,
-                    ActionTimeout = ActionTimeout,
-                    AssertionTimeout = AssertionTimeout,
-                    StepTimeout = StepTimeout,
-                    ReplayTimeout = ReplayTimeout,
-                    MaxModelCalls = MaxModelCalls,
-                    MaxSteps = MaxSteps,
-                    Attempt = attempt,
-                    OnSoftFailure = onSoftFailure,
-                    Models = Prepared.Models,
-                    TestFailed = testFailed,
-                },
-                workerEnv,
-                cancellationToken,
-                null,
-                workerSessions
-            )
-            .ConfigureAwait(false);
-        _session.IsRuntimeSkip = IsRuntimeSkip;
     }
 
     private void PrepareNotice(string targetName, string line) =>

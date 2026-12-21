@@ -417,14 +417,25 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
             }
 
             var finish = end.FinishReason as string;
-            var reason = string.Equals(finish, "tool-calls", StringComparison.Ordinal) ? "tool_call" : finish;
+            var reason = finish switch
+            {
+                "tool-calls" => "tool_call",
+                "content-filter" => "content_filter",
+                _ => finish,
+            };
+            var failed = string.Equals(finish, "error", StringComparison.Ordinal);
+            if (failed)
+            {
+                state.Generation.Span.Fail(null, "_OTHER");
+            }
+
             if (state.Chat is { } chat)
             {
                 chat.Set("gen_ai.response.model", end.Response.ModelId);
                 chat.Set("gen_ai.response.id", end.Response.Id);
-                if (reason is not null)
+                if (finish is not null)
                 {
-                    chat.Set("gen_ai.response.finish_reasons", new[] { reason });
+                    chat.Set("gen_ai.response.finish_reasons", new[] { finish });
                 }
 
                 SetUsage(chat, end.Usage);
@@ -442,12 +453,22 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     chat.Set("ai.response.providerMetadata", AiTrace.Stringify(end.ProviderMetadata));
                 }
 
+                if (failed)
+                {
+                    chat.Fail(null, "_OTHER");
+                }
+
                 End(chat, state.ChatEndNano);
             }
 
             state.Generation.Add(end.Usage);
             if (state.Step is { } step)
             {
+                if (failed)
+                {
+                    step.Fail(null, "_OTHER");
+                }
+
                 End(step);
             }
         }

@@ -128,4 +128,19 @@ public sealed class CancellationSignalTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public void Dispose_during_a_cancellation_callback_does_not_deadlock()
+    {
+        var signal = new CancellationSignal();
+        var done = new ManualResetEventSlim(false);
+        signal.Token.Register(() =>
+        {
+            signal.Dispose();
+            done.Set();
+        });
+        signal.Cancel(new InvalidOperationException("reason"));
+        Expect.That(done.Wait(5000)).ToBe(true);
+        Assert.Throws<ObjectDisposedException>(() => _ = signal.Token);
+    }
 }

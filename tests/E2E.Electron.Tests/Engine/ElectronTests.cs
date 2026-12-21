@@ -187,7 +187,7 @@ public sealed class ElectronTests
                     )
                     .Select(m => m.Name)
                     .ToHashSet(StringComparer.Ordinal);
-                Assert.Contains("LaunchAsync", names);
+                Assert.DoesNotContain("LaunchAsync", names);
                 foreach (var deprecated in new[] { "Windows", "Locator" })
                 {
                     Assert.DoesNotContain(deprecated, names);

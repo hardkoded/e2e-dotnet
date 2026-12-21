@@ -475,7 +475,7 @@ internal sealed class Electron
 
     /// <summary>
     /// The directory the app keeps its data in for this test, empty until the app writes to it. It exists before the app is launched, so a test
-    /// can put data in it first, or pass it on with <see cref="LaunchAsync"/>'s <c>Env</c>. Upstream's <c>userDataDir</c>.
+    /// can put data in it first, or pass it on with <see cref="ElectronAppOpenOptions.Env"/>. Upstream's <c>userDataDir</c>.
     /// </summary>
     public string UserDataDir => Surface.DataDirectory();
 
@@ -487,29 +487,6 @@ internal sealed class Electron
 
     /// <summary>The app's menu bar, on macOS.</summary>
     public ElectronMenu Menu { get; }
-
-    /// <summary>
-    /// Launches the app fresh, as <c>app.open()</c> does, with arguments and variables of this test's own added to the target's. They stay for
-    /// the rest of the test: <c>app.open()</c> and <c>app.restart()</c> launch with them too. Another launch replaces
-    /// them; it does not add to them. Upstream's <c>launch</c>.
-    /// </summary>
-    public Task LaunchAsync(ElectronLaunchOptions? options = null, CancellationToken cancellationToken = default) =>
-        RunAsync("launch", "", options?.Timeout, ElectronDefault.Test, cancellationToken, async operation =>
-        {
-            var checkedOptions = ElectronOptionsResolver.CheckLaunchOptions(
-                options?.LaunchArguments,
-                options?.Env,
-                options?.Cwd,
-                Surface.Root
-            );
-            await Surface
-                .LaunchWithAsync(
-                    new LaunchExtra(checkedOptions.Args, checkedOptions.Env, checkedOptions.Cwd),
-                    operation
-                )
-                .ConfigureAwait(false);
-            return true;
-        });
 
     /// <summary>The active window, the one the <c>electron</c> fixture, <c>expect</c>, and the agent act on. Throws <c>INVALID_STATE</c> when the app has no open window. Upstream's <c>activeWindow()</c>.</summary>
     public ElectronWindow ActiveWindow() => Handle(Surface.ShownWindow());

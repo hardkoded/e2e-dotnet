@@ -114,7 +114,8 @@ public void Cancel(Exception? reason = null)
 
 
 Cancels the signal, keeping `reason` for the calls it aborts. The first cancel wins, through this call or a
-[Timeout(TimeSpan)](#E2E_CancellationSignal_Timeout_System_TimeSpan_) deadline, and its reason is recorded before cancellation becomes observable.
+[Timeout(TimeSpan)](#E2E_CancellationSignal_Timeout_System_TimeSpan_) deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel waits
+until the token is cancelled before returning.
 
 **Parameters**
 
@@ -133,7 +134,7 @@ public void Dispose()
 ```
 
 
-Disposes the token source and forgets its reason once in-flight calls have released it.
+Disposes the signal; when a cancel is in flight, cleanup is deferred to that cancel's finally.
 
 <a id="E2E_CancellationSignal_Timeout_"></a>
 <a id="E2E_CancellationSignal_Timeout_System_TimeSpan_"></a>

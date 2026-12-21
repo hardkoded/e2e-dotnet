@@ -20,28 +20,38 @@ public sealed class CheckLaunchOptionsTests : IDisposable
         string? cwd = null
     ) =>
         Assert.Throws<TestException>(() =>
-            ElectronOptionsResolver.CheckLaunchOptions(launchArguments, env, cwd, _root)
+            ElectronOptionsResolver.CheckLaunchOptions(
+                new ElectronAppOpenOptions
+                {
+                    LaunchArguments = launchArguments,
+                    Env = env,
+                    Cwd = cwd,
+                },
+                _root
+            )
         );
 
     private static Dictionary<string, string> Env(string name) => new() { [name] = "1" };
 
-    /// <summary>Leaves out <c>timeout</c> in the option bag, which the result drops: <c>context.launch()</c>'s timeout is a parameter of its own.</summary>
     [Fact]
-    public void Partial_gives_a_tests_launch_its_arguments_variables_and_directory_with_nothing_by_default()
+    public void Gives_a_tests_launch_its_arguments_variables_and_directory_with_nothing_by_default()
     {
-        var none = ElectronOptionsResolver.CheckLaunchOptions(null, null, null, _root);
-        Assert.Empty(none.Args);
-        Assert.Empty(none.Env);
-        Assert.Null(none.Cwd);
+        var none = ElectronOptionsResolver.CheckLaunchOptions(null, _root);
+        Assert.False(none.Restart);
+        Assert.Null(none.Extra);
         var given = ElectronOptionsResolver.CheckLaunchOptions(
-            ["--flag"],
-            new Dictionary<string, string> { ["A"] = "1" },
-            ".",
+            new ElectronAppOpenOptions
+            {
+                LaunchArguments = ["--flag"],
+                Env = new Dictionary<string, string> { ["A"] = "1" },
+                Cwd = ".",
+            },
             _root
         );
-        Assert.Equal(["--flag"], given.Args);
-        Assert.Equal(new Dictionary<string, string> { ["A"] = "1" }, given.Env);
-        Assert.Equal(".", given.Cwd);
+        Assert.False(given.Restart);
+        Assert.Equal(["--flag"], given.Extra!.Args);
+        Assert.Equal(new Dictionary<string, string> { ["A"] = "1" }, given.Extra.Env);
+        Assert.Equal(".", given.Extra.Cwd);
     }
 
     /// <summary>
@@ -59,9 +69,10 @@ public sealed class CheckLaunchOptionsTests : IDisposable
 
         RefusedWith(
             Refused(launchArguments: ["--user-data-dir=/tmp/x"]),
-            "context.launch({ launchArguments }) must not set --user-data-dir"
+            "app.open({ launchArguments }) must not set --user-data-dir"
         );
         RefusedWith(Refused(launchArguments: ["--inspect=9229"]), "--inspect");
+        RefusedWith(Refused(launchArguments: [null!]), "launchArguments }) must be a list of strings");
         RefusedWith(Refused(env: new Dictionary<string, string> { ["A"] = null! }), "string value");
         RefusedWith(
             Refused(env: Env("node_options")),
@@ -108,9 +119,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
         }
 
         ElectronOptionsResolver.CheckLaunchOptions(
-            ["--user-data-directory=/tmp/x", "--inspector-theme=dark"],
-            null,
-            null,
+            new ElectronAppOpenOptions { LaunchArguments = ["--user-data-directory=/tmp/x", "--inspector-theme=dark"] },
             _root
         );
         // Chromium reads `/` as a switch prefix on Windows only; elsewhere `/...` is a path.

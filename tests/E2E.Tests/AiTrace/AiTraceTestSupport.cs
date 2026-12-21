@@ -149,6 +149,8 @@ internal static class AiTraceTestSupport
 
         public string Text { get; init; } = "done";
 
+        public string? FinishReason { get; init; }
+
         public Exception? Fail { get; init; }
 
         public int? StatusCode { get; init; }
@@ -242,7 +244,7 @@ internal static class AiTraceTestSupport
                 callId,
                 0,
                 content,
-                turn.Tools.Count > 0 ? "tool-calls" : "stop",
+                turn.FinishReason ?? (turn.Tools.Count > 0 ? "tool-calls" : "stop"),
                 turn.Usage
                     ?? O(
                         ("inputTokens", 100),

@@ -52,7 +52,7 @@ What a launch reads from the run and the attempt. Upstream's `LaunchSetup`.
 | `Env` | [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) | The run's environment, of which the app gets a few variables. |
 | `UserDataDir` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The attempt's own user-data directory. |
 | `Attempt` | [EngineAttemptContext](/api/E2E.Engine/EngineAttemptContext/) | The attempt the app logs to. |
-| `Extra` | [LaunchExtra](/api/E2E.Electron/LaunchExtra/) | What `context.launch()` added for this attempt, over the target's arguments and the engine's `env`. |
+| `Extra` | [LaunchExtra](/api/E2E.Electron/LaunchExtra/) | What `app.open()` added for this launch, over the target's arguments and the engine's `env`. |
 
 ## Properties
 
@@ -127,7 +127,7 @@ public LaunchExtra? Extra { get; init; }
 ```
 
 
-What `context.launch()` added for this attempt, over the target's arguments and the engine's `env`.
+What `app.open()` added for this launch, over the target's arguments and the engine's `env`.
 
 **Value:** [LaunchExtra](/api/E2E.Electron/LaunchExtra/)
 

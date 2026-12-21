@@ -25,7 +25,6 @@ public sealed class CancellationSignal : IDisposable
     private bool _cancelled;
     private bool _cancelling;
     private bool _disposePending;
-    private int _cancelThreadId;
     private int _disposed;
 
     /// <summary>Creates a signal that aborts only when cancelled through <see cref="Cancel"/>.</summary>
@@ -87,7 +86,8 @@ public sealed class CancellationSignal : IDisposable
 
     /// <summary>
     /// Cancels the signal, keeping <paramref name="reason"/> for the calls it aborts. The first cancel wins, through this call or a
-    /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable.
+    /// <see cref="Timeout"/> deadline, and its reason is recorded before cancellation becomes observable. A concurrent cancel waits
+    /// until the token is cancelled before returning.
     /// </summary>
     public void Cancel(Exception? reason = null) => CancelCore(reason, throwIfDisposed: true);
 
@@ -107,6 +107,12 @@ public sealed class CancellationSignal : IDisposable
 
             if (_cancelled)
             {
+                // A concurrent cancel won; wait until its token cancellation is observable before returning.
+                while (!_source.IsCancellationRequested)
+                {
+                    Monitor.Wait(_gate);
+                }
+
                 return;
             }
 
@@ -122,7 +128,6 @@ public sealed class CancellationSignal : IDisposable
 
             _cancelled = true;
             _cancelling = true;
-            _cancelThreadId = Environment.CurrentManagedThreadId;
         }
 
         try
@@ -135,7 +140,6 @@ public sealed class CancellationSignal : IDisposable
             lock (_gate)
             {
                 _cancelling = false;
-                _cancelThreadId = 0;
                 Monitor.PulseAll(_gate);
                 disposePending = _disposePending;
                 _disposePending = false;
@@ -148,7 +152,7 @@ public sealed class CancellationSignal : IDisposable
         }
     }
 
-    /// <summary>Disposes the token source and forgets its reason once in-flight calls have released it.</summary>
+    /// <summary>Disposes the signal; when a cancel is in flight, cleanup is deferred to that cancel's finally.</summary>
     public void Dispose()
     {
         lock (_gate)
@@ -161,17 +165,9 @@ public sealed class CancellationSignal : IDisposable
             _disposed = 1;
             if (_cancelling)
             {
-                // A cancellation callback on this thread may dispose its own signal; finish in Cancel's cleanup instead of waiting on itself.
-                if (_cancelThreadId == Environment.CurrentManagedThreadId)
-                {
-                    _disposePending = true;
-                    return;
-                }
-
-                while (_cancelling)
-                {
-                    Monitor.Wait(_gate);
-                }
+                // Defer cleanup to the in-flight cancel's finally; waiting could deadlock with a cancellation callback that disposes the signal.
+                _disposePending = true;
+                return;
             }
         }
 
