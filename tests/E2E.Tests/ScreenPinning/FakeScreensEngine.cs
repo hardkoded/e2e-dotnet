@@ -55,6 +55,9 @@ internal sealed record FakeEngineBehavior
     /// <summary>The engine's <c>extend</c> builds each screen's keyboard from core's, adding a recorded <c>screen.keyboard.down</c> (upstream's <c>extend</c> with <c>keyboard</c> in context-fixture.test.ts).</summary>
     public bool KeyboardExtension { get; init; }
 
+    /// <summary>Supplies the engine's extension (upstream's <c>extend</c> of <see cref="FakeEngineBehavior"/>); replaces the preset <see cref="Members"/> and <see cref="KeyboardExtension"/>.</summary>
+    public Func<EngineStepFactory, EngineExtension>? Extend { get; init; }
+
     /// <summary>Contributes a <c>gadget</c> fixture, whose locators name no screen.</summary>
     public bool Fixtures { get; init; }
 
@@ -776,6 +779,11 @@ internal sealed class FakeScreensEngine
                             ),
                     },
             };
+        }
+
+        if (_behavior.Extend is { } extend)
+        {
+            spec = spec with { Extend = (step, _) => extend(step) };
         }
 
         if (_behavior.Fixtures)

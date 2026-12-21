@@ -61,4 +61,19 @@ public sealed class EngineMembersTests
             windowed.Apis()
         );
     }
+
+    // Partial: upstream also returns an unknown hook (`typo: true`) and expects ENGINE_FAILURE ("typo is no hook"); a C# EngineExtension
+    // is a record whose hooks are typed properties, so an unknown hook cannot be written. Only the keyboard hook that returns no keyboard remains.
+    [Fact]
+    public async Task Partial_Refuses_malformed_or_unknown_extension_hooks()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior { Extend = _ => new EngineExtension { Keyboard = (_, _, _) => null! } }
+        );
+
+        var refused = Assert.Throws<ConfigurationException>(() => windowed.Session.Screen.Keyboard);
+
+        Assert.Equal("INVALID_CONFIG", refused.Code);
+        Assert.Contains("Extend().Keyboard must return a keyboard", refused.Message, StringComparison.Ordinal);
+    }
 }
