@@ -5371,9 +5371,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var context = RequireContext();
                 Func<string, bool> matches;
                 Func<IRoute, Task> playwrightHandler;
+                int index;
                 lock (_routes)
                 {
-                    var index = _routes.FindIndex(stored => stored.Handler == handler);
+                    index = _routes.FindIndex(stored => stored.Handler == handler);
                     if (index == -1)
                     {
                         return;
@@ -5383,7 +5384,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     _routes.RemoveAt(index);
                 }
 
-                await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                try
+                {
+                    await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The context still holds the route, so it stays listed for a later unroute and for replay (upstream splices after `surface.unroute` succeeds).
+                    lock (_routes)
+                    {
+                        _routes.Insert(Math.Min(index, _routes.Count), (matches, playwrightHandler, handler));
+                    }
+
+                    throw;
+                }
             });
 
         public Task<Action> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken)
