@@ -635,6 +635,167 @@ Assert.False(await MobileContext.IsLockedAsync());
 
 Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun simulator. `E2E.BrowserStack` (see [BrowserStack](/integrations/browserstack/)), `E2E.Revyl.Mobile` (see [Revyl](/integrations/revyl/)), `E2E.TestMu.Mobile` (see [TestMu AI](/integrations/testmu/)), `E2E.Argent.Mobile` (see [Argent Cloud](/integrations/argent/)), and `E2E.Expo` add other providers. A provider whose service records its devices records the video of an attempt in place of agent-device (`IDeviceProvider.RecordAsync`, whose `ProviderRecording` and related types are in `E2E.Mobile`). A worker keeps its leased device across the attempts that run on it, so a replacement worker resumes the same agent-device session. A worker disposed without reuse permission, or with an unconfirmed agent-device screen recording, closes its session. A provider recording whose stop fails stays with its worker: the next attempt waits for that stop to finish before it records, and a failed stop keeps the attempt from starting. Leased devices warm up in parallel before test timing starts. When one slot fails to lease, the run ends before any test: the engine cancels the `CancellationToken` of the slots still leasing and releases every lease it got, including one returned after that cancel, and the error names the first failure and every sibling that failed for its own reason. A provider's `AcquireAsync` gets a `CancellationToken` that aborts on interrupt or once another slot's acquire failed. The engine closes its sessions and the provider releases its leases at run end. If `PrepareAsync` fails part-way, it closes the sessions it warmed and releases every lease within 30 seconds, and the error names each lease it could not release and each session whose close did not finish; a session whose close was refused is named only when `ReleaseAsync` failed too (a local pool names it always, with the `npx agent-device close --session <name>` recovery under the default session prefix). The release at run end stops waiting once its cleanup budget ends and names each lease still pending. A remote daemon's `BaseUrl` must be `https`, or `http` on a loopback address, when a token goes with it: the client refuses to send the token in cleartext to another host with `INVALID_ARGS` (`insecure_credential_transport`). Reach a remote daemon over https, an SSH tunnel, or Tailscale Serve, or set `AGENT_DEVICE_ALLOW_INSECURE_TRANSPORT=1`. A `ConfigurationException` thrown by `AcquireAsync` or `ReleaseAsync`, such as a missing API key, fails the run as a configuration error with the provider's code, such as `INVALID_CONFIG` (exit code 2), and the message still names the provider. Any other error is `ENGINE_FAILURE` (exit code 3). Providers must clean up any external recording they leave when they release a lease, since closing an agent-device session cannot guarantee that a cloud recording stopped. See the [mobile sample README](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileApp.E2ETests) for the full variable list.
 
+### Example: a provider for a session API
+
+A typical session API needs three requests: create a session, poll it until the daemon is reachable, and stop it. A provider that fails or is cancelled after it created the session must stop it itself, because the engine calls `ReleaseAsync` only for a lease `AcquireAsync` returned. Give that stop a token of its own: the caller's token may be cancelled already, which is also the case when the request was cancelled while the session was being created.
+
+```csharp title="HostedDevices.cs"
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json.Serialization;
+using E2E.Mobile;
+
+namespace E2E.Docs.Examples.Mobile;
+
+/// <summary>What <see cref="HostedDevices.Create"/> leases from.</summary>
+/// <param name="ServiceUrl">The base URL of the session API.</param>
+/// <param name="Image">The device image the service starts.</param>
+public sealed record HostedDevicesOptions(string ServiceUrl, string Image);
+
+/// <summary>
+/// Upstream's <c>docs/examples/mobile/device-provider.ts</c>, which exports <c>hostedDevices</c>. C# has no free function, so
+/// the holder is a static class (.NET-only name). Leases devices from a service that starts an agent-device daemon per
+/// session. Replace the three requests with your service's API.
+/// </summary>
+public static class HostedDevices
+{
+    /// <summary>Creates the provider (upstream's <c>hostedDevices</c>).</summary>
+    public static IDeviceProvider Create(HostedDevicesOptions options, HttpClient? http = null) =>
+        new HostedDeviceProvider(options, http ?? new HttpClient());
+
+    private sealed class HostedDeviceProvider(HostedDevicesOptions options, HttpClient http) : IDeviceProvider
+    {
+        public string Name => "hosted-devices";
+
+        public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrEmpty(request.Env.GetValueOrDefault("DEVICE_SERVICE_TOKEN")))
+            {
+                throw new InvalidOperationException("DEVICE_SERVICE_TOKEN is not set");
+            }
+
+            var token = request.Env["DEVICE_SERVICE_TOKEN"]!;
+
+            // If the run is cancelled during creation, we still need the session ID to stop it.
+            cancellationToken.ThrowIfCancellationRequested();
+            string id;
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60)))
+            {
+                using var create = new HttpRequestMessage(HttpMethod.Post, $"{options.ServiceUrl}/sessions")
+                {
+                    Content = JsonContent.Create(
+                        new
+                        {
+                            platform = request.Platform.WireName(),
+                            image = options.Image,
+                            name = $"e2e {request.RunId} {request.TargetName} {request.Slot + 1}/{request.Slots}",
+                        }
+                    ),
+                };
+                create.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                using var created = await http.SendAsync(create, timeout.Token).ConfigureAwait(false);
+                if (!created.IsSuccessStatusCode)
+                {
+                    throw new InvalidOperationException($"device service: HTTP {(int)created.StatusCode}");
+                }
+
+                id = (await created.Content.ReadFromJsonAsync<SessionId>(timeout.Token).ConfigureAwait(false))!.Id;
+            }
+
+            try
+            {
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var poll = new HttpRequestMessage(HttpMethod.Get, $"{options.ServiceUrl}/sessions/{id}");
+                    poll.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    using var response = await http.SendAsync(poll, cancellationToken).ConfigureAwait(false);
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        throw new InvalidOperationException($"device service: HTTP {(int)response.StatusCode}");
+                    }
+
+                    var session = (
+                        await response.Content.ReadFromJsonAsync<Session>(cancellationToken).ConfigureAwait(false)
+                    )!;
+                    if (session.Status == "ready" && session.DaemonUrl is not null)
+                    {
+                        if (session.ViewerUrl is not null)
+                        {
+                            request.Log($"watch at {session.ViewerUrl}");
+                        }
+
+                        return new DeviceLease
+                        {
+                            Id = id,
+                            Daemon = new DeviceDaemon(session.DaemonUrl, session.DaemonToken),
+                        };
+                    }
+
+                    if (session.Status != "starting")
+                    {
+                        throw new InvalidOperationException($"device service: session {id} is {session.Status}");
+                    }
+
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception cause)
+            {
+                // Until AcquireAsync returns a lease, the engine cannot call ReleaseAsync for this session. The caller's
+                // token may be cancelled already, so the stop gets a token of its own.
+                try
+                {
+                    await StopAsync(id, token, TimeSpan.FromSeconds(30), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception cleanup)
+                {
+                    throw new AggregateException(
+                        $"{cause.Message}{Environment.NewLine}{cleanup.Message}",
+                        cause,
+                        cleanup
+                    );
+                }
+
+                throw;
+            }
+        }
+
+        public Task ReleaseAsync(
+            DeviceLease lease,
+            DeviceReleaseContext context,
+            CancellationToken cancellationToken
+        ) => StopAsync(lease.Id, context.Env.GetValueOrDefault("DEVICE_SERVICE_TOKEN") ?? "", null, cancellationToken);
+
+        private async Task StopAsync(string id, string token, TimeSpan? timeout, CancellationToken cancellationToken)
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (timeout is { } budget)
+            {
+                limit.CancelAfter(budget);
+            }
+
+            using var stop = new HttpRequestMessage(HttpMethod.Post, $"{options.ServiceUrl}/sessions/{id}/stop");
+            stop.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await http.SendAsync(stop, limit.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException($"could not stop session {id}: HTTP {(int)response.StatusCode}");
+            }
+        }
+
+        private sealed record SessionId([property: JsonPropertyName("id")] string Id);
+
+        private sealed record Session(
+            [property: JsonPropertyName("status")] string Status,
+            [property: JsonPropertyName("daemonUrl")] string? DaemonUrl,
+            [property: JsonPropertyName("daemonToken")] string? DaemonToken,
+            [property: JsonPropertyName("viewerUrl")] string? ViewerUrl
+        );
+    }
+}
+```
+
 ### Example: a device cloud that agent-device supports
 
 A device cloud that agent-device itself speaks to needs no session API of your own. `AgentDeviceLeases` (`E2E.Mobile.Lease`) starts an agent-device daemon per worker slot with the credentials in the run's environment, allocates a lease (with `Selectors` when the caller names a device), keeps it alive while the run holds it, and on release ends the session through the daemon first, within a capped part of the cleanup budget, then stops the daemon, and fails unless agent-device confirms the session ended. The `DeviceReleaseContext` a provider's `ReleaseAsync` gets carries `Timeout`, the remaining cleanup budget when the release starts. A cloud that has an agent-device plugin (since 0.22, `@agent-device/<plugin>`) needs it in the daemon's home: pass `AgentDevicePlugin` (`AssertVersion` before leasing, `PrepareHomeAsync` as `AgentDeviceLeaseRequest.PrepareHome`), as the example does. `TestMuDevices` (`E2E.TestMu.Mobile`) works this way for [TestMu AI](/integrations/testmu/), and `E2E.BrowserStack` for [BrowserStack](/integrations/browserstack/). The leases are made from the `AgentDeviceLeaseOptions` of the cloud's name; `leasesFactory` is only there so a test can stand in for the service.
