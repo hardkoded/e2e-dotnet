@@ -33,6 +33,10 @@ internal sealed class RecordingServer : IAsyncDisposable
     /// <summary>Every path (with its query) the server was asked for, in order.</summary>
     public IReadOnlyList<string> Requests => [.. _requests];
 
+    [SlopwatchSuppress(
+        "SW003",
+        "A port another process took between the probe and the listener is retried with a new one"
+    )]
     public static RecordingServer Start(Func<HttpListenerRequest, HttpListenerResponse, Task> handler)
     {
         // The free port is probed first, so another process can take it before the listener does: try again.
