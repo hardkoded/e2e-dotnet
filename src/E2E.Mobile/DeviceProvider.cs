@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Mobile;
@@ -142,6 +144,70 @@ public interface IDeviceProvider
         ProviderRecordContext context,
         CancellationToken cancellationToken
     ) => Task.FromResult<ProviderRecording?>(null);
+
+    /// <summary>
+    /// Optional storage hooks for leased devices: reads, replaces, and clears persisted app storage in the worker process that drives the
+    /// lease. Upstream's optional <c>storage</c>, which a provider leaves out to declare none; the port's default answers null. A provider
+    /// with storage must revoke the lease's access, then wipe app data before reuse, even if worker cleanup failed or is still in flight
+    /// (upstream's note on <c>release</c>).
+    /// </summary>
+    IDeviceProviderStorage? Storage => null;
+}
+
+/// <summary>Context passed to a device provider's storage hooks in the worker process. Upstream's <c>DeviceStorageContext</c>.</summary>
+public sealed record DeviceStorageContext
+{
+    /// <summary>Platform the leased device runs.</summary>
+    public required MobilePlatform Platform { get; init; }
+
+    /// <summary>Bundle id (iOS) or package name (Android) of the target app.</summary>
+    public required string AppId { get; init; }
+
+    /// <summary>The run id.</summary>
+    public required string RunId { get; init; }
+
+    /// <summary>The target the device serves.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>The run's environment, as the worker received it.</summary>
+    public required IReadOnlyDictionary<string, string?> Env { get; init; }
+
+    /// <summary>Remaining budget for this storage operation (upstream's <c>timeoutMs</c>).</summary>
+    public required TimeSpan Timeout { get; init; }
+
+    /// <summary>Call before changing app storage so the engine invalidates stale screen references immediately (upstream's <c>onMutate</c>).</summary>
+    public Action? OnMutate { get; init; }
+}
+
+/// <summary>
+/// Optional storage hooks on an <see cref="IDeviceProvider"/>: reads, replaces, and clears an app's persisted storage on a leased device, in
+/// the worker process that drives the lease. Mirrors <see cref="EngineStorage"/> (<c>Get</c>, <c>Set</c>) plus <c>Clear</c> for device reuse
+/// across handles. Upstream's <c>DeviceProviderStorage</c>; its context's <c>signal</c> is the <see cref="CancellationToken"/> each call takes.
+/// <list type="bullet">
+/// <item><description><c>SetAsync</c> must replace the app's persisted storage wholesale (never merge).</description></item>
+/// <item><description>Treat <see cref="EngineStorageData"/> as credentials. Never persist, cache, log, or echo storage bytes in error messages or diagnostics.</description></item>
+/// <item><description>Like <c>RecordAsync</c>, these hooks must not rely on in-memory state <c>AcquireAsync</c> kept in the runner process.</description></item>
+/// </list>
+/// </summary>
+public interface IDeviceProviderStorage
+{
+    /// <summary>Reads the app's persisted storage on <paramref name="lease"/>.</summary>
+    Task<EngineStorageData> GetAsync(
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Replaces the app's whole persisted storage on <paramref name="lease"/> with what <c>GetAsync</c> returned and leaves the app closed.</summary>
+    Task SetAsync(
+        DeviceLease lease,
+        EngineStorageData storage,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Clears the app's persisted storage on <paramref name="lease"/> so later handles start clean.</summary>
+    Task ClearAsync(DeviceLease lease, DeviceStorageContext context, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -202,5 +268,165 @@ internal static class DeviceProviders
                 cause
             );
         }
+    }
+
+    /// <summary>
+    /// Reads persisted storage from a storage-capable device provider for one leased device. Upstream's <c>getLeaseStorage</c>. Upstream's
+    /// <c>asDeviceProvider</c> refuses a storage missing <c>get</c>, <c>set</c>, or <c>clear</c>; <see cref="IDeviceProviderStorage"/> has all three by type.
+    /// </summary>
+    public static async Task<EngineStorageData> GetLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"storage read from device provider \"{provider.Name}\" cancelled");
+        }
+
+        EngineStorageData? captured;
+        try
+        {
+            captured = await storage.GetAsync(lease, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw WrapLeaseStateError(provider, lease, "storage read", cause, cancellationToken);
+        }
+
+        return ValidateProviderState(provider, lease, captured);
+    }
+
+    /// <summary>Replaces persisted storage on a leased device through its storage-capable device provider. Upstream's <c>setLeaseStorage</c>.</summary>
+    public static async Task SetLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        EngineStorageData state,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"storage restore from device provider \"{provider.Name}\" cancelled");
+        }
+
+        try
+        {
+            await storage.SetAsync(lease, state, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw WrapLeaseStateError(provider, lease, "storage restore", cause, cancellationToken);
+        }
+    }
+
+    /// <summary>Clears dirty persisted storage on a leased device through its storage-capable device provider. Upstream's <c>clearLeaseStorage</c>.</summary>
+    public static async Task ClearLeaseStorageAsync(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        DeviceStorageContext context,
+        CancellationToken cancellationToken
+    )
+    {
+        var storage = StorageOf(provider);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled($"storage cleanup from device provider \"{provider.Name}\" cancelled");
+        }
+
+        try
+        {
+            await storage.ClearAsync(lease, context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+        {
+            throw WrapLeaseStateError(provider, lease, "storage cleanup", cause, cancellationToken);
+        }
+    }
+
+    private static IDeviceProviderStorage StorageOf(IDeviceProvider provider) =>
+        provider.Storage
+        ?? throw DeviceSupport.Unsupported($"device provider \"{provider.Name}\" implements no storage");
+
+    /// <summary>Recognizes storage failures that keep their code: upstream's <c>storageErrorCode</c>.</summary>
+    private static string StorageErrorCode(Exception cause) =>
+        cause
+            is EngineException
+            {
+                Code: EngineErrorCodes.InvalidState
+                    or EngineErrorCodes.UnsupportedCapability
+                    or EngineErrorCodes.OperationTimeout
+                    or EngineErrorCodes.Cancelled
+            } engine
+            ? engine.Code
+            : EngineErrorCodes.EngineFailure;
+
+    /// <summary>Translates a provider state hook failure while preserving storage error codes and cancellation. Upstream's <c>wrapLeaseStateError</c>.</summary>
+    private static Exception WrapLeaseStateError(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        string action,
+        Exception cause,
+        CancellationToken cancellationToken
+    )
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return DeviceSupport.Cancelled($"{action} from device provider \"{provider.Name}\" cancelled");
+        }
+
+        var safeMessage = $"device provider \"{provider.Name}\" {action} failed for lease {lease.Id}";
+        return cause is ConfigurationException { Code: "SESSION_INVALID" }
+            ? new ConfigurationException("SESSION_INVALID", safeMessage)
+            : new EngineException(StorageErrorCode(cause), safeMessage, retryable: false, cause);
+    }
+
+    /// <summary>An ISO-8601 date and time with a zone, matching <see cref="EngineStorageData.ExpiresAt"/>.</summary>
+    private static readonly Regex IsoTime = new(
+        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>Validates an <see cref="EngineStorageData"/> returned by a device provider before handing it to the harness. Upstream's <c>validateProviderState</c>.</summary>
+    private static EngineStorageData ValidateProviderState(
+        IDeviceProvider provider,
+        DeviceLease lease,
+        EngineStorageData? value
+    )
+    {
+        EngineException Invalid(string detail) =>
+            new(
+                EngineErrorCodes.EngineFailure,
+                $"device provider \"{provider.Name}\" returned an invalid session state for lease {lease.Id}: {detail}",
+                retryable: false
+            );
+        if (value is null)
+        {
+            throw Invalid("must return { data, expiresAt? }");
+        }
+
+        if (value.Data is null)
+        {
+            throw Invalid("data: expected bytes, received null");
+        }
+
+        if (
+            value.ExpiresAt is { } expiresAt
+            && (
+                !IsoTime.IsMatch(expiresAt)
+                || !DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+            )
+        )
+        {
+            throw Invalid("expiresAt must be a valid ISO-8601 timestamp");
+        }
+
+        return value;
     }
 }
