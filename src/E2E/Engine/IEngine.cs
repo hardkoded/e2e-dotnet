@@ -311,6 +311,11 @@ public sealed class EngineStartOptions
     /// </summary>
     public EngineBasicAuth? BasicAuth { get; init; }
 
+    /// <summary>
+    /// The engine-specific settings of the client this attempt starts, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
     /// <summary>These start options with another <see cref="BasicAuth"/>: the harness's resolved credentials in place of the declared ones.</summary>
     internal EngineStartOptions WithBasicAuth(EngineBasicAuth? basicAuth) =>
         new()
@@ -328,6 +333,7 @@ public sealed class EngineStartOptions
             Permissions = Permissions,
             AllPermissions = AllPermissions,
             BasicAuth = basicAuth,
+            Overrides = Overrides,
             ActionTimeout = ActionTimeout,
             ProjectRoot = ProjectRoot,
             ResolveSecret = ResolveSecret,
@@ -1108,6 +1114,11 @@ public sealed record EnginePrepareInfo
     public bool Headed { get; init; }
 
     /// <summary>
+    /// The engine-specific settings of the client this prepare is for, as upstream's <c>EngineProvisionOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
     /// Reports one line of progress. A run streams it as a notice to the reporter; the standalone host of <c>e2e explore</c> and
     /// <c>e2e mcp</c> has no reporter, so it drops the line.
     /// </summary>
@@ -1296,6 +1307,11 @@ public sealed record EngineValidateOptions
     /// taken before the read decides nothing. Upstream's <c>EngineValidateOptions.fileApp</c>.
     /// </summary>
     public bool FileApp { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client being validated, as upstream's <c>EngineValidateOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>What <see cref="IEngine.Validate"/> may return. Upstream's <c>EngineValidateResult</c>.</summary>

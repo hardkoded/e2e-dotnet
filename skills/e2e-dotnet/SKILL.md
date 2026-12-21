@@ -164,7 +164,7 @@ it needs an extra resource; leased devices never query local reservations.
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Target` opens
+  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. `Target` opens
   it on another configured target (its engine, app, and permissions; that
   target may not declare `app.command`, and `Session` cannot be restored
   there). `Name` is 1 to

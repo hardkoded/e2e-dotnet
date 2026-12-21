@@ -153,6 +153,21 @@ app content out of phase names.
 
 **Value:** [Action&lt;string, double&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 
+<a id="E2E_Engine_EngineAttemptContext_Overrides_"></a>
+<a id="E2E_Engine_EngineAttemptContext_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+The engine-specific settings of the client this attempt opens, as upstream's `EngineLaunchOptions.overrides`.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_Engine_EngineAttemptContext_ResolveSecret_"></a>
 <a id="E2E_Engine_EngineAttemptContext_ResolveSecret"></a>
 

@@ -156,6 +156,22 @@ Every event arrives with the host's secrets redacted, the `App.BasicAuth` passwo
 
 **Value:** [Action&lt;SessionEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
+<a id="E2E_LaunchOptions_Overrides_"></a>
+<a id="E2E_LaunchOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+Engine-specific settings for this client alone, as upstream's `overrides`: on a device target,
+`MobileLaunchOptions.Device` selects one local device for it. Null uses the engine defaults.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_LaunchOptions_SecretProviders_"></a>
 <a id="E2E_LaunchOptions_SecretProviders"></a>
 

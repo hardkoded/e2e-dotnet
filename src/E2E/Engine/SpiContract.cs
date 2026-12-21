@@ -70,6 +70,11 @@ public sealed class EngineAttemptContext
     /// opens with <see cref="EngineOpenOptions.OnEvent"/> alone. A sink that throws never fails the attempt.
     /// </summary>
     public Action<EngineEvent>? OnEvent { get; init; }
+
+    /// <summary>
+    /// The engine-specific settings of the client this attempt opens, as upstream's <c>EngineLaunchOptions.overrides</c>.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
