@@ -35,7 +35,18 @@ internal sealed class HostRun : IDisposable
     });
 
     private static readonly Lazy<HostReservations> ReservationsOnce = new(() =>
-        new HostReservations((engine, _) => new HostAllocation(PreparedOnce.Value.ReservedResources(engine)))
+        new HostReservations(
+            (engine, target) =>
+            {
+                var prepared = PreparedOnce.Value;
+                var allocation = prepared.AllocationOf(target);
+                return new HostFixedAllocation(
+                    prepared.ReservedResources(engine),
+                    allocation?.Workers ?? 0,
+                    allocation?.Limit
+                );
+            }
+        )
     );
 
     private readonly IReadOnlyList<Reporter> _reporters;

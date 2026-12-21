@@ -257,6 +257,7 @@ public static class EngineHandleBridge
             {
                 Dispose = FinishOf(handle, engine, start, options.OnNotice),
                 ReservedResources = result?.ReservedResources,
+                Limit = result?.Limit,
             };
             if (result is { Env.Count: > 0 })
             {

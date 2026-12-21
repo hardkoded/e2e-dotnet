@@ -47,6 +47,9 @@ public sealed record MobilePrepareResult
 
     /// <summary>The ids of the local devices this prepare bound, normalized as <see cref="DevicePool.Reservations"/> does. Upstream's <c>reservedResources</c> of <c>prepareLocal</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
+
+    /// <summary>The most runtimes the target runs at once; one for an attached agent-device session. Upstream's <c>limit</c> of <c>EngineProvisionResult</c>.</summary>
+    public int? Limit { get; init; }
 }
 
 /// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>

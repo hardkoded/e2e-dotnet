@@ -240,7 +240,10 @@ internal sealed class StandaloneHost
     private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<Task<StandaloneAttempt>> _openings = [];
     private readonly HashSet<StandaloneAttempt> _lives = [];
+    private readonly HashSet<Task> _pending = [];
     private HostReservation? _reservation;
+    private HostAllocation? _allocation;
+    private bool _abandoned;
     private bool _closed;
     private bool _unsafeToReuse;
     private readonly bool _concurrent;
@@ -382,6 +385,21 @@ internal sealed class StandaloneHost
         var reserve = _options.ReserveHost ?? Standalone.DefaultReservations.Reserve;
         _reservation = reserve(engineName, _options.TargetName);
         var held = await HostReservations.AvailabilityAsync(_reservation, engineName, _signal).ConfigureAwait(false);
+        void CheckCapacity(int? limit)
+        {
+            if (limit is { } max && held.Occupied >= max)
+            {
+                var message = $"target \"{_options.TargetName}\" has no free runtime slots (limit {max})";
+                if (held.Fixed < max)
+                {
+                    throw HostReservations.ResourceBusy(message);
+                }
+
+                throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, message);
+            }
+        }
+
+        CheckCapacity(held.Limit);
         var scope = new PrepareScope
         {
             RunId = _runId,
@@ -393,6 +411,7 @@ internal sealed class StandaloneHost
             ReservedResources = held.ReservedResources,
             OnCleanupFailure = failure => Add([failure]),
             ReserveHost = reserve,
+            Track = Track,
         };
         var prepared =
             _options.Definition is { } definition
@@ -406,14 +425,15 @@ internal sealed class StandaloneHost
             : await _engines
                 .PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal)
                 .ConfigureAwait(false);
+        CheckCapacity(prepared?.Limit);
         if (prepared is not null)
         {
             // What prepare left is the worker's environment; the run's own variables are never overwritten.
             _workerEnv = PreparedEngines.MergeWorkerEnv(_env, prepared);
         }
 
-        // The engine's later hosts see what this one's prepare reserved until this host closes.
-        _reservation.Commit(new HostAllocation(_engines.ReservedResources(engineName)));
+        // The engine's later hosts see what this one's prepare reserved and its target's limit until this host closes.
+        CommitAllocation(new HostAllocation(_engines.ReservedResources(engineName), prepared?.Limit));
 
         if (_options.Definition is { } started)
         {
@@ -726,6 +746,7 @@ internal sealed class StandaloneHost
                             Add([failure]);
                         },
                         SharesWorker = shares,
+                        Track = Track,
                     }
                 )
                 .ConfigureAwait(false);
@@ -757,8 +778,95 @@ internal sealed class StandaloneHost
             }
 
             AppDomain.CurrentDomain.ProcessExit -= _exit;
+            EndReservation();
+        }
+    }
+
+    /// <summary>
+    /// Gives up the reservation once no work it started still runs: a prepare that outlived its caller or an abandoned finish marks the engine
+    /// blocked until it settles, as upstream's <c>teardown</c> does with its pending work.
+    /// </summary>
+    private void EndReservation()
+    {
+        Task[] pending;
+        lock (_pending)
+        {
+            pending = [.. _pending];
+        }
+
+        if (pending.Length == 0)
+        {
+            _reservation?.Release();
+            return;
+        }
+
+        bool committed;
+        lock (_gate)
+        {
+            committed = _allocation is not null || _abandoned;
+        }
+
+        if (!committed)
+        {
+            CommitAbandoned();
+        }
+
+        _ = WaitThenReleaseAsync(pending);
+
+        async Task WaitThenReleaseAsync(Task[] work)
+        {
+            try
+            {
+                await Task.WhenAll(work).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Whatever the stopped waiting for threw is reported by its own path; the reservation is released either way.
+            catch (Exception)
+#pragma warning restore CA1031
+            { }
+
             _reservation?.Release();
         }
+    }
+
+    private void Track(Task work)
+    {
+        lock (_pending)
+        {
+            _pending.Add(work);
+        }
+
+        _ = work.ContinueWith(
+            finished =>
+            {
+                lock (_pending)
+                {
+                    _pending.Remove(finished);
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
+    private void CommitAllocation(HostAllocation allocation)
+    {
+        lock (_gate)
+        {
+            _allocation = allocation;
+        }
+
+        _reservation?.Commit(allocation);
+    }
+
+    private void CommitAbandoned()
+    {
+        lock (_gate)
+        {
+            _abandoned = true;
+        }
+
+        _reservation?.CommitAbandoned();
     }
 
     /// <summary>The release for a process that ends while the host is open (an unhandled exit), which no close will reach. It waits, because nothing runs after it.</summary>

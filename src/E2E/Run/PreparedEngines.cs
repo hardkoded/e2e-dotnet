@@ -39,6 +39,12 @@ internal sealed record PrepareScope
     /// starts workers with no reservations reader.
     /// </summary>
     public ReserveHost? ReserveHost { get; init; }
+
+    /// <summary>
+    /// .NET-only: called with the prepare hook's task as it starts, so a host can keep its reservation blocked until a prepare it stopped waiting
+    /// for settles.
+    /// </summary>
+    public Action<Task>? Track { get; init; }
 }
 
 /// <summary>What <see cref="PreparedEngines.DisposeAsync"/> is given. Upstream's <c>PreparedDisposeScope</c> (<c>run/provision.ts</c>).</summary>
@@ -74,6 +80,12 @@ internal sealed record FinishScope
     /// upstream's workers are scopes of their own, while an <see cref="IEngine"/> holds its worker's browser or process in the instance.
     /// </summary>
     public bool SharesWorker { get; init; }
+
+    /// <summary>
+    /// .NET-only: called with a finish or dispose task that outlived its budget, so a host can keep its reservation blocked until it settles, as
+    /// upstream's <c>EngineResources.close</c> tracks its work.
+    /// </summary>
+    public Action<Task>? Track { get; init; }
 }
 
 /// <summary>
@@ -234,9 +246,11 @@ internal sealed class PreparedEngines
             }
         }
 
+        ValidateLimit(result.Limit);
         RecordReserved(engine.Name, options.TargetName, options.ReservedResources, result.ReservedResources);
         if (result.Workers is null)
         {
+            RecordAllocation(options.TargetName, options.MaxWorkers, result.Limit, null);
             return new PreparedWorkers<TWorkerData>(null, result.Dispose);
         }
 
@@ -257,6 +271,7 @@ internal sealed class PreparedEngines
             );
         }
 
+        RecordAllocation(options.TargetName, options.MaxWorkers, result.Limit, result.Workers.Count);
         return new PreparedWorkers<TWorkerData>([.. result.Workers.Take(slots)], result.Dispose);
     }
 
@@ -279,6 +294,11 @@ internal sealed class PreparedEngines
         lock (_reservedByEngine)
         {
             _reservedByEngine.Clear();
+        }
+
+        lock (_allocationsByTarget)
+        {
+            _allocationsByTarget.Clear();
         }
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -379,6 +399,43 @@ internal sealed class PreparedEngines
     // The ids a prepare is told: the caller's own plus what earlier prepares of the engine reserved.
     private IReadOnlyList<string> ReservedResourcesOf(string engineName, IReadOnlyList<string>? held) =>
         [.. (held ?? []).Concat(ReservedResources(engineName)).Distinct(StringComparer.Ordinal)];
+
+    // What each target's prepare scheduled and allows, until FinishAsync or DisposeAsync clears it. Upstream's runner `allocations`
+    // (run/runner.ts), whose TargetAllocation comes from resources.ts.
+    private readonly Dictionary<string, TargetAllocation> _allocationsByTarget = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// What the prepare of <paramref name="targetName"/> scheduled and allows, as the runner's fixed reservations callback reports it; null when
+    /// nothing prepared the target here. Upstream's <c>allocations.get(target)</c> of <c>run/runner.ts</c>.
+    /// </summary>
+    public TargetAllocation? AllocationOf(string targetName)
+    {
+        lock (_allocationsByTarget)
+        {
+            return _allocationsByTarget.TryGetValue(targetName, out var allocation) ? allocation : null;
+        }
+    }
+
+    // Upstream's `limit` check of EngineResources.provision: negative is an engine failure; zero is allowed here and refused by a host with no
+    // free slots.
+    private static void ValidateLimit(int? limit)
+    {
+        if (limit < 0)
+        {
+            throw new EngineException(EngineErrorCodes.EngineFailure, "prepare() limit must be a non-negative integer");
+        }
+    }
+
+    // Upstream's provisionResources (run/resources.ts): the limit caps the demand, and more entries than the demand use the first demand ones.
+    private void RecordAllocation(string targetName, int slots, int? limit, int? entries)
+    {
+        var demand = limit is 0 ? 0 : Math.Min(Math.Max(slots, 0), limit ?? slots);
+        var workers = entries is { } count ? Math.Min(demand, count) : demand;
+        lock (_allocationsByTarget)
+        {
+            _allocationsByTarget[targetName] = new TargetAllocation(workers, limit);
+        }
+    }
 
     // Validates what a prepare reserved and keeps it for the engine's next prepare. A reservation the engine already holds is a configuration error.
     private void RecordReserved(
@@ -501,7 +558,8 @@ internal sealed class PreparedEngines
             targetName,
             token => PrepareOneAsync(engine, engine.Name, null, preparable, targetName, slots, scope, null, token),
             shared,
-            cancellationToken
+            cancellationToken,
+            scope.Track
         );
     }
 
@@ -551,7 +609,8 @@ internal sealed class PreparedEngines
             targetName,
             token => PrepareOneAsync(engine, engine.Name, engine, null, targetName, slots, scope, app, token),
             shared,
-            cancellationToken
+            cancellationToken,
+            scope.Track
         );
     }
 
@@ -592,7 +651,8 @@ internal sealed class PreparedEngines
             targetName,
             token => PrepareDefinitionAsync(engine, targetName, slots, scope, app, token),
             shared,
-            cancellationToken
+            cancellationToken,
+            scope.Track
         );
     }
 
@@ -717,7 +777,8 @@ internal sealed class PreparedEngines
         string targetName,
         Func<CancellationToken, Task<EnginePrepareResult<object>?>> run,
         bool shared,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action<Task>? track
     )
     {
         Lazy<Task<EnginePrepareResult<object>?>>? joined = null;
@@ -746,10 +807,12 @@ internal sealed class PreparedEngines
 
         if (joined is not null)
         {
+            track?.Invoke(joined.Value);
             return AwaitAsync(joined.Value, platform, targetName, cancellationToken);
         }
 
         var preparing = started!.Value;
+        track?.Invoke(preparing);
 
         // A failed prepare is forgotten, so the next caller runs the hook again. Its finish is still owed: the engine stays in _targets.
         _ = preparing.ContinueWith(
@@ -850,7 +913,9 @@ internal sealed class PreparedEngines
             _finishers[key] = result.Dispose;
         }
 
+        ValidateLimit(result.Limit);
         RecordReserved(platform, targetName, scope.ReservedResources, result.ReservedResources);
+        RecordAllocation(targetName, slots, result.Limit, result.Workers?.Count);
         return result;
     }
 
@@ -897,9 +962,11 @@ internal sealed class PreparedEngines
             _finishers[engine] = result.Dispose;
         }
 
+        ValidateLimit(result.Limit);
         RecordReserved(engine.Name, targetName, scope.ReservedResources, result.ReservedResources);
         if (result.Workers is null)
         {
+            RecordAllocation(targetName, slots, result.Limit, null);
             return result;
         }
 
@@ -914,12 +981,14 @@ internal sealed class PreparedEngines
         var slotsAsked = Math.Max(1, slots);
         if (result.Workers.Count <= slotsAsked)
         {
+            RecordAllocation(targetName, slots, result.Limit, result.Workers.Count);
             return result;
         }
 
         log(
             $"engine {engine.Name} prepared {result.Workers.Count} worker entries for at most {slotsAsked} worker{(slotsAsked == 1 ? "" : "s")}; the run uses the first {slotsAsked}"
         );
+        RecordAllocation(targetName, slots, result.Limit, result.Workers.Count);
         return result with { Workers = [.. result.Workers.Take(slotsAsked)] };
     }
 
@@ -981,6 +1050,11 @@ internal sealed class PreparedEngines
         lock (_reservedByEngine)
         {
             _reservedByEngine.Clear();
+        }
+
+        lock (_allocationsByTarget)
+        {
+            _allocationsByTarget.Clear();
         }
     }
 
@@ -1114,6 +1188,7 @@ internal sealed class PreparedEngines
         {
             if (finishing is not null)
             {
+                scope.Track?.Invoke(finishing);
                 Observe(finishing);
             }
 
@@ -1166,6 +1241,7 @@ internal sealed class PreparedEngines
         {
             if (disposing is not null)
             {
+                scope.Track?.Invoke(disposing);
                 Observe(disposing);
             }
 
