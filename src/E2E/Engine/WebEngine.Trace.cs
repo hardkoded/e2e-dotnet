@@ -158,6 +158,16 @@ public sealed partial class WebEngine
                 throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
             }
             catch (Exception cause)
+                when (openPage
+                    && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && Unreachable.Reason(WebErrors.Message(cause)) is { } unreachable
+                )
+            {
+                // Nothing answered at the app URL: the app is down, not a test failure (upstream's APP_UNREACHABLE of navigating).
+                MarkPending();
+                throw new EngineException(EngineErrorCodes.AppUnreachable, unreachable, retryable: false, cause);
+            }
+            catch (Exception cause)
                 when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))
             {
                 MarkPending();
