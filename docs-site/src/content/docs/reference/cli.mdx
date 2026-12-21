@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: "Reference for the e2e command-line tool in .NET: init, explore, mcp, doctor, login, and guide, with their flags and exit codes."
+description: "Reference for the e2e command-line tool in .NET: init, explore, mcp, session, doctor, login, and guide, with their flags and exit codes."
 ---
 
 This page ports upstream's `docs/reference/cli.mdx` (e2e-inc/e2e, `17a2e46`, #1711), for the commands the .NET port has. Only `e2e explore` is listed flag by flag; run `e2e <command> --help` for the others. The port has no `e2e run`, `e2e list`, or `e2e upgrade`: the tests run under `dotnet test` (see [Testing frameworks](/testing-frameworks/)), so the pages of upstream's reference for those commands have no counterpart here.
@@ -15,6 +15,7 @@ e2e <command> [options]
 | --- | --- |
 | `e2e explore [goal]` | Runs the agent against the app toward a goal, without a test file. See [`e2e explore`](#e2e-explore). |
 | `e2e mcp` | Serves a coding agent over MCP (stdio). See [Your coding agent](/features/acp/). |
+| `e2e session` | Drives a live app session from the CLI without an MCP server. See [`e2e session`](#e2e-session). |
 | `e2e doctor` | Checks that `e2e explore` and `e2e mcp` can start here. See [e2e doctor](/docs/doctor/). |
 | `e2e cache <ls\|clear\|stats>` | Reads the replay cache the runs write. See [Caching](/features/caching/). |
 | `e2e init [directory]` | Scaffolds a test project, installs the agent skill, registers the MCP server, and with `--ci` writes a GitHub Actions or GitLab CI/CD pipeline. See [CI pipeline](/coding-agents/#ci-pipeline). |
@@ -33,6 +34,37 @@ Otherwise the target keeps the default URL, and `init` prints what to set. The c
 - The root `vite.config.*` sets another port. Any `port` key in it counts.
 - A backend serves the app and Vite only serves its assets (Laravel, Symfony, Rails, Django). Point `app.url` at the backend's server.
 - The dev server uses HTTPS.
+
+## `e2e session`
+
+Drives a live app session from the CLI without starting an MCP server.
+
+```bash
+e2e session open [--target <name>] [--headed]
+e2e session open --engine @e2e-dev/web --url http://localhost:3000
+e2e session list [--all] [--json]
+e2e session tools [tool] [--session <id>] [--json]
+e2e session call <tool> [args-json] [--session <id>] [--file <field=path>] [--out <path>] [--json]
+e2e session close [--session <id>] [--all]
+```
+
+The first `open` boots a detached background daemon for the project config (or the current directory when there is no config) listening on a user-private Unix socket or Windows named pipe. Subsequent `list`, `tools`, `call`, and `close` commands talk to that daemon, authenticated with a bearer token the daemon writes to its metadata in the user-private session directory. The daemon exits automatically once no sessions, in-flight requests, or client connections remain, and closes a standalone session nobody has used for 30 minutes.
+
+| Subcommand | Description |
+| --- | --- |
+| `open` | Opens a session on a target from `e2e.config.json`, or on a built-in engine without a config (`--engine` with `--url` or `--app <json>`). Also accepts `--config`, `--target`, `--headed`, `--path`, `--test`, and `--json`. `--test` names one test for the config's test assembly to run first, matching `open_session {test}`. |
+| `list` | Lists open sessions for the current scope. `list --json` includes `scope` for each session. `--all` queries every live daemon, adds a `SCOPE` column in text, and includes `skipped` in JSON if a daemon could not be queried. `--all` excludes `--config`. |
+| `tools [tool]` | Lists every tool available for the open session's config and engine, or prints one tool's full description and JSON Schema. Pass `--json` for machine-readable output. |
+| `call <tool> [args]` | Validates arguments against the tool's schema, runs the tool, and prints its redacted result. Pass a JSON object or `-` to read JSON from stdin; pass `--file <field=path>` (or `field=-` for stdin) for multi-line values. Inline images from `screenshot` are saved at mode `0600` to `--out <path>` (a client-side path, unlike `screenshot`'s project-relative `path` argument) or the session artifact directory and printed as file paths. |
+| `close` | Closes one session (or every open session with `--all`, which excludes `--session` and stops the daemon), saving any running recording. A standalone session stops its engine, app processes, and services. |
+
+The daemon keeps the environment of the `open` that started it, so variables you export later reach it only after `e2e session close --all` (with the same `--config` if you opened with one) stops it. Up to 4 sessions can be open at once per daemon. `open` refuses flags that can't go together before it starts a daemon: `--engine` with `--config`, `--target`, or `--test`, `--app` or `--url` without `--engine`, and `--path` with `--test`. `E2E_SESSION_DIR` moves the daemon's sockets, metadata, and redacted crash logs out of the default user-private temp directory (logs are deleted on clean exit and kept on crash).
+
+The port's config is JSON, so the `--engine` packages name the built-in platforms (`@e2e-dev/web`, `@e2e-dev/mobile`, `@e2e-dev/desktop`), and there is no `run_code`, held-test `--attach`, or `e2e session` project tool factory code.
+
+With `--json`, every subcommand prints one JSON object with `ok`, on stdout. A failure, from the command, from its flags, or from the tool a `call` ran, is `{ "ok": false, "code", "category", "message" }`; a flag or argument the command rejects is `INVALID_ARGUMENT`. A `call` that failed once it reached an open session adds `sessionId` and `content`. `tools --json` prints `{ ok, sessionId, target, tools }`, or `{ ok, sessionId, target, tool }` for one tool, where each tool has `name`, `description`, `signature`, `readOnly`, `project`, and `inputSchema`. `close --json` prints `closed: false` when no session was open.
+
+A `SIGINT` during an in-flight `call` closes the client socket, aborts the active call in the daemon, and exits `130`, leaving the session open. Tool action failures (`LOCATOR_NOT_FOUND`, `ACTION_FAILED`) exit `1`. Configuration, argument validation, or missing-session errors exit `2`. Daemon or engine infrastructure failures exit `3`.
 
 ## `e2e explore`
 

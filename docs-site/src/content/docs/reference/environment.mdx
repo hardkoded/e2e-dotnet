@@ -90,6 +90,13 @@ The test host has no `e2e run` command, so these variables stand in for upstream
 | `E2E_DEBUG` | `E2E_DEBUG=1` | flag | Prints the phase timings and the agent step table to stderr, upstream's `--debug` |
 | `E2E_AI_TRACE` | `E2E_AI_TRACE=1` | flag | Records every model call to `ai-trace-<process id>.json`, upstream's `--ai-trace` |
 
+### Sessions
+
+| Variable | Example | Reading | Effect |
+| --- | --- | --- | --- |
+| `E2E_SESSION_DIR` | `E2E_SESSION_DIR=/tmp/my-e2e-sessions` | value | Directory where `e2e session` stores sockets, bearer-token metadata, and redacted crash logs; default `$TMPDIR/e2e-session-<uid>` on POSIX or `%LOCALAPPDATA%\e2e\sessions` on Windows. On POSIX, must be a real directory owned by you with mode `0700`, or commands fail with `POLICY_DENIED` |
+| `LOCALAPPDATA` | `LOCALAPPDATA=C:\Users\ada\AppData\Local` | value | Default parent directory for `e2e session` on Windows (`%LOCALAPPDATA%\e2e\sessions`) when `E2E_SESSION_DIR` is unset |
+
 ### Replay cache
 
 | Variable | Example | Reading | Effect |

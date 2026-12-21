@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Engine;
 
 namespace E2E.NUnit.Tests.FailOnAppError;
@@ -24,9 +25,9 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
         try
         {
             var throws = fixture + ".Throws";
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = throws });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = throws });
             Assert.That(
-                opened.Split('\n')[0],
+                opened.Text.Split('\n')[0],
                 Does.Match("^Test \"" + Regex.Escape(throws) + "\" failed after \\S+; \\d+ steps? ran\\.$")
             );
             Assert.That(
@@ -40,14 +41,14 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
             foreach (var (method, title) in new[] { ("Opts_out", "opts out"), ("Stays_quiet", "stays quiet") })
             {
                 var quietName = fixture + "." + method;
-                var quiet = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = quietName });
+                var quiet = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = quietName });
                 Assert.That(quiet, Does.StartWith("Test \"" + quietName + "\" ended without failing"));
                 var closed = await sessions.CloseAsync("done");
                 Assert.That(closed, Does.Not.Contain("APP_ERROR"));
             }
 
             var teardown = fixture + ".Throws_in_afterEach";
-            var teardownOpened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = teardown });
+            var teardownOpened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = teardown });
             Assert.That(teardownOpened, Does.StartWith("Test \"" + teardown + "\" ended without failing"));
             Assert.That(
                 await sessions.CloseAsync("done"),
@@ -57,7 +58,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
             );
 
             var leftOpen = fixture + ".Leaves_a_client_open";
-            var leftOpened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = leftOpen });
+            var leftOpened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = leftOpen });
             Assert.That(leftOpened, Does.StartWith("Test \"" + leftOpen + "\" ended without failing"));
             Assert.That(
                 await sessions.CloseAsync("done"),
@@ -83,7 +84,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
         try
         {
             var refused = await Assert.ThrowsAsync<ConfigurationException>(async () =>
-                await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = fixture + ".Stays_quiet" })
+                await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = fixture + ".Stays_quiet" })
             );
             Assert.That(refused!.Code, Is.EqualTo("UNSUPPORTED_CAPABILITY"));
             Assert.That(
@@ -94,7 +95,7 @@ public sealed class FailOnAppErrorInE2eMcpOpenSessionTestTests
             );
 
             var optsOut = fixture + ".Opts_out";
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = optsOut });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = optsOut });
             Assert.That(opened, Does.StartWith("Test \"" + optsOut + "\" ended without failing"));
             await sessions.CloseAsync("done");
         }

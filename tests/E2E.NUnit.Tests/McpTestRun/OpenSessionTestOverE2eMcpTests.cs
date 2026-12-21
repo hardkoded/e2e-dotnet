@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Engine;
 using E2E.NUnit.Tests.EngineContract;
 using E2E.NUnit.Tests.FailOnAppError;
@@ -52,7 +53,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Opens_the_browser_page);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(
                 opened,
                 Does.Match(
@@ -91,8 +92,8 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(SessionFixture).FullName + "." + nameof(SessionFixture.Fails_on_the_browser_page);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
-            var lines = opened.Split('\n');
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
+            var lines = opened.Text.Split('\n');
             Assert.That(
                 lines[0],
                 Does.Match("^Test \"" + Regex.Escape(name) + "\" failed after \\S+; \\d+ steps? ran\\.$")
@@ -180,7 +181,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var name = typeof(InitFactsFixture).FullName + "." + nameof(InitFactsFixture.Taps_a_node);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing after "));
             await sessions.CloseAllAsync("done");
 
@@ -259,7 +260,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
             try
             {
                 var expected = await first.OpenAsync(
-                    new E2E.Cli.Mcp.OpenSessionOptions
+                    new E2E.Cli.Session.OpenSessionOptions
                     {
                         Test = typeof(ExpectedFailureFixture).FullName + ".Counter_gap",
                     }
@@ -286,7 +287,10 @@ public sealed class OpenSessionTestOverE2eMcpTests
             try
             {
                 var fixedGap = await second.OpenAsync(
-                    new E2E.Cli.Mcp.OpenSessionOptions { Test = typeof(ExpectedFailureFixture).FullName + ".Fixed_gap" }
+                    new E2E.Cli.Session.OpenSessionOptions
+                    {
+                        Test = typeof(ExpectedFailureFixture).FullName + ".Fixed_gap",
+                    }
                 );
                 Assert.That(
                     fixedGap,
@@ -319,7 +323,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         var name = typeof(FailOnAppErrorNoTeardownSessionFixture).FullName + ".Leaves_a_client_open";
         try
         {
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
             Assert.That(
                 await sessions.CloseAsync("done"),
@@ -366,7 +370,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         try
         {
             var opened = await sessions.OpenAsync(
-                new E2E.Cli.Mcp.OpenSessionOptions
+                new E2E.Cli.Session.OpenSessionOptions
                 {
                     Test = typeof(MarkedHooksFixture).FullName + ".Needs_the_database",
                 }
@@ -602,7 +606,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
         using var sessions = SessionsSideBySideTests.Host(dir);
         try
         {
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(opened, Does.StartWith("Test \"" + name + "\" ended without failing"));
             var id = SessionId(opened);
             var screen = Text(await sessions.CallAsync(id, "observe", null, CancellationToken.None));
@@ -640,7 +644,7 @@ public sealed class OpenSessionTestOverE2eMcpTests
             Assert.That(continuation, Does.Contain("Use these lines to continue the existing test"));
             Assert.That(continuation, Does.Not.Match("(?i)split the draft into tests"));
 
-            var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions()));
+            var recording = SessionId(await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
             var draftTool = sessions.Catalog(recording, "test_lines");
             var freshDraft = Text(await sessions.CallAsync(recording, "test_lines", null, CancellationToken.None));
             await sessions.CloseAsync("done", recording);

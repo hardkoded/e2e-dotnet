@@ -16,14 +16,15 @@ Read the one reference that matches the request before doing anything else.
 Each stands on its own; a reference names another topic only for a side
 trip. The installed tool prints the same text with `e2e guide <topic>`
 (`e2e guide` alone prints this page), and `e2e mcp` serves it as
-`e2e://guide/<topic>`. Differences from the TypeScript
+`e2e://guide/<topic>`, and `e2e session` drives the same live
+session from a shell without an MCP client. Differences from the TypeScript
 [e2e-inc/e2e](https://github.com/e2e-inc/e2e) are listed in
 `COMPATIBILITY.md` in the e2e-dotnet repo.
 
 | When you are | Topic | Read |
 | --- | --- | --- |
 | Adding e2e, writing `e2e.config.json`, signing in to a model, picking a provider, `e2e init`, `e2e doctor` | `setup` | [references/setup.md](references/setup.md) |
-| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` | `mcp` | [references/mcp.md](references/mcp.md) |
+| Driving the running app live, checking a UI change, taking screenshots, trying locators, writing lines over `e2e mcp` or `e2e session` | `mcp` | [references/mcp.md](references/mcp.md) |
 | Writing or fixing a test (fixture members, locators, actions, matchers, `WebContext`, popups and windows, downloads, uploads) | `writing-tests` | [references/writing-tests.md](references/writing-tests.md) |
 | Writing a test with NUnit | `writing-tests-nunit` | [references/writing-tests-nunit.md](references/writing-tests-nunit.md) |
 | Writing a test with TUnit | `writing-tests-tunit` | [references/writing-tests-tunit.md](references/writing-tests-tunit.md) |

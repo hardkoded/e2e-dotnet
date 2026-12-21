@@ -3,25 +3,26 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Internal;
-using McpOutputType = E2E.Cli.Mcp.McpOutput;
+using SessionOutputType = E2E.Cli.Session.SessionOutput;
 
-namespace E2E.Cli.Tests.McpOutput;
+namespace E2E.Cli.Tests.SessionOutput;
 
 /// <summary>
-/// <c>describe('McpOutput')</c> of upstream's <c>mcp-output.test.ts</c>. Not ported: "releases a character cut short at
-/// shutdown as a replacement character", because the port's <see cref="McpOutputType"/> takes text from a <see cref="TextWriter"/>,
+/// <c>describe('SessionOutput')</c> of upstream's <c>mcp-output.test.ts</c>. Not ported: "releases a character cut short at
+/// shutdown as a replacement character", because the port's <see cref="SessionOutputType"/> takes text from a <see cref="TextWriter"/>,
 /// not bytes, so no character is ever cut in the middle.
 /// </summary>
-public sealed class McpOutputTests
+public sealed class SessionOutputTests
 {
     private const string Token = "mcp-output-token-1";
 
-    private static (McpOutputType Out, E2E.Internal.SecretLedger Ledger, Func<string> Text) Output()
+    private static (SessionOutputType Out, E2E.Internal.SecretLedger Ledger, Func<string> Text) Output()
     {
         var ledger = new E2E.Internal.SecretLedger();
         var written = new System.Text.StringBuilder();
-        return (new McpOutputType(text => written.Append(text), ledger), ledger, () => written.ToString());
+        return (new SessionOutputType(text => written.Append(text), ledger), ledger, () => written.ToString());
     }
 
     [Fact]

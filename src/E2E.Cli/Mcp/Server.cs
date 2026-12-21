@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Internal;
 using ModelContextProtocol;
@@ -49,7 +50,7 @@ internal sealed class ServeOptions
     public required Action<string> Log { get; init; }
 
     /// <summary>What user code in this process prints: held while a config loads, and its unfinished lines released once no tool call is in flight.</summary>
-    public McpOutput? Output { get; init; }
+    public SessionOutput? Output { get; init; }
 
     /// <summary>Every secret value the process knows; the one <see cref="Output"/> redacts with.</summary>
     public SecretLedger? Secrets { get; init; }
@@ -87,9 +88,12 @@ internal static class Server
             new SessionHostOptions
             {
                 LoadConfig = options.LoadConfig ?? (path => Task.Run(() => E2EConfig.Load(path))),
-                LocateConfig = configPath => Config.LocateProjectConfig(options.Cwd, configPath ?? options.ConfigPath),
+                LocateConfig = configPath =>
+                    Config.LocateProjectConfig(options.Cwd, configPath ?? options.ConfigPath, SessionGateway.Mcp),
                 LoadEngineConfig = session =>
-                    Task.Run(() => Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session)),
+                    Task.Run(() =>
+                        Config.LoadEngineConfig(options.Cwd, options.ConfigPath, session, SessionGateway.Mcp)
+                    ),
                 Headed = options.Headed,
                 DefaultTarget = options.Target,
                 MaxSessions = options.MaxSessions,
@@ -97,10 +101,11 @@ internal static class Server
                 WithholdOutput = options.Output is { } output
                     ? load => output.WithholdDuringAsync(load)
                     : static load => load(),
+                TrackWork = options.Output is { } trackedOutput ? trackedOutput.TrackWork : null,
                 Log = (level, message) => Log(server, options, ParseLevel(level), message),
             }
         );
-        var specs = host.ToolSpecs();
+        var specs = McpTools.McpToolSpecs(host);
         var serverOptions = new McpServerOptions
         {
             ServerInfo = new Implementation
@@ -300,7 +305,7 @@ internal static class Server
     private static async ValueTask<CallToolResult> CallAsync(
         IReadOnlyList<McpToolSpec> specs,
         CallToolRequestParams? request,
-        McpOutput? output,
+        SessionOutput? output,
         CancellationToken cancellationToken
     )
     {

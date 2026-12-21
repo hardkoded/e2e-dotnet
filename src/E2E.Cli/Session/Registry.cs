@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using E2E.Cli.SessionTools;
 
-namespace E2E.Cli.Mcp;
+namespace E2E.Cli.Session;
 
 /// <summary>What the registry reads of a live session.</summary>
 internal interface INamedSession
@@ -21,12 +22,13 @@ internal interface INamedSession
 /// resolves only to a session that is live. The lifecycle itself, opening an attempt and closing it, belongs to
 /// the host; this class only orders it.
 /// </summary>
-internal sealed class SessionRegistry<TSession>(int limit)
+internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gateway = SessionGateway.Mcp)
     where TSession : class, INamedSession
 {
     /// <summary>How many ended sessions keep the reason they ended, for the error a call naming one gets.</summary>
     private const int EndedKept = 32;
 
+    private readonly SessionHints _hints = SessionHints.For(gateway);
     private readonly object _gate = new();
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
@@ -38,6 +40,27 @@ internal sealed class SessionRegistry<TSession>(int limit)
 
     /// <summary>Whether any session is live.</summary>
     public bool HasLive => LiveCount > 0;
+
+    /// <summary>Whether any session is admitted (opening, live, or closing).</summary>
+    public bool HasAny
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _entries.Count > 0;
+            }
+        }
+    }
+
+    /// <summary>Every currently live session, in admission order.</summary>
+    public IReadOnlyList<TSession> List()
+    {
+        lock (_gate)
+        {
+            return Live();
+        }
+    }
 
     /// <summary>How many sessions are live.</summary>
     public int LiveCount
@@ -56,7 +79,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
     /// leaves once <paramref name="open"/> has settled, after the host tore down what it opened, so its claims
     /// hold until then.
     /// </summary>
-    public Task<string> AdmitAsync(Func<string, Task<string>> open)
+    public Task<T> AdmitAsync<T>(Func<string, Task<T>> open)
     {
         string id;
         Entry entry;
@@ -64,14 +87,14 @@ internal sealed class SessionRegistry<TSession>(int limit)
         {
             if (_draining)
             {
-                return Task.FromException<string>(
+                return Task.FromException<T>(
                     new ConfigurationException("SESSION_OPEN", "the server is shutting down; no session can open")
                 );
             }
 
             if (_entries.Count >= limit)
             {
-                return Task.FromException<string>(LimitReached());
+                return Task.FromException<T>(LimitReached());
             }
 
             id = Guid.CreateVersion7().ToString();
@@ -100,7 +123,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
                         + holder.Key
                         + " is open on "
                         + holder.Value.ConfigPath
-                        + "; sessions open at once share one config, because the secrets they redact are shared process-wide; open this one on that config, or close every session on it first"
+                        + "; sessions open at once share one config, because credentials and secrets resolve process-wide; open this one the same way, or close every session on it first"
                 );
             }
 
@@ -125,9 +148,8 @@ internal sealed class SessionRegistry<TSession>(int limit)
                         + targetName
                         + "\" drives a device that runs one app, so every session on it shares it, and session "
                         + holder.Key
-                        + " is driving it; close_session "
-                        + holder.Key
-                        + " first"
+                        + " is driving it; "
+                        + _hints.CloseSessionFirst(holder.Key)
                 );
             }
 
@@ -255,7 +277,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
     private static string Describe(IEnumerable<INamedSession> sessions) =>
         string.Join(", ", sessions.Select(session => session.Id + " on \"" + session.TargetName + "\""));
 
-    private async Task<string> OpenAsync(string id, Func<string, Task<string>> open)
+    private async Task<T> OpenAsync<T>(string id, Func<string, Task<T>> open)
     {
         try
         {
@@ -317,7 +339,7 @@ internal sealed class SessionRegistry<TSession>(int limit)
             {
                 throw new ConfigurationException(
                     "NO_SESSION",
-                    "session \"" + id + "\" ended: " + ended.Reason + "; call open_session for a new one"
+                    "session \"" + id + "\" ended: " + ended.Reason + "; call " + _hints.OpenName + " for a new one"
                 );
             }
 
@@ -337,7 +359,9 @@ internal sealed class SessionRegistry<TSession>(int limit)
             var previous = _ended.Count == 0 ? null : _ended[^1].Reason;
             throw new ConfigurationException(
                 "NO_SESSION",
-                "no session is open; call open_session first"
+                "no session is open; call "
+                    + _hints.OpenName
+                    + " first"
                     + (previous is null ? "" : " (the previous session ended: " + previous + ")")
             );
         }
@@ -347,7 +371,9 @@ internal sealed class SessionRegistry<TSession>(int limit)
             throw new ConfigurationException(
                 "SESSION_REQUIRED",
                 live.Count.ToString(CultureInfo.InvariantCulture)
-                    + " sessions are open; pass session to name one: "
+                    + " sessions are open; "
+                    + _hints.PassSessionPrompt
+                    + ": "
                     + Describe(live)
             );
         }
@@ -376,11 +402,12 @@ internal sealed class SessionRegistry<TSession>(int limit)
         );
         return new ConfigurationException(
             "SESSION_OPEN",
-            "no session slot is free (e2e mcp --max-sessions "
-                + limit.ToString(CultureInfo.InvariantCulture)
+            "no session slot is free ("
+                + _hints.MaxSessionsFlag(limit)
                 + "): "
                 + string.Join(", ", slots)
-                + "; close_session one first"
+                + "; "
+                + _hints.CloseOneFirst
         );
     }
 

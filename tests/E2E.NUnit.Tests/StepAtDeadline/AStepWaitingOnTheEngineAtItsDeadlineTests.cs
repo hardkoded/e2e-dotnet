@@ -27,7 +27,7 @@ public sealed class AStepWaitingOnTheEngineAtItsDeadlineTests
                 typeof(WaitsPastItsTimeoutFixture).FullName
                 + "."
                 + nameof(WaitsPastItsTimeoutFixture.Waits_past_its_timeout);
-            var opened = await sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = name });
+            var opened = await sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = name });
             Assert.That(
                 opened,
                 Does.Match(
