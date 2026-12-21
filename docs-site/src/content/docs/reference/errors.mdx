@@ -41,6 +41,7 @@ For the usual cause and fix of a code, see [Common errors](#common-errors); [Deb
 | Codes | Description |
 | --- | --- |
 | [Agent codes](#agent-codes) | The `Code` of the exception a step raises. The Class column is the code's class, not the .NET type |
+| [Session gateway codes](#session-gateway-codes) | Live sessions over MCP and the CLI daemon |
 | [Session codes](#session-codes) | Saved sessions |
 | [Engine codes](#engine-codes) | Engine faults, in the engine contract |
 | [Not in the port](#not-in-the-port) | Upstream codes the port does not raise |
@@ -70,7 +71,7 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `APP_ALREADY_RUNNING` | The ready URL answered before the target's app command was spawned | infrastructure | 3 |
 | `BROWSER_INSTALL_FAILED` | Browser provisioning failed: the first-launch Playwright install exited non-zero. The message names the exit code | infrastructure | 3 |
 | `MODEL_PROVIDER_FAILED` | Provider transport failure (network error, 5xx, rate limit, or no response within 120 s) after the adapter's transport retries | infrastructure | 3 |
-| `CANCELLED` | The runner cancelled the operation without a process signal. In a context `Launch.LaunchAsync` opened, an operation a token aborted, or one on a disposed context. Also a step cut as its phase deadline arrives, including one over a rebuilt failed model call, whose inner exception is the rebuilt failure. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
+| `CANCELLED` | The runner cancelled the operation without a process signal: an `e2e mcp` `open_session` or `e2e session open`/`call` cut short by a client cancel, a closed connection, or the server or daemon shutting down, after it stopped what it had started. In a context `Launch.LaunchAsync` opened, an operation a token aborted, or one on a disposed context. Also a step cut as its phase deadline arrives, including one over a rebuilt failed model call, whose inner exception is the rebuilt failure. Some calls in test code fail with `CANCELLED` as a test error instead (see the `CANCELLED` (test) row below) | infrastructure | 3 |
 | `CANCELLED` (test) | A `Step(...)`, or a call on `Screen`, `Browser`, or `Agent`, cut short while it ran, as at the test timeout. Also a `Step(...)` called from work its phase left running, such as a body or hook past its timeout | test | 1 |
 | `MODEL_OUTPUT_INVALID` | Structured output still failed validation after the repair budget was spent | test | 1 |
 | `APP_NOT_OPEN` | An operation needed an open app: `App.OpenAsync()` had not run, or the engine reported invalid state | test | 1 |
@@ -87,6 +88,27 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `STEP_NO_CONCLUSION` | The executor used every turn without calling `complete_step`. The step fails with the agent's last summary | test | 1 |
 | `REPLAY_STALE` | Under `cache.strict`, the step's recording exists but no longer replays, so the step fails with no model call instead of handing off to the agent. See [Caching](/features/caching/) | configuration | 2 |
 | `REPLAY_MISSING` | Under `cache.strict`, the step has no recording that replays whole, so the step fails with no model call instead of running live. `Cache.Reason` is `no-entry` (never recorded, or the cache directory could not be listed to tell), `invalid-entry` when the store's read failed, or `gap` or `truncated` for a recording that never replays whole. A step on an executor that declares `ExecutorCache.Off` fails with it too. A `gap` at a read-only [project tool](/features/project-tools/#cached-runs) names the tool and whether its output changed, it threw, or its output holds a secret or can't be cached: return the same JSON without secrets on every run, re-record if the change is permanent, or exclude the test from the strict run. See [Caching](/features/caching/) | configuration | 2 |
+
+### Session gateway codes
+
+These come from the live sessions of `e2e mcp` and `e2e session` (see [the CLI reference](/reference/cli/#e2e-session)).
+
+| Code | When it happens | Class | Exit |
+| --- | --- | --- | ---: |
+| `TARGET_REQUIRED` | `e2e mcp` or `e2e session`: the config declares several targets and none was named | configuration | 2 |
+| `UNKNOWN_TARGET` | `e2e mcp` or `e2e session`: `target` or `--target` names a target the config does not declare | configuration | 2 |
+| `NO_SESSION` | `e2e mcp`: `call` or `tools` before `open_session` or after the session ended (the message names why), or `call`, `tools`, or `close_session` naming a `session` id that is not open or is closing. `e2e session`: the same for `tools`, `call`, and `close --session <id>`, or no session daemon running for the project. `e2e session close` and `close --all` with no daemon running exit 0 (`closed: false` with `--json`) | configuration | 2 |
+| `SESSION_REQUIRED` | `e2e mcp`: `call`, `tools`, or `close_session` without a `session` while several sessions are open. `e2e session`: `tools`, `call`, or `close` without `--session` while several are open. The message lists them | configuration | 2 |
+| `SESSION_OPEN` | `e2e mcp` and `e2e session`: opening a session while every session slot (`max-sessions`, default 4) holds an open, opening, or closing session, or while the server or session daemon shuts down. Close one first | configuration | 2 |
+| `CONFIG_IN_USE` | `e2e mcp` or `e2e session`: opening on a config other than the one the open sessions use, or on a config while sessions opened with `engine` are open. Credentials and secrets resolve process-wide, so open on that config or close those sessions first | configuration | 2 |
+| `ENGINE_IN_USE` | `e2e mcp` or `e2e session`: opening a session on a target whose engine instance another open session drives | configuration | 2 |
+| `UNKNOWN_TOOL` | `e2e mcp` or `e2e session`: `call` or `tools` named a tool the session's catalog does not have. The message lists the catalog. An action verb the engine does not declare is `UNSUPPORTED_CAPABILITY` instead | configuration | 2 |
+| `SESSION_TEST_UNSUPPORTED`, `TEST_AMBIGUOUS`, `NO_TESTS` | `open_session {test}` or `e2e session open --test`: the named test starts from a saved session, several tests match, or none matches | configuration | 2 |
+| `SESSION_DAEMON_MISMATCH` | `e2e session`: the running session daemon is another e2e version than the CLI, or speaks another protocol. Another version still answers `list` and `close`: run `e2e session close --all`, then open again. Another protocol is refused before any command, `close` too: run the CLI version that started the daemon, or stop the daemon by the pid the message names | configuration | 2 |
+| `RUNNER_BUSY` | Another run is already active in this process, or an `e2e session` daemon holds (or left behind) the directory lock. Await the active run, stop the session daemon, or remove the lock file named in the message | configuration | 2 |
+| `SESSION_DAEMON_FAILED` | `e2e session`: the background session daemon exited or timed out before it listened (the message quotes its log), did not accept or finish a request in time (the message names its pid), sent an invalid reply, or closed the connection before it answered | infrastructure | 3 |
+| `ARTIFACT_WRITE_FAILED` | `e2e session call`: a screenshot the tool returned could not be saved, to `--out` or the session's output directory. The message names the path and the system's error | infrastructure | 3 |
+| `INTERRUPTED` | A user or CI signal aborted an `e2e session` command or an `e2e` run. A test cut short by `--max-failures` or the time limit also ends with this code, and its message names the limit; that run exits 1, not 130 | interrupted | 130 |
 
 ### Session codes
 
@@ -112,13 +134,7 @@ Engine faults (`ENGINE_FAILURE`, infrastructure, exit 3; `UNSUPPORTED_CAPABILITY
 
 ### Not in the port
 
-A user cannot hit these upstream codes in the port. It has no suite runner.
-
-| Code | Upstream | Why the port has none |
-| --- | --- | --- |
-| `RUNNER_BUSY` | A suite overlapped another suite, an opening or open host, or a live attempt (configuration, exit 2) | The port has no suite runner, and `e2e mcp` has no tool that runs tests (upstream removed `run_tests`). The iOS device layer has a code with the same name, for an automation runner still finishing a command; it is a device code, not this one |
-
-The runner codes upstream lists besides these (`CONFIG_*`, `WORKER_*`, `TEST_TIMEOUT`, the `e2e mcp` session codes, and so on) belong to features the port does not have, or that NUnit and xUnit own. [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md) lists them.
+The suite runner codes upstream lists (`CONFIG_*`, `WORKER_*`, `TEST_TIMEOUT`, and the other runner codes) belong to features the port does not have, or that NUnit and xUnit own. [COMPATIBILITY.md](https://github.com/hardkoded/e2e-dotnet/blob/main/COMPATIBILITY.md) lists them.
 
 ## Common errors
 

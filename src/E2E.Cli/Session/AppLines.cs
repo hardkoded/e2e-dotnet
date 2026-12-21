@@ -5,7 +5,7 @@
 using E2E.Cli.SessionTools;
 using E2E.Internal;
 
-namespace E2E.Cli.Mcp;
+namespace E2E.Cli.Session;
 
 /// <summary>
 /// The app half of <c>open_session</c>'s summary (upstream's <c>mcp/app-lines.ts</c>): where the app is, the port the session assigned, and the

@@ -12,10 +12,14 @@ using E2E.Internal;
 namespace E2E.Cli.SessionTools;
 
 /// <summary>A catalog tool that refused or failed. The message is the whole text the agent reads, code first.</summary>
-internal sealed class ToolFailedException(string message, string? code = null) : Exception(message)
+internal sealed class ToolFailedException(string message, string? code = null, Exception? cause = null)
+    : Exception(message, cause)
 {
     /// <summary>The runner code the action failed with, when it has one.</summary>
     public string? Code { get; } = code;
+
+    /// <summary>The failure behind the tool outcome, when it carried one, for its category.</summary>
+    public Exception? Cause { get; } = cause;
 }
 
 /// <summary>What a catalog tool needs of the live session it belongs to.</summary>
@@ -117,7 +121,8 @@ internal sealed class SessionCatalog
         string? platform = null,
         Action<string>? warn = null,
         IReadOnlyList<ExecutorSecret>? secretHandles = null,
-        bool hasAgent = false
+        bool hasAgent = false,
+        SessionGateway gateway = SessionGateway.Mcp
     )
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -148,6 +153,7 @@ internal sealed class SessionCatalog
                 Fills = fills ?? new TestLineFills([], secrets),
                 TestRan = testRan,
                 HasAgent = hasAgent,
+                Gateway = gateway,
             }
         );
         var tools = new List<KeyValuePair<string, CatalogTool>>();
@@ -506,7 +512,7 @@ internal sealed class SessionCatalog
         // When the engine records video, start_recording and stop_recording follow locate, as upstream's catalog lists them.
         if (recorder is not null && capabilities.HasFlag(EngineCapabilities.Video))
         {
-            tools.AddRange(Recording.RecordingTools(recorder));
+            tools.AddRange(Recording.RecordingTools(recorder, gateway));
         }
 
         Add("test_lines", lines.Tool());
@@ -524,7 +530,11 @@ internal sealed class SessionCatalog
             if (tools.Any(entry => entry.Key == name))
             {
                 warn?.Invoke(
-                    "project tool \"" + name + "\" is not served over MCP: the name belongs to a built-in session tool"
+                    "project tool \""
+                        + name
+                        + "\" is not served "
+                        + SessionHints.For(gateway).ServedIn
+                        + ": the name belongs to a built-in session tool"
                 );
                 continue;
             }
@@ -1046,7 +1056,7 @@ internal sealed class SessionCatalog
         }
         catch (E2EException ex)
         {
-            throw new ToolFailedException(Failure(label, ex.Code, ex.Message), ex.Code);
+            throw new ToolFailedException(Failure(label, ex.Code, ex.Message), ex.Code, ex);
         }
 
         if (!outcome.Succeeded)
@@ -1057,7 +1067,7 @@ internal sealed class SessionCatalog
                         ? outcome.Content["failed: ".Length..]
                         : outcome.Content
                 );
-            throw new ToolFailedException(Failure(label, outcome.Code, message), outcome.Code);
+            throw new ToolFailedException(Failure(label, outcome.Code, message), outcome.Code, outcome.Cause);
         }
 
         return outcome;
@@ -1153,12 +1163,23 @@ internal sealed class SessionCatalog
 
         var destination = found.OnDisk;
         var label = Path.GetFileNameWithoutExtension(destination);
+        if (token.IsCancellationRequested)
+        {
+            throw new InfrastructureException(EngineErrorCodes.Cancelled, "operation cancelled");
+        }
+
         var source = ArtifactPaths.ArtifactFile(
             attemptDir,
             await context
                 .Session.TargetSession.Artifacts.ScreenshotAsync(label, OperationContext.Agent with { Signal = token })
                 .ConfigureAwait(false)
         );
+        if (token.IsCancellationRequested)
+        {
+            File.Delete(source);
+            throw new InfrastructureException(EngineErrorCodes.Cancelled, "operation cancelled");
+        }
+
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

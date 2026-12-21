@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Internal;
 
 namespace E2E.Cli.Tests.McpTestOutcome;

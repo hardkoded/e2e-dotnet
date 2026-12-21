@@ -54,8 +54,22 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | Entry point | Rule |
 | --- | --- |
 | `e2e mcp` | Uses stdio and the same action authorization as a test run. A secret value never leaves the server: every output shows it as its marker. |
+| `e2e session` | Talks to a detached daemon over a user-private Unix socket or Windows named pipe, authenticated with a 256-bit bearer token, and uses the same action authorization and redaction as `e2e mcp`. |
 | `e2e explore` | Offers every configured credential to every step. The explorer sees account names and usernames. Passwords stay handles and are filled by secret. |
 | `e2e explore --changed-since` | Sends the commit messages, the changed files' names, and the committed patches since the base to the model, cut to fit its context. A file no commit changed, such as one CI wrote, and a committed file's later local edits go by name only, never read. Secret values the config gives as strings, and runs of 8 or more of their characters, are redacted. A secret provider's value, and a secret committed to the repository that the config doesn't name, reach the model. |
+
+### Session daemon
+
+`e2e session` runs each project's live sessions in one detached daemon process, shared by the CLI commands that drive them.
+
+| Rule | Detail |
+| --- | --- |
+| Socket | On POSIX it is a Unix socket inside the session directory (`E2E_SESSION_DIR`, or `$TMPDIR/e2e-session-<uid>`), which must be a real directory owned by you with mode `0700`; another owner or group/other access fails with `POLICY_DENIED`. On Windows it is an unguessable named pipe in the global pipe namespace. |
+| Metadata and token | The daemon writes its pid, version, socket, token, cwd, scope, log path, and start time to a metadata file with mode `0600`, atomically. Clients read it there; a request must carry the matching bearer token or the daemon replies `POLICY_DENIED` and closes the socket. Anything sent before a valid hello, or not JSON, closes the socket with no reply. |
+| Environment | The daemon keeps the environment of the `open` that started it, including provider keys and `E2E_SESSION_DIR`; later shell exports reach it only after `e2e session close --all`. |
+| Redaction | The daemon registers configured secrets and provider keys, redacts every output, reply field, and log line, and strips MIME parameters from returned image parts. A screenshot path is saved at mode `0600`. Logs are deleted on clean exit and kept on a crash so the redacted last lines can be read. |
+| Code authority | Project tools declared in the config run their commands inside the daemon with the authority of a test file, like `e2e mcp`; the port has no `run_code` tool. Don't connect an agent you don't trust with the project's files and secrets. |
+| Teardown | `close --all` stops the daemon after its reply; a daemon that loses its last session, in-flight request, and client connection exits on its own. A stale metadata or socket left by a killed daemon is pruned under the scope lock and a replacement starts. |
 
 ### Attached desktop apps
 

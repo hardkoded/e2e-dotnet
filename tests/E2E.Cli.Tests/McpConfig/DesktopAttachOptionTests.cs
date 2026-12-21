@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.Cli.Tests.McpConfig;
 
@@ -24,17 +25,17 @@ public sealed class DesktopAttachOptionTests : IDisposable
     public void Takes_attach_of_the_desktop_engine_as_a_boolean()
     {
         var engine = Desktop("""{ "platform": "macos", "attach": true }""");
-        Mcp.Config.LoadEngineConfig(_dir, null, new EngineSession(engine, null));
-        Assert.True(Mcp.Config.DesktopAttachOf(engine));
-        Assert.False(Mcp.Config.DesktopAttachOf(Desktop("""{ "platform": "macos", "attach": false }""")));
-        Assert.False(Mcp.Config.DesktopAttachOf(Desktop("""{ "platform": "macos" }""")));
+        E2E.Cli.Session.Config.LoadEngineConfig(_dir, null, new EngineSession(engine, null));
+        Assert.True(E2E.Cli.Session.Config.DesktopAttachOf(engine));
+        Assert.False(E2E.Cli.Session.Config.DesktopAttachOf(Desktop("""{ "platform": "macos", "attach": false }""")));
+        Assert.False(E2E.Cli.Session.Config.DesktopAttachOf(Desktop("""{ "platform": "macos" }""")));
     }
 
     [Fact]
     public void Refuses_attach_that_is_not_a_boolean()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            Mcp.Config.LoadEngineConfig(
+            E2E.Cli.Session.Config.LoadEngineConfig(
                 _dir,
                 null,
                 new EngineSession(Desktop("""{ "platform": "macos", "attach": "yes" }"""), null)
@@ -51,9 +52,9 @@ public sealed class DesktopAttachOptionTests : IDisposable
             Options: JsonDocument.Parse("""{ "attach": true }""").RootElement.Clone()
         );
         var error = Assert.Throws<ConfigurationException>(() =>
-            Mcp.Config.LoadEngineConfig(_dir, null, new EngineSession(web, null))
+            E2E.Cli.Session.Config.LoadEngineConfig(_dir, null, new EngineSession(web, null))
         );
         Assert.Equal("INVALID_ARGUMENT", error.Code);
-        Assert.False(Mcp.Config.DesktopAttachOf(web));
+        Assert.False(E2E.Cli.Session.Config.DesktopAttachOf(web));
     }
 }

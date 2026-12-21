@@ -7,50 +7,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 using E2E.Cli.SessionTools;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Mobile;
 using ModelContextProtocol.Protocol;
 
-namespace E2E.Cli.Mcp;
-
-/// <summary>What <c>open_session</c> asks for.</summary>
-internal sealed class OpenSessionOptions
-{
-    /// <summary>The target to open; otherwise the server's <c>--target</c>, else the config's only target.</summary>
-    public string? Target { get; init; }
-
-    /// <summary>A config file to load instead of the server's default, absolute or relative to the server's working directory.</summary>
-    public string? Config { get; init; }
-
-    /// <summary>Whether this session shows its UI; otherwise the server's <c>--headed</c>.</summary>
-    public bool? Headed { get; init; }
-
-    /// <summary>The full name of one test of the config's <c>testAssembly</c> to run before the session is handed over, e.g. <c>Shop.CheckoutTests.MemberChecksOut</c>.</summary>
-    public string? Test { get; init; }
-
-    /// <summary>Where on the app's URL the session opens instead of its root, as <c>Screen.NavigateAsync(path)</c> takes it. Excludes <see cref="Test"/>.</summary>
-    public string? Path { get; init; }
-
-    /// <summary>
-    /// Only where the project has no config file: the engine to open on, written as data (upstream's <c>engine</c>). Excludes
-    /// <see cref="Target"/>, <see cref="Config"/>, and <see cref="Test"/>.
-    /// </summary>
-    public EngineRef? Engine { get; init; }
-
-    /// <summary>With <see cref="Engine"/>: the app under test, any key of a config target's <c>app</c>, as the call wrote it (upstream's <c>app</c>).</summary>
-    public JsonElement? App { get; init; }
-}
-
-/// <summary>
-/// The engine <c>open_session</c> names where the project has no config file (upstream's <c>FactoryRef</c>): a package, and the options its
-/// factory is called with. The port has no package loader, so the package names one of its built-in platforms.
-/// </summary>
-internal sealed record EngineRef(string Package, string? Export = null, JsonElement? Options = null);
-
-/// <summary>What <c>open_session</c> names to open a session without a config file: the engine's factory call, and the app (upstream's <c>EngineSession</c>).</summary>
-internal sealed record EngineSession(EngineRef Engine, JsonElement? App);
+namespace E2E.Cli.Session;
 
 /// <summary>How a <see cref="SessionHost"/> finds the config, boots the engine, and reports.</summary>
 internal sealed class SessionHostOptions
@@ -66,7 +31,7 @@ internal sealed class SessionHostOptions
 
     /// <summary>
     /// Runs one config load that registers the config's secrets, holding what anyone prints until it ends. Upstream's
-    /// <c>withholdOutput</c>, which <c>e2e mcp</c> points at <c>McpOutput.withholdDuring</c>.
+    /// <c>withholdOutput</c>, which <c>e2e mcp</c> points at <c>SessionOutput.withholdDuring</c>.
     /// </summary>
     public Func<Func<Task<E2EConfig>>, Task<E2EConfig>> WithholdOutput { get; init; } = static load => load();
 
@@ -120,6 +85,15 @@ internal sealed class SessionHostOptions
     /// as upstream's <c>onSessionEnd</c> hook does. The port sends no telemetry, so it has no usage hook.
     /// </summary>
     public Action? OnSessionEnd { get; init; }
+
+    /// <summary>Which gateway serves the sessions, for the phrasing of replies and errors (upstream's <c>gateway</c>).</summary>
+    public SessionGateway Gateway { get; init; } = SessionGateway.Mcp;
+
+    /// <summary>Told after a session finishes closing when no sessions remain admitted (upstream's <c>onEmpty</c>).</summary>
+    public Action? OnEmpty { get; init; }
+
+    /// <summary>Holds background work that outlived a cancelled call until it drains (upstream's <c>trackWork</c>).</summary>
+    public Action<Task>? TrackWork { get; init; }
 }
 
 /// <summary>
@@ -132,11 +106,10 @@ internal sealed class SessionHostOptions
 /// target without a restart and the client's tool list never changes. Only a test a session runs first
 /// (<c>open_session {test}</c>) reads or writes the replay cache: nobody else asked it to record a test.
 /// </summary>
-internal sealed class SessionHost : IDisposable
+internal class SessionHost : IDisposable
 {
     /// <summary>Where an agent reads how to write a test, said in the server's instructions and every session's opening.</summary>
-    public const string ReadWritingGuide =
-        "Before you write or edit a test, read the writing-tests guide: the resource e2e://guide/writing-tests, or e2e guide writing-tests in a shell.";
+    public const string ReadWritingGuide = SessionHints.McpWritingGuide;
 
     /// <summary>How many sessions <c>e2e mcp --max-sessions</c> allows at once, each a browser or a device.</summary>
     public static readonly (int Min, int Max, int Default) SessionBounds = (1, 16, 4);
@@ -153,83 +126,8 @@ internal sealed class SessionHost : IDisposable
 
     private static readonly TimeSpan CloseGrace = TimeSpan.FromMinutes(1);
 
-    private static readonly JsonElement OpenSchema = Parse(
-        """
-        {
-          "type": "object",
-          "properties": {
-            "target": { "type": "string", "minLength": 1, "description": "Target name from the config; required when the config declares several" },
-            "config": { "type": "string", "minLength": 1, "description": "Path to an e2e config file, absolute or relative to the server's working directory; default: the nearest e2e.config.json" },
-            "headed": { "type": "boolean", "description": "Show the browser or simulator, when the engine supports it; pass true when the user wants to watch. Default: headless, unless the server was started with --headed" },
-            "path": { "type": "string", "minLength": 1, "description": "The page of the app URL to open instead of its root: \"/settings/members\"" },
-            "test": { "type": "string", "minLength": 1, "description": "The full name of one test (Namespace.Class.Method) of the config's testAssembly to run first; the session stops on the screen where it passed or failed" },
-            "engine": {
-              "description": "Only where the project has no config file: the engine to open on. A package name calls its default export with no options: \"@e2e-dev/web\". An object passes options: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}. The port runs @e2e-dev/web, @e2e-dev/mobile (options.platform ios or android), and @e2e-dev/desktop (options.platform windows or macos; a desktop engine also takes options.physicalInput, and a macOS one options.attach). Excludes target, config, and test",
-              "oneOf": [
-                { "type": "string", "minLength": 1 },
-                {
-                  "type": "object",
-                  "properties": {
-                    "package": { "type": "string", "minLength": 1, "description": "The package: @e2e-dev/web, @e2e-dev/mobile, or @e2e-dev/desktop" },
-                    "export": { "type": "string", "minLength": 1, "description": "The export to call; default: the default export" },
-                    "options": { "type": "object", "description": "What the factory is called with, as in an e2e config" }
-                  },
-                  "required": ["package"],
-                  "additionalProperties": false
-                }
-              ]
-            },
-            "app": {
-              "type": "object",
-              "description": "With engine: the app under test, with any key of a config target's app, such as url, bundleId, appPath, launchArguments, permissions, or command. @e2e-dev/web needs url; @e2e-dev/mobile and @e2e-dev/desktop need bundleId or appPath. bundleId: an installed app to launch, as the engine names one: a bundle id, a package, an app's name, or an executable's name. appPath: a build, relative to the server's working directory: a desktop .app or .exe the engine launches, or a mobile .app, .ipa, or .apk it installs and launches"
-            }
-          },
-          "additionalProperties": false
-        }
-        """
-    );
-
-    private static readonly JsonElement CatalogSchema = Parse(
-        """
-        {
-          "type": "object",
-          "properties": {
-            "tool": { "type": "string", "minLength": 1, "description": "A catalog tool name, for its full contract" },
-            "session": { "type": "string", "minLength": 1, "description": "Session ID from open_session; optional while one session is open" }
-          },
-          "additionalProperties": false
-        }
-        """
-    );
-
-    private static readonly JsonElement CallSchema = Parse(
-        """
-        {
-          "type": "object",
-          "properties": {
-            "tool": { "type": "string", "minLength": 1, "description": "A catalog tool name, e.g. \"observe\", \"tap\", \"locate\", \"screenshot\"" },
-            "args": { "type": "object", "propertyNames": { "type": "string" }, "additionalProperties": {}, "description": "The tool's arguments; omit for a tool without any" },
-            "session": { "type": "string", "minLength": 1, "description": "Session ID from open_session; optional while one session is open" }
-          },
-          "required": ["tool"],
-          "additionalProperties": false
-        }
-        """
-    );
-
-    private static readonly JsonElement CloseSchema = Parse(
-        """
-        {
-          "type": "object",
-          "properties": {
-            "session": { "type": "string", "minLength": 1, "description": "Session ID from open_session; optional while one session is open" }
-          },
-          "additionalProperties": false
-        }
-        """
-    );
-
     private readonly SessionHostOptions _options;
+    private readonly SessionHints _hints;
     private readonly SessionRegistry<LiveSession> _sessions;
     private readonly SecretLedger _secrets;
 
@@ -240,39 +138,117 @@ internal sealed class SessionHost : IDisposable
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _hints = SessionHints.For(options.Gateway);
         _secrets = options.Secrets ?? new SecretLedger();
-        _sessions = new SessionRegistry<LiveSession>(options.MaxSessions);
+        _sessions = new SessionRegistry<LiveSession>(options.MaxSessions, options.Gateway);
     }
 
     public bool IsOpen => _sessions.HasLive;
 
-    /// <summary>The server's tools: the same four whatever the project, the config, or the target, each redacting what it returns.</summary>
-    public IReadOnlyList<McpToolSpec> ToolSpecs()
+    /// <summary>True while any session is opening, live, or closing (upstream's <c>hasAny</c>).</summary>
+    public bool HasAny => _sessions.HasAny;
+
+    /// <summary>Whether <paramref name="id"/> names a currently live session.</summary>
+    public bool IsLive(string id) => _sessions.IsLive(id);
+
+    /// <summary>The gateway hints this host words its replies and errors with.</summary>
+    internal SessionHints Hints => _hints;
+
+    internal Func<string, string> Redact => _secrets.Redact;
+
+    /// <summary>Captures the session identity before a call that may outlive its attachment (upstream's <c>sessionIdentity</c>).</summary>
+    public (string Id, string Kind) SessionIdentity(string? session)
     {
-        return [Redacting(OpenSpec()), Redacting(CatalogSpec()), Redacting(CallSpec()), Redacting(CloseSpec())];
+        var live = _sessions.Resolve(session);
+        return (live.Id, "standalone");
+    }
+
+    /// <summary>Snapshot of currently live sessions, in admission order (upstream's <c>list</c>).</summary>
+    public virtual IReadOnlyList<SessionInfo> List()
+    {
+        return
+        [
+            .. _sessions
+                .List()
+                .Select(live => new SessionInfo(
+                    live.Id,
+                    "standalone",
+                    live.TargetName,
+                    live.Platform,
+                    EngineInfoOf(live),
+                    live.Headed,
+                    live.Calls,
+                    SessionInfoBuilder.Iso(live.OpenedAt),
+                    SessionInfoBuilder.Iso(live.LastActivityAt),
+                    live.OutputDir
+                )),
+        ];
     }
 
     /// <summary>
-    /// Opens a session and returns its opening text: the summary, the catalog, and the line that names the first screen.
-    /// <paramref name="cancellationToken"/> is the request's: a client that cancels it, or disconnects, aborts the
-    /// open and what it started.
+    /// Opens a session and returns its metadata and opening text: the summary, the catalog, and the line that names the first screen.
+    /// <paramref name="cancellationToken"/> is the request's: a client that cancels it, or disconnects, aborts the open and what it started.
     /// </summary>
-    public Task<string> OpenAsync(OpenSessionOptions options, CancellationToken cancellationToken = default)
+    public virtual Task<OpenSessionResult> OpenAsync(
+        OpenSessionOptions options,
+        CancellationToken cancellationToken = default
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         var headed = options.Headed ?? _options.Headed;
-        return _sessions.AdmitAsync(id => OpenSessionAsync(id, options, headed, cancellationToken));
+        Task<OpenSessionResult> opening;
+        try
+        {
+            OpenSessionSchema.Validate(options, _hints);
+            opening = _sessions.AdmitAsync(id => OpenSessionAsync(id, options, headed, cancellationToken));
+        }
+        catch (Exception cause)
+        {
+            opening = Task.FromException<OpenSessionResult>(cause);
+        }
+
+        return FinishOpenAsync(opening);
+    }
+
+    private async Task<OpenSessionResult> FinishOpenAsync(Task<OpenSessionResult> opening)
+    {
+        try
+        {
+            return await opening.ConfigureAwait(false);
+        }
+        catch
+        {
+            if (!_sessions.HasAny)
+            {
+                _options.OnEmpty?.Invoke();
+            }
+
+            throw;
+        }
     }
 
     /// <summary>Closes one session, the only one when <paramref name="session"/> is omitted, and returns what happened; a session already closing returns that close.</summary>
-    public async Task<string> CloseAsync(string reason, string? session = null)
+    public virtual async Task<SessionClose> CloseAsync(string reason, string? session = null)
     {
         if (session is null && !_sessions.HasLive)
         {
-            return "No session is open.";
+            return new SessionClose(false, "No session is open.");
         }
 
-        return await _sessions.CloseAsync(session, reason, live => TeardownAsync(live, reason)).ConfigureAwait(false);
+        try
+        {
+            return new SessionClose(
+                true,
+                await _sessions.CloseAsync(session, reason, live => TeardownAsync(live, reason)).ConfigureAwait(false)
+            );
+        }
+        finally
+        {
+            if (!_sessions.HasAny)
+            {
+                _options.OnEmpty?.Invoke();
+            }
+        }
     }
 
     /// <summary>Closes every session, for a server that is shutting down; null when none was open.</summary>
@@ -312,33 +288,25 @@ internal sealed class SessionHost : IDisposable
         }
     }
 
-    /// <summary>The session's catalog, or one tool's full contract.</summary>
-    public string Catalog(string? session, string? tool)
+    /// <summary>The session's catalog, or one tool's full contract, with the text that renders it (upstream's <c>catalog</c>).</summary>
+    public CatalogInfo Catalog(string? session, string? tool)
     {
         var live = _sessions.Resolve(session);
-        if (tool is null)
-        {
-            return string.Join(
-                '\n',
-                [
-                    "Session "
-                        + live.Id
-                        + " on target \""
-                        + live.TargetName
-                        + "\": "
-                        + live.Catalog.Entries.Count.ToString(CultureInfo.InvariantCulture)
-                        + " tools. Run one with call {tool, args}; tools {tool} shows a tool's arguments.",
-                    .. CatalogLines(live),
-                ]
-            );
-        }
-
-        var found = live.Catalog.Find(tool) ?? throw UnknownTool(live, tool);
-        return Tools.DescribeToolDetail(tool, found, live.Catalog.ReadOnly.Contains(tool));
+        return SessionInfoBuilder.StandaloneCatalogInfo(
+            live.Id,
+            live.TargetName,
+            live.Catalog,
+            text => live.Session.Redactor.Redact(_secrets.Redact(text)),
+            _hints,
+            tool
+        );
     }
 
-    /// <summary>Runs one catalog tool in the live session; what comes back, a result or a failure, passes the attempt's secret ledger.</summary>
-    public async Task<CallToolResult> CallAsync(
+    /// <summary>
+    /// Runs one catalog tool inside the live session and returns its result with session metadata and, for a failure, its code and
+    /// category. What comes back, a result or a failure, passes the session's secret ledger (upstream's <c>call</c>).
+    /// </summary>
+    public async Task<CallResultWithMeta> CallAsync(
         string? session,
         string name,
         JsonElement? args,
@@ -346,42 +314,99 @@ internal sealed class SessionHost : IDisposable
     )
     {
         var live = _sessions.Resolve(session);
+        var tool = live.Catalog.Find(name)
+            ?? throw Tools.UnavailableSessionTool(live.TargetName, live.Catalog, name, _hints.Gateway);
         CallToolResult result;
-        CatalogTool tool;
+        string? errorCode = null;
+        string? errorCategory = null;
+        Touch(live);
+        live.Calls++;
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, live.Abort.Token);
+        var executionStarted = false;
         try
         {
-            tool = live.Catalog.Find(name) ?? throw UnknownTool(live, name);
-        }
-        catch (ConfigurationException)
-        {
-            throw;
-        }
-
-        try
-        {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, live.Abort.Token);
             // One call at a time: the page is one thing, and a second call would act on a screen the first is changing.
             await live.Gate.WaitAsync(linked.Token).ConfigureAwait(false);
+            var input = args is { ValueKind: JsonValueKind.Object } given ? given : Parse("{}");
+            var execution = Task.Run(
+                async () =>
+                {
+                    try
+                    {
+                        return await Tools
+                            .InvokeToolAsync(name, tool, input, linked.Token, _hints.Gateway)
+                            .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        live.Gate.Release();
+                        linked.Dispose();
+                    }
+                },
+                CancellationToken.None
+            );
+            executionStarted = true;
+            _options.TrackWork?.Invoke(execution);
             try
             {
-                live.Calls++;
-                Touch(live);
-                var input = args is { ValueKind: JsonValueKind.Object } given ? given : Parse("{}");
-                result = await Tools.InvokeToolAsync(name, tool, input, linked.Token).ConfigureAwait(false);
+                result = await execution.WaitAsync(linked.Token).ConfigureAwait(false);
             }
-            finally
+            catch (OperationCanceledException) when (linked.IsCancellationRequested)
             {
-                live.Gate.Release();
+                // The caller hears of its cancellation at once; the command keeps draining behind the gate, holding output
+                // until it settles, as upstream's interactive session does.
+                (errorCode, errorCategory) = (EngineErrorCodes.Cancelled, "infrastructure");
+                result = Tools.ErrorResult(
+                    new InfrastructureException(EngineErrorCodes.Cancelled, "operation cancelled")
+                );
             }
         }
 #pragma warning disable CA1031 // A failure is a result the agent can react to, never a protocol error.
         catch (Exception cause)
 #pragma warning restore CA1031
         {
+            (errorCode, errorCategory) = ClassifyCallFailure(cause);
             result = Tools.ErrorResult(cause);
         }
+        finally
+        {
+            if (!executionStarted)
+            {
+                linked.Dispose();
+            }
+        }
 
-        return RedactResult(result, text => live.Session.Redactor.Redact(_secrets.Redact(text)));
+        var redact = live.Session.Redactor.Redact;
+        return new CallResultWithMeta(
+            live.Id,
+            live.OutputDir,
+            Tools.RedactResult(result, text => redact(_secrets.Redact(text))),
+            errorCode,
+            errorCategory
+        );
+    }
+
+    /// <summary>The code and category a failed call reports (upstream's <c>onActionFailed</c> classification).</summary>
+    private static (string Code, string Category) ClassifyCallFailure(Exception cause)
+    {
+        if (cause is OperationCanceledException)
+        {
+            return (EngineErrorCodes.Cancelled, "infrastructure");
+        }
+
+        if (cause is ToolFailedException tool)
+        {
+            if (tool.Cause is { } inner and not ToolFailedException)
+            {
+                var classified = ErrorSerializer.Classify(inner);
+                return (tool.Code ?? classified.Code, classified.Category);
+            }
+
+            return (tool.Code ?? "ERROR", "test");
+        }
+
+        var failure = ErrorSerializer.Classify(cause);
+        return (failure.Code, failure.Category);
     }
 
     public void Dispose()
@@ -389,19 +414,8 @@ internal sealed class SessionHost : IDisposable
         _shutdown.Dispose();
     }
 
-    internal static CallToolResult RedactResult(CallToolResult result, Func<string, string> redact)
-    {
-        return new CallToolResult
-        {
-            Content =
-            [
-                .. result.Content.Select(block =>
-                    block is TextContentBlock text ? new TextContentBlock { Text = redact(text.Text) } : block
-                ),
-            ],
-            IsError = result.IsError,
-        };
-    }
+    internal static CallToolResult RedactResult(CallToolResult result, Func<string, string> redact) =>
+        Tools.RedactResult(result, redact);
 
     private static string? String(JsonElement args, string name)
     {
@@ -416,33 +430,18 @@ internal sealed class SessionHost : IDisposable
         return document.RootElement.Clone();
     }
 
-    private static ConfigurationException UnknownTool(LiveSession live, string name)
+    private static EngineInfo EngineInfoOf(IEngine? engine, EngineHandle? handle, Engine<object>? definition) =>
+        engine is not null ? new EngineInfo(engine.Name, engine.Version)
+        : definition is not null ? new EngineInfo(definition.Name, definition.Version)
+        : new EngineInfo(handle!.Name, handle.Version);
+
+    private static EngineInfo EngineInfoOf(LiveSession live) => EngineInfoOf(live.Engine, live.Handle, live.Definition);
+
+    private static string DescribeEngine(LiveSession live)
     {
-        if (SessionCatalog.IsGrammarVerb(name))
-        {
-            return new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                "tool \""
-                    + name
-                    + "\" is not available in this session: the engine of target \""
-                    + live.TargetName
-                    + "\" declares no such action, or the config declares no secret; tools lists what it can do"
-            );
-        }
-
-        return new ConfigurationException(
-            "UNKNOWN_TOOL",
-            "tool \""
-                + name
-                + "\" is not available in this session; tools: "
-                + string.Join(", ", live.Catalog.Entries.Select(pair => pair.Key))
-        );
+        var info = EngineInfoOf(live);
+        return info.Name + " " + info.Version;
     }
-
-    private static string DescribeEngine(LiveSession live) =>
-        live.Engine is { } engine ? engine.Platform + " " + engine.Version
-        : live.Definition is { } definition ? definition.Platform + " " + definition.Version
-        : live.Handle!.Platform + " " + live.Handle.Version;
 
     // A v2 engine declares what it can do on the handle its session opened, so the open session is read for it.
     private static EngineCapabilities CapabilitiesOf(IEngine? engine, EngineHandle? handle, E2ESession? session) =>
@@ -451,10 +450,13 @@ internal sealed class SessionHost : IDisposable
         ?? session?.TargetHandle.CapabilitiesOfMembers()
         ?? EngineCapabilities.None;
 
-    private static ConfigurationException NoNavigate(TargetConfig target) =>
+    private ConfigurationException NoNavigate(TargetConfig target) =>
         new(
             "INVALID_ARGUMENT",
-            "open_session: path opens a page by navigating, and target \"" + target.Name + "\"'s engine has no navigate"
+            _hints.OpenName
+                + ": path opens a page by navigating, and target \""
+                + target.Name
+                + "\"'s engine has no navigate"
         );
 
     private static InvalidOperationException NoVideo() => new("the session's engine declares no video recording");
@@ -465,7 +467,7 @@ internal sealed class SessionHost : IDisposable
     // A shared app command that exited on its own, as a warning with the command's recent output.
     private void AppExited(string message) => Log("warning", "app: " + message);
 
-    private async Task<string> OpenSessionAsync(
+    private async Task<OpenSessionResult> OpenSessionAsync(
         string id,
         OpenSessionOptions options,
         bool headed,
@@ -485,10 +487,8 @@ internal sealed class SessionHost : IDisposable
         var configPath = source.File;
         _sessions.ClaimConfig(id, source.File is { } file ? "config " + file : EngineDefaults);
         var origin = source.File is { } located
-            ? "config " + located + ", read with the e2e mcp server's environment, not your shell's."
-            : "no config file: one target on "
-                + source.Engine!.Engine.Package
-                + ", every other setting at its default. e2e run and open_session {test} need an e2e.config.json (e2e init writes one).";
+            ? _hints.OriginConfig(located)
+            : _hints.OriginEngine(source.Engine!.Engine.Package);
         // Known to the process before anything can fail with one, so an open failure is redacted like any other text, and before what the load printed is released.
         var config = await _options
             .WithholdOutput(async () =>
@@ -499,7 +499,7 @@ internal sealed class SessionHost : IDisposable
                         _options.LoadEngineConfig
                         ?? throw new ConfigurationException(
                             "INVALID_ARGUMENT",
-                            "open_session: this server opens no session without a config file"
+                            _hints.OpenName + ": this server opens no session without a config file"
                         )
                     )(source.Engine!)
                         .ConfigureAwait(false);
@@ -510,19 +510,14 @@ internal sealed class SessionHost : IDisposable
             .ConfigureAwait(false);
         var secrets = config.AllSecrets;
         var target = ResolveTarget(config, options.Target, source.File is not null);
-        if (options.Path is not null && options.Test is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_ARGUMENT",
-                "open_session: test leaves the session on the screen where the test stopped, so path has nothing to open; pass one or the other"
-            );
-        }
-
         if (options.Path is not null && string.IsNullOrEmpty(target.App.Url))
         {
             throw new ConfigurationException(
                 "INVALID_ARGUMENT",
-                "open_session: path opens a page of the app URL, and target \"" + target.Name + "\" declares no app.url"
+                _hints.OpenName
+                    + ": path opens a page of the app URL, and target \""
+                    + target.Name
+                    + "\" declares no app.url"
             );
         }
 
@@ -565,7 +560,7 @@ internal sealed class SessionHost : IDisposable
                 var assembly = config.TestAssembly
                     ?? throw new ConfigurationException(
                         "INVALID_CONFIG",
-                        "open_session {test} needs \"testAssembly\" (the built test assembly) in " + configPath
+                        _hints.OpenName + " {test} needs \"testAssembly\" (the built test assembly) in " + configPath
                     );
                 // Collected again each open: a test rebuilt since the last open runs as it is now. Unloaded once the session closes.
                 loadedTests = SessionTests.Load(assembly);
@@ -640,8 +635,8 @@ internal sealed class SessionHost : IDisposable
                     && (
                         source.Engine is not { } namedEngine
                         || (
-                            Config.DeviceProviderOf(namedEngine.Engine) is null
-                            && Config.BrowserProviderOf(namedEngine.Engine) is null
+                            Config.DeviceProviderOf(namedEngine.Engine, _hints.Gateway) is null
+                            && Config.BrowserProviderOf(namedEngine.Engine, _hints.Gateway) is null
                         )
                     )
                     && _options.CreateEngineHandle?.Invoke(target, headed) is { } made
@@ -673,9 +668,10 @@ internal sealed class SessionHost : IDisposable
 
                 engine =
                     handle is not null || definition is not null ? null
-                    : source.Engine is { } named && Config.DeviceProviderOf(named.Engine) is { } device
+                    : source.Engine is { } named && Config.DeviceProviderOf(named.Engine, _hints.Gateway) is { } device
                         ? _options.CreateDeviceEngine(target, device)
-                    : source.Engine is { } hosted && Config.BrowserProviderOf(hosted.Engine) is { } browser
+                    : source.Engine is { } hosted
+                    && Config.BrowserProviderOf(hosted.Engine, _hints.Gateway) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
                     : source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
                         ? WindowsTargets.Create(target, physicalInput: true)
@@ -780,6 +776,7 @@ internal sealed class SessionHost : IDisposable
             }
 
             var attemptDir = session.App.ArtifactsDir ?? config.ProjectRoot;
+            var now = DateTimeOffset.UtcNow;
             var live = new LiveSession(
                 id,
                 target.Name,
@@ -793,6 +790,10 @@ internal sealed class SessionHost : IDisposable
                 apps!
             )
             {
+                Platform = target.Platform,
+                OutputDir = config.Output,
+                OpenedAt = now,
+                LastActivityAt = now,
                 TestFailure = ran?.Failure,
                 Teardown = ran?.Teardown,
                 Opened = opened,
@@ -810,7 +811,8 @@ internal sealed class SessionHost : IDisposable
                     attemptDir,
                     OutputLayout.Of(config.Output).Videos(id),
                     config.CleanupTimeout,
-                    () => live.SecretFilled
+                    () => live.SecretFilled,
+                    _hints.CloseName
                 );
             live.Catalog = SessionCatalog.Create(
                 live,
@@ -847,7 +849,8 @@ internal sealed class SessionHost : IDisposable
                 target.Platform,
                 message => Log("warning", message),
                 [.. secrets.Select(secret => new ExecutorSecret(secret.Name, secret.Purpose))],
-                hasAgent: config.Agent.HasModel || config.Agent.Executor is not null
+                hasAgent: config.Agent.HasModel || config.Agent.Executor is not null,
+                gateway: _hints.Gateway
             );
 
             // The app as the session resolved it: the declared URL on the port its command was started on, keyed on the identity the
@@ -893,7 +896,8 @@ internal sealed class SessionHost : IDisposable
                         config.ProjectRoot,
                         ran.Phase,
                         ran.Secondary,
-                        ran.ExpectedFailure
+                        ran.ExpectedFailure,
+                        _hints.Gateway
                     )
                     + "\n"
                     + text;
@@ -915,7 +919,15 @@ internal sealed class SessionHost : IDisposable
             );
             _sessions.Activate(live);
             Touch(live);
-            return text;
+            return new OpenSessionResult(
+                id,
+                target.Name,
+                target.Platform,
+                EngineInfoOf(live),
+                headed,
+                config.Output,
+                text
+            );
         }
         catch (Exception cause)
         {
@@ -961,7 +973,11 @@ internal sealed class SessionHost : IDisposable
             abort.Dispose();
             if (cancelled && cause is OperationCanceledException)
             {
-                throw new E2EException(EngineErrorCodes.Cancelled, "opening session " + id + " was cancelled", cause);
+                throw new InfrastructureException(
+                    EngineErrorCodes.Cancelled,
+                    "opening session " + id + " was cancelled",
+                    cause
+                );
             }
 
             throw;
@@ -1020,9 +1036,12 @@ internal sealed class SessionHost : IDisposable
     {
         try
         {
-            // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close.
+            // Cancels the call in flight, if any, so it does not hold the engine the dispose is about to close; a command that
+            // ignores its signal still drains before the engine is disposed (upstream's commands.close).
             await live.Abort.CancelAsync().ConfigureAwait(false);
             live.StopTimers();
+            await live.Gate.WaitAsync().ConfigureAwait(false);
+            live.Gate.Release();
             var lines = new List<string>
             {
                 "Session "
@@ -1154,6 +1173,7 @@ internal sealed class SessionHost : IDisposable
 
     private void Touch(LiveSession live)
     {
+        live.LastActivityAt = DateTimeOffset.UtcNow;
         // A call that finishes after the close must not leave a timer behind.
         if (live.Abort.IsCancellationRequested)
         {
@@ -1237,7 +1257,7 @@ internal sealed class SessionHost : IDisposable
     /// Opens the app the way a test's first <c>App.OpenAsync()</c> does (<see cref="App.OpenInitialAsync"/>: the URL the target declares, or the app a
     /// device pins), then observes. A path opens a page by navigating instead. A target with nothing to open says so. Upstream's <c>firstScreen</c>.
     /// </summary>
-    private static async Task<string> FirstScreenAsync(
+    private async Task<string> FirstScreenAsync(
         LiveSession live,
         TargetConfig target,
         bool testRan,
@@ -1342,7 +1362,8 @@ internal sealed class SessionHost : IDisposable
             {
                 return Tools.FirstScreenLine(
                     live.Catalog.Screen,
-                    await agent.ObserveScreenAsync(token).ConfigureAwait(false)
+                    await agent.ObserveScreenAsync(token).ConfigureAwait(false),
+                    _hints.Gateway
                 );
             }
             catch (E2EException cause)
@@ -1357,7 +1378,11 @@ internal sealed class SessionHost : IDisposable
         }
 
         return opening
-            + Tools.FirstScreenLine(live.Catalog.Screen, await agent.ObserveScreenAsync(token).ConfigureAwait(false));
+            + Tools.FirstScreenLine(
+                live.Catalog.Screen,
+                await agent.ObserveScreenAsync(token).ConfigureAwait(false),
+                _hints.Gateway
+            );
     }
 
     private string OpeningText(
@@ -1422,20 +1447,32 @@ internal sealed class SessionHost : IDisposable
             );
         }
 
-        lines.Add("Pass session \"" + live.Id + "\" to tools, call, and close_session.");
-        lines.Add("Tools (run one with call {tool, args}; tools {tool} shows a tool's arguments):");
+        lines.Add(_hints.PassSession(live.Id));
+        lines.Add(
+            "Tools (run one with "
+                + _hints.CallSyntax
+                + "; "
+                + _hints.ToolDetailExample(null)
+                + " shows a tool's arguments):"
+        );
         lines.AddRange(CatalogLines(live));
         lines.Add(
-            "Node ids (#id in observe) are valid only for the newest observation. Every action prints the test line that repeats it. Call close_session when you are done."
+            "Node ids (#id in observe) are valid only for the newest observation. Every action prints the test line that repeats it. "
+                + _hints.CloseWhenDone
         );
-        lines.Add(ReadWritingGuide);
+        lines.Add(_hints.WritingGuide);
         return string.Join('\n', lines) + "\n\n" + screen;
     }
 
-    private static IEnumerable<string> CatalogLines(LiveSession live) =>
-        live.Catalog.Entries.Select(pair =>
-            Tools.CatalogLine(pair.Key, pair.Value, live.Catalog.ReadOnly.Contains(pair.Key))
+    private IEnumerable<string> CatalogLines(LiveSession live)
+    {
+        var redact = live.Session.Redactor.Redact;
+        return live.Catalog.Entries.Select(pair =>
+            Tools.CatalogLine(pair.Key, pair.Value, live.Catalog.ReadOnly.Contains(pair.Key), text =>
+                redact(_secrets.Redact(text))
+            )
         );
+    }
 
     /// <summary>
     /// The project's config file, or the engine the call names for a project without one. Naming an engine excludes what only a config file
@@ -1449,7 +1486,14 @@ internal sealed class SessionHost : IDisposable
             {
                 throw new ConfigurationException(
                     "INVALID_ARGUMENT",
-                    "open_session: app describes the session engine opens; pass engine with it, or leave it out"
+                    _hints.OpenName
+                        + ": "
+                        + _hints.ArgName("app")
+                        + " describes the session "
+                        + _hints.ArgName("engine")
+                        + " opens; pass "
+                        + _hints.ArgName("engine")
+                        + " with it, or leave it out"
                 );
             }
 
@@ -1465,9 +1509,12 @@ internal sealed class SessionHost : IDisposable
         {
             throw new ConfigurationException(
                 "INVALID_ARGUMENT",
-                "open_session: "
-                    + needsConfig
-                    + " names part of a config file, and engine opens a session without one; pass one or the other"
+                _hints.OpenName
+                    + ": "
+                    + _hints.ArgName(needsConfig)
+                    + " names part of a config file, and "
+                    + _hints.ArgName("engine")
+                    + " opens a session without one; pass one or the other"
             );
         }
 
@@ -1480,139 +1527,8 @@ internal sealed class SessionHost : IDisposable
         return SelectTarget.Select(
             config.Targets,
             fromFile ? requested ?? _options.DefaultTarget : null,
-            "pass target to open_session, or start e2e mcp --target <name>"
+            _hints.TargetHint
         );
-    }
-
-    private McpToolSpec Redacting(McpToolSpec spec)
-    {
-        return new McpToolSpec
-        {
-            Name = spec.Name,
-            Description = spec.Description,
-            InputSchema = spec.InputSchema,
-            ReadOnly = spec.ReadOnly,
-            OpenWorld = spec.OpenWorld,
-            Call = async (args, token) =>
-            {
-                CallToolResult result;
-                try
-                {
-                    result = await spec.Call(args, token).ConfigureAwait(false);
-                }
-#pragma warning disable CA1031 // A failure becomes a result the agent can react to, never a protocol error, and is redacted the same way.
-                catch (Exception cause)
-#pragma warning restore CA1031
-                {
-                    result = Tools.ErrorResult(cause);
-                }
-
-                return RedactResult(result, _secrets.Redact);
-            },
-        };
-    }
-
-    // --- the fixed tools ---
-
-    private McpToolSpec OpenSpec()
-    {
-        return new McpToolSpec
-        {
-            Name = "open_session",
-            Description =
-                "Open a live session on one target of an e2e project, or on an app with no project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}, or, for a desktop app on this computer, {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows). Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
-            InputSchema = OpenSchema,
-            ReadOnly = false,
-            OpenWorld = true,
-            Call = async (args, token) =>
-                Tools.TextResult(
-                    await OpenAsync(
-                            new OpenSessionOptions
-                            {
-                                Target = String(args, "target"),
-                                Config = String(args, "config"),
-                                Headed = args.TryGetProperty("headed", out var headed) ? headed.GetBoolean() : null,
-                                Test = String(args, "test"),
-                                Path = String(args, "path"),
-                                Engine = ReadEngine(args),
-                                App = args.TryGetProperty("app", out var app) ? app.Clone() : null,
-                            },
-                            token
-                        )
-                        .ConfigureAwait(false)
-                ),
-        };
-    }
-
-    private static EngineRef? ReadEngine(JsonElement args)
-    {
-        if (!args.TryGetProperty("engine", out var engine))
-        {
-            return null;
-        }
-
-        if (engine.ValueKind == JsonValueKind.String)
-        {
-            return new EngineRef(engine.GetString()!);
-        }
-
-        return new EngineRef(
-            engine.GetProperty("package").GetString()!,
-            String(engine, "export"),
-            engine.TryGetProperty("options", out var options) ? options.Clone() : null
-        );
-    }
-
-    private McpToolSpec CatalogSpec()
-    {
-        return new McpToolSpec
-        {
-            Name = "tools",
-            Description =
-                "List the tools a session runs through call, one line each. With tool, shows that tool's full description and the JSON Schema of its arguments.",
-            InputSchema = CatalogSchema,
-            ReadOnly = true,
-            OpenWorld = false,
-            Call = (args, _) =>
-                Task.FromResult(Tools.TextResult(Catalog(String(args, "session"), String(args, "tool")))),
-        };
-    }
-
-    private McpToolSpec CallSpec()
-    {
-        return new McpToolSpec
-        {
-            Name = "call",
-            Description =
-                "Run one tool of a session by name, with its arguments as an object: call {tool: \"tap\", args: {target: \"n42\"}, session: \"<id>\"}. open_session and tools name the tools and their arguments.",
-            InputSchema = CallSchema,
-            ReadOnly = false,
-            OpenWorld = true,
-            Call = (args, token) =>
-                CallAsync(
-                    String(args, "session"),
-                    String(args, "tool")!,
-                    args.TryGetProperty("args", out var given) ? given : null,
-                    token
-                ),
-        };
-    }
-
-    private McpToolSpec CloseSpec()
-    {
-        return new McpToolSpec
-        {
-            Name = "close_session",
-            Description =
-                "Close a session: saves a running recording and stops the engine and the app processes started for it.",
-            InputSchema = CloseSchema,
-            ReadOnly = false,
-            OpenWorld = true,
-            Call = async (args, _) =>
-                Tools.TextResult(
-                    await CloseAsync("closed by the agent", String(args, "session")).ConfigureAwait(false)
-                ),
-        };
     }
 
     /// <summary>Where a session's config comes from: the project's file, or the engine the call names (upstream's <c>ConfigSource</c>).</summary>
@@ -1635,6 +1551,14 @@ internal sealed class SessionHost : IDisposable
         public string Id { get; } = id;
 
         public string TargetName { get; } = targetName;
+
+        public string Platform { get; init; } = "";
+
+        public string OutputDir { get; init; } = "";
+
+        public DateTimeOffset OpenedAt { get; init; }
+
+        public DateTimeOffset LastActivityAt { get; set; }
 
         public string Origin { get; } = origin;
 

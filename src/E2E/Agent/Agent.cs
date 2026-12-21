@@ -2896,6 +2896,9 @@ internal sealed class ToolOutcome
     /// <summary>The error message of a failed action alone, which Content leads with in upstream's wording and follows with the screen. A host driving the tools words its own failure from it.</summary>
     public string? Error { get; init; }
 
+    /// <summary>The error behind a failure, when it carried one, for a host driving the tools to classify it. Upstream's <c>onActionFailed</c> cause.</summary>
+    public Exception? Cause { get; init; }
+
     /// <summary>The screenshot that goes with <see cref="Content"/>, when the tool took one.</summary>
     public ExecutorPixels? Pixels { get; init; }
 
@@ -2920,6 +2923,7 @@ internal sealed class ToolOutcome
             Succeeded = false,
             Code = error.Code,
             ErrorText = true,
+            Cause = error,
         };
 
     /// <summary>A verdict the policy accepted. <paramref name="droppedCode"/> is the code a passed verdict carried (empty when it is not a code the model may send, so the answer does not echo it); the answer says it was ignored.</summary>

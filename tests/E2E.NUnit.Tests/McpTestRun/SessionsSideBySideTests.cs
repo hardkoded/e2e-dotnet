@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using E2E.Cli.Mcp;
+using E2E.Cli.Session;
 
 namespace E2E.NUnit.Tests.McpTestRun;
 
@@ -51,19 +52,22 @@ public sealed class SessionsSideBySideTests
         var sessions = Host(dir);
         try
         {
-            var holding = sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = HeldName });
+            var holding = sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = HeldName });
             await held.Task.WaitAsync(TimeSpan.FromSeconds(60));
 
             using var cancel = new CancellationTokenSource();
-            var waiting = sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = MarkedName }, cancel.Token);
+            var waiting = sessions.OpenAsync(
+                new E2E.Cli.Session.OpenSessionOptions { Test = MarkedName },
+                cancel.Token
+            );
             // Long enough for the second session to boot and queue behind the first.
             await Task.Delay(TimeSpan.FromSeconds(3));
             await cancel.CancelAsync();
-            var cancelled = await Assert.ThrowsAsync<E2EException>(async () => await waiting);
+            var cancelled = await Assert.ThrowsAsync<InfrastructureException>(async () => await waiting);
             Assert.That(cancelled!.Code, Is.EqualTo("CANCELLED"));
 
             gate.TrySetResult();
-            Assert.That(await holding, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
+            Assert.That((await holding).Text, Does.StartWith("Test \"" + HeldName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
             Assert.That(File.Exists(marked), Is.False);
         }
@@ -91,11 +95,11 @@ public sealed class SessionsSideBySideTests
         try
         {
             var opened = await Task.WhenAll(
-                sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = SlowName }),
-                sessions.OpenAsync(new E2E.Cli.Mcp.OpenSessionOptions { Test = QuickName })
+                sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = SlowName }),
+                sessions.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Test = QuickName })
             );
-            Assert.That(opened[0], Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
-            Assert.That(opened[1], Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
+            Assert.That(opened[0].Text, Does.StartWith("Test \"" + SlowName + "\" ended without failing"));
+            Assert.That(opened[1].Text, Does.StartWith("Test \"" + QuickName + "\" ended without failing"));
             await sessions.CloseAllAsync("done");
 
             // Each body records when it ran; one at a time means no two of them overlap.
