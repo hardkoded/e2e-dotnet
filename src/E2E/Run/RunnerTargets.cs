@@ -185,7 +185,12 @@ internal static partial class Runner
         };
         foreach (var target in config.Targets)
         {
-            if (RuntimeForTarget(options, target)?.Engine is not IPreparableEngine engine)
+            // Upstream plans work only for a target some test selects; a target no test runs on is not provisioned.
+            var planned = options.Tests.Tests.Any(test =>
+                InMemoryRegistration.TargetsOptionOf(test) is not { } declared
+                || declared.Contains(target.Name, StringComparer.Ordinal)
+            );
+            if (!planned || RuntimeForTarget(options, target)?.Engine is not IPreparableEngine engine)
             {
                 continue;
             }
