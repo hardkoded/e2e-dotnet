@@ -93,6 +93,9 @@ public sealed record MobileStartInfo
 
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
+    /// <summary>The directory the worker keeps its storage cleanup receipts in, shared by the workers of a run and by a replacement worker. Upstream's <c>MobileResource.receiptDir</c>. Default: the one <c>prepare</c> made, else one of the worker's own.</summary>
+    public string? ReceiptDir { get; init; }
+
     /// <summary>The environment the worker reads its binding from, never the process environment.</summary>
     public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 

@@ -24,6 +24,7 @@ public sealed class ResolvingTheSessionTests
         byName.Environment["AGENT_DEVICE_SESSION"] = "default";
         byName.Fake.Respond(DeviceMethods.SessionsList, _ => Listed(Open("default", "cwd:abc:default")));
         var prepared = await PrepareAsync(byName);
+        Assert.False(string.IsNullOrEmpty(prepared.ReceiptDir));
         Assert.Equal(
             new SlotBinding
             {

@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Mobile.State;
 
 namespace E2E.Mobile;
 
@@ -103,6 +104,11 @@ internal sealed partial class MobileSurface
         _worker.ActiveSurface = this;
         _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
         _slot = (info.TargetName, info.WorkerSlot);
+        _runId = info.RunId;
+        _targetName = info.TargetName;
+        _receiptDir = info.ReceiptDir
+            ?? info.Env.GetValueOrDefault(DeviceBindings.ReceiptVariable(info.TargetName, info.HostId))
+            ?? runtime.ReceiptDirOf(info.TargetName, info.HostId);
         if (runtime.Pool.Recorder is { } provider && DeviceProviders.TravelledLease(binding) is { } lease)
         {
             _leaseRecorder = new LeaseRecorder(provider, lease, info.RunId, info.TargetName, info.AttemptId, info.Env);
@@ -388,10 +394,26 @@ internal sealed partial class MobileSurface
             }
             catch
             {
-                // The boot may have opened the agent-device session. Close it without hiding why the boot failed.
+                // The boot may have opened the agent-device session. Close it without hiding why the boot failed. What the receipt names stays
+                // for the next worker: a start that fails wipes nothing more (upstream's `dispose` of a surface that never bound).
+                worker.Lifecycle?.Detach();
+                worker.Lifecycle = null;
                 await started
                     .CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
                     .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
+            }
+        }
+        else
+        {
+            // Upstream's `open`: what the last attempt left on the device is wiped before this one runs, and a failure keeps the worker.
+            try
+            {
+                await started.DrainStateAsync(null, cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
                 throw;
             }
         }
@@ -775,6 +797,8 @@ internal sealed partial class MobileSurface
                 cancellationToken
             )
             .ConfigureAwait(false);
+        AttachStateLifecycle(booted);
+        await DrainStateAsync(null, cancellationToken).ConfigureAwait(false);
         _worker.Bound = new BoundDevice(_name, Text(booted?["id"]) ?? "", Text(booted?["device"]) ?? "");
 
         // Nothing is installed here: a device provider that installed the build from appPath says so on the binding,
@@ -860,13 +884,26 @@ internal sealed partial class MobileSurface
     /// <c>app.open(options)</c>: starts the requested app fresh unless this handle launched it and has not closed it since, else brings it forward; restart
     /// relaunches it either way, keeping its data. Upstream's <c>openRequestedApp</c>.
     /// </summary>
-    internal async Task OpenRequestedAppAsync(
+    internal Task OpenRequestedAppAsync(
         object? options,
         OperationContext operation,
         CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(operation);
+        return AppOperationAsync(cancellationToken, async () =>
+        {
+            await OpenRequestedAppCoreAsync(options, operation, cancellationToken).ConfigureAwait(false);
+            return true;
+        });
+    }
+
+    private async Task OpenRequestedAppCoreAsync(
+        object? options,
+        OperationContext operation,
+        CancellationToken cancellationToken
+    )
+    {
         var requested = MobileAppOpenOptionsOf(options);
         if (requested.App is not null && string.IsNullOrWhiteSpace(requested.App))
         {
@@ -1125,12 +1162,18 @@ internal sealed partial class MobileSurface
     /// session for the next attempt on the slot, as upstream's <c>endAttempt</c> leaves its worker; the run's finish closes it. A device
     /// without a lease closes with its attempt, as it always did.
     /// </summary>
-    public ValueTask DisposeAsync() =>
-        new(
+    public ValueTask DisposeAsync()
+    {
+        var (timeout, signal) = EndBudget ?? (E2EDefaults.CleanupTimeout, CancellationToken.None);
+        return new(
             _worker.Binding?.LeaseId is null && !IsAttached
-                ? CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
-                : EndAttemptAsync(E2EDefaults.CleanupTimeout, CancellationToken.None)
+                ? CloseAsync(timeout, signal)
+                : EndAttemptAsync(timeout, signal)
         );
+    }
+
+    /// <summary>The budget and signal the attempt's end runs under, when the host gave one. Upstream's <c>close(options)</c> takes them; the port's revocable handle disposes without arguments.</summary>
+    internal (TimeSpan Timeout, CancellationToken Signal)? EndBudget { get; set; }
 
     /// <summary>
     /// Ends this attempt and closes the agent-device session it runs on, within a budget: a close that outlives it is abandoned, as one
@@ -1154,9 +1197,13 @@ internal sealed partial class MobileSurface
                 .ConfigureAwait(false);
             // After the stops settle: a stop that is still finalizing writes into this directory.
             DeleteVideoScratchOnceStopsSettle();
+            // Upstream's `close` wipes what the attempt left before its worker is disposed. A wipe that fails leaves the worker, and its
+            // dirty apps, for the next attempt's `open` or the worker's dispose to retry.
+            await DrainStateAsync(timeout, cancellationToken).ConfigureAwait(false);
             // The budget absorbs a failed close, but a locale that could not be put back is the dispose's failure. It is reported
             // as soon as the restore fails, so a close that hangs past the budget cannot lose it.
             Exception? restoreFailure = null;
+            Exception? scrubFailure = null;
             await CleanupBudget
                 .WithinAsync(
                     token =>
@@ -1167,7 +1214,8 @@ internal sealed partial class MobileSurface
                             timeout,
                             reuse: null,
                             token,
-                            onRestoreFailure: cause => restoreFailure = cause
+                            onRestoreFailure: cause => restoreFailure = cause,
+                            onScrubFailure: cause => scrubFailure = cause
                         ),
                     timeout,
                     cancellationToken
@@ -1176,6 +1224,11 @@ internal sealed partial class MobileSurface
             if (restoreFailure is not null)
             {
                 ExceptionDispatchInfo.Capture(restoreFailure).Throw();
+            }
+
+            if (scrubFailure is not null)
+            {
+                ExceptionDispatchInfo.Capture(scrubFailure).Throw();
             }
         }
         finally
@@ -1201,7 +1254,22 @@ internal sealed partial class MobileSurface
                 .ConfigureAwait(false);
             // After the stops settle: a stop that is still finalizing writes into this directory.
             DeleteVideoScratchOnceStopsSettle();
-            await RestoreLocaleWithinAsync(timeout, cancellationToken).ConfigureAwait(false);
+            // Upstream's `close`: a locale that could not be put back is reported once what the attempt left on the device is wiped.
+            Exception? localeError = null;
+            try
+            {
+                await RestoreLocaleWithinAsync(timeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+            {
+                localeError = cause;
+            }
+
+            await DrainStateAsync(timeout, cancellationToken).ConfigureAwait(false);
+            if (localeError is not null)
+            {
+                ExceptionDispatchInfo.Capture(localeError).Throw();
+            }
         }
         finally
         {
@@ -1244,6 +1312,7 @@ internal sealed partial class MobileSurface
 
     private void ClearAttemptState()
     {
+        _ended = true;
         _appSession = false;
         _appClosed = false;
         _closingApp = false;
@@ -1327,9 +1396,11 @@ internal sealed partial class MobileSurface
         TimeSpan timeout,
         CancellationToken? reuse,
         CancellationToken cancellationToken,
-        Action<Exception>? onRestoreFailure = null
+        Action<Exception>? onRestoreFailure = null,
+        Action<Exception>? onScrubFailure = null
     )
     {
+        worker.ActiveSurface?.EndNow();
         // The last chance to put back a locale a failed restore left set: the next worker on this slot would start in it. Half the budget, so
         // the session still gets time to close. A replacement worker cannot take the restore over, so a failure keeps no session for one and
         // is the worker's run error once the session is closed.
@@ -1350,6 +1421,22 @@ internal sealed partial class MobileSurface
             {
                 restoreFailure = cause;
                 onRestoreFailure?.Invoke(cause);
+            }
+        }
+
+        // What the handles left on the device is wiped before the session goes, within the dispose's budget. A wipe that fails keeps no
+        // session for a replacement worker, and is the worker's run error once the session is closed.
+        Exception? scrubFailure = null;
+        if (worker.Bound is not null && worker.Lifecycle is { NeedsCleanup: true } lifecycle)
+        {
+            try
+            {
+                await lifecycle.DrainAndScrubAsync(cancellationToken, timeout).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                scrubFailure = cause;
+                onScrubFailure?.Invoke(cause);
             }
         }
 
@@ -1381,6 +1468,7 @@ internal sealed partial class MobileSurface
         var deviceOnlySession = worker.DeviceOnlySession;
         var keep =
             restoreFailure is null
+            && scrubFailure is null
             && !deviceOnlySession
             && pendingDeviceOpen is null
             && worker.Binding?.LeaseId is not null
@@ -1389,6 +1477,8 @@ internal sealed partial class MobileSurface
         worker.Client = null;
         worker.Tracked = null;
         worker.Bound = null;
+        worker.Lifecycle?.Detach();
+        worker.Lifecycle = null;
         worker.DeviceOnlySession = false;
         // A restore that failed above is thrown below; the next init may bind another device.
         worker.LocaleToRestore = null;
@@ -1466,6 +1556,12 @@ internal sealed partial class MobileSurface
             }
         }
 
+        if (worker.OwnReceiptDir is { } ownReceipts)
+        {
+            worker.OwnReceiptDir = null;
+            MobileStateLifecycle.PruneDirtySlotLedger(ownReceipts);
+        }
+
         if (restoreFailure is not null)
         {
             ExceptionDispatchInfo.Capture(restoreFailure).Throw();
@@ -1474,6 +1570,11 @@ internal sealed partial class MobileSurface
         if (stopFailure is not null)
         {
             ExceptionDispatchInfo.Capture(stopFailure).Throw();
+        }
+
+        if (scrubFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(scrubFailure).Throw();
         }
     }
 

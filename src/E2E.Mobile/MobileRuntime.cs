@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using E2E.Engine;
+using E2E.Mobile.State;
 
 namespace E2E.Mobile;
 
@@ -90,6 +91,41 @@ internal sealed partial class MobileRuntime
     /// </summary>
     internal Func<string, string?> ReadEnvironment { get; set; } =
         static name => Environment.GetEnvironmentVariable(name);
+
+    /// <summary>
+    /// The host commands a local session save runs (<c>adb</c>, <c>xcrun</c>, <c>plutil</c>, <c>sqlite3</c>). Upstream's <c>MobileRuntime.stateRunner</c>:
+    /// tests replace it. Null runs the real ones.
+    /// </summary>
+    internal IStateCommandRunner? StateRunner { get; set; }
+
+    /// <summary>
+    /// The environment a session save runs host commands with and a device provider's storage hooks are given. .NET-only: upstream passes
+    /// <c>process.env</c>, which tests here script per runtime, as <see cref="ReadEnvironment"/>. Default: the process's.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<string, string?>> StateEnvironment { get; set; } = ProcessEnvironment;
+
+    private static Dictionary<string, string?> ProcessEnvironment()
+    {
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            env[(string)entry.Key] = entry.Value as string;
+        }
+
+        return env;
+    }
+
+    // The receipt directory each prepared target keeps, which its finish prunes. Upstream's `prepare` makes one per call and prunes it in its `dispose`.
+    private readonly Dictionary<(string Target, string? Host), string> _receiptDirs = [];
+
+    /// <summary>The receipt directory <see cref="PrepareAsync"/> made for a target, if it did.</summary>
+    internal string? ReceiptDirOf(string targetName, string? hostId)
+    {
+        lock (_receiptDirs)
+        {
+            return _receiptDirs.GetValueOrDefault((targetName, hostId));
+        }
+    }
 
     /// <summary>The wait between two attempts at a sparse snapshot. Tests replace it to spend no time.</summary>
     internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } =
@@ -383,6 +419,17 @@ internal sealed partial class MobileRuntime
         {
             // The run's end only drops the in-process claim: the user's session stays open.
             ReleaseAttachedHold(info.TargetName, info.HostId);
+            string? receipts;
+            lock (_receiptDirs)
+            {
+                _receiptDirs.Remove((info.TargetName, info.HostId), out receipts);
+            }
+
+            if (receipts is not null)
+            {
+                MobileStateLifecycle.PruneDirtySlotLedger(receipts);
+            }
+
             ReleaseDeviceLease();
         }
     }
@@ -617,7 +664,7 @@ internal sealed partial class MobileRuntime
                 }
 
                 earlier?.Invoke();
-                return result;
+                return Receipted(result, info);
             }
         }
 
@@ -656,12 +703,14 @@ internal sealed partial class MobileRuntime
             if (lease is not null && coordinator is not null)
             {
                 info = info with { RunId = CoordinatedRunId(info.RunId) ?? info.RunId };
-                preparedResult = await Pool.PrepareCoordinatedAsync(info, coordinator, lease, abort!.Token)
-                    .ConfigureAwait(false);
+                preparedResult = Receipted(
+                    await Pool.PrepareCoordinatedAsync(info, coordinator, lease, abort!.Token).ConfigureAwait(false),
+                    info
+                );
             }
             else
             {
-                preparedResult = await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+                preparedResult = Receipted(await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false), info);
             }
         }
         catch
@@ -746,6 +795,33 @@ internal sealed partial class MobileRuntime
         return preparedResult;
     }
 
+    /// <summary>Gives the workers prepare bound one directory for their storage cleanup receipts, which a replacement worker shares. Upstream's <c>receiptDirectory()</c> in <c>prepare</c>.</summary>
+    private MobilePrepareResult Receipted(MobilePrepareResult result, MobilePrepareInfo info)
+    {
+        if (result.Workers is not > 0)
+        {
+            return result;
+        }
+
+        var directory = MobileStateLifecycle.ReceiptDirectory(ReadEnvironment);
+        string? earlier;
+        lock (_receiptDirs)
+        {
+            _receiptDirs.TryGetValue((info.TargetName, info.HostId), out earlier);
+            _receiptDirs[(info.TargetName, info.HostId)] = directory;
+        }
+
+        if (earlier is not null)
+        {
+            MobileStateLifecycle.PruneDirtySlotLedger(earlier);
+        }
+
+        return result with
+        {
+            ReceiptDir = directory,
+        };
+    }
+
     /// <summary>Drops the hold <see cref="PrepareAsync"/> took on an attached session for the target, if it took one.</summary>
     private void ReleaseAttachedHold(string targetName, string? hostId)
     {
@@ -785,7 +861,12 @@ internal sealed partial class MobileRuntime
         return new EnginePrepareResult
         {
             Workers = prepared.Workers,
-            Env = prepared.Env,
+            Env = prepared.ReceiptDir is null
+                ? prepared.Env
+                : new Dictionary<string, string>(prepared.Env)
+                {
+                    [DeviceBindings.ReceiptVariable(info.TargetName, info.HostId)] = prepared.ReceiptDir,
+                },
             // .NET-only: a coordinated parallel fixture's lease is its reservation while the attempt lives; a run-scoped reservation
             // would keep the device reserved for the next fixture after this attempt gives it back.
             ReservedResources = HasCoordinatedDevice() ? null : prepared.ReservedResources,

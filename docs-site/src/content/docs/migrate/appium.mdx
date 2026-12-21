@@ -327,7 +327,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 | WebDriverAgent capabilities such as `usePrebuiltWDA` | Nothing to set. agent-device builds and signs its own runner |
 | Compound `-ios predicate string` logic, `UiSelector` flags and `fromParent()` | A `GetBy*` query with `Filter(has: ...)` or a `Regex` |
 | Gherkin feature files | One test per scenario. A step can be an `Agent.ActAsync` goal |
-| Saved sessions on a device | Sign in per test or in `[SetUp]`, or seed the app. A device has no session to save |
+| Saved sessions on a device | `[E2ESetup]` and `[E2ESession]` on a local iOS simulator, a local Android emulator or device, or an `IDeviceProvider` that sets `Storage`. A physical iOS device and a provider without `Storage` sign in per test or in `[SetUp]`, see [Session storage](/get-started/mobile/#session-storage) |
 | A device grid or hub, other device clouds | A hosted provider, or an `IDeviceProvider` you write, see [Hosted devices](/get-started/mobile/#hosted-devices) |
 | `sauce:options` | Write an `IDeviceProvider` |
 | Appium Inspector | `Screen.DebugAsync()`, or `e2e mcp` for a coding agent's live session, see [Coding agents](/coding-agents/) |

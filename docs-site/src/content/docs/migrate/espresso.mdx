@@ -279,7 +279,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 - e2e doesn't wait for the main thread to go idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
 - `MobileAppTest` installs the build once per device. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
-- A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
+- `[E2ESetup]` and `[E2ESession]` work on local Android emulators and devices with user 0 active and a debuggable build or root access. Hosted devices need an `IDeviceProvider` that sets `Storage`. See [Session storage](/get-started/mobile/#session-storage).
 
 ## Next
 

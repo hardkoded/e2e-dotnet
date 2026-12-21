@@ -102,6 +102,17 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
     public Task RestartAsync(OperationContext operation, CancellationToken cancellationToken) =>
         _surface.RestartAsync(operation, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<EngineStorageData> CaptureStateAsync(OperationContext context, CancellationToken cancellationToken) =>
+        _surface.CaptureStateAsync(context with { Signal = cancellationToken });
+
+    /// <inheritdoc />
+    public Task RestoreStateAsync(
+        EngineStorageData state,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => _surface.RestoreStateAsync(state, context with { Signal = cancellationToken });
+
     /// <inheritdoc cref="MobileSurface.ClearStateAsync" />
     public Task ClearStateAsync(CancellationToken cancellationToken) => _surface.ClearStateAsync(cancellationToken);
 
