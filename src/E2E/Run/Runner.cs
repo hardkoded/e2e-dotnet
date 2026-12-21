@@ -339,6 +339,15 @@ internal sealed record RunOptions
     /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
     internal bool TargetScopedResults { get; init; }
 
+    /// <summary>
+    /// The engines a multi-target run prepared for every target before the first one ran, shared by each target's run (upstream's one
+    /// <c>EngineResources</c> of <c>provisionEngines</c>, <c>run/runner.ts</c>). The multi-target run finishes them, not the target's run.
+    /// </summary>
+    internal PreparedEngines? SharedPrepared { get; init; }
+
+    /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
+    internal HostReservations? SharedReservations { get; init; }
+
     /// <summary>How many tests failed before this target's run began, so the run's failure limit carries across targets.</summary>
     internal int FailuresBefore { get; init; }
 }
@@ -504,8 +513,10 @@ internal static partial class Runner
         Report1Document? first = null;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
-        var prepared = new PreparedEngines();
-        var reservations = new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
+        var prepared = options.SharedPrepared ?? new PreparedEngines();
+        var reservations =
+            options.SharedReservations
+            ?? new HostReservations((engine, _) => new HostAllocation(prepared.ReservedResources(engine)));
         // Cancelled once the failure limit is reached (upstream's interrupt signal): no attempt opens after it, for a hook or a worker fixture's teardown.
         using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
@@ -1192,7 +1203,10 @@ internal static partial class Runner
                 .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
-            await prepared
+            // A multi-target run shares them across its targets, so it finishes them after the last one.
+            if (options.SharedPrepared is null)
+            {
+                await prepared
                 .FinishAsync(
                     new FinishScope
                     {
@@ -1208,6 +1222,7 @@ internal static partial class Runner
                     }
                 )
                 .ConfigureAwait(false);
+            }
         }
 
         // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
