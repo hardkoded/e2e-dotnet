@@ -144,7 +144,7 @@ internal sealed class FakeHttpDaemon : IDisposable
             catch (Exception cause)
                 when (cause is IOException or OperationCanceledException or System.Text.Json.JsonException)
             {
-                // The test client closed the connection or sent something the fake cannot parse.
+                System.Diagnostics.Debug.WriteLine($"Fake HTTP daemon ignored: {cause.Message}");
             }
         }
     }
@@ -157,9 +157,9 @@ internal sealed class FakeHttpDaemon : IDisposable
         {
             _accepting.Wait(TimeSpan.FromSeconds(2));
         }
-        catch (AggregateException)
+        catch (AggregateException cause)
         {
-            // The accept loop ended by cancellation.
+            System.Diagnostics.Debug.WriteLine($"Fake HTTP daemon accept loop ended: {cause.Message}");
         }
 
         _stop.Dispose();

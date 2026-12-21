@@ -95,7 +95,7 @@ internal sealed class FakeSocketDaemon : IDisposable
             }
             catch (Exception cause) when (cause is IOException or JsonException or OperationCanceledException)
             {
-                // The test client closed the connection or sent something the fake cannot parse.
+                System.Diagnostics.Debug.WriteLine($"Fake socket daemon ignored: {cause.Message}");
             }
         }
     }
@@ -108,9 +108,9 @@ internal sealed class FakeSocketDaemon : IDisposable
         {
             _accepting.Wait(TimeSpan.FromSeconds(2));
         }
-        catch (AggregateException)
+        catch (AggregateException cause)
         {
-            // The accept loop ended by cancellation.
+            System.Diagnostics.Debug.WriteLine($"Fake socket daemon accept loop ended: {cause.Message}");
         }
 
         _stop.Dispose();
