@@ -164,10 +164,17 @@ public sealed class ElectronKeyboard
         var length = typed.EnumerateRunes().Count();
         // A delay per character can outlast the action timeout: paced typing gets the test's, as upstream's `paced` decides.
         var paced = pause > TimeSpan.Zero;
+        var timeout = paced
+            ? (
+                _electron.Context is { } context
+                    ? context.ResolvedBudget(EngineStepBudget.Test) ?? _electron.ActionTimeout
+                    : E2EDefaults.TestTimeout
+            )
+            : (TimeSpan?)null;
         return _electron.RunAsync(
             "keyboard.type",
             $"{length} chars",
-            paced ? _electron.TestBudget() : null,
+            timeout,
             ElectronDefault.Action,
             cancellationToken,
             async operation =>
@@ -181,8 +188,7 @@ public sealed class ElectronKeyboard
                     .ConfigureAwait(false);
                 return true;
             },
-            ownsTimeout: true,
-            budget: paced ? EngineStepBudget.Test : EngineStepBudget.Action
+            ownsTimeout: true
         );
     }
 
@@ -687,8 +693,7 @@ internal sealed class Electron
         CancellationToken cancellationToken,
         Func<OperationContext, Task<T>> body,
         bool ownsTimeout = false,
-        bool verifies = false,
-        EngineStepBudget? budget = null
+        bool verifies = false
     )
     {
         // What only the deprecated alias keeps stays `electron.<method>`; the members flat on the context are `context.<method>`; a window's own are `window.<method>`.
@@ -712,18 +717,10 @@ internal sealed class Electron
                 .ConfigureAwait(false);
         }
 
-        if (context is null)
-        {
-            return Run();
-        }
-
-        var stepBudget = budget ?? EngineStepBudget.None;
-        Declared?.Invoke(name, stepBudget);
-        return context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies, stepBudget);
+        return context is null
+            ? Run()
+            : context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies, EngineStepBudget.None);
     }
-
-    /// <summary>.NET-only: told each fixture step's name and declared budget as it runs, for a test to assert on (upstream's test wraps the step factory).</summary>
-    internal Action<string, EngineStepBudget>? Declared { get; init; }
 
     /// <summary>The operation of one fixture call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>
     internal OperationContext Operation(
@@ -751,22 +748,6 @@ internal sealed class Electron
         var inheritedTimeout = ownsTimeout || fallback != ElectronDefault.Action ? null : inherited.Timeout;
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
         return inherited with { Timeout = budget, Signal = signal };
-    }
-
-    /// <summary>
-    /// The test budget for a paced <c>keyboard.type</c>: the time left in the test, or the action timeout in a session with no deadline, as upstream's
-    /// <c>resolvedBudget</c> reads it. Without a harness, the default test timeout.
-    /// </summary>
-    internal TimeSpan TestBudget()
-    {
-        if (Context?.Root.Engine is not { } engine)
-        {
-            return E2EDefaults.TestTimeout;
-        }
-
-        return engine.BudgetDeadline is { } deadline
-            ? engine.OperationWithin(deadline).Timeout ?? engine.ActionTimeout
-            : engine.ActionTimeout;
     }
 }
 

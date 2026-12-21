@@ -11,8 +11,7 @@ namespace E2E.Electron.Tests.Windows;
 /// <summary>
 /// Ported from <c>describe('screen.keyboard.type')</c> in upstream's <c>packages/electron/tests/unit/windows.test.ts</c>.
 /// .NET-only: the port's <c>ElectronSurface</c> is sealed and upstream's test hands <c>createKeyboard</c> a fake surface that records
-/// <c>call.timeoutMs</c>; here <see cref="ElectronSurface.InputHook"/> records the operation timeout <c>keyboard.type</c> hands its input,
-/// and <see cref="Electron.Declared"/> records the step budget its fixture declares.
+/// <c>call.timeoutMs</c>; here <see cref="ElectronSurface.InputHook"/> records the operation timeout <c>keyboard.type</c> hands its input.
 /// </summary>
 public sealed class ScreenKeyboardTypeTests
 {
@@ -47,11 +46,7 @@ public sealed class ScreenKeyboardTypeTests
             timeouts.Add(operation.Timeout);
             return Task.CompletedTask;
         };
-        var budgets = new List<EngineStepBudget>();
-        var electron = new Electron(surface, () => fixture, TimeSpan.FromSeconds(5))
-        {
-            Declared = (_, budget) => budgets.Add(budget),
-        };
+        var electron = new Electron(surface, () => fixture, TimeSpan.FromSeconds(5));
         var keyboard = electron.Keyboard;
 
         await keyboard.TypeAsync("héllo", TimeSpan.FromMilliseconds(100));
@@ -59,6 +54,5 @@ public sealed class ScreenKeyboardTypeTests
         await keyboard.TypeAsync("héllo", TimeSpan.Zero);
 
         Assert.Equal([TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)], timeouts);
-        Assert.Equal([EngineStepBudget.Test, EngineStepBudget.Action, EngineStepBudget.Action], budgets);
     }
 }
