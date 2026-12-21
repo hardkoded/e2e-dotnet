@@ -781,6 +781,9 @@ internal sealed partial class ElectronSurface
 
     // --- the fixture's keyboard and mouse ---
 
+    /// <summary>.NET-only: what a test answers for input instead of sending it to a window. Upstream's tests replace <c>surface.input</c>.</summary>
+    internal Func<string, OperationContext, Func<AppWindow, Budget, Task>, Task>? InputHook { get; set; }
+
     /// <summary>
     /// <c>context.keyboard.*</c> and <c>context.mouse.*</c>: input to the window the operation goes to, the shown one for the fixture, wherever its
     /// focus and pointer are, taking its turn after the gestures before it as every action does. Upstream's <c>input</c>.
@@ -788,6 +791,12 @@ internal sealed partial class ElectronSurface
     public async Task InputAsync(string label, Func<AppWindow, Budget, Task> send, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(send);
+        if (InputHook is { } hook)
+        {
+            await hook(label, operation, send).ConfigureAwait(false);
+            return;
+        }
+
         var window = RequireWindow(operation);
         await ActAsync(operation, label, window, budget => send(window, budget)).ConfigureAwait(false);
     }

@@ -145,7 +145,10 @@ public sealed class ElectronKeyboard
     public Task UpAsync(string key, CancellationToken cancellationToken = default) =>
         HoldAsync("up", key, cancellationToken);
 
-    /// <summary>Types plain text key by key, <paramref name="delay"/> apart. Upstream's <c>type</c>.</summary>
+    /// <summary>
+    /// Types plain text key by key, <paramref name="delay"/> apart; a positive delay runs on the test timeout instead of the action timeout.
+    /// Upstream's <c>type</c>.
+    /// </summary>
     public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
     {
         var pause = delay ?? TimeSpan.Zero;
@@ -159,29 +162,27 @@ public sealed class ElectronKeyboard
 
         var typed = PlainText(text, "type");
         var length = typed.EnumerateRunes().Count();
-        // One budget for the whole text: the action timeout, and the time its delays ask on top.
+        // A delay per character can outlast the action timeout: paced typing gets the test's, as upstream's `paced` decides.
+        var paced = pause > TimeSpan.Zero;
         return _electron.RunAsync(
             "keyboard.type",
             $"{length} chars",
             null,
-            ElectronDefault.Action,
+            paced ? ElectronDefault.Test : ElectronDefault.Action,
             cancellationToken,
             async operation =>
             {
-                var withDelays = operation with
-                {
-                    Timeout = (operation.Timeout ?? _electron.ActionTimeout) + (pause * length),
-                };
                 await _electron
                     .Surface.InputAsync(
                         "keyboard.type",
                         (window, budget) => Actions.TypeKeysAsync(window, typed, pause, budget),
-                        withDelays
+                        operation
                     )
                     .ConfigureAwait(false);
                 return true;
             },
-            ownsTimeout: true
+            ownsTimeout: true,
+            budget: paced ? EngineStepBudget.Test : EngineStepBudget.Action
         );
     }
 
@@ -686,7 +687,8 @@ internal sealed class Electron
         CancellationToken cancellationToken,
         Func<OperationContext, Task<T>> body,
         bool ownsTimeout = false,
-        bool verifies = false
+        bool verifies = false,
+        EngineStepBudget? budget = null
     )
     {
         // What only the deprecated alias keeps stays `electron.<method>`; the members flat on the context are `context.<method>`; a window's own are `window.<method>`.
@@ -710,10 +712,18 @@ internal sealed class Electron
                 .ConfigureAwait(false);
         }
 
-        return context is null
-            ? Run()
-            : context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies, EngineStepBudget.None);
+        if (context is null)
+        {
+            return Run();
+        }
+
+        var stepBudget = budget ?? EngineStepBudget.None;
+        Declared?.Invoke(name, stepBudget);
+        return context.RunOperationAsync(StepKind.Resource, name, label, Run, verifies, stepBudget);
     }
+
+    /// <summary>.NET-only: told each fixture step's name and declared budget as it runs, for a test to assert on (upstream's test wraps the step factory).</summary>
+    internal Action<string, EngineStepBudget>? Declared { get; init; }
 
     /// <summary>The operation of one fixture call: the call's own timeout (0 is none), else the harness's, else the fallback of the call.</summary>
     internal OperationContext Operation(
@@ -734,13 +744,29 @@ internal sealed class Electron
         var defaulted = fallback switch
         {
             ElectronDefault.Assertion => E2EDefaults.AssertionTimeout,
-            ElectronDefault.Test => E2EDefaults.TestTimeout,
+            ElectronDefault.Test => TestBudget(),
             _ => ActionTimeout,
         };
         // A call that owns its timeout (a wait, a launch) takes the harness's only for the action default, as upstream's `context.operation()` does.
         var inheritedTimeout = ownsTimeout || fallback != ElectronDefault.Action ? null : inherited.Timeout;
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : inheritedTimeout ?? defaulted;
         return inherited with { Timeout = budget, Signal = signal };
+    }
+
+    /// <summary>
+    /// The test budget a call falls back to when it declares <c>'test'</c>: the time left in the test, or the action timeout in a session with no
+    /// deadline, as upstream's <c>resolvedBudget</c> reads it. Without a harness, the default test timeout.
+    /// </summary>
+    private TimeSpan TestBudget()
+    {
+        if (Context?.Root.Engine is not { } engine)
+        {
+            return E2EDefaults.TestTimeout;
+        }
+
+        return engine.BudgetDeadline is { } deadline
+            ? engine.OperationWithin(deadline).Timeout ?? engine.ActionTimeout
+            : engine.ActionTimeout;
     }
 }
 
