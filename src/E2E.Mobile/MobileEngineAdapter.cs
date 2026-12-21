@@ -85,6 +85,12 @@ public sealed record MobileStartInfo
     /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
     public string? HostId { get; init; }
 
+    /// <summary>Engine-specific settings for this launch, as upstream's <c>EngineLaunchOptions.overrides</c>: <see cref="MobileLaunchOptions.Device"/> names a local device.</summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>The host's <c>getReservedResources</c> reader, when a launch may open a device beside the worker's.</summary>
+    internal Func<CancellationToken, Task<IReadOnlySet<string>>>? ReadReservedDevices { get; init; }
+
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
     /// <summary>The environment the worker reads its binding from, never the process environment.</summary>
@@ -272,8 +278,11 @@ public sealed partial class MobileEngineAdapter
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
     /// one with <c>screen.navigate</c>.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
-        Validate(app, options, Options.Platform);
+    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    {
+        Runtime.Pool.LaunchDevice(options.Overrides);
+        return Validate(app, options, Options.Platform);
+    }
 
     /// <summary>The device-app checks of <see cref="IEngine.Validate"/>, over the declaration the harness checked and this platform: the handle's <c>validate</c> hook.</summary>
     internal static EngineValidateResult? Validate(
@@ -440,6 +449,7 @@ public sealed partial class MobileEngineAdapter
                     Screen = options.Screen,
                     Environment = options.Environment,
                     OnTiming = options.OnTiming,
+                    Overrides = options.Overrides,
                     ActionTimeout = options.ActionTimeout,
                 },
                 cancellationToken

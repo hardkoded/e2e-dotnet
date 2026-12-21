@@ -161,14 +161,14 @@ it needs an extra resource; leased devices never query local reservations.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again.
-- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
+- **API tests:** `Request` (`Context.Request`) sends HTTP calls from a test, each a `resource` step: `GetAsync`, `PostAsync`, and the other shorthands take a path or absolute URL and `APIRequestOptions` (`Json`, `Body` as an `HttpContent`, `Headers`, `Params` or `Query`, `Timeout`, `Redirect`), plus an optional `CancellationToken`. It returns a `Response` at the response headers (`Status`, `Ok`, `StatusText`, `Url`, `Redirected`, `Headers.Get`/`GetSetCookie`, `Body` stream, `Clone()`, `BytesAsync`, `TextAsync`, `JsonAsync<T>`, `BlobAsync`, `FormDataAsync`); read its body once, or `Clone()` it first; check it with `Expect.That(response).ToBeOK()`. A failed call throws `APIRequestError` (`ACTION_FAILED`) whose `Kind` is `Network`, `Redirect`, `Timeout`, or `Aborted`. `beforeAll`/`afterAll` and worker fixtures cannot name `Request` (topic `writing-tests`, "API tests").
 - **A second user:** `await Context.Context!.CreateAsync(new ContextOptions { Name = "reviewer", Session = "reviewer" })` (`Name` is optional: an unnamed context is `context-1`, `context-2`, ...)
   makes another context of the test: its own cookies, `App`, `Screen`, and
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
   `CancellationToken`) cancels the opening and every operation on the context;
-  without `Session` or `Storage` the context starts signed out. `Target` opens
+  without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. `Target` opens
   it on another configured target (its engine, app, and permissions; that
   target may not declare `app.command`, and `Session` cannot be restored
   there). `Name` is 1 to

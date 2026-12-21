@@ -39,6 +39,13 @@ public record DeviceConnection
     /// </summary>
     internal bool AttachOnly { get; init; }
 
+    /// <summary>
+    /// .NET-only: how this connection reads the daemon's environment variables (<c>AGENT_DEVICE_STATE_DIR</c>,
+    /// <c>AGENT_DEVICE_DAEMON_BASE_URL</c>, <c>AGENT_DEVICE_DAEMON_AUTH_TOKEN</c>), so a runtime whose environment tests
+    /// script reaches the daemon its attach claims name. Null reads the process environment.
+    /// </summary>
+    internal Func<string, string?>? ReadEnvironment { get; init; }
+
     /// <summary>Whether the client made for this connection reaches only a daemon that already runs: a listing for an attach, or the worker of an attached session, whose daemon is the user's.</summary>
     internal bool ReachesRunningDaemonOnly => AttachOnly || this is SlotBinding { Attached: true };
 }

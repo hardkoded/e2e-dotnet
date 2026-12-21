@@ -96,8 +96,13 @@ internal static class AttachFixture
         int slots = 1,
         Action<string>? log = null,
         IEnumerable<string>? reservedResources = null,
-        CancellationToken cancellationToken = default
-    ) => h.Engine.PrepareAsync(h.PrepareInfo(slots, log: log, reservedResources: reservedResources), cancellationToken);
+        CancellationToken cancellationToken = default,
+        object? overrides = null
+    ) =>
+        h.Engine.PrepareAsync(
+            h.PrepareInfo(slots, log: log, reservedResources: reservedResources, overrides: overrides),
+            cancellationToken
+        );
 
     public static IReadOnlyList<SlotBinding> Bindings(MobilePrepareResult prepared) =>
         DeviceBindings.Decode(prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]) ?? [];
@@ -107,8 +112,9 @@ internal static class AttachFixture
         Harness h,
         MobilePrepareResult prepared,
         string? artifactsDir = null,
-        string target = "ios"
-    ) => await h.Boot(target, env: Harness.WorkerEnv(prepared), artifactsDir: artifactsDir);
+        string target = "ios",
+        object? overrides = null
+    ) => await h.Boot(target, env: Harness.WorkerEnv(prepared), artifactsDir: artifactsDir, overrides: overrides);
 
     /// <summary>A worker started without prepare's data, through the handle a run builds: the first attempt of slot 0.</summary>
     public static async Task<EngineHandle> StartUnpreparedAsync(

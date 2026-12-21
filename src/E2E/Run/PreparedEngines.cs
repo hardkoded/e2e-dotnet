@@ -31,6 +31,9 @@ internal sealed record PrepareScope
     /// <summary>Resource ids the caller already holds on an engine, such as a guest runtime started beside a run. Upstream's <c>reservedResources</c> of <c>ProvisionScope</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
 
+    /// <summary>The engine-specific settings of the client being prepared, as upstream's <c>ProvisionScope.overrides</c>.</summary>
+    public object? Overrides { get; init; }
+
     /// <summary>.NET-only: hears the late dispose failure of a worker start that outlived its launch budget. See <see cref="EngineSessionsOptions.OnLateCleanupFailure"/>.</summary>
     public Action<Exception>? OnCleanupFailure { get; init; }
 
@@ -702,8 +705,14 @@ internal sealed class PreparedEngines
                         InterruptSignal = _runEnd.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
+                        Overrides = scope.Overrides,
                         ReserveHost = scope.ReserveHost,
-                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                        Start = new EngineStartOptions
+                        {
+                            TargetName = targetName,
+                            RunId = scope.RunId,
+                            Overrides = scope.Overrides,
+                        },
                     }
                 );
                 _workers[engine] = worker;
@@ -760,8 +769,14 @@ internal sealed class PreparedEngines
                         InterruptSignal = _runEnd.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
+                        Overrides = scope.Overrides,
                         ReserveHost = scope.ReserveHost,
-                        Start = new EngineStartOptions { TargetName = targetName, RunId = scope.RunId },
+                        Start = new EngineStartOptions
+                        {
+                            TargetName = targetName,
+                            RunId = scope.RunId,
+                            Overrides = scope.Overrides,
+                        },
                     }
                 );
                 _workers[engine] = worker;
@@ -905,6 +920,7 @@ internal sealed class PreparedEngines
                     OnNotice = log,
                     Signal = hookToken,
                     ReservedResources = ReservedResourcesOf(platform, scope.ReservedResources),
+                    Overrides = scope.Overrides,
                 }
             )
             .ConfigureAwait(false);
@@ -948,6 +964,7 @@ internal sealed class PreparedEngines
                         OnNotice = log,
                         Signal = hookToken,
                         ReservedResources = ReservedResourcesOf(engine.Name, scope.ReservedResources),
+                        Overrides = scope.Overrides,
                     }
                 )
                 .ConfigureAwait(false);

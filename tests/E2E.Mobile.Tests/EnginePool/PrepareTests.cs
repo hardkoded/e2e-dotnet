@@ -40,14 +40,46 @@ public sealed class PrepareTests
         Assert.Equal("""[{"device":"iPhone 16e"}]""", left.Env[Harness.PoolVariableIn(left.Env, "IOS")]);
     }
 
-    private static JsonObject Booted(string id) =>
+    private static JsonObject Booted(string id, string? name = null) =>
         new()
         {
             ["platform"] = "ios",
             ["id"] = id,
-            ["name"] = id,
+            ["name"] = name ?? id,
             ["booted"] = true,
         };
+
+    [Fact]
+    public async Task Warms_only_the_requested_device_for_a_dedicated_launch_and_excludes_it_from_later_targets()
+    {
+        var env = new Dictionary<string, string?> { [DevicePool.DeviceVariable] = "iPhone 17" };
+        var h = Harness.Create();
+        h.Fake.Respond(DeviceMethods.DevicesList, _ => new JsonArray(
+            Booted("U-17", "iPhone 17"),
+            Booted("U-17P", "iPhone 17 Pro")
+        ));
+        var overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" };
+        var prepared = await h.Engine.PrepareAsync(
+            h.PrepareInfo(env: env, overrides: overrides),
+            CancellationToken.None
+        );
+        Assert.Equal(["U-17P"], prepared.ReservedResources);
+        var session = await h.Boot("ios", env: Harness.WorkerEnv(prepared), overrides: overrides);
+        Assert.Equal(new DeviceSelection(MobilePlatform.Ios, Udid: "U-17P"), session.Surface.Selection);
+        var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            h.Engine.PrepareAsync(
+                h.PrepareInfo(
+                    targetName: "other",
+                    env: env,
+                    overrides: overrides,
+                    reservedResources: prepared.ReservedResources
+                ),
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", other.Code);
+        Assert.Equal(2, h.Fake.Methods().Count(method => method == "devices.boot"));
+    }
 
     [Theory]
     [InlineData(true, "closed", "warm")]
