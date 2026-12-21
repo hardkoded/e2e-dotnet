@@ -126,6 +126,109 @@ internal static class ContextOptionChecks
         return (storage, options.Signal);
     }
 
+    /// <summary>
+    /// Checks the engine-specific settings a client asks for, as upstream's <c>checkOverrides</c> does: they must be an object (not a
+    /// primitive, string, enumeration, or array) and JSON-safe, and must not contain a <see cref="Secret"/>. A typed C# options record is an
+    /// object too, so its public properties are walked.
+    /// </summary>
+    /// <param name="api">The call the settings belong to, as its refusals name it.</param>
+    /// <param name="value">The settings given, or null for the engine defaults.</param>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: not an object, or not JSON-safe.</exception>
+    /// <exception cref="ConfigurationException"><c>POLICY_DENIED</c>: contains a <see cref="Secret"/>.</exception>
+    public static object? CheckOverrides(string api, object? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var label = $"{api} overrides";
+        if (value is string or bool or Array or System.Text.Json.Nodes.JsonArray or System.Text.Json.Nodes.JsonValue)
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{label} must be an object");
+        }
+
+        if (
+            value.GetType().IsPrimitive
+            || value is decimal or Enum
+            || (
+                value
+                is System.Collections.IEnumerable
+                    and not System.Collections.IDictionary
+                    and not System.Text.Json.Nodes.JsonObject
+            )
+        )
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{label} must be an object");
+        }
+
+        ValidateOverridesValue(value, label, new HashSet<object>(ReferenceEqualityComparer.Instance));
+        return value;
+    }
+
+    private static void ValidateOverridesValue(object? value, string label, HashSet<object> ancestors)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        if (value is Secret)
+        {
+            throw new ConfigurationException("POLICY_DENIED", $"{label} must not contain a Secret");
+        }
+
+        switch (value)
+        {
+            case string or bool:
+                return;
+            case double number when !double.IsFinite(number):
+            case float single when !float.IsFinite(single):
+                throw new TestException("INVALID_ARGUMENT", $"{label} contains a non-finite number");
+            case double or float or decimal or int or long or short or byte or sbyte or ushort or uint or ulong:
+                return;
+        }
+
+        if (
+            value
+            is System.Text.Json.Nodes.JsonObject
+                or System.Text.Json.Nodes.JsonArray
+                or System.Text.Json.Nodes.JsonNode
+                or System.Collections.IDictionary
+                or System.Collections.IList
+        )
+        {
+            JsonValueValidation.ValidateJsonValue(value, label);
+            return;
+        }
+
+        if (!ancestors.Add(value))
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{label} contains a cycle");
+        }
+
+        try
+        {
+            foreach (
+                var property in value
+                    .GetType()
+                    .GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            )
+            {
+                if (!property.CanRead || property.GetIndexParameters().Length > 0)
+                {
+                    continue;
+                }
+
+                ValidateOverridesValue(property.GetValue(value), label, ancestors);
+            }
+        }
+        finally
+        {
+            ancestors.Remove(value);
+        }
+    }
+
     private static bool SafeMatch(Regex pattern, string text)
     {
         try

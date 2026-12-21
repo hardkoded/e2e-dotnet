@@ -47,6 +47,22 @@ a name is unique among the test's open contexts by more than case.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_ContextOptions_Overrides_"></a>
+<a id="E2E_ContextOptions_Overrides"></a>
+
+### Overrides
+
+
+```csharp
+public object? Overrides { get; init; }
+```
+
+
+Engine-specific settings for this client alone, as upstream's `overrides`: on a device target,
+`MobileLaunchOptions.Device` selects one local device for it. Null uses the engine defaults.
+
+**Value:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+
 <a id="E2E_ContextOptions_Session_"></a>
 <a id="E2E_ContextOptions_Session"></a>
 

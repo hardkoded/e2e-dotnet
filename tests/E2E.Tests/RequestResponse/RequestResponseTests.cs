@@ -96,8 +96,21 @@ public sealed class RequestResponseTests
     public async Task Keeps_native_metadata_and_allows_one_read_per_clone()
     {
         await using var server = RecordingServer.Start(
-            async (_, response) =>
+            async (incoming, response) =>
             {
+                if (incoming.Url!.AbsolutePath == "/multipart")
+                {
+                    response.ContentType = "multipart/form-data; boundary=XB";
+                    await WriteAsync(
+                            response,
+                            "--XB\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nAda\r\n"
+                                + "--XB\r\nContent-Disposition: form-data; name=\"report\"; filename=\"report.csv\"\r\nContent-Type: text/csv\r\n\r\nid,total\r\n1,42\r\n--XB--\r\n"
+                        )
+                        .ConfigureAwait(false);
+                    response.Close();
+                    return;
+                }
+
                 response.ContentType = "application/x-www-form-urlencoded";
                 response.Headers.Add("set-cookie", "a=1");
                 response.Headers.Add("set-cookie", "b=2");
@@ -116,7 +129,9 @@ public sealed class RequestResponseTests
             Expect.That(copy.Headers.GetSetCookie()).ToEqual(new[] { "a=1", "b=2" });
             Expect.That(Encoding.UTF8.GetString(await copy.Clone().BytesAsync())).ToBe("name=Ada");
             Expect.That(Encoding.UTF8.GetString(await copy.Clone().BytesAsync())).ToBe("name=Ada");
-            Expect.That(await copy.Clone().TextAsync()).ToBe("name=Ada");
+            var blob = await copy.Clone().BlobAsync();
+            Expect.That(blob.Type).ToBe("application/x-www-form-urlencoded");
+            Expect.That(Encoding.UTF8.GetString(await blob.ToArrayAsync())).ToBe("name=Ada");
             Expect.That((await copy.FormDataAsync()).First(pair => pair.Key == "name").Value).ToBe("Ada");
             Expect.That(response.BodyUsed).ToBe(false);
             Expect.That(await response.TextAsync()).ToBe("name=Ada");
@@ -127,6 +142,11 @@ public sealed class RequestResponseTests
             var empty = await request.HeadAsync($"{server.Url}/form");
             Expect.That(empty.Body is null).ToBe(true);
             Expect.That(await empty.TextAsync()).ToBe("");
+            var multipart = await (await request.GetAsync($"{server.Url}/multipart")).FormDataAsync();
+            Expect.That(multipart[0].Value).ToBe("Ada");
+            Expect.That(multipart[1].FileName).ToBe("report.csv");
+            Expect.That(multipart[1].File!.Type).ToBe("text/csv");
+            Expect.That(Encoding.UTF8.GetString(await multipart[1].File!.ToArrayAsync())).ToBe("id,total\r\n1,42");
         });
     }
 

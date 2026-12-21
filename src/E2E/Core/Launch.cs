@@ -114,6 +114,12 @@ public sealed record LaunchOptions
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
     /// <summary>
+    /// Engine-specific settings for this client alone, as upstream's <c>overrides</c>: on a device target,
+    /// <c>MobileLaunchOptions.Device</c> selects one local device for it. Null uses the engine defaults.
+    /// </summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>
     /// What happened outside operations, on any context:
     /// <list type="bullet">
     /// <item><description><see cref="SessionEvent.Notice"/>: progress such as provisioning, downloads, device leases.</description></item>
@@ -237,6 +243,8 @@ public static class Launch
         {
             throw new TestException("INVALID_ARGUMENT", "launch timeout must be a positive, finite time span");
         }
+
+        ContextOptionChecks.CheckOverrides("launch", options.Overrides);
 
         var linkedSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.Signal);
         var signal = linkedSignal.Token;
@@ -407,9 +415,9 @@ public static class Launch
             AllPermissions = app?.AllPermissions ?? false,
         };
         var appIdentity =
-            engine is not null ? TargetApps.Validate(target, engine, declaredApp)
-            : definition is not null ? TargetApps.Validate(target, definition, declaredApp)
-            : TargetApps.Validate(target, handle!, declaredApp);
+            engine is not null ? TargetApps.Validate(target, engine, declaredApp, options.Overrides)
+            : definition is not null ? TargetApps.Validate(target, definition, declaredApp, options.Overrides)
+            : TargetApps.Validate(target, handle!, declaredApp, options.Overrides);
         var resolved = TargetApps.ResolveTargetApp(target, declaredApp, projectRoot, appIdentity: appIdentity);
         var targetIdentity =
             engine is not null ? Sessions.TargetIdentity(target, target, engine, resolved)
@@ -450,6 +458,7 @@ public static class Launch
                     LaunchTimeout = options.Timeout ?? E2EDefaults.LaunchTimeout,
                     Concurrent = concurrent,
                     Headed = options.Headed,
+                    Overrides = options.Overrides,
                     Notice = onEvent is null
                         ? null
                         : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
@@ -718,7 +727,10 @@ internal sealed class LaunchFamily
     {
         try
         {
-            return await OpenContextAsync(new ContextRequest("launch()", null, _options.Storage, default), first: true)
+            return await OpenContextAsync(
+                    new ContextRequest("launch()", null, _options.Storage, default, _options.Overrides),
+                    first: true
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception cause)
@@ -753,6 +765,7 @@ internal sealed class LaunchFamily
         string? name;
         Blob? storage;
         CancellationToken signal;
+        object? overrides;
         try
         {
             if (options is null)
@@ -770,6 +783,7 @@ internal sealed class LaunchFamily
 
             name = options.Name is null ? null : ContextOptionChecks.CheckContextName(options.Name);
             (storage, _) = ContextOptionChecks.ContextState("context.create()", options);
+            overrides = ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
             signal = options.Signal ?? default;
             if (storage is not null)
             {
@@ -783,7 +797,7 @@ internal sealed class LaunchFamily
             return Task.FromException<Context>(cause);
         }
 
-        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal), first: false);
+        return OpenContextAsync(new ContextRequest("context.create()", name, storage, signal, overrides), first: false);
     }
 
     /// <summary>Opens one context of the family. Upstream's <c>openContext</c>.</summary>
@@ -1153,6 +1167,7 @@ internal sealed class LaunchFamily
             AssertionTimeout = _options.Timeout ?? E2EDefaults.AssertionTimeout,
             LaunchTimeout = _options.Timeout ?? E2EDefaults.LaunchTimeout,
             Headed = _options.Headed,
+            Overrides = request.Overrides,
             HostId = _hostId,
             LaunchSharing = _launchSharing,
             OnEvent = _onEvent,
@@ -1175,8 +1190,14 @@ internal sealed class LaunchFamily
         };
     }
 
-    /// <summary>What opens a context: the call, the name it took, the storage it restores, and the signal that cancels it.</summary>
-    private sealed record ContextRequest(string Api, string? Name, Blob? Storage, CancellationToken Signal);
+    /// <summary>What opens a context: the call, the name it took, the storage it restores, the signal that cancels it, and its engine-specific settings.</summary>
+    private sealed record ContextRequest(
+        string Api,
+        string? Name,
+        Blob? Storage,
+        CancellationToken Signal,
+        object? Overrides = null
+    );
 
     /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>
     private sealed class ContextLifetime

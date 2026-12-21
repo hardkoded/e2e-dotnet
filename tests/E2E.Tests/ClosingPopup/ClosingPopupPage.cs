@@ -157,10 +157,9 @@ internal static class ClosingPopupPage
     public static async Task<int> ScreenCountAsync(E2ESession session) =>
         (await ((WindowContext)session.Context.Context!).ScreensAsync()).Count;
 
+    /// <summary>The error <paramref name="action"/> fails with.</summary>
+    public static Task<E2EException> FailureAsync(Func<Task> action) => Assert.ThrowsAnyAsync<E2EException>(action);
+
     /// <summary>The code of the error <paramref name="action"/> fails with.</summary>
-    public static async Task<string> FailureCodeAsync(Func<Task> action)
-    {
-        var error = await Assert.ThrowsAnyAsync<E2EException>(action);
-        return error.Code;
-    }
+    public static async Task<string> FailureCodeAsync(Func<Task> action) => (await FailureAsync(action)).Code;
 }

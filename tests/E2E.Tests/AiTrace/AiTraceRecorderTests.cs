@@ -200,6 +200,38 @@ public sealed class AiTraceRecorderTests
         Assert.Equal("Tapped #n1.", (string?)next[2]!["parts"]![0]!["response"]);
     }
 
+    [Theory]
+    [InlineData(9223372036854775808.0)]
+    [InlineData(-9223372036854775808.0)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NegativeInfinity)]
+    [InlineData(double.NaN)]
+    public async Task Omits_unencodable_OTLP_usage_and_keeps_valid_numbers(double total)
+    {
+        var recorder = new AiTraceRecorder();
+
+        await Generate(
+            recorder,
+            new Turn
+            {
+                Usage = O(
+                    ("inputTokens", total),
+                    ("outputTokens", 12),
+                    ("inputTokenDetails", O(("noCacheTokens", 1), ("cacheWriteTokens", 9223372036854775808.0 - 1024)))
+                ),
+            }
+        );
+
+        var spans = SpansOf(recorder.Drain());
+        var attributes = AttributesOf(Chats(spans)[0]);
+        Assert.Equal(12L, attributes["gen_ai.usage.output_tokens"]);
+        Assert.Equal(9223372036854774784L, attributes["gen_ai.usage.cache_write.input_tokens"]);
+        foreach (var span in spans)
+        {
+            Assert.DoesNotContain("gen_ai.usage.input_tokens", AttributesOf(span).Keys);
+        }
+    }
+
     [Fact]
     public async Task Records_a_tool_the_SDK_ran_as_an_execute_tool_span_with_its_arguments_and_result_and_a_failed_one_with_its_error()
     {

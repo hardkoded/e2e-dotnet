@@ -96,7 +96,7 @@ internal static partial class TargetApps
     /// a file by the harness's one reading of the URL. A throw is rethrown as a config error prefixed with the target's name, keeping a
     /// runner error's code.
     /// </summary>
-    internal static string? Validate(string targetName, IEngine engine, AppConfig app)
+    internal static string? Validate(string targetName, IEngine engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
@@ -106,7 +106,7 @@ internal static partial class TargetApps
         {
             result = engine.Validate(
                 declared,
-                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
         }
         catch (Exception cause)
@@ -121,8 +121,8 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
-    /// <summary><see cref="Validate(string, IEngine, AppConfig)"/> for an engine handle, whose validate a handle may leave out.</summary>
-    internal static string? Validate(string targetName, EngineHandle engine, AppConfig app)
+    /// <summary><see cref="Validate(string, IEngine, AppConfig, object?)"/> for an engine handle, whose validate a handle may leave out.</summary>
+    internal static string? Validate(string targetName, EngineHandle engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
@@ -132,7 +132,7 @@ internal static partial class TargetApps
         {
             result = engine.Validate?.Invoke(
                 declared,
-                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
         }
         catch (Exception cause)
@@ -241,8 +241,13 @@ internal static partial class TargetApps
         return Validate(target.Name, engine, target.App);
     }
 
-    /// <summary><see cref="Validate(string, IEngineDefinition, AppConfig)"/> for a v2 engine definition, whose validate a definition may leave out.</summary>
-    internal static string? Validate(string targetName, IEngineDefinition engine, AppConfig app)
+    /// <summary><see cref="Validate(string, IEngineDefinition, AppConfig, object?)"/> for a v2 engine definition, whose validate a definition may leave out.</summary>
+    internal static string? Validate(
+        string targetName,
+        IEngineDefinition engine,
+        AppConfig app,
+        object? overrides = null
+    )
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
@@ -252,7 +257,7 @@ internal static partial class TargetApps
         {
             result = engine.Validate?.Invoke(
                 declared,
-                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url) }
+                new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
         }
         catch (Exception cause)
@@ -272,7 +277,12 @@ internal static partial class TargetApps
     /// own <see cref="IEngine.Validate"/> is told <see cref="EngineValidateOptions.FileApp"/>, and refusing the file is its to say. Any other
     /// URL passes without a validate. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.
     /// </summary>
-    public static string? CheckFileAppUrl(EngineAppDeclaration app, IEngine engine, string targetName)
+    public static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        IEngine engine,
+        string targetName,
+        object? overrides = null
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
@@ -284,7 +294,7 @@ internal static partial class TargetApps
         EngineValidateResult? result;
         try
         {
-            result = engine.Validate(app, new EngineValidateOptions { FileApp = true });
+            result = engine.Validate(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -298,8 +308,13 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
-    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for an engine handle, whose validate it may leave out.</summary>
-    public static string? CheckFileAppUrl(EngineAppDeclaration app, EngineHandle engine, string targetName)
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for an engine handle, whose validate it may leave out.</summary>
+    public static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        EngineHandle engine,
+        string targetName,
+        object? overrides = null
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
@@ -311,7 +326,7 @@ internal static partial class TargetApps
         EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true });
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -325,8 +340,13 @@ internal static partial class TargetApps
         return AppIdentityOf(targetName, engine.Name, result);
     }
 
-    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string)"/> for a v2 engine definition, whose validate may leave out.</summary>
-    internal static string? CheckFileAppUrl(EngineAppDeclaration app, IEngineDefinition engine, string targetName)
+    /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for a v2 engine definition, whose validate may leave out.</summary>
+    internal static string? CheckFileAppUrl(
+        EngineAppDeclaration app,
+        IEngineDefinition engine,
+        string targetName,
+        object? overrides = null
+    )
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(engine);
@@ -338,7 +358,7 @@ internal static partial class TargetApps
         EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true });
+            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {

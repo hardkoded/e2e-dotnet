@@ -113,6 +113,40 @@ public sealed class ClassifyActionErrorTests
         Assert.Contains("tap did not become actionable", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("Target page, context or browser has been closed")]
+    [InlineData("Unable to adopt element handle from a different document")]
+    [InlineData("Frame has been detached.")]
+    public void Maps_a_closed_target_failure_whose_log_names_a_blocker_to_NOT_ACTIONABLE(string headline)
+    {
+        var raw = new PlaywrightException(
+            $"{headline}\nCall log:\n  - attempting click action (trial run)\n"
+                + "    2 × waiting for element to be visible, enabled and stable\n"
+                + "      - element is not enabled\n"
+                + "    - retrying click action (trial run)\n"
+        );
+
+        var error = Assert.IsType<EngineException>(WebErrors.ClassifyAction(raw, new LocatorAction.Check()));
+
+        Assert.Equal("NOT_ACTIONABLE", error.Code);
+        Assert.False(error.Retryable);
+        Assert.Contains("check did not become actionable in time: ", error.Message, StringComparison.Ordinal);
+        Assert.Contains("element is not enabled", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Keeps_a_closed_target_failure_without_a_blocker_an_ENGINE_FAILURE()
+    {
+        var raw = new PlaywrightException(
+            "Frame has been detached.\nCall log:\n  - attempting click action\n"
+                + "    - waiting for element to be visible, enabled and stable\n"
+        );
+
+        var error = Assert.IsType<EngineException>(WebErrors.ClassifyAction(raw, Tap));
+
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+    }
+
     [Fact]
     public void Cuts_a_not_actionable_timeout_to_its_headline_and_the_last_blocker_the_log_names()
     {
