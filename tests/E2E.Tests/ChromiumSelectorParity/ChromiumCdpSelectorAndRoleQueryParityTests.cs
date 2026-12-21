@@ -193,6 +193,63 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_an_or_inside_a_has_filter_in_document_order_across_an_open_shadow_root_as_outside_the_filter()
+    {
+        await SetContentAsync(
+            "<article data-testid=\"account\"><div id=\"profile\"></div><div data-testid=\"fallback\">No priority</div></article>",
+            """
+            () => {
+              document.getElementById('profile').attachShadow({ mode: 'open' }).innerHTML =
+                '<div data-testid="profile"><span data-testid="vip">Priority</span></div>';
+            }
+            """
+        );
+        static LocatorExpression ByTestId(string value, LocatorExpression? scope = null) =>
+            new()
+            {
+                Kind = "testid",
+                Value = value,
+                Parent = scope,
+            };
+        var preferred = new LocatorExpression
+        {
+            Kind = "index",
+            Index = 0,
+            Source = new LocatorExpression
+            {
+                Kind = "union",
+                Left = ByTestId("profile"),
+                Right = ByTestId("fallback"),
+            },
+        };
+        var pwPreferred = _page.GetByTestId("profile").Or(_page.GetByTestId("fallback")).First;
+        Assert.Equal("profile", await pwPreferred.GetAttributeAsync("data-testid"));
+        Assert.Equal(
+            1,
+            await _page
+                .GetByTestId("account")
+                .Filter(new LocatorFilterOptions { Has = pwPreferred.GetByTestId("vip") })
+                .CountAsync()
+        );
+        Assert.Equal(
+            ["profile"],
+            (await _engine.LocateAsync(preferred, Timeout, CancellationToken.None)).Select(node => node.TestId)
+        );
+        Assert.Single(
+            await _engine.LocateAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = ByTestId("account"),
+                    Has = ByTestId("vip", preferred),
+                },
+                Timeout,
+                CancellationToken.None
+            )
+        );
+    }
+
+    [Fact]
     public async Task Validates_CSS_syntax_up_front_while_matching_Playwright_on_empty_prefix_non_CSS_chains_shorthand_quotes_and_uppercase_pseudo_classes()
     {
         await SetContentAsync(

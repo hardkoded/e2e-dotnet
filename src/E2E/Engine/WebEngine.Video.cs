@@ -20,8 +20,17 @@ public sealed partial class WebEngine
         WebScreencastOptions? Screencast
     );
 
-    private VideoSetup VideoSetupOf(EngineStartOptions options, LeaseScope? lease) =>
-        new(options.ArtifactsDir, lease?.Recorder(), _options.Screencast);
+    private VideoSetup VideoSetupOf(EngineStartOptions options, LeaseScope? lease, object handle) =>
+        new(
+            options.ArtifactsDir,
+            // Upstream's `this.lease !== undefined || !worker.shares(this)`: an attempt's own persistent lease records
+            // whichever handle opened first, and in worker scope only the first open handle records the shared browser.
+            lease is not null
+            && (lease.Connect?.ReconnectEndpoint is not null || !Shares(handle))
+                ? lease.Recorder()
+                : null,
+            _options.Screencast
+        );
 
     private sealed partial class WebSession
     {

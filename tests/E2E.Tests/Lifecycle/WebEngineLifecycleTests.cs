@@ -480,7 +480,7 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
-    public async Task Swipes_the_viewport_by_its_own_size_when_the_pane_under_the_centre_is_at_its_end_unless_the_pane_stops_the_scroll_from_chaining_in_either_text_direction()
+    public async Task Swipes_the_viewport_by_its_own_size_when_the_pane_under_the_centre_is_at_its_end_unless_the_pane_stops_the_scroll_from_chaining_in_either_text_direction_writing_mode_or_flex_order()
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
@@ -545,6 +545,44 @@ public sealed class WebEngineLifecycleTests
         );
         await WaitForAsync(async () =>
             await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollLeft") == -300
+        );
+
+        // Vertical Japanese text starts at the right edge too, with later columns to the left.
+        await page.SetContentAsync(
+            """
+            <body style="margin: 0">
+              <div id="pane" style="position: fixed; top: 0; left: 340px; width: 600px; height: 720px; overflow: auto; writing-mode: vertical-rl">
+                <div style="width: 3000px; height: 10px"></div>
+              </div>
+            </body>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Left, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await WaitForAsync(async () =>
+            await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollLeft") == -300
+        );
+
+        // A bottom-anchored feed starts at its bottom edge, with its earlier entries above.
+        await page.SetContentAsync(
+            """
+            <body style="margin: 0">
+              <div id="pane" style="position: fixed; top: 310px; left: 0; right: 0; height: 100px; overflow: auto; display: flex; flex-direction: column-reverse">
+                <div style="flex: 0 0 1000px"></div>
+              </div>
+            </body>
+            """
+        );
+        await session.ObserveAsync(CancellationToken.None);
+        await session.SwipeAsync(
+            new LocatorAction.Swipe(ScrollDirection.Up, 0.5, TimeSpan.FromMilliseconds(400)),
+            CancellationToken.None
+        );
+        await WaitForAsync(async () =>
+            await page.EvaluateAsync<int>("() => document.querySelector('#pane')?.scrollTop") == -50
         );
     }
 

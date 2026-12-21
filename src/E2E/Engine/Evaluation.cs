@@ -22,7 +22,6 @@ internal static class Evaluation
     public const string PageValueEncoder = """
         () => {
           const { getPrototypeOf, keys } = ({}).constructor;
-          const objectPrototype = getPrototypeOf({});
           const { isArray } = [].constructor;
           const charCodeAt = ''.charCodeAt;
           const hex = '0123456789abcdef';
@@ -54,7 +53,7 @@ internal static class Evaluation
             }
             const array = isArray(value);
             const prototype = getPrototypeOf(value);
-            if (!array && prototype !== objectPrototype && prototype !== null) throw invalid('must be JSON-safe');
+            if (!array && prototype !== null && getPrototypeOf(prototype) !== null) throw invalid('must be JSON-safe');
             for (let i = 0; i < ancestors.length; i++) {
               if (ancestors[i] === value) throw invalid('contains a cycle');
             }
@@ -84,7 +83,7 @@ internal static class Evaluation
     /// </summary>
     public static string CompileEvaluation(string expression, bool hasArg) =>
         $$"""
-            (arg) => {
+            function () {
               return (async (encode, run) => {
                 const report = (ok, key, text) => '{"ok":' + ok + (text === undefined ? '' : ',"' + key + '":' + text) + '}';
                 let value;
@@ -108,7 +107,7 @@ internal static class Evaluation
                   return '{"ok":false,"message":"evaluate result cannot be read"}';
                 }
               })(({{PageValueEncoder}})(), async () => ((result) => typeof result === 'function' ? result({{(
-                hasArg ? "arg" : ""
+                hasArg ? "arguments[0]" : ""
             )}}) : result)(({{expression}}
               )));
             }

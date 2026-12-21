@@ -201,4 +201,78 @@ public sealed class DesktopWorkerAndHandlesTests : SurfaceTestBase
         await surface.EndAttemptAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
     }
+
+    /// <summary>
+    /// .NET-only (no upstream <c>it</c>): upstream's e2e-inc/e2e#3479 memoizes the desktop runtime's dispose so a repeated dispose reports the original
+    /// result, even after the driver shut down. The port keeps one surface per engine and re-inits it, so the memo lives for one init scope.
+    /// </summary>
+    [Fact]
+    public async Task Reports_the_original_result_on_a_repeated_dispose_and_disposes_again_on_the_next_init()
+    {
+        var fake = NewFake(new Scenario { ["launch"] = [Failure("TIMEOUT", "delivered_unverified")] });
+        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
+        try
+        {
+            await InitEngine(engine);
+            await StartAttemptOnEngine(engine);
+            await Rejects(engine.Session!.Restart!(OperationContext.Test), "ACTION_MAY_HAVE_COMMITTED");
+            fake.LookupFails = true;
+            await Rejects(
+                engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(1) }),
+                message: "could not tell"
+            );
+            // The first dispose shut the driver down; the repeated dispose reports the same failure rather than disposing again.
+            var calls = fake.Calls.Count;
+            await Rejects(
+                engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(1) }),
+                message: "could not tell"
+            );
+            Assert.Equal(calls, fake.Calls.Count);
+            // A new init starts a new scope whose dispose runs instead of returning the last scope's failure.
+            fake.LookupFails = false;
+            await InitEngine(engine);
+            await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+        }
+        finally
+        {
+            try
+            {
+                await engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
+            }
+            catch (Exception cause)
+            {
+                // A failed dispose is memoized: the test's own assertion is the failure to report.
+                Logs.Add($"dispose after the test: {cause.Message}");
+            }
+        }
+    }
+
+    private async Task InitEngine(EngineHandle engine)
+    {
+        await engine.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run",
+                TargetName = "desktop",
+                WorkerSlot = 0,
+                Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                Log = Logs.Add,
+            }
+        );
+    }
+
+    private Task StartAttemptOnEngine(EngineHandle engine) =>
+        engine.StartAttempt!(
+            new EngineAttemptContext
+            {
+                AttemptId = "attempt",
+                ArtifactsDir = Artifacts(),
+                ResolveSecret = (_, _) => Task.FromResult(""),
+                AppLog = _ => { },
+                Navigation = _ => { },
+                Environment = _ => { },
+            }
+        );
 }

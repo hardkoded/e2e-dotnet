@@ -34,6 +34,10 @@ internal sealed class HostRun : IDisposable
         return new PreparedEngines();
     });
 
+    private static readonly Lazy<HostReservations> ReservationsOnce = new(() =>
+        new HostReservations((engine, _) => new HostAllocation(PreparedOnce.Value.ReservedResources(engine)))
+    );
+
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
     private (E2EConfig Config, HostSelection Selection)? _selected;
@@ -81,6 +85,9 @@ internal sealed class HostRun : IDisposable
     /// <see cref="FinishPreparedAsync"/> finishes them when the run ends. .NET-only: upstream's runner owns the prepare of every target.
     /// </summary>
     internal static PreparedEngines Prepared => PreparedOnce.Value;
+
+    /// <summary>The process's host reservations, fixed to what <see cref="Prepared"/> reserved for each engine. .NET-only: upstream's runner builds one per run.</summary>
+    internal static HostReservations Reservations => ReservationsOnce.Value;
 
     /// <summary>
     /// The run ended: finishes every engine the process prepared, within one cleanup budget, and reports each failure on stderr. Upstream's <c>finish</c>

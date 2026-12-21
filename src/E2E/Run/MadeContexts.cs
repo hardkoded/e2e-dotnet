@@ -22,6 +22,7 @@ namespace E2E;
 /// test's. Null when the attempt's cache is off.
 /// </param>
 /// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
+/// <param name="ReserveHost">The run's host reservations, which a context that opens its own runtime beside the test reserves and commits through; null uses the process's.</param>
 /// <param name="RunEnvironment">The run's own environment, before any engine prepare; a foreign target's context prepares on it (null falls back to <paramref name="Env"/>).</param>
 internal sealed record ContextHosting(
     IAttemptGuests Guests,
@@ -30,6 +31,7 @@ internal sealed record ContextHosting(
     IReadOnlyDictionary<string, string?>? Env,
     Func<string, Func<int, int?>, SessionTargetRuntime?, AgentCacheContext?> Cache,
     Func<string, SessionTargetRuntime?>? Target = null,
+    ReserveHost? ReserveHost = null,
     IReadOnlyDictionary<string, string?>? RunEnvironment = null
 );
 
@@ -552,6 +554,7 @@ internal sealed class MadeContexts : IContextMaker
                         LaunchTimeout = environment.LaunchTimeout,
                         Headed = environment.Headed,
                         CancellationToken = openingSignal,
+                        ReserveHost = _hosting.ReserveHost,
                     }
                 )
                 .ConfigureAwait(false);
