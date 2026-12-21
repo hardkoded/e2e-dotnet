@@ -85,6 +85,10 @@ An engine's start reads the IDs currently reserved for it with
 `EngineStartOptions<TWorkerData>.GetReservedResources` (or
 `EngineInitInfo.GetReservedResources`), passing the start's signal, each time
 it needs an extra resource; leased devices never query local reservations.
+`EnginePrepareResult.Limit` caps how many runtimes the target runs at once
+(`0` or more); a dedicated context refuses when the limit is full
+(`UNSUPPORTED_CAPABILITY` when scheduled workers hold it, a retryable
+`ENGINE_FAILURE` when another dedicated host does).
 
 ## Workflow
 
@@ -194,7 +198,10 @@ it needs an extra resource; leased devices never query local reservations.
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
   takes every tab and service worker offline, and `WebNetworkState.Online`
-  restores them; every attempt starts online.
+  restores them; every attempt starts online. `Screen.NavigateAsync()` and the
+  first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
+  so a stalled image does not hold them; `Screen.BackAsync()`,
+  `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

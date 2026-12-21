@@ -157,7 +157,7 @@ public sealed class EngineException : E2EException
     }
 
     /// <summary>Whether the caller may observe again and repeat the operation.</summary>
-    public bool Retryable { get; }
+    public bool Retryable { get; internal init; }
 
     /// <summary>
     /// True for an error the runner already named, such as <c>APP_UNREACHABLE</c>: <see cref="ErrorSerializer.TranslateEngineError"/> keeps it as it is.

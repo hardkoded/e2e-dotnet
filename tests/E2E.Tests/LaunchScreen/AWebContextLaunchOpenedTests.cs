@@ -174,13 +174,17 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         response.Close();
     }
 
-    private async Task<WebContext> OpenAsync(TimeSpan? timeout = null, BrowserName browser = BrowserName.Chromium) =>
+    private async Task<WebContext> OpenAsync(
+        TimeSpan? timeout = null,
+        BrowserName browser = BrowserName.Chromium,
+        string path = ""
+    ) =>
         (WebContext)
             await Launch.LaunchAsync(
                 new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser }),
                 new LaunchOptions
                 {
-                    App = new LaunchApp { Url = _url },
+                    App = new LaunchApp { Url = _url + path },
                     Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
                     Timeout = timeout,
                 }
@@ -279,5 +283,32 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await context.Screen.NavigateAsync("/lazy-editor");
         await formula.PressAsync("ControlOrMeta+a");
         Assert.Equal("true,0,5", await members.EvaluateAsync<string>(Selection));
+    }
+
+    [Fact]
+    public async Task Opens_and_navigates_past_a_stalled_image_and_hides_unrecognized_key_text()
+    {
+        await using var context = await OpenAsync(path: "/stalled");
+        await context.App.OpenAsync(new AppOpenOptions { Timeout = TimeSpan.FromSeconds(5) });
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        await context.Screen.NavigateAsync("/stalled", new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        var failure = await Assert.ThrowsAsync<TestException>(() => context.Screen.Keyboard.PressAsync("Hunter22"));
+        Assert.Equal("INVALID_ARGUMENT", failure.Code);
+        Assert.DoesNotContain("Hunter22", failure.Message, StringComparison.Ordinal);
+        Assert.Null(failure.InnerException);
+    }
+
+    [Fact]
+    public async Task Presses_Playwright_key_names_and_a_character_off_the_US_layout_on_screen_keyboard()
+    {
+        await using var context = await OpenAsync();
+        await context.Screen.NavigateAsync("/");
+        await context.Screen.GetByRole("textbox", "Name").TapAsync();
+        await context.Screen.Keyboard.PressAsync("ł");
+        await context.Screen.Keyboard.PressAsync("Digit5");
+        await context.Screen.Keyboard.PressAsync("Shift+KeyA");
+        var members = context.Screen.Members<WebScreenMembers>();
+        Assert.Equal("ł5A", await members.EvaluateAsync<string>("(() => document.querySelector('input').value)()"));
     }
 }
