@@ -111,9 +111,44 @@ public sealed partial class WebEngine
                 }
             }
 
+            // Whether the main frame committed a document while the work ran (upstream's `committed` of `navigating`): a load wait that
+            // times out after the document committed keeps the tab.
+            var committed = false;
+            EventHandler<IFrame>? onCommit = null;
+            if (uncommitted is not null && page is not null)
+            {
+                onCommit = (_, frame) =>
+                {
+                    if (
+                        ReferenceEquals(frame, page.MainFrame)
+                        && !frame.Url.StartsWith("chrome-error://", StringComparison.Ordinal)
+                    )
+                    {
+                        committed = true;
+                    }
+                };
+                page.FrameNavigated += onCommit;
+            }
+
             try
             {
-                await work().ConfigureAwait(false);
+                try
+                {
+                    await work().ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (onCommit is not null)
+                    {
+                        page!.FrameNavigated -= onCommit;
+                        if (committed && uncommitted is not null && !cancellationToken.IsCancellationRequested)
+                        {
+                            uncommitted.NeedsNavigation = false;
+                            uncommitted = null;
+                        }
+                    }
+                }
+
                 if (uncommitted is not null)
                 {
                     cancellationToken.ThrowIfCancellationRequested();

@@ -415,6 +415,20 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_the_page_of_a_first_screen_navigate_whose_load_wait_timed_out_after_the_document_committed()
+    {
+        await using var context = await OpenAsync();
+        await Assert.ThrowsAsync<TestException>(() =>
+            context.Screen.NavigateAsync(
+                "/stalled",
+                new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromSeconds(2) }
+            )
+        );
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        Assert.Equal(_url + "/stalled", await context.Screen.Members<WebScreenMembers>().UrlAsync());
+    }
+
+    [Fact]
     public async Task Presses_Playwright_key_names_and_a_character_off_the_US_layout_on_screen_keyboard()
     {
         await using var context = await OpenAsync();

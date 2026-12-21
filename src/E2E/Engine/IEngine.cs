@@ -578,6 +578,17 @@ public interface IEngineSession : IAsyncDisposable
         OpenAsync(url, cancellationToken);
 
     /// <summary>
+    /// <see cref="OpenAsync(string, OperationContext, CancellationToken)"/> waiting for <paramref name="waitUntil"/> (<see cref="WebNavigateOptions.WaitUntil"/>).
+    /// .NET-only seam for upstream's <c>navigate</c> options: the default drops it, as an engine with no load events does.
+    /// </summary>
+    Task OpenAsync(
+        string url,
+        OperationContext context,
+        GotoWaitUntil? waitUntil,
+        CancellationToken cancellationToken
+    ) => OpenAsync(url, context, cancellationToken);
+
+    /// <summary>
     /// Opens a link in the app under test, as a deep link or a universal link would: <c>Screen.NavigateAsync(path)</c> on a target that declares
     /// <c>app.linkBase</c> lands here with the link joined and its scheme checked. Engines that declare <see cref="EngineCapabilities.OpenLink"/>
     /// implement it. Upstream's <c>session.openLink</c>.
