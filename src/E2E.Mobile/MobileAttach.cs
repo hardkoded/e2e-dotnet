@@ -457,6 +457,7 @@ internal static class MobileAttach
                     [DeviceBindings.Variable(info.TargetName, info.HostId)] = DeviceBindings.Encode(bindings),
                 },
                 ReservedResources = [.. runtime.Pool.Reservations([found.DeviceId])],
+                Limit = 1,
             },
             release
         );

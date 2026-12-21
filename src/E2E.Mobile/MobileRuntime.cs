@@ -566,6 +566,7 @@ internal sealed partial class MobileRuntime
             Workers = prepared.Workers,
             Env = prepared.Env,
             ReservedResources = prepared.ReservedResources,
+            Limit = prepared.Limit,
         };
     }
 

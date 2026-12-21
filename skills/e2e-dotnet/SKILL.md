@@ -85,6 +85,10 @@ An engine's start reads the IDs currently reserved for it with
 `EngineStartOptions<TWorkerData>.GetReservedResources` (or
 `EngineInitInfo.GetReservedResources`), passing the start's signal, each time
 it needs an extra resource; leased devices never query local reservations.
+`EnginePrepareResult.Limit` caps how many runtimes the target runs at once
+(`0` or more); a dedicated context refuses when the limit is full
+(`UNSUPPORTED_CAPABILITY` when scheduled workers hold it, a retryable
+`ENGINE_FAILURE` when another dedicated host does).
 
 ## Workflow
 
