@@ -159,8 +159,10 @@ public sealed record DeviceStorageContext
     /// <summary>Bundle id (iOS) or package name (Android) of the target app.</summary>
     public required string AppId { get; init; }
 
+    /// <summary>The run id.</summary>
     public required string RunId { get; init; }
 
+    /// <summary>The target the device serves.</summary>
     public required string TargetName { get; init; }
 
     /// <summary>The run's environment, as the worker received it.</summary>
