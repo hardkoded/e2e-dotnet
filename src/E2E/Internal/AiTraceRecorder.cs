@@ -168,6 +168,26 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
     }
 
     /// <summary>
+    /// Ends a keyed generation once its loop is over: its turns stay open across a drain until then, and the loop calls this from its
+    /// exit, including on error. A keyed generation under a step scope also ends with that scope if its loop never ends it.
+    /// </summary>
+    public void EndGeneration(object key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        lock (_gate)
+        {
+            if (!_keyed.TryGetValue(key, out var generation))
+            {
+                return;
+            }
+
+            _keyed.Remove(key);
+            _deferred.Remove(generation);
+            EndGeneration(generation);
+        }
+    }
+
+    /// <summary>
     /// Runs a tool as an <c>execute_tool</c> span of the step that asked for it, so a generation the tool makes is attributed to that
     /// span. Upstream's <c>executeTool</c> with the tool span the SDK opens around it.
     /// </summary>
@@ -268,7 +288,8 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 var parent = tool ?? (active is null ? null : ScopeSpan(active));
                 generation = new Generation(
                     Start("invoke_agent", AiTraceSpan.Client, parent, active),
-                    start.FunctionId
+                    start.FunctionId,
+                    Keyed: start.GenerationKey is not null
                 );
                 generation.Span.Set("gen_ai.operation.name", "invoke_agent");
                 if (start.GenerationKey is { } newKey)
@@ -276,7 +297,8 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     _keyed.Add(newKey, generation);
                     if (tool is null && active is { Scope.Api: not null })
                     {
-                        // The loop's turns end one by one; the generation ends with the step, so no drain can export it between turns.
+                        // The loop's turns end one by one, but the generation ends with the loop or the step, so no drain can export it
+                        // between turns.
                         generation.Scope = active;
                         _deferred.Add(generation);
                     }
@@ -450,7 +472,10 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 }
             }
 
-            EndGeneration(state.Generation);
+            if (!state.Generation.Keyed)
+            {
+                EndGeneration(state.Generation);
+            }
         }
     }
 
@@ -493,7 +518,10 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 End(step);
             }
 
-            EndGeneration(state.Generation);
+            if (!state.Generation.Keyed)
+            {
+                EndGeneration(state.Generation);
+            }
         }
     }
 
@@ -664,19 +692,27 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         span.StatusMessage = message;
     }
 
-    // A generation ends with each of its turns and is reopened by the next one, unless a drain already took it.
+    // A failed turn that the loop asked again is not the generation's verdict, and a generation the loop has not ended stays open.
     private void Reopen(Generation generation)
     {
         var span = generation.Span;
-        if (span.Ended && _ended.Remove(span))
+        if (span.Ended)
         {
+            if (!_ended.Remove(span))
+            {
+                return;
+            }
+
             span.Ended = false;
             span.EndNano = null;
-            // A failed turn that the loop asked again is not the generation's verdict.
+            _open[span.SpanId] = span;
+        }
+
+        if (span.StatusCode == AiTraceSpan.Error)
+        {
             span.StatusCode = AiTraceSpan.Ok;
             span.StatusMessage = null;
             span.Attributes.Remove("error.type");
-            _open[span.SpanId] = span;
         }
     }
 
@@ -912,15 +948,18 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         };
 
     /// <summary>One generation: the model calls of one step (or one nested call), shared by every generation made under the same step scope.</summary>
-    private sealed class Generation(AiTraceSpan span, string? functionId)
+    private sealed class Generation(AiTraceSpan span, string? functionId, bool Keyed)
     {
         public AiTraceSpan Span { get; } = span;
 
         public string? FunctionId { get; } = functionId;
 
+        /// <summary>True for a generation shared by keyed turns: it stays open until its loop or step ends it.</summary>
+        public bool Keyed { get; } = Keyed;
+
         public bool Named { get; set; }
 
-        /// <summary>The step scope a keyed generation ends with; null for one that ends with each of its turns.</summary>
+        /// <summary>The step scope a keyed generation also ends with when its loop never ends it.</summary>
         public AiTraceActiveScope? Scope { get; set; }
 
         public bool HasInput { get; set; }
