@@ -416,6 +416,25 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Retries_the_app_URL_after_a_failed_first_navigation_and_respects_an_explicit_blank_page()
+    {
+        await using var context = await OpenAsync();
+        StopServer();
+        var unreachable = await Assert.ThrowsAsync<EngineException>(() => context.App.OpenAsync());
+        Assert.Equal("APP_UNREACHABLE", unreachable.Code);
+        var notOpen = await Assert.ThrowsAsync<TestException>(() => context.Screen.TitleAsync());
+        Assert.Equal("APP_NOT_OPEN", notOpen.Code);
+        Assert.Empty(await context.ScreensAsync());
+        StartServer();
+        await context.App.OpenAsync();
+        Assert.Equal(_url + "/", await context.Screen.Members<WebScreenMembers>().UrlAsync());
+        await context.App.CloseAsync();
+        await context.Screen.NavigateAsync("about:blank");
+        await context.App.OpenAsync();
+        Assert.Equal("about:blank", await context.Screen.Members<WebScreenMembers>().UrlAsync());
+    }
+
+    [Fact]
     public async Task Opens_and_navigates_past_a_stalled_image_and_hides_unrecognized_key_text()
     {
         await using var context = await OpenAsync(path: "/stalled");
