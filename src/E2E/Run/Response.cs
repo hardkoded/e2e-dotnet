@@ -238,13 +238,10 @@ public sealed class Response
 
     private async Task<byte[]> ReadAllAsync(CancellationToken cancellationToken)
     {
-        if (_branch is null)
-        {
-            return [];
-        }
-
         using var buffer = new MemoryStream();
-        while (await _branch.ReadChunkAsync(cancellationToken).ConfigureAwait(false) is { } chunk)
+        while (
+            _branch is not null && await _branch.ReadChunkAsync(cancellationToken).ConfigureAwait(false) is { } chunk
+        )
         {
             buffer.Write(chunk, 0, chunk.Length);
         }
