@@ -131,7 +131,7 @@ public sealed class DialogRouterTests
     }
 
     [Fact]
-    public async Task Accepts_a_beforeunload_dialog_no_handler_takes()
+    public async Task Partial_Accepts_a_beforeunload_dialog_no_handler_takes()
     {
         var (router, reported) = Reporting();
         var dialog = new FakeNativeDialog("unsaved", "beforeunload");
