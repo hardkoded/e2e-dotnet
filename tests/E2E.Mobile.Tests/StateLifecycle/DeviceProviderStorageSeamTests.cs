@@ -83,7 +83,7 @@ public sealed class DeviceProviderStorageSeamTests
     }
 
     [Fact]
-    public async Task Enables_storage_on_hosted_providers_with_storage_passes_travelled_lease_fields_only_and_scrubs_dirty_state()
+    public async Task Partial_Enables_storage_on_hosted_providers_with_storage_passes_travelled_lease_fields_only_and_scrubs_dirty_state()
     {
         var events = new List<string>();
         DeviceLease? seenLease = null;
@@ -221,7 +221,7 @@ public sealed class DeviceProviderStorageSeamTests
     }
 
     [Fact]
-    public async Task Validates_provider_storage_preserves_INVALID_STATE_and_clears_rejected_operations_once()
+    public async Task Partial_Validates_provider_storage_preserves_INVALID_STATE_and_clears_rejected_operations_once()
     {
         var stateless = new StorageTestProvider("stateless");
         var statelessRig = await StartAsync(stateless, MobilePlatform.Ios, "run-stateless", deviceId: "r-0");

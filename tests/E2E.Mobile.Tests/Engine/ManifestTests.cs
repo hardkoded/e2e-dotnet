@@ -59,7 +59,7 @@ public sealed class ManifestTests : StateTestBase
     }
 
     [Fact]
-    public async Task Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
+    public async Task Partial_Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
     {
         async Task<StateHarness> Leased(IDeviceProvider device, string name)
         {

@@ -57,7 +57,7 @@ public sealed class ClientBindingTests
     }
 
     [Fact]
-    public async Task Omits_storage_on_opened_handles_when_AGENT_DEVICE_DAEMON_BASE_URL_points_at_a_remote_daemon()
+    public async Task Partial_Omits_storage_on_opened_handles_when_AGENT_DEVICE_DAEMON_BASE_URL_points_at_a_remote_daemon()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-client-binding-").FullName;
         try
