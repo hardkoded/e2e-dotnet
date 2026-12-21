@@ -15,7 +15,7 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
-public sealed class TestException : E2EException, ISerializable
+public class TestException : E2EException, ISerializable
 ```
 
 
@@ -24,6 +24,8 @@ A locator, expectation, or test failed.
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Exception](https://learn.microsoft.com/dotnet/api/system.exception) → [E2EException](/api/E2E/E2EException/)
 
 **Implements:** [ISerializable](https://learn.microsoft.com/dotnet/api/system.runtime.serialization.iserializable)
+
+**Derived:** [APIRequestError](/api/E2E/APIRequestError/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Errors/E2EException.cs)
 

@@ -21,7 +21,7 @@ public interface APIRequest
 
 The `request` fixture: HTTP calls from a test, each one a step in the report bounded by the test's budget (upstream's
 `APIRequest`, `core/types.ts`). A path resolves against the target's app URL; an absolute `http` or `https` URL goes
-where it names. Each call returns once the whole response body is read.
+where it names. Each call returns a [Response](/api/E2E/Response/) once the response headers arrive, and the body is read later; with `Integrity`, it returns once the whole body matched.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Request.cs)
 
@@ -34,7 +34,7 @@ where it names. Each call returns once the whole response body is read.
 
 
 ```csharp
-Task<WebResponse> DeleteAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> DeleteAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -48,7 +48,7 @@ Sends a `DELETE` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_FetchAsync_"></a>
 <a id="E2E_APIRequest_FetchAsync_System_String_E2E_APIRequestFetchOptions_System_Threading_CancellationToken_"></a>
@@ -57,7 +57,7 @@ Sends a `DELETE` request.
 
 
 ```csharp
-Task<WebResponse> FetchAsync(string url, APIRequestFetchOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> FetchAsync(string url, APIRequestFetchOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -71,7 +71,7 @@ Sends a request with `options`'s method (`GET` by default).
 | `options` | [APIRequestFetchOptions](/api/E2E/APIRequestFetchOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_GetAsync_"></a>
 <a id="E2E_APIRequest_GetAsync_System_String_E2E_APIRequestOptions_System_Threading_CancellationToken_"></a>
@@ -80,7 +80,7 @@ Sends a request with `options`'s method (`GET` by default).
 
 
 ```csharp
-Task<WebResponse> GetAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> GetAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -94,7 +94,7 @@ Sends a `GET` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_HeadAsync_"></a>
 <a id="E2E_APIRequest_HeadAsync_System_String_E2E_APIRequestOptions_System_Threading_CancellationToken_"></a>
@@ -103,7 +103,7 @@ Sends a `GET` request.
 
 
 ```csharp
-Task<WebResponse> HeadAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> HeadAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -117,7 +117,7 @@ Sends a `HEAD` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_PatchAsync_"></a>
 <a id="E2E_APIRequest_PatchAsync_System_String_E2E_APIRequestOptions_System_Threading_CancellationToken_"></a>
@@ -126,7 +126,7 @@ Sends a `HEAD` request.
 
 
 ```csharp
-Task<WebResponse> PatchAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> PatchAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -140,7 +140,7 @@ Sends a `PATCH` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_PostAsync_"></a>
 <a id="E2E_APIRequest_PostAsync_System_String_E2E_APIRequestOptions_System_Threading_CancellationToken_"></a>
@@ -149,7 +149,7 @@ Sends a `PATCH` request.
 
 
 ```csharp
-Task<WebResponse> PostAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> PostAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -163,7 +163,7 @@ Sends a `POST` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_APIRequest_PutAsync_"></a>
 <a id="E2E_APIRequest_PutAsync_System_String_E2E_APIRequestOptions_System_Threading_CancellationToken_"></a>
@@ -172,7 +172,7 @@ Sends a `POST` request.
 
 
 ```csharp
-Task<WebResponse> PutAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
+Task<Response> PutAsync(string url, APIRequestOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -186,4 +186,4 @@ Sends a `PUT` request.
 | `options` | [APIRequestOptions](/api/E2E/APIRequestOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
-**Returns:** [Task&lt;WebResponse&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+**Returns:** [Task&lt;Response&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

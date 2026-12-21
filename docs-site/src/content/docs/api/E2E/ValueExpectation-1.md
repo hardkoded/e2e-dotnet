@@ -290,9 +290,9 @@ public void ToBeOK()
 ```
 
 
-Requires a [WebResponse](/api/E2E/WebResponse/) whose status is 2xx (200 to 299), as `request`, `WaitForResponseAsync`, and a route's
-`FetchAsync` return it. The failure names the status and the URL's origin and path; the body is never read. A value that is not
-a [WebResponse](/api/E2E/WebResponse/) fails with `toBeOK requires a response`, negated too, and its text is never printed.
+Requires a response whose status is 2xx (200 to 299): the [Response](/api/E2E/Response/) `request` returns, or the [WebResponse](/api/E2E/WebResponse/)
+`WaitForResponseAsync` and a route's `FetchAsync` return. The failure names the status and the URL's origin and path; the body
+is never read. A value that is neither fails with `toBeOK requires a response`, negated too, and its text is never printed.
 
 <a id="E2E_ValueExpectation_1_ToBeTruthy_"></a>
 <a id="E2E_ValueExpectation_1_ToBeTruthy"></a>
