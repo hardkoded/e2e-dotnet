@@ -648,6 +648,7 @@ internal sealed partial class MobileSurface
         }
     }
 
+    [SlopwatchSuppress("SW003", "Another open won the session race, matching upstream: the command retry proceeds")]
     private async Task OpenDeviceSessionAsync(IDeviceClient client, TaskCompletionSource completion)
     {
         Exception? failure = null;
