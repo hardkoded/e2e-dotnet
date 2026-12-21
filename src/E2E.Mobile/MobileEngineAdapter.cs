@@ -118,6 +118,7 @@ public sealed partial class MobileEngineAdapter
     : IPreparableEngine,
         IDisposableEngine,
         IDoctorEngine,
+        IUnstartedAttemptRelease,
         IEngine<MobileFixtures>
 {
     /// <inheritdoc/>
@@ -409,9 +410,14 @@ public sealed partial class MobileEngineAdapter
     Task IDisposableEngine.DisposeAsync(EngineDisposeContext context, CancellationToken cancellationToken) =>
         Runtime.DisposeEngineAsync(context, cancellationToken);
 
-    /// <summary>The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// The core hook of upstream's <c>finish</c>: <see cref="FinishAsync(MobileFinishInfo, CancellationToken)"/>.
+    /// </summary>
     Task IPreparableEngine.FinishAsync(EngineFinishInfo info, CancellationToken cancellationToken) =>
         Runtime.FinishEngineAsync(info, cancellationToken);
+
+    /// <summary>.NET-only: gives back the device a coordinated prepare leased when the attempt fails before its session starts.</summary>
+    Task IUnstartedAttemptRelease.ReleaseUnstartedAttemptAsync() => Runtime.ReleaseUnstartedAttemptAsync();
 
     /// <summary>
     /// Starts one attempt: the worker of slot 0, on the device prepare bound for the target. A host that starts the engine on its own, as
@@ -421,30 +427,39 @@ public sealed partial class MobileEngineAdapter
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        Validate(
-            Options.App,
-            options.BaseUrl,
-            options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl),
-            Options.Platform
-        );
-        return await StartAsync(
-                new MobileStartInfo
-                {
-                    RunId = options.RunId ?? "",
-                    TargetName = Options.TargetName,
-                    HostId = options.HostId,
-                    AttemptId = options.AttemptId ?? Guid.NewGuid().ToString("n"),
-                    ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                    Env = options.Env ?? new Dictionary<string, string?>(),
-                    ArtifactsDir = options.ArtifactsDir,
-                    Screen = options.Screen,
-                    Environment = options.Environment,
-                    OnTiming = options.OnTiming,
-                    ActionTimeout = options.ActionTimeout,
-                },
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        try
+        {
+            Validate(
+                Options.App,
+                options.BaseUrl,
+                options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl),
+                Options.Platform
+            );
+            return await StartAsync(
+                    new MobileStartInfo
+                    {
+                        RunId = options.RunId ?? "",
+                        TargetName = Options.TargetName,
+                        HostId = options.HostId,
+                        AttemptId = options.AttemptId ?? Guid.NewGuid().ToString("n"),
+                        ProjectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        Env = options.Env ?? new Dictionary<string, string?>(),
+                        ArtifactsDir = options.ArtifactsDir,
+                        Screen = options.Screen,
+                        Environment = options.Environment,
+                        OnTiming = options.OnTiming,
+                        ActionTimeout = options.ActionTimeout,
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // A refused start before a session opens must give a coordinated pool's device back instead of holding it to the run's end.
+            await Runtime.ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>Starts the worker of one slot: boots its device under its session and resumes the session prepare opened there.</summary>

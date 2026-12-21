@@ -387,7 +387,32 @@ public sealed partial class DevicePool
     /// and left in the environment for the workers. A target nothing runs on binds nothing: a hosted session is
     /// billed from the moment it starts.
     /// </summary>
-    public async Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken)
+    public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
+        PrepareCoreAsync(info, null, cancellationToken);
+
+    /// <summary>
+    /// .NET-only: prepares one worker slot of a configured pool for an engine that leases one pool entry through
+    /// <paramref name="coordinator"/>. The leased device is the slot's first binding, and a device another agent-device session
+    /// holds moves the slot to the next free pool entry, moving the lease with it. A parallel fixture takes one device per
+    /// attempt, so the pool is the configured list rather than the leased device alone. Upstream's <c>placeAll</c> over a configured source.
+    /// </summary>
+    internal Task<MobilePrepareResult> PrepareCoordinatedAsync(
+        MobilePrepareInfo info,
+        MobileDevicePoolCoordinator coordinator,
+        MobileDevicePoolCoordinator.Lease lease,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(coordinator);
+        ArgumentNullException.ThrowIfNull(lease);
+        return PrepareCoreAsync(info, (coordinator, lease), cancellationToken);
+    }
+
+    private async Task<MobilePrepareResult> PrepareCoreAsync(
+        MobilePrepareInfo info,
+        (MobileDevicePoolCoordinator Coordinator, MobileDevicePoolCoordinator.Lease Lease)? coordinated,
+        CancellationToken cancellationToken
+    )
     {
         if (info.Slots == 0)
         {
@@ -409,10 +434,20 @@ public sealed partial class DevicePool
         try
         {
             var owner = new SessionOwner(info.TargetName, info.HostId, info.RunId);
-            bindings = _leases is { } leases
-                ? await leases
-                    .PrepareLeasedAsync(info, sessions, slot => Session(owner, slot), _createClient, cancellationToken)
-                    .ConfigureAwait(false)
+            bindings =
+                _leases is { } leases
+                    ? await leases
+                        .PrepareLeasedAsync(
+                            info,
+                            sessions,
+                            slot => Session(owner, slot),
+                            _createClient,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false)
+                : coordinated is { } c
+                    ? await PrepareCoordinatedLocalAsync(c.Coordinator, c.Lease, info, sessions, cancellationToken)
+                        .ConfigureAwait(false)
                 : await PlaceAllAsync(RunSource(info.Env)!, info, sessions, cancellationToken).ConfigureAwait(false);
         }
         catch when (Overtaken(key, finishes))
@@ -658,12 +693,48 @@ public sealed partial class DevicePool
             )
             : device;
 
+    /// <summary>
+    /// Places and warms the slot of a coordinated pool, whose lease starts on one configured entry and moves with a slot that swaps to the
+    /// next free one. The other leases of the coordinator are reserved, so two engines of the process never choose the same entry.
+    /// </summary>
+    private async Task<IReadOnlyList<SlotBinding>> PrepareCoordinatedLocalAsync(
+        MobileDevicePoolCoordinator coordinator,
+        MobileDevicePoolCoordinator.Lease lease,
+        MobilePrepareInfo info,
+        WarmedSessions sessions,
+        CancellationToken cancellationToken
+    )
+    {
+        if (_options.Devices is not { Count: > 0 } configured)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile: a coordinated pool needs `device` entries to lease from, one simulator or emulator at least"
+            );
+        }
+
+        var reserved = new HashSet<string>(info.ReservedDevices ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        reserved.UnionWith(Reservations(coordinator.LeasedByOthers(lease)));
+        info = info with { ReservedDevices = reserved };
+        var source = new CoordinatedDevices(
+            [.. configured.Select(NamedDevice)],
+            lease.Device,
+            _options.Platform,
+            _inventory
+        );
+        return await PlaceAllAsync(source, info, sessions, cancellationToken, device =>
+                coordinator.TryReplace(lease, device)
+            )
+            .ConfigureAwait(false);
+    }
+
     /// <summary>Places and warms every slot in order, moving a slot whose device another session holds. Upstream's <c>placeAll</c>.</summary>
     private async Task<IReadOnlyList<SlotBinding>> PlaceAllAsync(
         ILocalSource local,
         MobilePrepareInfo info,
         WarmedSessions sessions,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<string, bool>? claim = null
     )
     {
         var bindings = new List<SlotBinding>(await local.BindAsync(info, cancellationToken).ConfigureAwait(false));
@@ -702,10 +773,13 @@ public sealed partial class DevicePool
                 var next = (
                     await local.CandidatesAsync(owner, taken, cancellationToken).ConfigureAwait(false)
                 ).FirstOrDefault(binding =>
-                    !driven.Contains(DeviceBindings.DeviceKey(binding) ?? "")
-                    && !IsHeld(binding, held)
-                    && !IsReserved(binding, info)
-                );
+                {
+                    var key = DeviceBindings.DeviceKey(binding) ?? "";
+                    return !driven.Contains(key)
+                        && !IsHeld(binding, held)
+                        && !IsReserved(binding, info)
+                        && (claim is null || claim(key));
+                });
                 if (next is not null)
                 {
                     // A short-lived refusal kept the slot's session in case the slot stayed; it moves, so that session goes.
@@ -1195,6 +1269,54 @@ internal sealed class ConfiguredDevices : ILocalSource
 
     public Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
         DevicePool.BindConfiguredDevicesAsync([.. _devices.Take(Math.Min(info.Slots, _devices.Count))], _platform, () =>
+            _inventory(new SessionOwner(info.TargetName, info.HostId, info.RunId), cancellationToken)
+        );
+
+    public async Task<IReadOnlyList<SlotBinding>> CandidatesAsync(
+        SessionOwner owner,
+        IReadOnlySet<string> taken,
+        CancellationToken cancellationToken
+    ) =>
+        [
+            .. (
+                await DevicePool
+                    .BindConfiguredDevicesAsync(_devices, _platform, () => _inventory(owner, cancellationToken))
+                    .ConfigureAwait(false)
+            ).Where(binding => !taken.Contains(DeviceBindings.DeviceKey(binding) ?? "")),
+        ];
+}
+
+/// <summary>
+/// One worker slot of a configured pool leased through the process's coordinator: its first binding is the leased entry, and a taken
+/// device may move to any other entry of the configured pool. Upstream's configured <c>LocalSource</c> for a slot whose binding the
+/// .NET parallel-fixture coordinator chose.
+/// </summary>
+internal sealed class CoordinatedDevices : ILocalSource
+{
+    private readonly IReadOnlyList<string> _devices;
+    private readonly string _leased;
+    private readonly MobilePlatform _platform;
+    private readonly DeviceInventory _inventory;
+
+    public CoordinatedDevices(
+        IReadOnlyList<string> devices,
+        string leased,
+        MobilePlatform platform,
+        DeviceInventory inventory
+    )
+    {
+        _devices = devices;
+        _leased = leased;
+        _platform = platform;
+        _inventory = inventory;
+    }
+
+    public int? Size => _devices.Count;
+
+    public IReadOnlyList<SlotBinding>? Fallback => null;
+
+    public Task<IReadOnlyList<SlotBinding>> BindAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
+        DevicePool.BindConfiguredDevicesAsync([_leased], _platform, () =>
             _inventory(new SessionOwner(info.TargetName, info.HostId, info.RunId), cancellationToken)
         );
 

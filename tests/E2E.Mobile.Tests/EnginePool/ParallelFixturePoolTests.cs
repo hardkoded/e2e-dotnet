@@ -153,4 +153,82 @@ public sealed class ParallelFixturePoolTests
         using var lease = await coordinator.AcquireAsync(pool, CancellationToken.None);
         Assert.Equal("iPhone 17", lease.Device);
     }
+
+    [Fact]
+    public async Task A_pooled_engine_swaps_a_device_another_session_holds_to_the_next_free_pool_entry()
+    {
+        var coordinator = new MobileDevicePoolCoordinator();
+        string[] pool = ["iPhone 17", "iPhone 17 Pro"];
+        var harness = Pooled(pool, coordinator);
+        harness.Fake.Respond(DeviceMethods.DevicesBoot, args =>
+        {
+            var id = args?["udid"]?.GetValue<string>() ?? args?["device"]?.GetValue<string>() ?? "";
+            if (id == "U-17")
+            {
+                throw new AgentDeviceError(
+                    "DEVICE_IN_USE",
+                    "ios device U-17 is owned by session \"e2e-other\" in workspace \"/w\".",
+                    new Dictionary<string, object?>
+                    {
+                        ["reason"] = "DEVICE_CLAIM_LIVE_OWNER",
+                        ["owner"] = new Dictionary<string, object?> { ["session"] = "e2e-other", ["workspace"] = "/w" },
+                        ["dispatched"] = "no",
+                    }
+                );
+            }
+
+            return new JsonObject { ["id"] = "U-17P", ["device"] = "iPhone 17 Pro" };
+        });
+        var lines = new List<string>();
+        var prepared = await harness.Engine.PrepareAsync(
+            harness.PrepareInfo(1, log: lines.Add),
+            CancellationToken.None
+        );
+
+        Assert.Equal("""[{"deviceId":"U-17P"}]""", DeviceOf(prepared));
+        Assert.Contains("U-17 is held by agent-device session \"e2e-other\"; trying the next free device", lines);
+        Assert.Contains("slot 0 drives iPhone 17 Pro instead", lines);
+
+        // The old entry is free again, and the swapped entry is the one the coordinator holds.
+        using var old = await coordinator
+            .AcquireAsync(["iPhone 17"], CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("iPhone 17", old.Device);
+        var held = coordinator.AcquireAsync(["iPhone 17 Pro"], CancellationToken.None);
+        await Task.Delay(100);
+        Assert.False(held.IsCompleted);
+
+        harness.Engine.Runtime.ReleaseDeviceLease();
+        using var next = await held.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("iPhone 17 Pro", next.Device);
+    }
+
+    [Fact]
+    public async Task A_start_refused_before_a_session_gives_the_leased_device_back()
+    {
+        var coordinator = new MobileDevicePoolCoordinator();
+        string[] pool = ["iPhone 17"];
+        var failing = Pooled(pool, coordinator);
+        var prepared = await failing.Engine.PrepareAsync(failing.PrepareInfo(1), CancellationToken.None);
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            failing.Engine.StartAsync(
+                new EngineStartOptions
+                {
+                    BaseUrl = "https://example.com",
+                    ProjectRoot = Harness.ProjectRoot,
+                    Env = Harness.WorkerEnv(prepared),
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Contains("app.url", refused.Message, StringComparison.Ordinal);
+        Assert.Contains(DeviceMethods.SessionsClose, failing.Fake.Methods());
+
+        var next = Pooled(pool, coordinator);
+        var nextPrepared = await next
+            .Engine.PrepareAsync(next.PrepareInfo(1), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("""[{"deviceId":"U-17"}]""", DeviceOf(nextPrepared));
+    }
 }

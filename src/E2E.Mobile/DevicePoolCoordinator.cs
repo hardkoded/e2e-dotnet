@@ -25,7 +25,7 @@ internal sealed class MobileDevicePoolCoordinator
         private int _released;
 
         /// <summary>The device entry this lease holds, as it appears in the pool.</summary>
-        internal string Device { get; } = device;
+        internal string Device { get; set; } = device;
 
         /// <summary>A number unique among the leases this process has taken, for distinct session names.</summary>
         internal long Token { get; } = token;
@@ -77,6 +77,47 @@ internal sealed class MobileDevicePoolCoordinator
 
                 throw;
             }
+        }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="lease"/> from its device to <paramref name="device"/> when no other lease holds it, giving the old entry back
+    /// and claiming the new one in one step. False when another lease holds the new entry, or when the lease was already released.
+    /// </summary>
+    internal bool TryReplace(Lease lease, string device)
+    {
+        lock (_gate)
+        {
+            if (!_leased.Contains(lease.Device))
+            {
+                return false;
+            }
+
+            if (string.Equals(lease.Device, device, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (!_leased.Add(device))
+            {
+                return false;
+            }
+
+            _leased.Remove(lease.Device);
+            lease.Device = device;
+            return true;
+        }
+    }
+
+    /// <summary>The entries other leases hold, in pool order aside, so a prepare can skip them like reservations.</summary>
+    internal IReadOnlyList<string> LeasedByOthers(Lease lease)
+    {
+        lock (_gate)
+        {
+            return
+            [
+                .. _leased.Where(device => !string.Equals(device, lease.Device, StringComparison.OrdinalIgnoreCase)),
+            ];
         }
     }
 

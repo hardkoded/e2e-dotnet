@@ -309,7 +309,7 @@ dotnet test
 
 To pick a device, set `E2E_MOBILE_DEVICE` to a UDID (`xcrun simctl list devices available`). With two booted or matching devices the run fails with `AMBIGUOUS_MATCH`.
 
-To run two test files at once on iOS, give the engine two simulators. Set `MobileOptions.Devices` in `CreateMobileOptions` to the pool, and let the test framework run the fixtures in parallel: each test running at the same time leases its own device from the pool, and a test waits while every device is in use. The device is released when that test ends, and each active test gets its own agent-device session. Boot both before the run to save startup time.
+To run two test files at once on iOS, give the engine two simulators. Set `MobileOptions.Devices` in `CreateMobileOptions` to the pool, and let the test framework run the fixtures in parallel: each test running at the same time leases its own device from the pool, and a test waits while every device is in use. The device is released when that test ends, and each active test gets its own agent-device session. A leased device another agent-device session holds is swapped for the next free pool entry, and a start that fails before its session opens gives the device back at once. Boot both before the run to save startup time.
 
 ```csharp
 protected override MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>

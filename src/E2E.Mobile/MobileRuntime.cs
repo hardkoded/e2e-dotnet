@@ -30,10 +30,12 @@ internal sealed partial class MobileRuntime
 
     private readonly Dictionary<(string Target, int Slot, string? Device), InflightCommands> _inflight = [];
 
-    // .NET-only: the device this engine's attempt leased from a shared configured pool, and the run id that keeps its session distinct.
+    // .NET-only: the device this engine's attempt leased from a shared configured pool, the run id that keeps its session distinct,
+    // and what its coordinated prepare bound, so a start that fails before a session opens gives the device back.
     private readonly Lock _leaseGate = new();
     private MobileDevicePoolCoordinator.Lease? _deviceLease;
     private string? _coordinatedRunId;
+    private MobilePrepareInfo? _coordinatedPrepare;
 
     /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
     internal MobileRuntime(MobileOptions options)
@@ -290,16 +292,20 @@ internal sealed partial class MobileRuntime
 
         try
         {
-            return await MobileSurface.StartAsync(this, info, cancellationToken).ConfigureAwait(false);
+            var surface = await MobileSurface.StartAsync(this, info, cancellationToken).ConfigureAwait(false);
+            lock (_leaseGate)
+            {
+                // The session started: its close or the run's finish gives the lease back from here on.
+                _coordinatedPrepare = null;
+            }
+
+            return surface;
         }
         catch
         {
-            // A start refused while another attempt runs keeps the device it drives; a start that never opened one gives its lease back.
-            if (ActiveSurfaces.Count == 0)
-            {
-                ReleaseDeviceLease();
-            }
-
+            // A start refused while another attempt runs keeps the device it drives; a start that never opened one gives it back,
+            // closing what prepare warmed so a parallel fixture can drive the device.
+            await ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -423,18 +429,6 @@ internal sealed partial class MobileRuntime
         }
     }
 
-    private static IReadOnlyDictionary<string, string?> WithDevice(
-        IReadOnlyDictionary<string, string?> env,
-        string device
-    )
-    {
-        var copy = new Dictionary<string, string?>(env, StringComparer.Ordinal)
-        {
-            [DevicePool.DeviceVariable] = device,
-        };
-        return copy;
-    }
-
     private string? CoordinatedRunId(string runId)
     {
         lock (_leaseGate)
@@ -452,9 +446,62 @@ internal sealed partial class MobileRuntime
             lease = _deviceLease;
             _deviceLease = null;
             _coordinatedRunId = null;
+            _coordinatedPrepare = null;
         }
 
         lease?.Dispose();
+    }
+
+    /// <summary>
+    /// Gives back what a coordinated prepare bound for an attempt that never started a session: closes the sessions prepare warmed for
+    /// the target and releases the device pool lease. .NET-only: parallel fixtures take one device per attempt, so a start that failed
+    /// before a session existed must not keep holding it until the run ends. Never throws.
+    /// </summary>
+    [SlopwatchSuppress("SW003", "The start failure is the one being reported; a cleanup failure must not replace it")]
+    internal async Task ReleaseUnstartedAttemptAsync()
+    {
+        if (ActiveSurfaces.Count > 0)
+        {
+            return;
+        }
+
+        MobilePrepareInfo? prepared;
+        MobileDevicePoolCoordinator.Lease? lease;
+        lock (_leaseGate)
+        {
+            prepared = _coordinatedPrepare;
+            lease = _deviceLease;
+            _deviceLease = null;
+            _coordinatedRunId = null;
+            _coordinatedPrepare = null;
+        }
+
+        try
+        {
+            if (prepared is not null)
+            {
+                await Pool.FinishAsync(
+                        new MobileFinishInfo
+                        {
+                            RunId = prepared.RunId,
+                            TargetName = prepared.TargetName,
+                            HostId = prepared.HostId,
+                            Env = prepared.Env,
+                            Log = prepared.Log,
+                            CleanupTimeout = E2EDefaults.CleanupTimeout,
+                        },
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // A cleanup failure must not replace the start failure that is being reported.
+        catch (Exception) { }
+#pragma warning restore CA1031
+        finally
+        {
+            lease?.Dispose();
+        }
     }
 
     /// <summary>The in-process holds <see cref="PrepareAsync"/> took on attached sessions, per target and host, which the target's finish drops. Upstream's <c>dispose</c> of <c>prepareAttached</c>.</summary>
@@ -497,19 +544,32 @@ internal sealed partial class MobileRuntime
             }
         }
 
+        var coordinator = DevicePoolCoordinator;
         var lease = await AcquireCoordinatedDeviceAsync(info, cancellationToken).ConfigureAwait(false);
         if (lease is not null)
         {
-            info = info with
-            {
-                RunId = CoordinatedRunId(info.RunId) ?? info.RunId,
-                Env = WithDevice(info.Env, lease.Device),
-            };
+            info = info with { RunId = CoordinatedRunId(info.RunId) ?? info.RunId };
         }
 
         try
         {
-            return await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+            var result =
+                lease is not null && coordinator is not null
+                    ? await Pool.PrepareCoordinatedAsync(info, coordinator, lease, cancellationToken)
+                        .ConfigureAwait(false)
+                    : await Pool.PrepareAsync(info, cancellationToken).ConfigureAwait(false);
+            if (lease is not null)
+            {
+                lock (_leaseGate)
+                {
+                    if (ReferenceEquals(_deviceLease, lease))
+                    {
+                        _coordinatedPrepare = info;
+                    }
+                }
+            }
+
+            return result;
         }
         catch
         {
