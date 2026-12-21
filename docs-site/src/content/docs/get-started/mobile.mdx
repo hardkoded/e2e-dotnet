@@ -61,7 +61,7 @@ A target with an `appPath` and no `bundleId` has no app to launch (unless a devi
 
 ## 3. Write a test
 
-Derive from `MobileAppTest`. It builds a `MobileEngineAdapter` from the config, installs the build once per run, launches the app fresh before each test, and gives the agent the `open_app` and `alert` tools. `open_app` without an app returns to the target's app (`App.BundleId`), so the agent can recover after a system sheet or another app takes the foreground.
+Derive from `MobileAppTest`. It builds a `MobileEngineAdapter` from the config, installs the build once per device, launches the app fresh before each test, and gives the agent the `open_app` and `alert` tools. `open_app` without an app returns to the target's app (`App.BundleId`), so the agent can recover after a system sheet or another app takes the foreground.
 
 ```csharp
 using E2E.Mobile.NUnit;
@@ -309,7 +309,14 @@ dotnet test
 
 To pick a device, set `E2E_MOBILE_DEVICE` to a UDID (`xcrun simctl list devices available`). With two booted or matching devices the run fails with `AMBIGUOUS_MATCH`.
 
-To run two test files at once on iOS, give the engine two simulators. `MobileOptions.Devices` is a device pool, one worker per entry, for an engine prepared with several worker slots; each worker gets its own device. Boot both before the run to save startup time. The port's test frameworks own parallelism, and a `MobileAppTest` engine prepares one worker slot, so for several devices run separate CI jobs, each with its own `E2E_MOBILE_DEVICE`.
+To run two test files at once on iOS, give the engine two simulators. Set `MobileOptions.Devices` in `CreateMobileOptions` to the pool, and let the test framework run the fixtures in parallel: each test running at the same time leases its own device from the pool, and a test waits while every device is in use. The device is released when that test ends, and each active test gets its own agent-device session. Boot both before the run to save startup time.
+
+```csharp
+protected override MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
+    base.CreateMobileOptions(provider) with { Device = null, Devices = ["iPhone 17", "iPhone 17 Pro"] };
+```
+
+Leave `E2E_MOBILE_DEVICE` unset with a pool: it names one device and bypasses the shared pool. In NUnit, mark the classes `[Parallelizable(ParallelScope.Fixtures)]` or put `[assembly: Parallelizable(ParallelScope.Fixtures)]` in the test project; xUnit v3 and TUnit run test classes in parallel by default. The test framework owns parallelism and `e2e.config.json` has no `workers` key; a test waits when the framework runs more tests than the pool has devices. A hosted provider's `MobileAppTest` run still shares one leased device.
 
 Name a connected phone in `MobileOptions.Device` by its name or by the id `agent-device devices --platform <platform>` lists: the phone's hardware UDID on iOS (not the Identifier column of `xcrun devicectl list devices`, a different id), the serial `adb devices` lists on Android. Use the id to tell two phones of the same model apart. By name, the first matching device wins. `prepare` and `e2e doctor` match each configured entry against that list once; an entry equal to a booted device's id (case aside) is selected as that id, and a failed listing fails `prepare`. A simulator UDID or an `emulator-5554` serial needs no listing. A shut-down Android emulator is listed under its AVD name, so it stays a name that agent-device boots.
 
