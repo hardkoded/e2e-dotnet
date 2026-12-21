@@ -529,6 +529,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                     {
                         Workers = prepared.Workers?.Select(worker => (object)worker!).ToList(),
                         Dispose = prepared.Dispose,
+                        ReservedResources = prepared.ReservedResources,
                     };
                 }
                 : null,

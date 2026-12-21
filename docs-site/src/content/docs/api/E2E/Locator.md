@@ -125,7 +125,12 @@ public Task CheckAsync(ActionOptions? options = null, CancellationToken cancella
 ```
 
 
-Checks a checkbox, switch, or `role="radio"` with one click. On a device, give a toggle whose label or bounds change with its state a unique test id so its new state can be confirmed, and `TapAsync()` a toggle that asks for confirmation before it changes. It fails with `ACTION_FAILED` when the control's checked state did not change after the click or tap before the timeout. A device control that stood among lookalikes, or that the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which includes a lookalike or a control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails with `UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
+Checks a checkbox, switch, or `role="radio"` with one click. On a device, give a toggle whose label or bounds change with its state
+a unique test id so its new state can be confirmed, and `TapAsync()` a toggle that asks for confirmation before it changes. It fails
+with `ACTION_FAILED` when the control's checked state did not change after the click or tap before the timeout. A device control that
+stood among lookalikes, or that the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which
+includes a lookalike or a control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails
+with `UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
 
 **Parameters**
 
@@ -1528,7 +1533,12 @@ public Task UncheckAsync(ActionOptions? options = null, CancellationToken cancel
 ```
 
 
-Unchecks a checkbox, switch, or `role="radio"` with one click. A checked radio button (on the web, a native one; on a device, any radio) fails with `ACTION_FAILED`: only another radio in its group clears it. It also fails with `ACTION_FAILED` when the control's checked state did not change after the click or tap before the timeout. A device control that stood among lookalikes, or that the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which includes a lookalike or a control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails with `UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
+Unchecks a checkbox, switch, or `role="radio"` with one click. A checked radio button (on the web, a native one; on a device, any
+radio) fails with `ACTION_FAILED`: only another radio in its group clears it. It also fails with `ACTION_FAILED` when the
+control's checked state did not change after the click or tap before the timeout. A device control that stood among lookalikes, or that
+the read after the tap cannot find, passes unconfirmed; only one found still in its old state fails, which includes a lookalike or a
+control with its test id that takes its place. On a device, a matched toggle that exposes no checked state fails with
+`UNSUPPORTED_CAPABILITY` before the tap, since it would flip blind.
 
 **Parameters**
 

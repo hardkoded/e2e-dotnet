@@ -1321,6 +1321,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     (key, placed, destination) =>
                                         session._contextRecordings?.Cache(key, placed, destination?.CacheTarget),
                                     options.ResolveTarget,
+                                    options.ReserveHost,
                                     options.RunEnvironment ?? env
                                 ),
                                 () => session._failOnAppError
@@ -3638,6 +3639,9 @@ public sealed record E2ESessionOptions
     /// upstream's config holds each target's engine; a session receives them from the fixture or run).
     /// </summary>
     internal Func<string, SessionTargetRuntime?>? ResolveTarget { get; init; }
+
+    /// <summary>The run's host reservations, which a context the test makes opens its own runtime with. Upstream's <c>reserveHost</c> of <c>Hosting</c> (<c>run/test-launch.ts</c>).</summary>
+    internal ReserveHost? ReserveHost { get; init; }
 
     /// <summary>The run's own environment, before any engine prepare: a foreign target's context prepares on it (.NET-only; null falls back to the session's worker environment).</summary>
     internal IReadOnlyDictionary<string, string?>? RunEnvironment { get; init; }
