@@ -983,9 +983,11 @@ internal static class ReadSemantics
           };
           // Native form controls Playwright names by their labels, never their content (nativeControlNameOf).
           const NATIVE_CONTROL_TAGS = ["INPUT", "TEXTAREA", "SELECT", "METER", "PROGRESS"];
-          // What a native form control adds to a name computed through another element when it adds no value
-          // (embeddedControlNameOf), as Playwright's role selector reads it: its associated labels, else a file input's
-          // "Choose File", else its title, or a text field's placeholder. Null for any other element.
+          // What an element adds to a name computed through another element when it adds no value
+          // (embeddedControlNameOf), as Playwright's role selector reads it: its associated labels (for any
+          // element, including labelled custom elements), else a file input's "Choose File", else its title,
+          // or a text field's placeholder. Null only for an element with no associated labels that is not
+          // a native control.
           const nativeControlNameOf = (el, walk) => {
             if (isPresentational(el)) return null;
             const labels = associatedLabels(el);
