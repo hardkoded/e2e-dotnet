@@ -190,23 +190,32 @@ public sealed class ExpoSimulators : IDeviceProvider
         catch (Exception cause)
         {
             // Expo bills a session from the moment it starts, and the engine holds only leases `acquire` returned.
-            string outcome;
+            // A cancelled slot stops its session here instead of getting the mobile engine's 30s rollback window.
+            var cancelled = cancellationToken.IsCancellationRequested && cause is OperationCanceledException;
+            string? stopFailure = null;
             try
             {
-                using var stopTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var stopTimeout = new CancellationTokenSource(
+                    TimeSpan.FromSeconds(cancellationToken.IsCancellationRequested ? 30 : 10)
+                );
                 await client.StopAsync(created.Id, stopTimeout.Token).ConfigureAwait(false);
-                outcome = "stopped it";
             }
             catch (Exception stopCause)
             {
-                outcome = $"stopping it failed, so Expo stops it at its idle or duration limit ({stopCause.Message})";
+                stopFailure =
+                    $"stopping it failed, so Expo stops it at its idle or duration limit ({stopCause.Message})";
             }
 
-            var reason = cancellationToken.IsCancellationRequested ? "cancelled" : cause.Message;
-            throw new InvalidOperationException(
-                $"simulator session {created.Id} did not become ready: {reason}; {outcome}, {created.Url}",
-                cause
-            );
+            var outcome = stopFailure ?? "stopped it";
+            var reason = cancelled ? "cancelled" : cause.Message;
+            var message = $"simulator session {created.Id} did not become ready: {reason}; {outcome}, {created.Url}";
+            if (cancelled && stopFailure is null)
+            {
+                // Keep cancellation recognizable for the leased acquire, which ignores a sibling cancelled after a first failure.
+                throw new OperationCanceledException(message, cause, cancellationToken);
+            }
+
+            throw new InvalidOperationException(message, cause);
         }
     }
 

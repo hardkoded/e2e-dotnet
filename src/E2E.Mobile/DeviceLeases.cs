@@ -147,7 +147,11 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         return (await closing.ConfigureAwait(false), failure);
     }
 
-    /// <summary>Acquires one device per slot at once. A slot that fails to lease fails the run after every other has settled.</summary>
+    /// <summary>
+    /// Acquires one device per slot at once. The first slot to fail cancels the others, every request settles (a lease that lands late is
+    /// still held for rollback or released when finish already ran), and the failure names the first error and every sibling that failed
+    /// for a reason other than the cancellation. Upstream's <c>prepareLeased</c> acquire phase.
+    /// </summary>
     private async Task<IReadOnlyList<DeviceLease>> AcquireAllAsync(
         MobilePrepareInfo info,
         string? appPath,
@@ -163,85 +167,171 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
         }
 
         info.Log($"leasing {info.Slots} {platform.WireName()} device(s) from {provider.Name}");
-        return await AllOrFirstFailureAsync(
-                Enumerable
-                    .Range(0, info.Slots)
-                    .Select<int, Func<Task<DeviceLease>>>(slot =>
-                        async () =>
-                        {
-                            var lease = await provider
-                                .AcquireAsync(
-                                    new DeviceRequest
-                                    {
-                                        Platform = platform,
-                                        RunId = info.RunId,
-                                        TargetName = info.TargetName,
-                                        Slot = slot,
-                                        Slots = info.Slots,
-                                        AgentDeviceVersion = AgentDeviceVersion.Pinned,
-                                        App = app,
-                                        AppPath = appPath,
-                                        ProjectRoot = info.ProjectRoot,
-                                        Env = info.Env,
-                                        Log = line => info.Log($"{provider.Name} ({slot + 1} of {info.Slots}): {line}"),
-                                    },
-                                    cancellationToken
-                                )
-                                .ConfigureAwait(false);
-                            if (lease is null || lease.Id.Length == 0)
-                            {
-                                throw new InvalidOperationException(RejectedLease);
-                            }
 
-                            // Held before it is checked: the provider bills for what it granted, and release is owed this same object however the check goes.
-                            bool abandoned;
-                            lock (_held)
-                            {
-                                abandoned = state.Finished;
-                                if (!abandoned)
-                                {
-                                    held[slot] = lease;
-                                }
-                            }
+        // The first slot to fail cancels the others: a request still queued at the provider must not keep the granted leases billed.
+        using var failed = new CancellationTokenSource();
+        using var acquireSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, failed.Token);
+        Exception? first = null;
+        var siblingErrors = new List<string>();
+        var gate = new object();
 
-                            if (abandoned)
-                            {
-                                // Finish ran while the provider was still leasing, as it does for a caller that stopped waiting: no one else will release this one.
-                                try
-                                {
-                                    using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
-                                    await provider
-                                        .ReleaseAsync(
-                                            lease,
-                                            ReleaseContext(
-                                                info.RunId,
-                                                info.TargetName,
-                                                info.Env,
-                                                info.Log,
-                                                E2EDefaults.CleanupTimeout
-                                            ),
-                                            budget.Token
-                                        )
-                                        .ConfigureAwait(false);
-                                }
-                                catch (Exception release)
-                                {
-                                    info.Log(
-                                        $"releasing the late lease {slot + 1} of {info.Slots} failed: {release.Message}"
-                                    );
-                                }
+        // Start every request before observing any failure, so each provider acquire begins for its slot first.
+        var requests = Enumerable
+            .Range(0, info.Slots)
+            .Select(slot => RequestSlotAsync(slot, info, app, appPath, state, acquireSignal.Token))
+            .ToList();
 
-                                throw new OperationCanceledException(
-                                    $"the lease {slot + 1} of {info.Slots} landed after the run ended and was released"
-                                );
-                            }
+        async Task<DeviceLease> ObserveFailure(Task<DeviceLease> request, int slot)
+        {
+            try
+            {
+                return await request.ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                var cancel = false;
+                lock (gate)
+                {
+                    if (first is null)
+                    {
+                        first = cause;
+                        cancel = true;
+                    }
+                    else if (!AcquireCancelled(cause, acquireSignal.IsCancellationRequested))
+                    {
+                        var detail = $"slot {slot + 1}: {DeviceErrors.Message(cause)}";
+                        siblingErrors.Add(detail);
+                        info.Log($"{provider.Name}: {detail}");
+                    }
+                }
 
-                            return lease;
-                        }
-                    ),
-                $"device provider \"{provider.Name}\" could not lease a device"
+                if (cancel)
+                {
+                    failed.Cancel();
+                }
+
+                throw;
+            }
+        }
+
+        // Wait for late grants too: a sibling may reject with a failed cleanup instead of the cancellation itself.
+        var tracked = requests.Select((request, slot) => ObserveFailure(request, slot)).ToList();
+        await Task.WhenAll(
+                tracked.Select(task =>
+                    task.ContinueWith(
+                        static settled => _ = settled.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    )
+                )
             )
             .ConfigureAwait(false);
+
+        if (first is not null)
+        {
+            throw AcquireFailure(first, siblingErrors);
+        }
+
+        return [.. requests.Select(request => request.Result)];
+    }
+
+    private async Task<DeviceLease> RequestSlotAsync(
+        int slot,
+        MobilePrepareInfo info,
+        string? app,
+        string? appPath,
+        Held state,
+        CancellationToken cancellationToken
+    )
+    {
+        var held = state.Leases;
+        var lease = await provider
+            .AcquireAsync(
+                new DeviceRequest
+                {
+                    Platform = platform,
+                    RunId = info.RunId,
+                    TargetName = info.TargetName,
+                    Slot = slot,
+                    Slots = info.Slots,
+                    AgentDeviceVersion = AgentDeviceVersion.Pinned,
+                    App = app,
+                    AppPath = appPath,
+                    ProjectRoot = info.ProjectRoot,
+                    Env = info.Env,
+                    Log = line => info.Log($"{provider.Name} ({slot + 1} of {info.Slots}): {line}"),
+                },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (lease is null || lease.Id.Length == 0)
+        {
+            throw new InvalidOperationException(RejectedLease);
+        }
+
+        // Held before it is checked: the provider bills for what it granted, and release is owed this same object however the check goes.
+        bool abandoned;
+        lock (_held)
+        {
+            abandoned = state.Finished;
+            if (!abandoned)
+            {
+                held[slot] = lease;
+            }
+        }
+
+        if (abandoned)
+        {
+            // Finish ran while the provider was still leasing, as it does for a caller that stopped waiting: no one else will release this one.
+            try
+            {
+                using var budget = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
+                await provider
+                    .ReleaseAsync(
+                        lease,
+                        ReleaseContext(info.RunId, info.TargetName, info.Env, info.Log, E2EDefaults.CleanupTimeout),
+                        budget.Token
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception release)
+            {
+                info.Log($"releasing the late lease {slot + 1} of {info.Slots} failed: {release.Message}");
+            }
+
+            throw new OperationCanceledException(
+                $"the lease {slot + 1} of {info.Slots} landed after the run ended and was released"
+            );
+        }
+
+        return lease;
+    }
+
+    /// <summary>Whether a sibling acquire failed because of the shared cancellation: its token was cancelled and the failure is cancellation. Upstream's <c>acquireCancelled</c>.</summary>
+    private static bool AcquireCancelled(Exception cause, bool cancelled) =>
+        cancelled && cause is OperationCanceledException or EngineException { Code: EngineErrorCodes.Cancelled };
+
+    /// <summary>A failed acquire named after the provider, followed by each sibling that failed for its own reason; a configuration error keeps its class and code. Upstream's <c>acquireFailure</c>.</summary>
+    private Exception AcquireFailure(Exception cause, IReadOnlyList<string> siblingErrors)
+    {
+        var text = string.Join(
+            '\n',
+            siblingErrors.Prepend(
+                $"device provider \"{provider.Name}\" could not lease a device: {DeviceErrors.Message(cause)}"
+            )
+        );
+        if (cause is ConfigurationException configuration)
+        {
+            return new ConfigurationException(configuration.Code, text, configuration);
+        }
+
+        if (cause is EngineException engine)
+        {
+            return new EngineException(engine.Code, text, engine.Retryable, cause);
+        }
+
+        return new EngineException(EngineErrorCodes.EngineFailure, text, retryable: false, cause);
     }
 
     /// <summary>
@@ -428,38 +518,4 @@ internal sealed class DeviceLeases(IDeviceProvider provider, MobilePlatform plat
     private static bool IsDeviceLease(DeviceLease lease) =>
         (lease.Daemon is not null || lease.Client is not null)
         && (lease.Client is null || DeviceBindings.IsClientConfig(lease.Client));
-
-    /// <summary>Runs every task, then reports the first failure: nothing is skipped because a sibling failed.</summary>
-    private static async Task<List<T>> AllOrFirstFailureAsync<T>(IEnumerable<Func<Task<T>>> tasks, string describe)
-    {
-        // A task that throws before its first await is a failed task like any other, not an escape.
-        var running = tasks.Select(async task => await task().ConfigureAwait(false)).ToList();
-
-        // Every task has finished once this returns, failed or not; the first failure in order is reported below.
-        await Task.WhenAll(running.Select(task => task.ContinueWith(static _ => { }, TaskScheduler.Default)))
-            .ConfigureAwait(false);
-
-        if (running.Find(task => task.IsFaulted || task.IsCanceled) is { } failed)
-        {
-            // A provider's configuration error (a missing key, an unknown device) stays one, so the run exits with its code.
-            if (failed.Exception?.InnerExceptions[0] is ConfigurationException configuration)
-            {
-                throw new ConfigurationException(
-                    configuration.Code,
-                    $"{describe}: {DeviceErrors.Message(configuration)}",
-                    configuration
-                );
-            }
-
-            var cause = failed.Exception?.GetBaseException() ?? new OperationCanceledException();
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"{describe}: {DeviceErrors.Message(cause)}",
-                retryable: false,
-                cause
-            );
-        }
-
-        return [.. running.Select(task => task.Result)];
-    }
 }

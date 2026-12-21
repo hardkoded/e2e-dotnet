@@ -99,10 +99,14 @@ public static class MobileTools
 
                         var session = Active();
                         await session
-                            .CommandAsync(
+                            .DeviceCommandAsync(
                                 "alert",
-                                DeviceMethods.CommandAlert,
-                                session.Selection.ToArgs(("action", JsonValue.Create(action))),
+                                (client, signal) =>
+                                    client.CallAsync(
+                                        DeviceMethods.CommandAlert,
+                                        session.Selection.ToArgs(("action", JsonValue.Create(action))),
+                                        signal
+                                    ),
                                 token
                             )
                             .ConfigureAwait(false);
@@ -179,7 +183,7 @@ public static class MobileTools
                 for (var pressed = 0; pressed < times; pressed++)
                 {
                     await session
-                        .ScreenCommandAsync(
+                        .DeviceScreenCommandAsync(
                             "tv_remote",
                             (client, signal) => Remote.PressRemoteAsync(client, key, session.Selection, signal),
                             token
