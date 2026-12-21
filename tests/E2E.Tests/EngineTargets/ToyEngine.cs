@@ -68,6 +68,9 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
 
     public EngineCapabilities Capabilities => EngineCapabilities.Observation | EngineCapabilities.Actions;
 
+    /// <summary>Resource ids prepare reserves for the engine; empty when it reserves none.</summary>
+    public IReadOnlyList<string>? ReservedResources { get; init; }
+
     public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
     {
         Record("prepare");
@@ -88,6 +91,7 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
         {
             Workers = 1,
             Env = new Dictionary<string, string> { ["TOY_POOL"] = "sim-a,sim-b", ["TOY_CACHE"] = "/overwritten" },
+            ReservedResources = ReservedResources,
         };
     }
 

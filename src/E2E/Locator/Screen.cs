@@ -1019,7 +1019,7 @@ public class Screen
     /// <c>video</c> records, since the engine has one recorder: set the test's video to <c>off</c>. A recording still running when the
     /// test ends is stopped and kept. Like the test's video, a recording masks nothing. Upstream's <c>screen.startRecording</c>.
     /// Throws <c>UNSUPPORTED_CAPABILITY</c> while the test's video records or when the engine records no video, and
-    /// <c>INVALID_ARGUMENT</c> when another recording is running.
+    /// <c>INVALID_ARGUMENT</c> when another recording is running or its stop is still finishing.
     /// </summary>
     /// <param name="options">Names the file: <c>recordings/001-&lt;name&gt;.&lt;ext&gt;</c>.</param>
     /// <param name="cancellationToken">Cancels the start.</param>

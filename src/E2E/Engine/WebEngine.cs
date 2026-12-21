@@ -583,9 +583,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     private BrowserName PermissionBrowser(WebConnectOptions? connect) =>
         connect is null && _options.Browser is null ? _options.BrowserName : BrowserName.Chromium;
 
-    // Upstream's `members` of the web worker: the handles counted from the moment they start opening until their session is disposed.
+    // Upstream's `members` of the web worker: the handles open on it, in the order they began, from the moment they start opening until their session is disposed.
     private readonly object _attemptGate = new();
-    private int _openAttempts;
+    private readonly List<object> _members = [];
 
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
@@ -593,13 +593,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         cancellationToken.ThrowIfCancellationRequested();
 
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
-        ReserveAttempt();
+        var handle = Begin();
         try
         {
             IEngineSession session;
             if (_leases is null)
             {
-                session = await StartSessionAsync(options, _options.Connect, UsedContexts, null, cancellationToken)
+                session = await StartSessionAsync(
+                        options,
+                        _options.Connect,
+                        UsedContexts,
+                        null,
+                        handle,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
             }
             else
@@ -613,6 +620,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             lease.Connect,
                             lease.UsedContexts,
                             lease,
+                            handle,
                             cancellationToken
                         )
                         .ConfigureAwait(false);
@@ -627,7 +635,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = ReleaseAttempt;
+                web.Retired = () => Forget(handle);
                 web.BaseUrl = options.BaseUrl;
 
                 // Nobody owns the dispose of an engine a caller started on its own, so its last attempt closes what the connection holds.
@@ -638,18 +646,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
         catch
         {
-            ReleaseAttempt();
+            Forget(handle);
             throw;
         }
     }
 
-    /// <summary>Counts a handle from the moment it starts opening. Upstream's <c>begin</c> of the web worker.</summary>
-    private void ReserveAttempt()
+    /// <summary>Adds a handle to the worker's open set when it starts opening. Upstream's <c>begin</c> of the web worker.</summary>
+    private object Begin()
     {
         lock (_attemptGate)
         {
             // `reconnectEndpoint(signal)` cannot say which of two persistent browsers dropped: one live handle at a time.
-            if (_options.Connect?.ReconnectEndpoint is not null && _openAttempts > 0)
+            if (_options.Connect?.ReconnectEndpoint is not null && _members.Count > 0)
             {
                 throw new EngineException(
                     EngineErrorCodes.UnsupportedCapability,
@@ -658,7 +666,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            _openAttempts++;
+            var handle = new object();
+            _members.Add(handle);
+            return handle;
+        }
+    }
+
+    /// <summary>Whether another handle was open before this one, so it shares the worker's browser instead of holding its own. Upstream's <c>shares</c> of the web worker.</summary>
+    private bool Shares(object handle)
+    {
+        lock (_attemptGate)
+        {
+            return _members.Count > 0 && !ReferenceEquals(_members[0], handle);
         }
     }
 
@@ -671,16 +690,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     {
         lock (_attemptGate)
         {
-            return _openAttempts > 1;
+            return _members.Count > 1;
         }
     }
 
     /// <summary>Forgets a handle that disposed itself. Upstream's <c>forget</c> of the web worker.</summary>
-    private void ReleaseAttempt()
+    private void Forget(object handle)
     {
         lock (_attemptGate)
         {
-            _openAttempts--;
+            _members.Remove(handle);
         }
     }
 
@@ -689,6 +708,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         WebConnectOptions? connect,
         HashSet<string> usedContexts,
         LeaseScope? lease,
+        object handle,
         CancellationToken cancellationToken
     )
     {
@@ -760,7 +780,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         SiteOf(app),
                         seams,
                         lease,
-                        VideoSetupOf(options, lease),
+                        VideoSetupOf(options, lease, handle),
                         cancellationToken
                     )
                     .ConfigureAwait(false);
@@ -858,7 +878,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 )
                 {
                     OwnsBrowser = !shared,
-                    Video = VideoSetupOf(options, lease),
+                    Video = VideoSetupOf(options, lease, handle),
                     ArtifactsDir = options.ArtifactsDir,
                     Site = SiteOf(app),
                 };

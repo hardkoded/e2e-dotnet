@@ -157,4 +157,78 @@ public sealed class ContextCreateTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public async Task Partial_Reserves_the_target_limit_until_a_dedicated_host_closes_and_releases_it_after_a_failed_start()
+    {
+        var starts = 0;
+        var deskEngine = new CoreFakeEngine
+        {
+            OnPrepareResult = _ => new EnginePrepareResult { ReservedResources = ["desktop"] },
+            OnStart = _ =>
+            {
+                if (Interlocked.Increment(ref starts) == 1)
+                {
+                    throw new InvalidOperationException("startup failed");
+                }
+            },
+        };
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new("guests", async session =>
+                        {
+                            var context = session.Context.Context!;
+                            async Task<Context> Open(string name, string target) =>
+                                await context.CreateAsync(new ContextOptions { Name = name, Target = target });
+
+                            var failed = await Assert.ThrowsAnyAsync<Exception>(() => Open("failed", "desk"));
+                            Assert.Contains("startup failed", failed.Message, StringComparison.Ordinal);
+                            var first = Open("first", "desk");
+                            // Partial: upstream's limit makes this a busy retryable ENGINE_FAILURE; the port has no prepare limit, so the
+                            // active host's reservation refuses the overlapping id instead.
+                            var second = await Assert.ThrowsAsync<E2EException>(() => Open("second", "desk"));
+                            Assert.Equal("UNSUPPORTED_CAPABILITY", second.Code);
+                            Assert.Contains("already reserved", second.Message, StringComparison.Ordinal);
+                            var other = await Assert.ThrowsAsync<E2EException>(() => Open("other", "alias"));
+                            Assert.Equal("UNSUPPORTED_CAPABILITY", other.Code);
+                            var opened = await first;
+                            await opened.CloseAsync();
+                            var next = await Open("next", "desk");
+                            await next.CloseAsync();
+                        }) { Targets = ["site"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Engine: new CoreFakeEngine(state: true)),
+                        ["desk"] = new(Engine: deskEngine),
+                        ["alias"] = new(Engine: deskEngine),
+                    },
+                    Config = """
+                    {
+                      "cache": "off",
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" } },
+                        { "name": "desk", "app": { "url": "https://counter.test" } },
+                        { "name": "alias", "app": { "url": "https://counter.test" } }
+                      ]
+                    }
+                    """,
+                    BaseUrl = "https://counter.test",
+                }
+            );
+
+            Assert.Equal(0, outcome.ExitCode);
+            var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "guests").Attempts[0];
+            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            Assert.Equal(3, starts);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
 }

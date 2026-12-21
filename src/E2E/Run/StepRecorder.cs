@@ -45,8 +45,7 @@ internal sealed class StepRecorder : IStepReport
     private readonly Func<Exception?>? _reason;
     private Exception? _timedOutWith;
     private IPhaseTimeout? _phaseTimeout;
-    private readonly AiTraceScope? _aiTrace;
-    private readonly Dictionary<string, AiTraceActiveScope> _attemptTraces = new(StringComparer.Ordinal);
+    private readonly Func<string?, AiTraceActiveScope?>? _aiTrace;
     private readonly bool _redactThrown;
     private readonly int? _retainSteps;
     private readonly Func<bool>? _testFailed;
@@ -1097,22 +1096,6 @@ internal sealed class StepRecorder : IStepReport
             options
         );
 
-    // One attempt scope per agent the attempt runs as: its steps are the children of one attempt span, not of one span per step.
-    private AiTraceActiveScope AttemptTrace(AiTraceScope attempt, string? agent)
-    {
-        var name = agent ?? attempt.Agent;
-        lock (_gate)
-        {
-            if (!_attemptTraces.TryGetValue(name, out var active))
-            {
-                active = new AiTraceActiveScope(attempt with { Agent = name }) { EndsWithSession = true };
-                _attemptTraces[name] = active;
-            }
-
-            return active;
-        }
-    }
-
     // The step recorder fills in the status after the body settles, including cancellation.
     private static AiTraceVerdict AiTraceVerdictOf(StepRecord record) =>
         new(
@@ -1121,7 +1104,7 @@ internal sealed class StepRecorder : IStepReport
                 StepStatus.Passed => "passed",
                 StepStatus.Failed => "failed",
                 StepStatus.Blocked => "blocked",
-                StepStatus.TimedOut => "timedOut",
+                StepStatus.TimedOut => "timed-out",
                 _ => "cancelled",
             },
             record.Error?.Code,
@@ -1143,8 +1126,8 @@ internal sealed class StepRecorder : IStepReport
             // The change stays with this call and what it starts: the caller's own context is restored when the call yields.
             _scope.Value = record;
             // Model calls made inside the body are attributed to this step.
-            var work = _aiTrace is { } attempt
-                ? AiTraceScopes.WithAiTraceScope(AttemptTrace(attempt, options.Agent), () =>
+            var work = _aiTrace?.Invoke(options.Agent) is { } attempt
+                ? AiTraceScopes.WithAiTraceScope(attempt, () =>
                     AiTraceScopes.WithAiTraceStep(
                         record.Api,
                         record.Label,

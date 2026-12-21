@@ -897,13 +897,13 @@ internal sealed partial class MobileSurface
         var client = _worker.Client;
         _runtime.Unregister(this);
         ClearAttemptState();
-        if (client is null)
-        {
-            return;
-        }
-
         try
         {
+            if (client is null)
+            {
+                return;
+            }
+
             // Upstream's endAttempt, then dispose without reuse: a recording still marked is stopped before the session closes.
             await CleanupBudget
                 .WithinAsync(token => StopDanglingAsync(token), timeout, cancellationToken)
@@ -939,6 +939,7 @@ internal sealed partial class MobileSurface
             // After the close, as upstream clears `attempt` once `dispose` is done. Only the close that held the client frees the slot,
             // so a second close of the same session never frees the slot a newer attempt took.
             _runtime.ReleaseSlot(_slot.Target, _slot.Slot);
+            _runtime.ReleaseDeviceLease();
         }
     }
 

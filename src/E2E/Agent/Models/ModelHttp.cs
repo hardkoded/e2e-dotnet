@@ -244,7 +244,10 @@ internal static class ModelHttp
                         "CONTEXT_OVERFLOW",
                         OverflowMessage + ": " + FailureText(response, body, redactor),
                         blocked: true
-                    );
+                    )
+                    {
+                        ProviderStatus = (int)response.StatusCode,
+                    };
                 }
 
                 throw Spent(ProviderFailed(response, body, redactor), attempts);

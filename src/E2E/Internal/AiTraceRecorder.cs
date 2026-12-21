@@ -510,7 +510,8 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
             foreach (var span in new[] { state.Step, state.Generation.Span })
             {
-                span?.Fail(message);
+                span?.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
+                span?.Fail(message, type);
             }
 
             if (state.Step is { } step)
@@ -713,6 +714,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
             span.StatusCode = AiTraceSpan.Ok;
             span.StatusMessage = null;
             span.Attributes.Remove("error.type");
+            span.Attributes.Remove("http.response.status_code");
         }
     }
 
@@ -769,12 +771,6 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         var span = ScopeSpan(active);
         span.Name = ScopeDisplayName(active);
         var endMs = active.EndMs;
-        if (endMs is null && active.EndsWithSession)
-        {
-            // The session that owns the attempt ends when its trace is collected.
-            endMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        }
-
         var end = Math.Max(active.StartMs, endMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) * 1_000_000;
         foreach (var generation in _deferred.Where(generation => ReferenceEquals(generation.Scope, active)).ToList())
         {

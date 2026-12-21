@@ -62,6 +62,29 @@ public sealed class SelectionTests(ChromiumPage chromium) : IClassFixture<Chromi
         Assert.Null(secret.Selection);
     }
 
+    [Fact]
+    public async Task Reports_the_text_selected_in_a_focused_editing_host_inside_a_shadow_root_and_nothing_for_its_caret()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <token-editor></token-editor>
+            <script>
+              document.querySelector('token-editor').attachShadow({ mode: 'open' }).innerHTML = '<div data-testid="editor" contenteditable>Ocean blue</div>';
+            </script>
+            """
+        );
+
+        await chromium.Page.GetByTestId("editor").ClickAsync();
+        await chromium.Page.Keyboard.PressAsync("End");
+        Assert.Null(Node(await chromium.CaptureAsync(), "editor").Selection);
+
+        await chromium.Page.Keyboard.PressAsync("ControlOrMeta+a");
+        var editor = Node(await chromium.CaptureAsync(), "editor");
+        Assert.Equal("Ocean blue", editor.Value);
+        Assert.Equal("Ocean blue", editor.Selection);
+        Assert.True(editor.Focused);
+    }
+
     private static ReadNode Node(IReadOnlyList<ReadNode> nodes, string testId)
     {
         return nodes.Single(node => node.TestId == testId);

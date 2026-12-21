@@ -64,7 +64,7 @@ public abstract class MobileAppTest : E2ETest
         MobileTools.Create(_pending ??= NewEngine());
 
     private MobileEngineAdapter NewEngine() =>
-        MobileAppHost.Engine ?? new MobileEngineAdapter(CreateMobileOptions(provider: null));
+        MobileAppHost.Engine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
 
     /// <summary>A device is slower than a browser: each action waits for the screen to settle, and the model sees a new snapshot after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

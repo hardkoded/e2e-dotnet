@@ -154,7 +154,13 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            await SetContentAsync(session, "<div></div>");
+            await SetContentAsync(
+                session,
+                "<div></div><iframe srcdoc=\"<script>window.draft = { text: 'hello' }; window.saved = new Date(0);</script>\"></iframe>"
+            );
+            var draft = await session.Web().EvaluateAsync<Dictionary<string, string>>("frames[0].draft");
+            Assert.Equal(new Dictionary<string, string> { ["text"] = "hello" }, draft);
+            await AssertInvalidAsync(session, "frames[0].saved", "evaluate result must be JSON-safe");
             await AssertInvalidAsync(
                 session,
                 """() => document.querySelector("div").getBoundingClientRect()""",

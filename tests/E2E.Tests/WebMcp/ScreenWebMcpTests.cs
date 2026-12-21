@@ -69,6 +69,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
                         "/second" => WebMcpPages.SecondTab,
                         "/acting" => WebMcpPages.Acting,
                         "/odd" => WebMcpPages.Odd,
+                        "/activation" => WebMcpPages.Activation,
                         _ => WebMcpPages.Tools,
                     }
                 );
@@ -271,6 +272,23 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
         await screen.EvaluateAsync<JsonElement?>("window.registerLate()");
         Assert.Contains("late", Names(await screen.WebMcp.ListToolsAsync()));
         Assert.Equal("late", Text(await screen.WebMcp.CallToolAsync("late")));
+    }
+
+    [Theory]
+    [MemberData(nameof(Browsers))]
+    public async Task Runs_a_tool_with_user_activation_as_a_persons_input_would(BrowserName name)
+    {
+        if (name != BrowserName.Chromium)
+        {
+            return;
+        }
+
+        await using var booted = await OpenToolsAsync(name);
+        await booted.OpenAsync(_origin + "/activation");
+        var result = await booted.Shown().WebMcp.CallToolAsync("activation");
+        Assert.Equal("true", Text(result));
+        Assert.Equal("text", result.GetProperty("content")[0].GetProperty("type").GetString());
+        await booted.OpenAsync(_origin + "/");
     }
 
     [Theory]

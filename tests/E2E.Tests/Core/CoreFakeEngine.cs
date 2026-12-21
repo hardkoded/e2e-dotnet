@@ -160,7 +160,7 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
         OnPrepare?.Invoke(info);
         Event("init");
         Interlocked.Increment(ref _inits);
-        return Task.FromResult(new EnginePrepareResult());
+        return Task.FromResult(OnPrepareResult?.Invoke(info) ?? new EnginePrepareResult());
     }
 
     private int _workerDisposes;
@@ -371,6 +371,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
     /// <summary>Runs when the engine prepares, with what its prepare was given: where a test tells a notice through <see cref="EnginePrepareInfo.Log"/>, as upstream's <c>onStart(options)</c> does with <c>options.onEvent</c>.</summary>
     public Action<EnginePrepareInfo>? OnPrepare { get; init; }
+
+    /// <summary>What prepare returns: upstream tests override <c>provision</c> per call instead; the port's fake hook returns it here.</summary>
+    public Func<EnginePrepareInfo, EnginePrepareResult>? OnPrepareResult { get; init; }
 
     /// <summary>Reports one line of what the app did, to the session started <paramref name="index"/>th. Upstream's <c>fake.emit(index, event)</c> for <c>console</c>, <c>pageError</c>, <c>network</c>, <c>system</c>.</summary>
     public void Emit(int index, AppLogEntry entry)

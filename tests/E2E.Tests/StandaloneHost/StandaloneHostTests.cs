@@ -238,4 +238,83 @@ public sealed class StandaloneHostTests : IDisposable
         Assert.Empty(await host.CloseAsync());
         Assert.Equal(["prepare", "finish"], toy.Lifecycle);
     }
+
+    [Fact]
+    public async Task Hands_a_live_hosts_reserved_resources_to_the_next_host_of_the_same_engine_until_it_closes()
+    {
+        var first = new ToyEngine { ReservedResources = ["device-a"] };
+        var second = new ToyEngine();
+        var third = new ToyEngine();
+        var fourth = new ToyEngine();
+        E2E.StandaloneHost? host1 = null;
+        E2E.StandaloneHost? host2 = null;
+        try
+        {
+            host1 = await Standalone.OpenWorkerAsync(
+                new StandaloneHostOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(first),
+                    TargetName = "kiosk",
+                    ProjectRoot = _report.Output,
+                }
+            );
+            host2 = await Standalone.OpenWorkerAsync(
+                new StandaloneHostOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(second),
+                    TargetName = "kiosk",
+                    ProjectRoot = _report.Output,
+                }
+            );
+            Assert.Equal(["device-a"], second.Prepared!.ReservedResources);
+
+            var host3 = await Standalone.OpenWorkerAsync(
+                new StandaloneHostOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(third),
+                    TargetName = "kiosk",
+                    ProjectRoot = _report.Output,
+                }
+            );
+            try
+            {
+                Assert.Equal(["device-a"], third.Prepared!.ReservedResources);
+            }
+            finally
+            {
+                Assert.Empty(await host3.CloseAsync());
+            }
+
+            Assert.Empty(await host1.CloseAsync());
+            host1 = null;
+            var host4 = await Standalone.OpenWorkerAsync(
+                new StandaloneHostOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(fourth),
+                    TargetName = "kiosk",
+                    ProjectRoot = _report.Output,
+                }
+            );
+            try
+            {
+                Assert.Empty(fourth.Prepared!.ReservedResources);
+            }
+            finally
+            {
+                Assert.Empty(await host4.CloseAsync());
+            }
+        }
+        finally
+        {
+            if (host1 is not null)
+            {
+                await host1.CloseAsync();
+            }
+
+            if (host2 is not null)
+            {
+                await host2.CloseAsync();
+            }
+        }
+    }
 }

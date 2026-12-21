@@ -36,12 +36,12 @@ Set up an Android target with the [mobile guide](/get-started/mobile/) and a mod
 | Espresso / Gradle | e2e |
 | --- | --- |
 | `applicationId` in `build.gradle.kts` | `app.bundleId` on the target |
-| Debug or release APK (`app-debug.apk`) | `app.appPath`. No `androidTest` APK is built or installed. `MobileAppTest` installs the build once per run |
+| Debug or release APK (`app-debug.apk`) | `app.appPath`. No `androidTest` APK is built or installed. `MobileAppTest` installs the build once per device |
 | `testInstrumentationRunnerArguments` | Values the app reads move to `app.launchArguments` (a list of `am start` flags, or an object of extra names to values, read from the launch `Intent`). Runner controls map separately: filters to the framework's own filter (`dotnet test --filter`), sharding to the test framework's parallelism, and `clearPackageData` to `Context.Storage.ClearAsync()` |
 | `GrantPermissionRule.grant(...)` | `app.permissions` on the target, such as `{ "camera": "grant" }`, or `"all"` for every runtime permission the manifest declares |
 | `clearPackageData: true` (Test Orchestrator) | `Context.Storage.ClearAsync()` before `App.OpenAsync()` at the start of the test |
 | `ANDROID_SERIAL` or a connected device | `MobileOptions.Device`, or `E2E_MOBILE_DEVICE`, such as `emulator-5554` |
-| Gradle Managed Devices, parallel devices | A `MobileAppTest` run prepares one device slot, so device selection is limited to the available slots. For explicit coverage of several devices, run separate CI jobs, each with its own `E2E_MOBILE_DEVICE` |
+| Gradle Managed Devices, parallel devices | Set `MobileOptions.Devices` in `CreateMobileOptions` to a pool of simulators or emulators and let the test framework run test classes in parallel: each concurrent test leases its own device, waits while every device is in use, and `MobileAppTest` installs the build once per device. See [Run](/get-started/mobile/#4-run) |
 | `ActivityScenarioRule(MainActivity::class.java)` | `App.OpenAsync()` in the test or `[SetUp]`; `MobileAppTest` already launches the app fresh before each test |
 
 ```json title="e2e.config.json"
@@ -277,7 +277,7 @@ Planned rows are on the roadmap, and Not yet rows have no date. Not planned rows
 
 - e2e runs outside the app process on your real APK. Keep white-box tests (fragment tests, in-process DI fakes, `espresso-intents`) in Espresso, and move full-app user flows to e2e.
 - e2e doesn't wait for the main thread to go idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
-- `MobileAppTest` installs the build once per run. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
+- `MobileAppTest` installs the build once per device. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
 - A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
 

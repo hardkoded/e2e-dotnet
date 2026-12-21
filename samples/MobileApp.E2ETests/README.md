@@ -123,7 +123,7 @@ Edit the app, wait for `C# and Razor changes applied` (it prints this for a XAML
 
 ## How the fixture works
 
-`e2e.config.json` declares the app in `targets[0]` (platform, bundle id, and build path). The tests derive from `E2E.Mobile.NUnit.MobileAppTest`, which builds a `MobileEngine` from it, installs the build once per run, and launches the app fresh before each test. The settings that are not about the device, such as the agent, the model, and the cache, also come from the config.
+`e2e.config.json` declares the app in `targets[0]` (platform, bundle id, and build path). The tests derive from `E2E.Mobile.NUnit.MobileAppTest`, which builds a `MobileEngine` from it, installs the build once per device, and launches the app fresh before each test. The settings that are not about the device, such as the agent, the model, and the cache, also come from the config.
 
 On a hosted run, every test shares one device, which the run leases once when the first test starts. The local run is unchanged: each test makes its own engine.
 

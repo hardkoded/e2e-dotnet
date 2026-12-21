@@ -158,7 +158,7 @@ public sealed class EngineFixtureContext
             label,
             () =>
             {
-                var bound = BoundOf(timeout ?? EngineStepBudget.Action);
+                var bound = ResolvedBudget(timeout ?? EngineStepBudget.Action);
                 // A fixture's code does not start on an ended budget (upstream's `withAbort(() => run(call), budget.signal)`); the step ends with the
                 // cut's own reason, which the recorder reads from the signal.
                 var ended = _screen.Steps?.PhaseSignal ?? default;
@@ -186,13 +186,17 @@ public sealed class EngineFixtureContext
 
     /// <summary>
     /// What a budget bounds one operation by, or null when only the session's deadline bounds it (upstream's <c>resolvedBudget</c>, <c>run/engine-steps.ts</c>):
-    /// the action, assertion, or lifecycle (navigation) timeout the harness holds now, the test's own (which the session's deadline already enforces), or a fixed time.
+    /// the action, assertion, lifecycle (navigation), or test timeout (its remaining time, or the action timeout with no deadline), or a fixed time.
+    /// .NET-only adapter name and exposure: upstream's resolver is a free function, and the port's fixture recorder and Electron keyboard share this one.
     /// </summary>
-    private TimeSpan? BoundOf(EngineStepBudget budget) =>
+    internal TimeSpan? ResolvedBudget(EngineStepBudget budget) =>
         budget switch
         {
             EngineStepBudget.HarnessBudget { Name: "action" } => _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "assertion" } => _screen.Engine.AssertionTimeout,
+            EngineStepBudget.HarnessBudget { Name: "test" } => _screen.Engine.BudgetDeadline is { } deadline
+                ? _screen.Engine.OperationWithin(deadline).Timeout ?? _screen.Engine.ActionTimeout
+                : _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
                 ?? E2EDefaults.TestTimeout,
             EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,

@@ -98,7 +98,9 @@ debugger to stop at a line.
 
 `Screen.StartRecordingAsync` and `Screen.StopRecordingAsync` record one span into
 `recordings/001-<name>.<ext>` beside `video/`. The engine has one recorder, so a
-start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records.
+start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records,
+and with `INVALID_ARGUMENT` while another recording is running or its stop is
+still finishing.
 
 A video masks nothing: secrets show. Keep `video` off unless you need it, and
 do not share the files. A mode set on a target is required: an engine that
@@ -169,6 +171,11 @@ attribute names, JSON keys, and text with the secrets the attempt knows. If two
 names become identical, it adds ` (2)` to the second so both values survive. A
 step that replays from the cache makes no model call and leaves nothing; pair it
 with `"cache": { "mode": "off" }` to capture every call.
+
+A failed attempt marks its attempt span with `status.code` 2, `error.type` as
+the error code, and the first redacted line of its message. A provider failure
+sets `error.type` to the reply's HTTP status and `http.response.status_code` on
+the `chat`, `step <n>`, and `invoke_agent` spans.
 
 To list spans in order and read one model response, set `SPAN_ID` to the ID of a
 `chat` span from the first command.
