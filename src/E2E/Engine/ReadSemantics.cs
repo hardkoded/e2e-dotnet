@@ -1265,13 +1265,14 @@ internal static class ReadSemantics
             if (isHtml(el) && el.isContentEditable) return false;
             return null;
           };
-          // A fieldset is disabled for its own fieldset state, not by :disabled; an option or optgroup is disabled
-          // by its own attribute, an optgroup's option, or a fieldset's (outside its first legend).
+          // :disabled covers the control's own attribute; an option or optgroup is disabled
+          // by its own attribute, an optgroup's option, or a disabled fieldset (outside its first legend).
+          // A fieldset node itself stays enabled; its contents inherit the disabled state.
           const isNativelyDisabled = (el) => {
             const tag = tagOf(el).toLowerCase();
             if (tag === "fieldset") return false;
             if (tag !== "option" && tag !== "optgroup") return elMatches(el, ":disabled");
-            return elMatches(el, "[disabled], optgroup[disabled] option, fieldset[disabled] > :not(legend:first-of-type), fieldset[disabled] > :not(legend:first-of-type)");
+            return elMatches(el, "[disabled], optgroup[disabled] option, fieldset[disabled] > :not(legend:first-of-type), fieldset[disabled] > :not(legend:first-of-type) *");
           };
           const disabledOf = (el, role) => {
             if (isNativelyDisabled(el)) return true;

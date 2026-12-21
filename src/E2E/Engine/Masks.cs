@@ -196,13 +196,6 @@ internal static class Masks
     public const string RemoveMasks = """
         function removeMasks(selector) {
           const remove = Reflect.get(globalThis, 'e2eRemoveMasks');
-          let measured = false;
-          const measure = () => {
-            if (measured) return;
-            measured = true;
-            visit(document);
-          };
-          const placed = typeof remove === 'function' && remove(measure) === true;
           const boxes = [];
           const closed = Reflect.get(globalThis, Symbol.for('e2e.closedShadowRoots'));
           const rawShadowRoot = Object.getOwnPropertyDescriptor(Element.prototype, 'shadowRoot')?.get;
@@ -218,6 +211,13 @@ internal static class Masks
               if (shadow !== null) visit(shadow);
             }
           };
+          let measured = false;
+          const measure = () => {
+            if (measured) return;
+            measured = true;
+            visit(document);
+          };
+          const placed = typeof remove === 'function' && remove(measure) === true;
           measure();
           return { count: boxes.length, boxes: boxes.join(';'), placed };
         }
