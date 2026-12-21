@@ -20,7 +20,11 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         {
             // `{ times: 1.5 }` has no C# form: Times is an int.
             var zero = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.RouteAsync("**/api/echo", r => r.FulfillAsync(new RouteFulfillResponse { Body = "x" }), new E2E.RouteOptions { Times = 0 })
+                routes.Browser.RouteAsync(
+                    "**/api/echo",
+                    r => r.FulfillAsync(new RouteFulfillResponse { Body = "x" }),
+                    new E2E.RouteOptions { Times = 0 }
+                )
             );
             Assert.Equal("INVALID_ARGUMENT", zero.Code);
 

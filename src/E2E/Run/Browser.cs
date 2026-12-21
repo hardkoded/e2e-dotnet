@@ -1152,22 +1152,19 @@ internal sealed class Browser
         registered = Decide;
         if (times is { } count)
         {
-            limit = new RouteLimit(
-                count,
-                () =>
+            limit = new RouteLimit(count, () =>
+            {
+                lock (_routes)
                 {
-                    lock (_routes)
+                    var index = _routes.FindIndex(stored => stored.Handler == registered);
+                    if (index != -1)
                     {
-                        var index = _routes.FindIndex(stored => stored.Handler == registered);
-                        if (index != -1)
-                        {
-                            _routes.RemoveAt(index);
-                        }
+                        _routes.RemoveAt(index);
                     }
-
-                    _ = DetachRouteAsync(registered);
                 }
-            );
+
+                _ = DetachRouteAsync(registered);
+            });
         }
 
         // Stored before the engine can hand it a request, so a one-shot route that is spent at once finds its entry to remove.
