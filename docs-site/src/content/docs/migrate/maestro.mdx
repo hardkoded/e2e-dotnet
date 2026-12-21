@@ -199,7 +199,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 
 - Maestro grants every permission when it launches the app. e2e grants none unless you name it, so a ported flow meets system prompts Maestro never showed. Name each one in `app.permissions`, with `grant`, `deny`, and `reset` for Maestro's `allow`, `deny`, and `unset`.
 - Tests get no agent-device client. Every call goes through `Screen`, `App`, `Device`, or the agent, so e2e records and redacts it. `MobileContext.UnstableRaw` is the unstable exception: its calls are not steps, so the report and trace leave them out, the agent cache does not replay them, nothing redacts their arguments, and nothing waits for the screen to settle after one.
-- A device has no saved sessions. Sign in inside the test or in `[SetUp]`.
+- `[E2ESetup]` and `[E2ESession]` work on local iOS simulators, Android emulators, and an `IDeviceProvider` that sets `Storage`; a physical iOS device and a provider without `Storage` sign in inside the test or in `[SetUp]`. See [Session storage](/get-started/mobile/#session-storage).
 
 ## Next
 

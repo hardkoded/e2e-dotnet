@@ -147,6 +147,14 @@ public static class DeviceBindings
         return $"E2E_AGENT_DEVICE_POOL_{readable}_{digest}";
     }
 
+    /// <summary>
+    /// The environment variable the directory of a target's cleanup receipts travels to its workers in, named like <see cref="Variable"/>. .NET-only:
+    /// upstream's <c>MobileResource.receiptDir</c> travels beside the binding, and the port's resource is the binding, which tests compare whole.
+    /// </summary>
+    public static string ReceiptVariable(string targetName, string? hostId = null) =>
+        Variable(targetName, hostId)
+            .Replace("E2E_AGENT_DEVICE_POOL_", "E2E_AGENT_DEVICE_RECEIPT_", StringComparison.Ordinal);
+
     /// <summary>Serializes the bindings for the environment: declared fields only, bounded.</summary>
     public static string Encode(IReadOnlyList<SlotBinding> bindings)
     {

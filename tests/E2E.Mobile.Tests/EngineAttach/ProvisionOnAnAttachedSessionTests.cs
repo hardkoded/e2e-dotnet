@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using static E2E.Mobile.Tests.EngineAttach.AttachFixture;
 
 namespace E2E.Mobile.Tests.EngineAttach;
@@ -30,6 +31,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
         );
         Assert.Equal([Udid], prepared.ReservedResources);
         Assert.Equal(1, prepared.Limit);
+        Assert.False(string.IsNullOrEmpty(prepared.ReceiptDir));
         Assert.Equal(
             [
                 "running inside agent-device session \"mine\" on iPhone 17: one worker (3 asked), and the session stays open when the run ends",
@@ -68,6 +70,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
             Listed(Open("mine", platform: "android", id: "emulator-5554", deviceName: "Pixel 9")),
             options => options with { Platform = MobilePlatform.Android }
         );
+        var started = await PrepareAsync(android);
         Assert.Equal(
             new SlotBinding
             {
@@ -76,8 +79,26 @@ public sealed class ProvisionOnAnAttachedSessionTests
                 Session = "mine",
                 Attached = true,
             },
-            Assert.Single(Bindings(await PrepareAsync(android)))
+            Assert.Single(Bindings(started))
         );
         Assert.Equal(["sessions.list"], android.Fake.Methods());
+        var handle = MobileEngine.BuildEngine(android.Engine.Runtime);
+        await handle.Init!(
+            new EngineInitInfo
+            {
+                RunId = "run-1",
+                TargetName = "ios",
+                WorkerSlot = 0,
+                Env = Harness.WorkerEnv(started),
+                ProjectRoot = android.Root,
+                Log = _ => { },
+            }
+        );
+        await handle.StartAttempt!(Attempt(android, "a1"));
+        Assert.Null(EngineHandleBridge.ToSessionHandle(handle, "run-1", "a1").Storage);
+        await handle.EndAttempt!(Cleanup());
+        await handle.Dispose!(
+            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
+        );
     }
 }

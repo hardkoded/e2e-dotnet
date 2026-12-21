@@ -195,7 +195,7 @@ Planned is on the roadmap, and Not yet has no date. Not planned is left out on p
 - e2e doesn't wait for the app to be idle. Actions wait and assertions retry. For a control that is still arriving, raise `MobileOptions.TransitionMilliseconds`; for agent actions, `SettleMilliseconds`.
 - `MobileAppTest` installs the build once per device. Call `App.Members<MobileApp>().InstallAsync()` for anything else.
 - Locators are strict. An action or single-node assertion on several matches fails with `LOCATOR_AMBIGUOUS`. Narrow with `Filter(...)`, `First()`, or `Nth(n)`.
-- A device has no saved sessions. Sign in inside the test or in `[SetUp]`. See [Mobile](/get-started/mobile/).
+- `[E2ESetup]` and `[E2ESession]` work on local iOS simulators, Android emulators, and an `IDeviceProvider` that sets `Storage` (the built-in local backend does not support physical iOS devices, and a provider without `Storage` cannot save sessions). See [Session storage](/get-started/mobile/#session-storage).
 
 ## Next
 

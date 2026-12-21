@@ -34,6 +34,9 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         _init = info;
     }
 
+    /// <summary>The surface of the attempt running on this worker, if one is.</summary>
+    internal MobileSurface? Current => _surface;
+
     /// <summary>The surface the handle drives, or <c>ENGINE_FAILURE</c> when no attempt is running on this worker.</summary>
     internal MobileSurface Require() =>
         _surface ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
@@ -416,9 +419,15 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             return;
         }
 
+        surface.EndBudget = (context.Timeout, context.Signal);
         _disposal ??= (_held ?? throw new InvalidOperationException()).DisposeAsync();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(context.Signal);
-        var finished = await Task.WhenAny(_disposal, Task.Delay(context.Timeout, budget.Token)).ConfigureAwait(false);
+        // The attempt's own end runs under the budget; this wait only abandons one that ignores it, shortly after.
+        var finished = await Task.WhenAny(
+                _disposal,
+                Task.Delay(context.Timeout + TimeSpan.FromMilliseconds(500), budget.Token)
+            )
+            .ConfigureAwait(false);
         budget.Cancel();
         if (finished != _disposal)
         {

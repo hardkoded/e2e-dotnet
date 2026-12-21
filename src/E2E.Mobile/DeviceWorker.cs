@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Mobile.State;
+
 namespace E2E.Mobile;
 
 /// <summary>
@@ -29,6 +31,12 @@ internal sealed class DeviceWorker
 
     /// <summary>The agent-device session and device the boot opened under it (upstream's <c>bound</c>).</summary>
     public BoundDevice? Bound { get; set; }
+
+    /// <summary>What the worker's handles left on the device and the receipt that names it. Upstream's <c>stateLifecycle</c>. Null until the device boots, and after the worker is disposed.</summary>
+    public MobileStateLifecycle? Lifecycle { get; set; }
+
+    /// <summary>The receipt directory of a worker prepare made none for, which the worker prunes when it is disposed (upstream's <c>startUnprepared</c> <c>receiptDir</c>).</summary>
+    public string? OwnReceiptDir { get; set; }
 
     /// <summary>The recording still marked on the device, retained across attempts until a stop or native session reset is confirmed (upstream's <c>recording</c>).</summary>
     public MobileSurface.Recording? Recording { get; set; }

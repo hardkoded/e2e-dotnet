@@ -6,11 +6,14 @@ using E2E.Engine;
 
 namespace E2E.Mobile.Tests.Engine;
 
-public sealed class ManifestTests
+public sealed class ManifestTests : StateTestBase
 {
     [Fact]
-    public void Declares_observation_actions_location_keyboard_scroll_history_screenshot_and_video()
+    public async Task Declares_observation_actions_location_keyboard_scroll_history_screenshot_and_video()
     {
+        // The handle declares storage, `get` and `set`, on the device it opens.
+        var opened = await Boot(MobilePlatform.Android, "com.example.app");
+        Assert.Equal(["get", "set"], opened.StorageKeys);
         var engine = Harness.Create().Engine;
         Assert.Equal(
             EngineCapabilities.Observation
@@ -53,6 +56,53 @@ public sealed class ManifestTests
             Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine.Platform
         );
         Assert.NotEqual("unknown", engine.Version);
+    }
+
+    [Fact]
+    public async Task Partial_Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
+    {
+        async Task<StateHarness> Leased(IDeviceProvider device, string name)
+        {
+            var h = StateHarness.Create(options => options with { Provider = device }, target: "cloud", runId: name);
+            var prepared = await h.H.Engine.PrepareAsync(
+                h.H.PrepareInfo(slots: 1, targetName: "cloud") with
+                {
+                    RunId = name,
+                },
+                CancellationToken.None
+            );
+            await h.StartAsync(prepared, receiptDir: MakeTempDir());
+            await h.OpenAsync();
+            return h;
+        }
+
+        var stateless = await Leased(new StorageTestProvider("cloud", "lease-1"), "run-stateless");
+        Assert.False(stateless.DeclaresStorage);
+
+        var stateful = await Leased(
+            new StorageTestProvider("cloud-stateful", "lease-2", storage: new StorageHooks()),
+            "run-stateful"
+        );
+        Assert.Equal(["get", "set"], stateful.StorageKeys);
+
+        var runner = StateRunners.CreateIosRunner(new Dictionary<string, FakeSimConfig>()).Runner;
+        var iosSim = await Boot(MobilePlatform.Ios, "com.example.app", runner: runner);
+        Assert.Equal(["get", "set"], iosSim.StorageKeys);
+
+        var iosPhysical = await Boot(MobilePlatform.Ios, "com.example.app", deviceKind: "device", runner: runner);
+        Assert.False(iosPhysical.DeclaresStorage);
+
+        var iosLinux = await Boot(
+            MobilePlatform.Ios,
+            "com.example.app",
+            runner: StateRunners
+                .CreateIosRunner(
+                    new Dictionary<string, FakeSimConfig>(),
+                    new IosRunnerOptions { HostPlatform = "linux" }
+                )
+                .Runner
+        );
+        Assert.False(iosLinux.DeclaresStorage);
     }
 
     [Fact]
