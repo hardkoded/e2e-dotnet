@@ -658,6 +658,7 @@ internal sealed partial class AppLogRoute
     }
 
     // The recorder is a reader: a sink that throws never fails what the engine was doing.
+    [SlopwatchSuppress("SW003", "A sink that throws never fails what the engine was doing")]
     private static void Deliver(Action<AppEvent, DateTimeOffset> sink, AppEvent appEvent, DateTimeOffset at)
     {
         try

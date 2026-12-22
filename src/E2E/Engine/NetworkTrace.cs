@@ -335,6 +335,7 @@ internal sealed partial class NetworkTrace<TRequest>
     }
 
     // Holds _gate.
+    [SlopwatchSuppress("SW003", "The harness's sink never fails a page event, so what it throws is dropped")]
     private void EmitOnce(TRequest request, EngineEvent.Network network, object kind)
     {
         if (

@@ -54,6 +54,7 @@ internal sealed class RawSite : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "A dropped connection is expected: the browser drops it when a page closes")]
     private async Task ServeAsync(TcpClient client)
     {
         using (client)

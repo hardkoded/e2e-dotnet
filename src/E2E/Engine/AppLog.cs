@@ -475,6 +475,7 @@ internal static class AppLog
     }
 
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
+    [SlopwatchSuppress("SW003", "The harness's sinks never fail a page event, so what they throw is dropped")]
     public static NetworkTraceHandle Install(
         IBrowserContext context,
         Action<AppLogEntry> log,
