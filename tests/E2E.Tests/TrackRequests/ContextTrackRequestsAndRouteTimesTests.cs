@@ -85,12 +85,16 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                 },
                 new E2E.RouteOptions { Times = 2 }
             );
-            var concurrent = await Task.WhenAll(
-                routes.FetchTextAsync("/api/echo?first=1"),
-                routes.FetchTextAsync("/api/echo?second=2")
+            // One in-page Promise.all, as upstream's, so the first request is the first to reach the route.
+            var concurrent = await routes.Browser.EvaluateAsync<string[]>(
+                """
+                () => Promise.all([
+                  fetch('/api/echo?first=1').then((r) => r.text()),
+                  fetch('/api/echo?second=2').then((r) => r.text()),
+                ])
+                """
             );
-            // Task.WhenAll starts both fetches at once, so which request reaches the route first is not fixed: compare unordered.
-            Assert.Equal(["mocked:1", "mocked:2"], concurrent.Order(StringComparer.Ordinal));
+            Assert.Equal(["mocked:1", "mocked:2"], concurrent!);
             Assert.Equal("network:/api/echo", await routes.FetchTextAsync("/api/echo?third=3"));
             Assert.Equal(2, routes.Site.HitsOf("/api/echo"));
             Assert.Null(await routes.ReportedFailureAsync());
