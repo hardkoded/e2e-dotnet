@@ -7,11 +7,11 @@ using E2E.Engine;
 
 namespace E2E.Tests.AppLog;
 
-/// <summary>Upstream's <c>describe('normalizeNetworkEvent')</c> (<c>tests/unit/app-log.test.ts</c>).</summary>
+/// <summary>Upstream's <c>describe('normalizeNetworkEvent')</c> (<c>tests/unit/app-log.test.ts</c>). Partial: <c>DurationMs</c> is a <c>long</c>, so upstream's <c>12.6</c> rounded to <c>13</c> has no C# form.</summary>
 public sealed class NormalizeNetworkEventTests
 {
     [Fact]
-    public void Strips_URL_userinfo_query_fragment_and_keeps_responseBody_only_on_4xx_5xx_statuses()
+    public void Partial_Strips_URL_userinfo_query_fragment_and_keeps_responseBody_only_on_4xx_5xx_statuses()
     {
         var started = DateTimeOffset.Parse("2026-01-01T00:00:00Z", CultureInfo.InvariantCulture);
         Assert.Equal(
