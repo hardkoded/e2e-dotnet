@@ -115,7 +115,7 @@ public sealed class ExpectSoftTests
     /// below zero stands for the other error.
     /// </summary>
     [Fact]
-    public async Task Keeps_an_async_assertion_failure_and_an_ambiguous_locator_softens_not_and_lets_other_errors_through()
+    public async Task Partial_Soften_keeps_an_async_assertion_failure_and_an_ambiguous_locator_softens_not_and_lets_other_errors_through()
     {
         var twins = new DocumentWorld().Map("/twins", page =>
         {
