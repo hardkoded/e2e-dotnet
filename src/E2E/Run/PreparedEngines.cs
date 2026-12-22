@@ -703,6 +703,8 @@ internal sealed class PreparedEngines
             var key = new TargetKey(engine, targetName);
             if (!_workers.TryGetValue(key, out worker!))
             {
+                // A handle with only an init is in no prepare's list, and its worker still ends with its target.
+                Register(key);
                 _disposedWorkers.Remove(key);
                 var stop = CancellationTokenSource.CreateLinkedTokenSource(_runEnd.Token);
                 _workerStops[key] = stop;
@@ -1049,8 +1051,7 @@ internal sealed class PreparedEngines
     public async Task DisposeWorkersAsync(string targetName, FinishScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        var ending = new List<(TargetKey Key, EngineSessions? Worker)>();
-        var stops = new List<CancellationTokenSource>();
+        var ending = new List<(TargetKey Key, EngineSessions? Worker, CancellationTokenSource? Stop)>();
         lock (_targets)
         {
             foreach (var key in _targets)
@@ -1061,24 +1062,62 @@ internal sealed class PreparedEngines
                 }
 
                 _workers.Remove(key, out var worker);
-                ending.Add((key, worker));
-                if (_workerStops.Remove(key, out var stop))
-                {
-                    stops.Add(stop);
-                }
+                _workerStops.Remove(key, out var stop);
+                ending.Add((key, worker, stop));
             }
         }
 
-        // A start still pending (the run was cancelled during it) is cancelled first: the dispose below waits for it.
-        foreach (var stop in stops)
+        var clock = Stopwatch.StartNew();
+        await Task.WhenAll(
+                ending.Select(async entry =>
+                {
+                    if (
+                        entry.Stop is { } stop
+                        && !await StopStartAsync(entry.Key, stop, scope, clock).ConfigureAwait(false)
+                    )
+                    {
+                        // The start may never settle, and the dispose would wait for it.
+                        return;
+                    }
+
+                    await DisposeWorkerAsync(entry.Key, scope, clock, entry.Worker).ConfigureAwait(false);
+                })
+            )
+            .ConfigureAwait(false);
+    }
+
+    // Cancels a start still pending (the run was cancelled during it) within the cleanup budget, since the engine's cancellation callbacks run
+    // here; false when they outlived it.
+    private static async Task<bool> StopStartAsync(
+        TargetKey key,
+        CancellationTokenSource stop,
+        FinishScope scope,
+        Stopwatch clock
+    )
+    {
+        var label = $"cancelling the start of engine {PlatformOf(key.Engine)} for target \"{key.TargetName}\"";
+        var cancelling = stop.CancelAsync();
+        try
         {
-            await stop.CancelAsync().ConfigureAwait(false);
+            await cancelling.WaitAsync(CleanupLeft(scope, clock)).ConfigureAwait(false);
+        }
+        catch (TimeoutException cause)
+        {
+            Observe(cancelling);
+            scope.OnFailure(new EngineException("CLEANUP_TIMEOUT", $"{label} timed out", cause));
+            return false;
+        }
+#pragma warning disable CA1031 // A callback that threw is reported, and the worker is still disposed.
+        catch (Exception cause)
+#pragma warning restore CA1031
+        {
+            scope.OnFailure(
+                ErrorSerializer.TranslateProvisioningError(cause, $" while {label}", CancellationToken.None)
+            );
         }
 
-        var clock = Stopwatch.StartNew();
-        await Task.WhenAll(ending.Select(entry => DisposeWorkerAsync(entry.Key, scope, clock, entry.Worker)))
-            .ConfigureAwait(false);
-        stops.ForEach(stop => stop.Dispose());
+        stop.Dispose();
+        return true;
     }
 
     /// <summary>

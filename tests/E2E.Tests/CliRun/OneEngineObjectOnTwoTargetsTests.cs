@@ -93,60 +93,165 @@ public sealed class OneEngineObjectOnTwoTargetsTests
     }
 
     [Fact]
-    public async Task Cancels_a_worker_start_still_pending_when_its_target_ends()
+    public Task Cancels_a_worker_start_still_pending_when_its_target_ends() =>
+        EndsATargetWhoseStartIsPendingAsync(
+            (prepared, scope, start, token) =>
+                prepared.StartWorkerOnceAsync(
+                    new Engine<object>
+                    {
+                        Name = "slow",
+                        Version = "1",
+                        Platform = "web",
+                        Start = async options =>
+                        {
+                            await start(options.Signal);
+                            throw new InvalidOperationException("the start was not cancelled");
+                        },
+                    },
+                    "first",
+                    scope,
+                    scope.Env,
+                    app: null,
+                    workerData: null,
+                    launchTimeout: TimeSpan.FromMinutes(5),
+                    cleanupTimeout: TimeSpan.FromSeconds(30),
+                    token
+                )
+        );
+
+    [Fact]
+    public Task Cancels_a_pending_init_of_a_handle_that_has_no_other_hook_when_its_target_ends() =>
+        EndsATargetWhoseStartIsPendingAsync(
+            (prepared, scope, start, token) =>
+                prepared.StartWorkerOnceAsync(
+                    EngineManifest.DefineEngine(
+                        new EngineSpec
+                        {
+                            Name = "slow",
+                            Version = "1.0.0",
+                            Platform = "web",
+                            Init = info => start(info.Signal),
+                        }
+                    ),
+                    "first",
+                    scope,
+                    scope.Env,
+                    app: null,
+                    launchTimeout: TimeSpan.FromMinutes(5),
+                    cleanupTimeout: TimeSpan.FromSeconds(30),
+                    token
+                )
+        );
+
+    [Fact]
+    public async Task Reports_a_cancellation_callback_that_outlives_the_cleanup_timeout()
+    {
+        using var release = new ManualResetEventSlim();
+        try
+        {
+            var failures = await EndTargetAsync(
+                (prepared, scope, start, token) =>
+                    prepared.StartWorkerOnceAsync(
+                        EngineManifest.DefineEngine(
+                            new EngineSpec
+                            {
+                                Name = "stuck",
+                                Version = "1.0.0",
+                                Platform = "web",
+                                Init = async info =>
+                                {
+                                    // Left registered: disposing it could drop the callback before it runs.
+                                    _ = info.Signal.Register(() => release.Wait());
+                                    await start(info.Signal);
+                                },
+                            }
+                        ),
+                        "first",
+                        scope,
+                        scope.Env,
+                        app: null,
+                        launchTimeout: TimeSpan.FromMinutes(5),
+                        cleanupTimeout: TimeSpan.FromSeconds(30),
+                        token
+                    ),
+                TimeSpan.FromSeconds(1)
+            );
+
+            Assert.Equal("CLEANUP_TIMEOUT", Assert.IsType<EngineException>(Assert.Single(failures)).Code);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    // Starts a worker that stays pending, cancels its caller, and ends its target.
+    private static async Task EndsATargetWhoseStartIsPendingAsync(
+        Func<PreparedEngines, PrepareScope, Func<CancellationToken, Task>, CancellationToken, Task> startWorker
+    )
+    {
+        var failures = await EndTargetAsync(startWorker, TimeSpan.FromSeconds(30));
+        Assert.Empty(failures);
+    }
+
+    private static async Task<IReadOnlyList<Exception>> EndTargetAsync(
+        Func<PreparedEngines, PrepareScope, Func<CancellationToken, Task>, CancellationToken, Task> startWorker,
+        TimeSpan cleanupTimeout
+    )
     {
         var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var engine = new Engine<object>
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task Start(CancellationToken signal)
         {
-            Name = "slow",
-            Version = "1",
-            Platform = "web",
-            Start = async options =>
+            starting.TrySetResult();
+            try
             {
-                starting.TrySetResult();
-                await Task.Delay(Timeout.InfiniteTimeSpan, options.Signal);
-                throw new InvalidOperationException("the start was not cancelled");
-            },
-        };
+                await Task.Delay(Timeout.InfiniteTimeSpan, signal);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled.TrySetResult();
+                throw;
+            }
+        }
+
         var env = new Dictionary<string, string?>();
+        var scope = new PrepareScope
+        {
+            RunId = "run",
+            ProjectRoot = Path.GetTempPath(),
+            Env = env,
+            Notice = (_, _) => { },
+        };
+        var failures = new List<Exception>();
+        var finish = new FinishScope
+        {
+            RunId = "run",
+            Env = env,
+            CleanupTimeout = cleanupTimeout,
+            Notice = (_, _) => { },
+            OnFailure = failures.Add,
+        };
         var prepared = new PreparedEngines();
         using var caller = new CancellationTokenSource();
-        var start = prepared.StartWorkerOnceAsync(
-            engine,
-            "first",
-            new PrepareScope
+        try
+        {
+            var start = startWorker(prepared, scope, Start, caller.Token);
+            await starting.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await caller.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+
+            await prepared.DisposeWorkersAsync("first", finish).WaitAsync(TimeSpan.FromSeconds(30));
+            if (failures.Count == 0)
             {
-                RunId = "run",
-                ProjectRoot = Path.GetTempPath(),
-                Env = env,
-                Notice = (_, _) => { },
-            },
-            env,
-            app: null,
-            workerData: null,
-            launchTimeout: TimeSpan.FromMinutes(5),
-            cleanupTimeout: TimeSpan.FromSeconds(30),
-            caller.Token
-        );
-        await starting.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await caller.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+                await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
 
-        var failures = new List<Exception>();
-        await prepared
-            .DisposeWorkersAsync(
-                "first",
-                new FinishScope
-                {
-                    RunId = "run",
-                    Env = env,
-                    CleanupTimeout = TimeSpan.FromSeconds(30),
-                    Notice = (_, _) => { },
-                    OnFailure = failures.Add,
-                }
-            )
-            .WaitAsync(TimeSpan.FromSeconds(30));
-
-        Assert.Empty(failures);
+            return failures;
+        }
+        finally
+        {
+            await prepared.FinishAsync(finish).WaitAsync(TimeSpan.FromSeconds(30));
+        }
     }
 }
