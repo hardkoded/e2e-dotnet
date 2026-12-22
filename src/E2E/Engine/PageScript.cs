@@ -716,12 +716,30 @@ internal static class PageScript
         {{ReadSemantics.NodeMode}}
             return disabledOf(subject);
           })();
-          const isDisabled = (target) => {
-            const control = closest(target, "button, input, select, textarea, option, optgroup");
-            if (control !== null && matches(control, ":disabled")) return true;
-            // Upstream's isAriaDisabled: aria-disabled above the element counts only where the reader reads its role as disabled.
+          const widgetRoleOf = (el) =>
+            (el.getAttribute?.("role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+              ["button", "checkbox", "link", "radio", "switch"].includes(token)) ?? "";
+          // Upstream's widgetOf and labelled (node-ops.ts): the control a press on the target counts for.
+          const widgetOf = (target) => {
+            if (matches(target, "input, textarea, select") || target.isContentEditable === true) return target;
             for (let at = target; at !== null; at = parentOf(at)) {
-              if ((at.getAttribute?.("aria-disabled") ?? "").toLowerCase() === "true") return readsDisabled(target);
+              if (at.nodeType === 1 && (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(widgetRoleOf(at)))) return at;
+            }
+            return target;
+          };
+          const labelled = (target) => {
+            const element = widgetOf(target);
+            if (matches(element, "a, input, textarea, button, select, option, optgroup") || widgetRoleOf(element) !== "" || element.isContentEditable === true) return element;
+            const label = closest(element, "label");
+            return label instanceof HTMLLabelElement ? (label.control ?? element) : element;
+          };
+          const isDisabled = (target) => {
+            const widget = labelled(target);
+            const control = closest(widget, "button, input, select, textarea, option, optgroup");
+            if (control !== null && matches(control, ":disabled")) return true;
+            // Upstream's isAriaDisabled: aria-disabled above the widget counts only where the reader reads its role as disabled.
+            for (let at = widget; at !== null; at = parentOf(at)) {
+              if ((at.getAttribute?.("aria-disabled") ?? "").toLowerCase() === "true") return readsDisabled(widget);
             }
             return false;
           };
