@@ -1,0 +1,57 @@
+---
+title: Check email delivery with Humanless
+description: "Submit a demo signup form and check that a new sandbox inbox receives an email, without a permanent API key."
+---
+
+This is the .NET version of the [Humanless community example](https://github.com/usehumanless/integrations/tree/627c53faaa09d0c89c2a2d6511840b1b6b77a7ad/e2e). Use it to try an email assertion without setting up a mail provider. The sandbox only accepts mail from the Humanless demo. It doesn't test your own app's outbound mail.
+
+## Run the example
+
+Start with the [NUnit web setup](/get-started/web/). Set `app.url` to `https://api.usehumanless.com` in `e2e.config.json` and omit `app.command`. Run the following test with `dotnet test`.
+
+The demo usually includes a sample email. Pass `starter = false` and create a fresh inbox so only the form submission can satisfy the check.
+
+```csharp title="DeliveryTests.cs"
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using E2E;
+using E2E.NUnit;
+using NUnit.Framework;
+
+[TestFixture]
+public sealed class DeliveryTests : E2ETest
+{
+    [Test]
+    public async Task SignupDeliversEmail()
+    {
+        using var api = new HttpClient { BaseAddress = new Uri("https://api.usehumanless.com/v1/") };
+        using var session = await api.PostAsJsonAsync("sandbox/keys", new { starter = false });
+        session.EnsureSuccessStatusCode();
+        var demo = await session.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(demo.GetProperty("sandbox").GetBoolean(), Is.True);
+        var key = demo.GetProperty("key").GetString()!;
+        ProviderKeys.RegisterProviderKey("humanless", key);
+        api.DefaultRequestHeaders.Authorization = new("Bearer", key);
+
+        using var created = await api.PostAsJsonAsync(
+            "identities",
+            new { channels = new[] { "email" }, ttl_seconds = 900 }
+        );
+        created.EnsureSuccessStatusCode();
+        var inbox = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = inbox.GetProperty("identity_id").GetGuid();
+
+        await Screen.NavigateAsync("/demo/acme");
+        await Screen.GetByRole("textbox", "Work email").FillAsync(inbox.GetProperty("email").GetString()!);
+        await Screen.GetByRole("button", "Send verification code").ClickAsync();
+
+        using var receipt = await api.GetAsync($"identities/{id}/wait?channel=email&timeout=20");
+        Assert.That(receipt.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var message = await receipt.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.That(message.GetProperty("channel").GetString(), Is.EqualTo("email"));
+    }
+}
+```
+
+The wait lasts up to 20 seconds. The test checks the channel without printing the response body or entering a code. The inbox expires after 15 minutes. If you hit the sandbox rate limit (HTTP 429), wait before running the test again.
