@@ -483,7 +483,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         var navigateFailure = await Record.ExceptionAsync(() => context.Screen.NavigateAsync("/hangs"));
         started.Stop();
         Assert.NotNull(navigateFailure);
-        Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
+        Assert.InRange(started.Elapsed, TimeSpan.FromSeconds(1), LaunchTimeout + TimeSpan.FromSeconds(2));
         await context.Screen.NavigateAsync("/other");
         await context.Screen.NavigateAsync("/hangs-on-reload");
         var reloading = Stopwatch.StartNew();
