@@ -17,8 +17,10 @@ public sealed class SetupStepsTests
         var output = new Capture();
         var reporter = PlainReporter(output);
         reporter.Handle(RunStarted());
-        reporter.Handle(new SetupEvent(new ServiceSetupStep("service \"compose\""), SetupState.Started));
-        reporter.Handle(new SetupEvent(new ServiceSetupStep("service \"compose\""), SetupState.Finished, 41_200));
+        reporter.Handle(new SetupEvent(new ServiceSetupStep("compose", "service \"compose\""), SetupState.Started));
+        reporter.Handle(
+            new SetupEvent(new ServiceSetupStep("compose", "service \"compose\""), SetupState.Finished, 41_200)
+        );
         var app = new AppSetupStep("target \"chromium\" command", "http://127.0.0.1:4310/");
         reporter.Handle(new SetupEvent(app, SetupState.Started));
         reporter.Handle(new SetupEvent(app, SetupState.Finished, 1_800, SetupOutcome.Reused));

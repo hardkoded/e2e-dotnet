@@ -104,7 +104,7 @@ public sealed record FilterSetupStep(string Name) : SetupStep;
 public sealed record PrepareSetupStep(string Target, string Engine) : SetupStep;
 
 /// <summary>Upstream's <c>{ kind: 'service' }</c> step.</summary>
-public sealed record ServiceSetupStep(string Label) : SetupStep;
+public sealed record ServiceSetupStep(string Name, string Label) : SetupStep;
 
 /// <summary>
 /// Upstream's <c>{ kind: 'app' }</c> step. <paramref name="Url"/> is the one its readiness probe polls, with a free port already assigned and

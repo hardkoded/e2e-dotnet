@@ -30,13 +30,13 @@ Upstream's `{ kind: 'service' }` step.
 ## Constructors
 
 <a id="E2E_Reports_ServiceSetupStep__ctor_"></a>
-<a id="E2E_Reports_ServiceSetupStep__ctor_System_String_"></a>
+<a id="E2E_Reports_ServiceSetupStep__ctor_System_String_System_String_"></a>
 
-### ServiceSetupStep(string)
+### ServiceSetupStep(string, string)
 
 
 ```csharp
-public ServiceSetupStep(string Label)
+public ServiceSetupStep(string Name, string Label)
 ```
 
 
@@ -46,6 +46,7 @@ Upstream's `{ kind: 'service' }` step.
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `Name` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `Label` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 ## Properties
@@ -58,6 +59,19 @@ Upstream's `{ kind: 'service' }` step.
 
 ```csharp
 public string Label { get; init; }
+```
+
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_Reports_ServiceSetupStep_Name_"></a>
+<a id="E2E_Reports_ServiceSetupStep_Name"></a>
+
+### Name
+
+
+```csharp
+public string Name { get; init; }
 ```
 
 

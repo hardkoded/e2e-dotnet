@@ -405,7 +405,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 
     internal static IReadOnlyDictionary<string, string?> ProcessEnvironment()
     {
-        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // Windows reads names case-insensitively, as upstream's process.env does there.
+        var result = new Dictionary<string, string?>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+        );
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
             result[(string)entry.Key] = (string?)entry.Value;
@@ -628,10 +631,16 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         var clock = Stopwatch.StartNew();
         if (readyUrl is not null)
         {
+            // Upstream's two reuse notices name no process. `app.command` keeps its label while the port still has it (#4276).
+            var prefix = _label == "the server" ? "" : _label + ": ";
             var reuse = _command.ReuseExisting == true && !_hooks.Ci;
             if (_command.ReuseExisting == true && !reuse)
             {
-                _hooks.Notice?.Invoke(_label + ": reuseExisting is ignored in CI, starting the command");
+                _hooks.Notice?.Invoke(
+                    prefix
+                        + "reuseExisting is ignored in CI, starting the "
+                        + (prefix.Length == 0 ? "server" : "command")
+                );
             }
 
             if (
@@ -642,7 +651,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 if (reuse)
                 {
                     _reusedExisting = true;
-                    _hooks.Notice?.Invoke(_label + ": reusing the process already serving " + Shown(readyUrl));
+                    _hooks.Notice?.Invoke(prefix + "reusing the process already serving " + Shown(readyUrl));
                     return;
                 }
 

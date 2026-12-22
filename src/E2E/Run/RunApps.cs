@@ -780,7 +780,7 @@ internal static class RunApps
         }
     }
 
-    private static ServiceSetupStep ServiceStep(string name) => new("service \"" + name + "\"");
+    private static ServiceSetupStep ServiceStep(string name) => new(name, "service \"" + name + "\"");
 
     private static string ConfigKey(E2EConfig config) => config.ConfigPath ?? config.ProjectRoot;
 

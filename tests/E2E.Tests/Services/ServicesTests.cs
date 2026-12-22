@@ -1612,6 +1612,14 @@ public sealed class ServicesTests
         var calls = 0;
         var notices = new List<string>();
         using var subscription = Notices(notices);
+        var setups = new List<string>();
+        using var finished = E2E.RunEvents.Subscribe(new RunEventSubscriber("setups", runEvent =>
+            {
+                if (runEvent.Fact is SetupEvent { State: SetupState.Finished, Step: ServiceSetupStep step })
+                {
+                    setups.Add($"{step.Name} {step.Label}");
+                }
+            }));
 
         var outcome = await RunInProcess(
             ServerConfig(
@@ -1637,8 +1645,9 @@ public sealed class ServicesTests
         Assert.Single(notices, notice =>
             notice.Contains("didn't get the variables from its env function", StringComparison.Ordinal)
         );
+        Assert.Equal(["app service \"app\""], setups);
         Assert.Contains(
-            $"service: service \"app\": the server: reusing the process already serving http://127.0.0.1:{port}/",
+            $"service: service \"app\": reusing the process already serving http://127.0.0.1:{port}/",
             notices
         );
     }
