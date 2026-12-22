@@ -121,7 +121,7 @@ public static class ElectronEngine
     /// <summary>
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
     /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
-    /// is the declared <c>appPath</c>, relative and with <c>/</c> separators; a packaged app gets none, so declare <c>app.identity</c> to tell
+    /// is the declared <c>appPath</c>, relative and with <c>/</c> separators; a packaged app gets none, so declare <c>identity</c> to tell
     /// two packaged apps of one target apart. Upstream's <c>validate</c>.
     /// </summary>
     public static EngineValidateResult? Validate(
@@ -198,6 +198,6 @@ public static class ElectronEngine
         // machine's install location, so it names none.
         return app.AppPath is null
             ? null
-            : new EngineValidateResult { AppIdentity = TargetApps.NormalizeAppPath(app.AppPath) };
+            : new EngineValidateResult { AppIdentity = TargetApps.PortableAppPath(app.AppPath, null)! };
     }
 }

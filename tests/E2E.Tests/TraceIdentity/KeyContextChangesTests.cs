@@ -22,7 +22,7 @@ public sealed class KeyContextChangesTests
     {
         var recorded = Context with { EngineName = "mobile", AppIdentity = new string('b', 64) };
         Assert.Equal(
-            ["the engine (mobile -> web)", "the app's identity (app.identity, else its URL) or environment"],
+            ["the engine (mobile -> web)", "the target's identity (identity, else its URL) or environment"],
             Identity.KeyContextChanges(recorded, Context)
         );
     }

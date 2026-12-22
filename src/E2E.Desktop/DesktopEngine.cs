@@ -328,7 +328,7 @@ public static partial class DesktopEngine
         }
 
         // The declared build path, relative and with `/`, names the same app on every machine and OS: `./build/App.app/` is `build/App.app`.
-        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        var identity = TargetApps.PortableAppPath(app.AppPath, null)!;
         return new EngineValidateResult
         {
             AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,

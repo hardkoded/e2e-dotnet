@@ -78,7 +78,7 @@ internal static partial class TargetApps
     /// <c>readyUrl</c>) where the error can name the target, and hands every other field to the engine's <see cref="IEngine.Validate"/>,
     /// told that the app is a file by the harness's one reading of the URL. Core accepts a <c>file:</c> app for any engine: refusing one
     /// is the engine's <c>validate</c>'s to say. Returns the <c>appIdentity</c> the validate gave (upstream's <c>validateApp</c>), or null
-    /// when it gave none: the caller hands it to <see cref="ResolveTargetApp(string, AppConfig, string, int?, string?)"/>, whose identity
+    /// when it gave none: the caller hands it to <see cref="ResolveTargetApp(string, AppConfig, string, int?, string?, string?, string)"/>, whose identity
     /// falls back to it. An empty one is refused here.
     /// </summary>
     public static string? CheckTargetApp(TargetConfig target, IEngine engine)
@@ -375,6 +375,81 @@ internal static partial class TargetApps
     }
 
     /// <summary>
+    /// A declared build path as an app identity: with <paramref name="projectRoot"/>, a path inside the project, relative or absolute,
+    /// becomes relative to it, so checkouts in different directories agree (upstream's <c>portableAppPath</c>); without it the path is
+    /// only normalized. A path outside the project stays as declared.
+    /// </summary>
+    internal static string? PortableAppPath(string? appPath, string? projectRoot)
+    {
+        if (appPath is null)
+        {
+            return null;
+        }
+
+        string? relative = projectRoot is null
+            ? null
+            : Path.GetRelativePath(projectRoot, Path.Combine(projectRoot, appPath));
+        string posix;
+        if (
+            relative is not null
+            && !Path.IsPathRooted(relative)
+            && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar)
+        )
+        {
+            posix = relative.Replace('\\', '/');
+        }
+        else
+        {
+            posix = appPath.Replace('\\', '/');
+        }
+
+        return NormalizePosixPath(posix);
+    }
+
+    /// <summary>Collapses <c>.</c> and empty segments and resolves <c>..</c>, like <c>path.posix.normalize</c>.</summary>
+    private static string NormalizePosixPath(string posix)
+    {
+        var stack = new List<string>();
+        foreach (var segment in posix.Split('/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (stack.Count > 0 && stack[^1] != "..")
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+                else
+                {
+                    stack.Add("..");
+                }
+            }
+            else
+            {
+                stack.Add(segment);
+            }
+        }
+
+        var normalized = string.Join('/', stack);
+        if (posix.StartsWith('/'))
+        {
+            normalized = "/" + normalized;
+        }
+
+        if (normalized.Length > 1 && normalized.EndsWith("/"))
+        {
+            normalized = normalized.TrimEnd('/');
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
     /// A declared build path as an app identity: relative and with <c>/</c> separators on every OS, so the same build names the same app
     /// on every machine (upstream's <c>path.posix.normalize(appPath.split(path.sep).join('/'))</c> in each engine's validate, kept as the
     /// port's one such road: <c>\</c> is a separator here whatever the OS declares paths with). A trailing <c>/</c> stays, as
@@ -525,14 +600,14 @@ internal static partial class TargetApps
     /// <summary>The secret a plain-string <c>app.basicAuth.password</c> registers as: <c>web.basicAuth.password</c> on target <c>web</c> (upstream's <c>basicAuthSecretName</c>).</summary>
     internal static string BasicAuthSecretName(string target) => target + ".basicAuth.password";
 
-    /// <summary>Refuses an <c>app.environment</c> that is not <c>test</c>, <c>staging</c>, or <c>production</c> (the check at the top of upstream's <c>checkTargetApp</c>).</summary>
-    internal static void CheckEnvironment(string targetName, string? environment)
+    /// <summary>Refuses an <c>environment</c> that is not <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>resolveTargetIdentity</c> check; the config reads its own first).</summary>
+    internal static void CheckEnvironment(string where, string? environment)
     {
         if (environment is not null && environment is not ("test" or "staging" or "production"))
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"target \"{targetName}\" app.environment must be one of test, staging, production, got \"{environment}\""
+                $"{where} environment must be one of test, staging, production, got \"{environment}\""
             );
         }
     }
@@ -551,7 +626,9 @@ internal static partial class TargetApps
         AppConfig app,
         string projectRoot,
         int? port = null,
-        string? appIdentity = null
+        string? appIdentity = null,
+        string? identity = null,
+        string environment = "test"
     )
     {
         var where = "target \"" + targetName + "\"";
@@ -620,13 +697,8 @@ internal static partial class TargetApps
             baseUrl,
             portRequest,
             hostname is null ? null : Urls.SiteOf(hostname),
-            app.Environment
-                ?? (
-                    service is null && hostname is not null && !Urls.IsImplicitTestHost(hostname)
-                        ? "production"
-                        : "test"
-                ),
-            app.Identity
+            environment,
+            identity
                 ?? (service is null ? null : "service:" + service)
                 ?? (
                     declaredBase is null ? null
@@ -846,8 +918,6 @@ internal static partial class TargetApps
         Add("bundleId", app.BundleId);
         Add("appPath", app.AppPath);
         Add("linkBase", app.LinkBase);
-        Add("identity", app.Identity);
-        Add("environment", app.Environment);
         Add(
             "launchArguments",
             app.LaunchArguments is not null

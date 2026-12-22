@@ -30,9 +30,9 @@ the output of `log` quoted: its first and last lines when it is long. A `url` an
 process gets only `PATH`, `HOME`, the temp variables, `SystemRoot` and
 `COMSPEC`, `command.env`, and the host variables `inheritEnv` names. A `url` on port `0` (`http://127.0.0.1:0`, or
 `[::1]:0`) takes a free port, which `{port}` carries into `args`, `env`, and
-`readyUrl`; port `0` needs a `command`. `app.identity` and `app.environment`
-(`test`, `staging`, `production`) key the replay cache beside the target; a
-device target also takes `app.launchArguments` (a list of strings, or an object of argument name to string, number, boolean, or list of strings, set as `LaunchArgumentValues` in code; at most one of the two) and `app.permissions`, and `app.linkBase` (an absolute URL or a scheme such as `shopapp://`, no query or fragment), which the device engine joins a path to and opens in the pinned app (checked in its `Validate`; an engine that opens no links refuses it there); a web target takes `app.permissions` too (`grant` only, held by every page). `"permissions": "all"` (`AppConfig.AllPermissions`, upstream's `app.permissions: 'all'`) grants every permission the engine can, in place of the map: a web target grants each name its browser takes (an older Chrome's unknown name is left out), a device target makes one agent-device `all` grant before each fresh launch, and an engine whose `IEngine.GrantsAllPermissions` is false refuses it with `INVALID_CONFIG` at config load; the engine receives it as `EngineStartOptions.AllPermissions` and `EngineAppInfo.AllPermissions`. `WebEngine` refuses an undefined `BrowserName` and a `Viewport` or `Screencast.Size` side below 1 with `INVALID_CONFIG` when it is built. `IEngine.Validate` (upstream's `validate`) checks a target's `app` at config load: `WebEngine` requires `app.url`, refuses device-app fields, and takes the permissions the browser grants; `MobileEngine` and `WinAppEngine` check their own app. Engines outside the assembly implement it with `EngineAppDeclaration` and `EngineValidateOptions`. The engine helpers (`KeyGrammar.ParseKey`, `ExpressionResolution.ResolveExpression`, `Urls.SameSite`, `Time.PollConditionAsync`, and the rest) are public for the same reason. Topic
+`readyUrl`; port `0` needs a `command`. A target takes `identity` and
+`environment` (`test`, `staging`, `production`) to key the replay cache beside
+the target; a device target also takes `app.launchArguments` (a list of strings, or an object of argument name to string, number, boolean, or list of strings, set as `LaunchArgumentValues` in code; at most one of the two) and `app.permissions`, and `app.linkBase` (an absolute URL or a scheme such as `shopapp://`, no query or fragment), which the device engine joins a path to and opens in the pinned app (checked in its `Validate`; an engine that opens no links refuses it there); a web target takes `app.permissions` too (`grant` only, held by every page). `"permissions": "all"` (`AppConfig.AllPermissions`, upstream's `app.permissions: 'all'`) grants every permission the engine can, in place of the map: a web target grants each name its browser takes (an older Chrome's unknown name is left out), a device target makes one agent-device `all` grant before each fresh launch, and an engine whose `IEngine.GrantsAllPermissions` is false refuses it with `INVALID_CONFIG` at config load; the engine receives it as `EngineStartOptions.AllPermissions` and `EngineAppInfo.AllPermissions`. `WebEngine` refuses an undefined `BrowserName` and a `Viewport` or `Screencast.Size` side below 1 with `INVALID_CONFIG` when it is built. `IEngine.Validate` (upstream's `validate`) checks a target's `app` at config load: `WebEngine` requires `app.url`, refuses device-app fields, and takes the permissions the browser grants; `MobileEngine` and `WinAppEngine` check their own app. Engines outside the assembly implement it with `EngineAppDeclaration` and `EngineValidateOptions`. The engine helpers (`KeyGrammar.ParseKey`, `ExpressionResolution.ResolveExpression`, `Urls.SameSite`, `Time.PollConditionAsync`, and the rest) are public for the same reason. Topic
 `setup` has the full rules.
 
 `targets` may list several entries, each with a unique `name` (default: its platform). A fixture names its target by overriding `E2EFixture.TargetName`, or a run names it with `E2E_TARGET=<name>` (upstream's `e2e run --target`, one name; `e2e init --ci` sets it in each pipeline job that runs one target); `E2EHost.OpenAsync` takes `Target`, `e2e mcp` takes `--target`, and `e2e explore` takes `--target` or the first target. A host or an MCP session with several targets and no name fails with `TARGET_REQUIRED`.
@@ -166,18 +166,18 @@ The default is `{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}`, beside
 
 ## App identity and environment
 
-`app.identity` is the stable name that keys the replay cache. Unset, it is, for an
+`identity` is the stable name that keys the replay cache. Unset, it is, for an
 HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
 `:0`, so the port changing every run never misses the cache); for a `file:`
 `url`, the file's URL; for `app.service`, `service:<name>`; with neither, `app.bundleId`, else `app.appPath`.
 Declare it when the origin changes per deploy (a PR preview), so the preview
 shares the entries of the app it deploys; different apps need different
-identities. `app.environment` is `test`, `staging`, or `production` and always
-joins the cache key. Declaring an identity or environment for an app that had
-none misses the entries recorded before: the next run records them again.
+identities. `environment` is `test`, `staging`, or `production` and always
+joins the cache key. Declaring an identity or environment for a target that
+had none misses the entries recorded before: the next run records them again.
 
 ```json
-{ "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }
+{ "targets": [{ "platform": "web", "identity": "shop", "environment": "staging", "app": { "url": "https://pr-12.preview.example.dev" } }] }
 
 ```json
 { "targets": [{ "platform": "web", "app": { "url": "https://pr-12.preview.example.dev", "identity": "shop", "environment": "staging" } }] }

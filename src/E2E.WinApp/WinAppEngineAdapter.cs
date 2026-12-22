@@ -218,7 +218,7 @@ public sealed class WinAppEngineAdapter : IEngine
             return new EngineValidateResult { AppIdentity = app.BundleId };
         }
 
-        var identity = TargetApps.NormalizeAppPath(app.AppPath!);
+        var identity = TargetApps.PortableAppPath(app.AppPath, null)!;
         return new EngineValidateResult
         {
             AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,

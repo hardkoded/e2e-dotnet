@@ -626,8 +626,6 @@ public abstract class E2EFixture
                     BundleId = declared.App.BundleId,
                     AppPath = declared.App.AppPath,
                     LinkBase = declared.App.LinkBase,
-                    Identity = declared.App.Identity,
-                    Environment = declared.App.Environment,
                 };
         // The engine's own checks over the app as this session runs it, for the identity sessions key on: the declared app with the
         // fixture's URL in place of its own, so a fixture that supplies the URL is validated against the URL it supplies. The checks
@@ -637,7 +635,14 @@ public abstract class E2EFixture
             definition is not null ? TargetApps.ValidateIdentity(declared.Name, definition, effectiveApp)
             : handle is null ? TargetApps.ValidateIdentity(declared.Name, engine!, effectiveApp)
             : TargetApps.ValidateIdentity(declared.Name, handle, effectiveApp);
-        var resolvedApp = TargetApps.ResolveTargetApp(TargetName, declaredApp, ProjectRoot, appIdentity: appIdentity);
+        var resolvedApp = TargetApps.ResolveTargetApp(
+            TargetName,
+            declaredApp,
+            ProjectRoot,
+            appIdentity: appIdentity,
+            identity: declared.Identity,
+            environment: declared.Environment
+        );
         var sessionIdentity =
             definition is not null ? Sessions.TargetIdentity(TargetName, declared.Platform, definition, resolvedApp)
             : handle is null ? Sessions.TargetIdentity(TargetName, declared.Platform, engine!, resolvedApp)
@@ -699,10 +704,10 @@ public abstract class E2EFixture
                             LaunchArgumentValues = declaredApp.LaunchArgumentValues,
                             Permissions = Permissions,
                             AllPermissions = AllPermissions && Permissions is null,
-                            Identity = declaredApp.Identity,
-                            Environment = declaredApp.Environment,
                         },
-                        ProjectRoot
+                        ProjectRoot,
+                        identity: declared.Identity,
+                        environment: declared.Environment
                     )
                 );
         var prepareScope = new PrepareScope

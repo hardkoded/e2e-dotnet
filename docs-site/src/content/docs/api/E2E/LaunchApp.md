@@ -89,37 +89,6 @@ The bundle id or package of an installed app a device launches.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_LaunchApp_Environment_"></a>
-<a id="E2E_LaunchApp_Environment"></a>
-
-### Environment
-
-
-```csharp
-public string? Environment { get; init; }
-```
-
-
-Separates replay recordings and sessions for the same app: `test`, `staging`, or `production`. Defaults to `test` for loopback,
-`.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. See [Environment](/api/E2E/AppConfig/#E2E_AppConfig_Environment).
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_LaunchApp_Identity_"></a>
-<a id="E2E_LaunchApp_Identity"></a>
-
-### Identity
-
-
-```csharp
-public string? Identity { get; init; }
-```
-
-
-The stable identity a saved state is bound to; see [Identity](/api/E2E/AppConfig/#E2E_AppConfig_Identity).
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_LaunchApp_LaunchArgumentValues_"></a>
 <a id="E2E_LaunchApp_LaunchArgumentValues"></a>
 

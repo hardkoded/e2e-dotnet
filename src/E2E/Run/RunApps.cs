@@ -931,7 +931,13 @@ internal static class RunApps
     {
         if (!Resolved.TryGetValue(key, out var resolved))
         {
-            var app = AppPorts.AllocateTargetPorts(target.Name, target.App, config.ProjectRoot);
+            var app = AppPorts.AllocateTargetPorts(
+                target.Name,
+                target.App,
+                config.ProjectRoot,
+                identity: target.Identity,
+                environment: target.Environment
+            );
             resolved = (target.WithApp(target.App.WithUrl(app.Base?.Href)), app);
         }
 
