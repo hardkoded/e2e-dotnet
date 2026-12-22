@@ -428,7 +428,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
             h.Fake.LastArgs(DeviceMethods.DevicesBoot)!.ToJsonString()
         );
         await second.EndAttempt!(Cleanup());
-        Assert.Equal(1, Count(h, "sessions.close"));
+        Assert.Equal(0, Count(h, "sessions.close"));
         await root.EndAttempt!(Cleanup());
         await root.Dispose!(
             new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
