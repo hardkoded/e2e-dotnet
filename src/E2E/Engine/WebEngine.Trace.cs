@@ -141,7 +141,7 @@ public sealed partial class WebEngine
                     if (onCommit is not null)
                     {
                         page!.FrameNavigated -= onCommit;
-                        if (committed && uncommitted is not null && !cancellationToken.IsCancellationRequested)
+                        if (committed && uncommitted is not null)
                         {
                             uncommitted.NeedsNavigation = false;
                             uncommitted = null;
