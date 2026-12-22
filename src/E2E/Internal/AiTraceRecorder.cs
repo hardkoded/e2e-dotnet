@@ -79,6 +79,9 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
     private readonly Lock _gate = new();
     private readonly Dictionary<string, CallState> _calls = new(StringComparer.Ordinal);
 
+    // The decide operations, by call id: the root span of the operation and, while its model call runs, the span of that call.
+    private readonly Dictionary<string, DecideCall> _decides = new(StringComparer.Ordinal);
+
     // Late work can still refer to a scope after its span has been drained.
     private readonly Dictionary<AiTraceActiveScope, AiTraceSpan> _scopeSpans = new(ReferenceEqualityComparer.Instance);
     private readonly List<AiTraceActiveScope> _scopes = [];
@@ -145,6 +148,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     }
 
                     _calls.Clear();
+                    _decides.Clear();
                 }
 
                 var spans = _ended.Select(Redacted).ToList();
@@ -407,6 +411,107 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         }
     }
 
+    public void OnDecideStart(AiTraceDecideStartEvent start)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            var parent = _tool.Value ?? (AiTraceScopes.Current is null ? null : ScopeSpan(AiTraceScopes.Current));
+            var span = Start("decide " + start.ModelId, AiTraceSpan.Client, parent, AiTraceScopes.Current);
+            span.Set("gen_ai.operation.name", "decide");
+            span.Set("gen_ai.provider.name", start.Provider);
+            span.Set("gen_ai.request.model", start.ModelId);
+            span.Set("ai.decision.state", AiTrace.Stringify(AiTraceContent.TraceDecisionState(start.State)));
+            if (start.Questions is not null)
+            {
+                span.Set("ai.decision.questions", AiTrace.Stringify(start.Questions));
+            }
+
+            _decides[start.CallId] = new DecideCall { RootSpan = span };
+        }
+    }
+
+    public void OnDecisionModelCallStart(AiTraceDecisionModelCallStartEvent start)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_decides.TryGetValue(start.CallId, out var call))
+            {
+                return;
+            }
+
+            var span = Start("decide " + start.ModelId, AiTraceSpan.Client, call.RootSpan, AiTraceScopes.Current);
+            span.Set("gen_ai.operation.name", "decide");
+            span.Set("gen_ai.provider.name", start.Provider);
+            span.Set("gen_ai.request.model", start.ModelId);
+            span.Set("ai.decision.state", AiTrace.Stringify(AiTraceContent.TraceDecisionState(start.State)));
+            if (start.Questions is not null)
+            {
+                span.Set("ai.decision.questions", AiTrace.Stringify(start.Questions));
+            }
+
+            call.ChildSpan = span;
+        }
+    }
+
+    public void OnDecisionModelCallEnd(AiTraceDecisionModelCallEndEvent end)
+    {
+        lock (_gate)
+        {
+            if (!_decides.TryGetValue(end.CallId, out var call) || call.ChildSpan is not { } child)
+            {
+                return;
+            }
+
+            if (end.ResponseId is not null)
+            {
+                child.Set("gen_ai.response.id", end.ResponseId);
+            }
+
+            if (end.ModelId is not null)
+            {
+                child.Set("gen_ai.response.model", end.ModelId);
+            }
+
+            SetUsage(child, end.Usage);
+            if (end.Answers is not null)
+            {
+                child.Set("ai.decision.answers", AiTrace.Stringify(end.Answers));
+            }
+
+            if (end.ProviderMetadata is not null)
+            {
+                child.Set("ai.response.providerMetadata", AiTrace.Stringify(end.ProviderMetadata));
+            }
+
+            End(child);
+            call.ChildSpan = null;
+        }
+    }
+
+    public void OnDecideEnd(AiTraceDecideEndEvent end)
+    {
+        lock (_gate)
+        {
+            if (!_decides.TryGetValue(end.CallId, out var call) || call.RootSpan is not { } root)
+            {
+                return;
+            }
+
+            if (end.Answers is not null)
+            {
+                root.Set("ai.decision.answers", AiTrace.Stringify(end.Answers));
+            }
+
+            End(root);
+            _decides.Remove(end.CallId);
+        }
+    }
+
     public void OnStepEnd(AiTraceStepEndEvent end)
     {
         lock (_gate)
@@ -440,9 +545,18 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
                 SetUsage(chat, end.Usage);
                 var parts = end.Content is IReadOnlyList<object?> content ? content : [];
+                // The model response's source parts are citations: they are written on the chat span as
+                // ai.response.sources, not as message parts.
+                var (keptParts, sources) = AiTraceContent.SplitSources(parts);
+                if (sources.Count > 0)
+                {
+                    chat.Set("ai.response.sources", AiTrace.Stringify(AiTraceContent.TraceSources(sources)));
+                }
+
                 var output = AiTrace.Stringify(
                     AiTraceContent.GenAiMessages(
-                        AiTraceContent.TraceMessages([Message(null, ("role", "assistant"), ("content", parts))]) ?? [],
+                        AiTraceContent.TraceMessages([Message(null, ("role", "assistant"), ("content", keptParts))])
+                            ?? [],
                         reason
                     )
                 );
@@ -509,7 +623,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
         lock (_gate)
         {
-            if (_disposed || !_calls.Remove(callId, out var state))
+            if (_disposed)
             {
                 return;
             }
@@ -521,6 +635,32 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 var other => Convert.ToString(other, CultureInfo.InvariantCulture) ?? "unknown error",
             };
             var type = error.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? error.ErrorType ?? "_OTHER";
+
+            if (_decides.Remove(callId, out var decide))
+            {
+                // A decide call that failed: end its model call span, then its operation span.
+                if (decide.ChildSpan is { } child)
+                {
+                    child.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
+                    child.Fail(message, type);
+                    End(child);
+                }
+
+                if (decide.RootSpan is { } root)
+                {
+                    root.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
+                    root.Fail(message, type);
+                    End(root);
+                }
+
+                return;
+            }
+
+            if (!_calls.Remove(callId, out var state))
+            {
+                return;
+            }
+
             if (state.Chat is { } chat)
             {
                 chat.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
@@ -1006,6 +1146,14 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
         private static long? Sum(long? total, object? value) =>
             value is int or long ? (total ?? 0) + Convert.ToInt64(value, CultureInfo.InvariantCulture) : total;
+    }
+
+    /// <summary>A decide call: the span of the operation, and while its model call runs the span of that call.</summary>
+    private sealed class DecideCall
+    {
+        public required AiTraceSpan RootSpan { get; init; }
+
+        public AiTraceSpan? ChildSpan { get; set; }
     }
 
     private sealed class CallState(Generation generation)
