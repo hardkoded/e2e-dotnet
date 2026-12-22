@@ -30,6 +30,30 @@ public sealed class ATouchscreenInAFrameOfAnotherSiteTests
         )!
         .AsObject();
 
+    private static JsonObject TargetInfoChanged(string type) =>
+        new JsonObject
+        {
+            ["method"] = "Target.targetInfoChanged",
+            ["sessionId"] = "P1",
+            ["params"] = new JsonObject { ["targetInfo"] = new JsonObject { ["type"] = type } },
+        };
+
+    private static JsonObject FrameNavigated(string frameId) =>
+        new JsonObject
+        {
+            ["method"] = "Page.frameNavigated",
+            ["sessionId"] = "F1",
+            ["params"] = new JsonObject { ["frame"] = new JsonObject { ["id"] = frameId } },
+        };
+
+    private static JsonObject FrameNavigatedWithinDocument(string frameId) =>
+        new JsonObject
+        {
+            ["method"] = "Page.navigatedWithinDocument",
+            ["sessionId"] = "F1",
+            ["params"] = new JsonObject { ["frameId"] = frameId },
+        };
+
     private static FramePlay Open(bool touchscreen)
     {
         var transport = new FrameTransport();
@@ -42,7 +66,7 @@ public sealed class ATouchscreenInAFrameOfAnotherSiteTests
             failures.Add(cause);
             scopes.Add(scope);
         });
-        return new FramePlay(transport, failures, scopes);
+        return new FramePlay(transport, failures, scopes, page);
     }
 
     [Fact]
@@ -218,10 +242,49 @@ public sealed class ATouchscreenInAFrameOfAnotherSiteTests
         Assert.Equal(["Target.setAutoAttach", "Page.enable"], host.FrameSent());
     }
 
+    [Fact]
+    public void Does_not_count_a_target_info_that_is_not_an_iframe()
+    {
+        var host = Open(false);
+        host.Receive(TargetInfoChanged("frame"));
+        Assert.Equal(0, host.Page.ChildFrameNavigations);
+    }
+
+    [Fact]
+    public void Counts_a_cross_site_frame_when_target_info_changed_reports_it_as_an_iframe()
+    {
+        var host = Open(false);
+        host.Receive(TargetInfoChanged("iframe"));
+        Assert.Equal(1, host.Page.ChildFrameNavigations);
+    }
+
+    [Fact]
+    public void Ignores_the_attached_frame_own_navigations_and_counts_nested_frame_navigations()
+    {
+        var host = Open(false);
+        host.Receive(AttachedFrame);
+        host.Receive(FrameNavigated("T1"));
+        Assert.Equal(0, host.Page.ChildFrameNavigations);
+        host.Receive(FrameNavigated("T2"));
+        Assert.Equal(1, host.Page.ChildFrameNavigations);
+    }
+
+    [Fact]
+    public void Ignores_the_attached_frame_own_within_document_navigations_and_counts_nested_frame_within_document_navigations()
+    {
+        var host = Open(false);
+        host.Receive(AttachedFrame);
+        host.Receive(FrameNavigatedWithinDocument("T1"));
+        Assert.Equal(0, host.Page.ChildFrameNavigations);
+        host.Receive(FrameNavigatedWithinDocument("T2"));
+        Assert.Equal(1, host.Page.ChildFrameNavigations);
+    }
+
     private sealed record FramePlay(
         FrameTransport Transport,
         List<Exception> Failures,
-        List<TouchEmulationScope> Scopes
+        List<TouchEmulationScope> Scopes,
+        PageTarget Page
     )
     {
         public IReadOnlyList<JsonObject> Sent => Transport.Sent;

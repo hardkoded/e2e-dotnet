@@ -59,6 +59,13 @@ public sealed class ToBeInViewportOnElectronTests(ViewportApp fixture) : IClassF
     }
 
     [Fact]
+    public async Task Clips_form_buttons_at_the_shadow_host_even_when_field_names_shadow_DOM_properties()
+    {
+        await InViewAsync(Button("Save"));
+        await OutOfViewAsync(Button("Cancel"));
+    }
+
+    [Fact]
     public async Task Clips_a_fixed_or_absolute_element_only_by_the_ancestors_that_contain_it()
     {
         await OutOfViewAsync(Button("Pinned"));
