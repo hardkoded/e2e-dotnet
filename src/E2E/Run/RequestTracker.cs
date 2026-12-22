@@ -99,7 +99,9 @@ public sealed class RequestTracker : IAsyncDisposable
 
     private readonly Lock _gate = new();
     private readonly List<InternalEntry> _entries = [];
-    private readonly Dictionary<object, InternalEntry> _byRequest = new(ReferenceEqualityComparer.Instance);
+
+    // Weak keys, as upstream's WeakMap: a tracker does not keep the browser's requests, and their frames and pages, alive.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, InternalEntry> _byRequest = [];
 
     // A list: waiters are woken in the order they registered, as upstream's insertion-ordered Set does.
     private readonly List<Action> _listeners = [];
@@ -514,7 +516,7 @@ public sealed class RequestTracker : IAsyncDisposable
             {
                 var entry = new InternalEntry(facts.Request, facts.ResourceType, facts.StartedAt);
                 _entries.Add(entry);
-                _byRequest[key] = entry;
+                _byRequest.AddOrUpdate(key, entry);
                 _pendingCount++;
             }
 
@@ -1039,12 +1041,18 @@ public sealed class RequestTracker : IAsyncDisposable
             {
                 return await found.Task.WaitAsync(deadline.Remaining(DateTimeOffset.UtcNow)).ConfigureAwait(false);
             }
-            catch (TimeoutException) when (!found.Task.IsCompleted)
+            catch (TimeoutException)
             {
                 lock (_gate)
                 {
-                    throw TimedOut();
+                    if (!found.Task.IsCompleted)
+                    {
+                        throw TimedOut();
+                    }
                 }
+
+                // The wait ended as the timer did, or the predicate itself threw a TimeoutException: its outcome stands.
+                return await found.Task.ConfigureAwait(false);
             }
         }
         finally
