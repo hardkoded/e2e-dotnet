@@ -2332,6 +2332,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             );
                                             await SettlePendingErrorAsync(Page, budget, cancellationToken)
                                                 .ConfigureAwait(false);
+                                            budget.ThrowIfExpired();
                                             await budget
                                                 .WithinAsync(
                                                     Page.GotoAsync(
@@ -4196,6 +4197,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
                                 await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
+                                budget.ThrowIfExpired();
                                 await budget
                                     .WithinAsync(
                                         Page.GoBackAsync(
@@ -4229,6 +4231,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         {
                             var budget = Budget("forward", cancellationToken);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
+                            budget.ThrowIfExpired();
                             await budget
                                 .WithinAsync(
                                     Page.GoForwardAsync(
@@ -4351,6 +4354,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                             try
                             {
+                                budget.ThrowIfExpired();
                                 await budget
                                     .WithinAsync(
                                         page.ReloadAsync(
