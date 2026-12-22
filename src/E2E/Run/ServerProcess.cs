@@ -87,10 +87,17 @@ internal static class ServerProcess
             new Readiness(readyUrl),
             new ManagedProcessHooks
             {
-                Ci = E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
+                Ci = context.Ci ?? E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
                 Env = context.Env,
                 Notice = context.Notice,
                 // An exit in the moment between the yield and the service counting as live is kept until then.
+                Exited = () =>
+                    _ = context.Published.ContinueWith(
+                        _ => context.Exiting(),
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    ),
                 UnexpectedExit = cause =>
                     _ = context.Published.ContinueWith(
                         _ => context.Fail(cause),
@@ -130,6 +137,10 @@ internal static class ServerProcess
         {
             // The signal of a ready server aborts on a second Ctrl+C or an overrun stop: the process is killed at once.
             await server.StopAsync(ready ? context.Signal : default).ConfigureAwait(false);
+
+            // An exit seen before the stop is reported before the run reads its errors.
+            await Task.WhenAny(server.ExitReport, Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None))
+                .ConfigureAwait(false);
         }
     }
 
@@ -209,7 +220,21 @@ internal static class ServerProcess
         // The function's token is cancelled at the deadline too, so work it left does not stay pending.
         var deadline = CancellationTokenSource.CreateLinkedTokenSource(signal);
         var token = deadline.Token;
-        var running = Task.Run(() => call(token), CancellationToken.None);
+        var running = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    return await call(token).ConfigureAwait(false);
+                }
+                catch (Exception cause) when (!signal.IsCancellationRequested)
+                {
+                    // Translated here, so a TimeoutException out of the wait below is the wait's own.
+                    throw CallbackFailure(cause, what);
+                }
+            },
+            CancellationToken.None
+        );
         _ = running.ContinueWith(
             _ => deadline.Dispose(),
             CancellationToken.None,
@@ -230,7 +255,7 @@ internal static class ServerProcess
         {
             return null;
         }
-        catch (TimeoutException) when (!running.IsCompleted)
+        catch (TimeoutException)
         {
             await deadline.CancelAsync().ConfigureAwait(false);
             throw new EngineException(
@@ -240,10 +265,6 @@ internal static class ServerProcess
                     + timeout.TotalMilliseconds.ToString(CultureInfo.InvariantCulture)
                     + " ms"
             );
-        }
-        catch (Exception cause)
-        {
-            throw CallbackFailure(cause, what);
         }
     }
 }

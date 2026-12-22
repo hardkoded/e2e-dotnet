@@ -161,14 +161,12 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     private static async Task ExitAsync(int port)
     {
         using var client = new HttpClient();
-        try
+
+        // The server exits while it answers, so the request may fail.
+        await Record.ExceptionAsync(async () =>
         {
             using var response = await client.GetAsync($"http://127.0.0.1:{Text(port)}/exit");
-        }
-        catch (HttpRequestException)
-        {
-            // The server exits while it answers.
-        }
+        });
     }
 
     private E2EConfig ServerConfig(

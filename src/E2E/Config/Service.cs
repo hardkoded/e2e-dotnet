@@ -47,6 +47,12 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
     // (.NET-only: upstream's event loop cannot run one in between).
     internal Task Published { get; init; } = Task.CompletedTask;
 
+    // The service's process ended, before its output is read and Fail says why (upstream's pool hears of the exit at once).
+    internal Action Exiting { get; init; } = static () => { };
+
+    // Whether the run is in CI, as the config resolved it; null reads it from Env.
+    internal bool? Ci { get; init; }
+
     /// <summary>A context for a service that needs no other service.</summary>
     public ServiceStartContext(CancellationToken signal)
         : this(signal, ServiceValues.Empty) { }

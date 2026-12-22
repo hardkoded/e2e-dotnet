@@ -595,24 +595,29 @@ internal static class RunApps
                 .ConfigureAwait(false);
         }
 
+        // The config's secrets, then what only the process knows: provider-resolved values and model keys.
+        string Shown(string text) => Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text));
+
         // The hooks of one service's start: a failure it reports later takes it, and what needs it, out of the pool.
-        ServiceHooks Watched(Action<Exception> exit) =>
+        ServiceHooks Watched(Action<Exception?> exit) =>
             new()
             {
                 Starting = hooks.Starting,
                 Ready = hooks.Ready,
                 StopFailed = hooks.StopFailed,
                 ProjectRoot = config.ProjectRoot,
+                Ci = config.Ci,
+                Exited = _ => exit(null),
                 Notice = message =>
                 {
-                    var shown = Redactor.For(config.AllSecrets).Redact(message);
+                    var shown = Shown(message);
                     say(shown);
                     RunEvents.Emit(new NoticeEvent("service", shown));
                 },
                 Failed = (_, cause) =>
                 {
                     exit(cause);
-                    var shown = Redactor.For(config.AllSecrets).Redact(cause.Message);
+                    var shown = Shown(cause.Message);
                     (warning ?? say)(shown);
                     RunEvents.Emit(new NoticeEvent("service", shown));
                     serviceFailed?.Invoke(cause);
@@ -637,7 +642,7 @@ internal static class RunApps
                     "service \""
                         + toStart[dead].Name
                         + "\" stopped while the session started its services: "
-                        + Redactor.For(config.AllSecrets).Redact(held[dead].ExitCause?.Message ?? "")
+                        + Shown(held[dead].ExitCause?.Message ?? "")
                 )
                 {
                     Mapped = true,

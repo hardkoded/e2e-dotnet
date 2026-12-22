@@ -284,6 +284,12 @@ internal sealed class ServiceHooks
 
     /// <summary>A service reported a failure after it yielded: its name, and the failure attributed to it.</summary>
     public Action<string, E2EException>? Failed { get; init; }
+
+    /// <summary>A live service's process ended; <see cref="Failed"/> follows with why.</summary>
+    public Action<string>? Exited { get; init; }
+
+    /// <summary>Whether the run is in CI, for a service that reads it.</summary>
+    public bool? Ci { get; init; }
 }
 
 /// <summary>Started services for an active run (upstream's <c>RunServices</c>, <c>run/services.ts</c>).</summary>
@@ -355,7 +361,7 @@ internal sealed class RunServices : IAppProcesses
         using var held = Hold(_registry);
         foreach (var service in stopping)
         {
-            service.Live = false;
+            service.Stopping();
         }
 
         // A forced stop cancels every service's signal right away, since one service's stop code can wait on another that stops after it.
@@ -497,6 +503,14 @@ internal sealed class RunServices : IAppProcesses
         var context = new ServiceStartContext(controller.Token, needed)
         {
             Published = published.Task,
+            Ci = hooks.Ci,
+            Exiting = () =>
+            {
+                if (entry?.TryExit() == true)
+                {
+                    hooks.Exited?.Invoke(name);
+                }
+            },
             Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
             Fail = cause =>
             {
@@ -796,17 +810,23 @@ internal sealed class RunServices : IAppProcesses
 
         public TimeSpan ShutdownTimeout { get; } = shutdownTimeout;
 
+        // 0: not counting. 1: live. 2: its process ended and the report of why is on its way.
         private int _live;
 
-        /// <summary>True between the yield and the stop, when a reported failure counts.</summary>
+        /// <summary>True from the yield until the stop, when a reported failure counts.</summary>
         public bool Live
         {
-            get => Volatile.Read(ref _live) == 1;
             set => Volatile.Write(ref _live, value ? 1 : 0);
         }
 
-        /// <summary>Takes the one failure report a live service gets.</summary>
-        public bool TryFail() => Interlocked.Exchange(ref _live, 0) == 1;
+        /// <summary>A stop ends the count, but not for an exit already seen.</summary>
+        public void Stopping() => Interlocked.CompareExchange(ref _live, 0, 1);
+
+        /// <summary>Takes note of a live service's process ending.</summary>
+        public bool TryExit() => Interlocked.CompareExchange(ref _live, 2, 1) == 1;
+
+        /// <summary>Takes the one failure report a service gets.</summary>
+        public bool TryFail() => Interlocked.Exchange(ref _live, 0) != 0;
 
         public void Cancel()
         {

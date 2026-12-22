@@ -137,6 +137,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     // The exit code, kept before the process object is disposed, for an exit reported after a stop already cleaned up.
     private int? _exitCode;
 
+    // Completes once an exit after readiness has been reported, or at once when there is none to report.
+    internal Task ExitReport { get; private set; } = Task.CompletedTask;
+
     // .NET-only test seam: awaited before the exit is read, so a test can let a stop finish first.
     internal Task? BeforeExitReport { get; set; }
 
@@ -843,68 +846,70 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     private void Watch(Process process, Task exited, long? logOffset, OutputPump? pump)
     {
         Volatile.Write(ref _watching, 1);
-        _ = exited.ContinueWith(
-            async _ =>
-            {
-                if (Interlocked.Exchange(ref _watching, 0) != 1)
+        ExitReport = exited
+            .ContinueWith(
+                async _ =>
                 {
-                    return;
-                }
-
-                if (BeforeExitReport is { } gate)
-                {
-                    await gate.ConfigureAwait(false);
-                }
-
-                int code;
-                try
-                {
-                    code = process.ExitCode;
-                }
-                catch (InvalidOperationException)
-                {
-                    // Stop disposed the process first: it kept the code.
-                    if (_exitCode is not { } kept)
+                    if (Interlocked.Exchange(ref _watching, 0) != 1)
                     {
                         return;
                     }
 
-                    code = kept;
-                }
+                    if (BeforeExitReport is { } gate)
+                    {
+                        await gate.ConfigureAwait(false);
+                    }
 
-                // The pool lets go first: a session opened while the output drains must start the command afresh.
-                _hooks.Exited?.Invoke();
+                    int code;
+                    try
+                    {
+                        code = process.ExitCode;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Stop disposed the process first: it kept the code.
+                        if (_exitCode is not { } kept)
+                        {
+                            return;
+                        }
 
-                // What the process printed last is in the log before the message quotes it.
-                if (pump is not null)
-                {
-                    await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
-                }
+                        code = kept;
+                    }
 
-                try
-                {
-                    _hooks.UnexpectedExit?.Invoke(
-                        Unreachable(
-                            _label
-                                + " exited with code "
-                                + code.ToString(CultureInfo.InvariantCulture)
-                                + " after becoming ready",
-                            logOffset
-                        )
-                    );
-                }
+                    // The pool lets go first: a session opened while the output drains must start the command afresh.
+                    _hooks.Exited?.Invoke();
+
+                    // What the process printed last is in the log before the message quotes it.
+                    if (pump is not null)
+                    {
+                        await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
+                    }
+
+                    try
+                    {
+                        _hooks.UnexpectedExit?.Invoke(
+                            Unreachable(
+                                _label
+                                    + " exited with code "
+                                    + code.ToString(CultureInfo.InvariantCulture)
+                                    + " after becoming ready",
+                                logOffset
+                            )
+                        );
+                    }
 #pragma warning disable CA1031 // The hook must not throw; a throwing one is not a failure of the process.
-                catch (Exception)
+                    catch (Exception)
 #pragma warning restore CA1031
-                {
-                    // Nothing to report.
-                    return;
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            TaskScheduler.Default
-        );
+                    {
+                        // Nothing to report.
+                        return;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            )
+            .Unwrap();
     }
 
     /// <summary>A URL as a message shows it: without userinfo, query, or fragment, which may hold a token.</summary>

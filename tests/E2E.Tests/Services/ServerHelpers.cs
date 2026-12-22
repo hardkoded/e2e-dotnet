@@ -96,20 +96,16 @@ internal static class ServerHelpers
         var listener = new System.Net.HttpListener();
         listener.Prefixes.Add($"http://127.0.0.1:{Port(port)}/");
         listener.Start();
-        _ = Task.Run(async () =>
-        {
-            try
+        // Answers until the test closes the listener, which faults the loop.
+        _ = Task.Run(() =>
+            Record.ExceptionAsync(async () =>
             {
-                while (true)
+                while (listener.IsListening)
                 {
                     (await listener.GetContextAsync()).Response.Close();
                 }
-            }
-            catch (Exception stopped) when (stopped is System.Net.HttpListenerException or ObjectDisposedException)
-            {
-                // The test closed the listener.
-            }
-        });
+            })
+        );
         return listener;
     }
 }
