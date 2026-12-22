@@ -71,6 +71,9 @@ internal enum StepEventKind
 
     /// <summary>Where the app went on its own (a navigation the engine did not start, a tab, a frame), in <see cref="StepEvent.Detail"/>.</summary>
     Navigation,
+
+    /// <summary>An HTTP request the app made, in <see cref="StepEvent.Network"/>.</summary>
+    Network,
 }
 
 /// <summary>How a child event of a step ended.</summary>
@@ -108,13 +111,14 @@ internal sealed record StepEvent
 
     public required DateTimeOffset StartedAt { get; init; }
 
-    public long DurationMs { get; init; }
+    /// <summary>Settable because a repeated request folds into the event already recorded.</summary>
+    public long DurationMs { get; set; }
 
     public StepEventStatus Status { get; init; } = StepEventStatus.Passed;
 
     public string? Name { get; init; }
 
-    public long? Count { get; init; }
+    public long? Count { get; set; }
 
     /// <summary>A <c>model</c> event's input tokens, present only when the provider reported a representable count (upstream's <c>tokenFields</c>).</summary>
     public long? InputTokens { get; init; }
@@ -129,14 +133,29 @@ internal sealed record StepEvent
     public string? Code { get; init; }
 
     /// <summary>Redacted human prose for what the event did, bounded. Secret values never appear: the name stands in.</summary>
-    public string? Detail { get; init; }
+    public string? Detail { get; set; }
 
     /// <summary>
     /// A <c>model</c> event's bounded, redacted excerpt of the reasoning the turn produced, when the provider returned one. The full
     /// text lives in the AI trace, never here.
     /// </summary>
     public string? Reasoning { get; init; }
+
+    /// <summary>Structured HTTP details of a <see cref="StepEventKind.Network"/> event.</summary>
+    public StepEventNetwork? Network { get; set; }
 }
+
+/// <summary>A request recorded on a <see cref="StepEventKind.Network"/> step event (upstream's <c>StepEventNetwork</c>).</summary>
+internal sealed record StepEventNetwork(
+    string Method,
+    string Url,
+    int? Status = null,
+    string? Error = null,
+    string? ResourceType = null,
+    string? ContentType = null,
+    long? ResponseBytes = null,
+    string? ResponseBody = null
+);
 
 /// <summary>The accounting of one agent step. The port does not measure the pixel bytes upstream also keeps.</summary>
 internal sealed record StepMetrics
@@ -584,6 +603,15 @@ internal sealed class StepEvents : IReadOnlyList<StepEvent>
         lock (_gate)
         {
             _items = [.. _items, .. items];
+        }
+    }
+
+    /// <summary>Removes the event at <paramref name="index"/>; a reader that holds the earlier list keeps it.</summary>
+    public void RemoveAt(int index)
+    {
+        lock (_gate)
+        {
+            _items = [.. _items.Take(index), .. _items.Skip(index + 1)];
         }
     }
 

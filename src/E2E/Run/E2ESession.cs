@@ -600,6 +600,8 @@ public sealed class E2ESession : IAsyncDisposable
                             {
                                 AppLog = PushRedacted,
                                 Navigation = appLog.Navigated,
+                                Network = (request, traced) =>
+                                    appLog.Network(AppLogRoute.RedactNetwork(request, RedactNow), traced),
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
@@ -2840,6 +2842,12 @@ public sealed class E2ESession : IAsyncDisposable
             {
                 await WriteSerialGroupAsync(trace).ConfigureAwait(false);
                 return;
+            }
+
+            // A response body is kept only with the attempt's trace.
+            if (!kept)
+            {
+                AttemptReport.DropDiscardedResponseBodies(_scope.Steps.All());
             }
 
             // Every attempt joins its test's report, and the run's report.json tells them all.

@@ -333,7 +333,7 @@ internal sealed class PageLogTracker(Func<IPage, bool> unclaimed)
 
 /// <summary>
 /// What the page did on its own during an attempt, for the harness's app log (upstream's <c>installAppLog</c>, <c>web/src/app-log.ts</c>):
-/// console output, exceptions nothing caught, requests that failed, and responses with an error status; apart from it, where the
+/// console output, exceptions nothing caught, requests (see <see cref="NetworkHooks"/>); apart from it, where the
 /// page went (a navigation, a new tab, a frame loading). These are the first things to read when a step fails because the app
 /// broke rather than the test.
 /// </summary>
@@ -475,7 +475,14 @@ internal static class AppLog
     }
 
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
-    public static void Install(IBrowserContext context, Action<AppLogEntry> log, NavigationLog navigation)
+    public static NetworkTraceHandle Install(
+        IBrowserContext context,
+        Action<AppLogEntry> log,
+        NavigationLog navigation,
+        Action<EngineEvent.Network> network,
+        Func<bool> traced,
+        BrowserName browserName
+    )
     {
         // The harness's sink never fails a page event.
         void Report(AppLogEntry entry)
@@ -483,6 +490,18 @@ internal static class AppLog
             try
             {
                 log(entry);
+            }
+            catch (Exception)
+            {
+                // Dropped.
+            }
+        }
+
+        void ReportNetwork(EngineEvent.Network request)
+        {
+            try
+            {
+                network(request);
             }
             catch (Exception)
             {
@@ -768,35 +787,7 @@ internal static class AppLog
                     .ContinueWith(_ => Release(page, held, null), TaskScheduler.Default);
             }
         };
-        context.RequestFailed += (_, request) =>
-        {
-            var failure = request.Failure ?? "failed";
-            if (!IsCancelled(failure))
-            {
-                Report(
-                    new AppLogEntry(
-                        AppLogSource.Network,
-                        AppLogLevel.Error,
-                        RequestLine(request) + " " + failure,
-                        new AppLogRequest(request.Method, request.Url, Error: failure)
-                    )
-                );
-            }
-        };
-        context.Response += (_, response) =>
-        {
-            if (response.Status >= 400 && !IsMissingFavicon(response))
-            {
-                Report(
-                    new AppLogEntry(
-                        AppLogSource.Network,
-                        response.Status >= 500 ? AppLogLevel.Error : AppLogLevel.Warning,
-                        ResponseLine(response),
-                        new AppLogRequest(response.Request.Method, response.Request.Url, response.Status)
-                    )
-                );
-            }
-        };
+        var networkTrace = NetworkHooks.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
 
         // The URL each tab the app opened was told at, which its first navigation commits and need not tell again.
         var announced = new System.Runtime.CompilerServices.ConditionalWeakTable<IPage, string>();
@@ -874,15 +865,8 @@ internal static class AppLog
         }
 
         context.Page += (_, page) => Watch(page);
+        return networkTrace;
     }
-
-    /// <summary>
-    /// Whether a failed request is one the browser cancelled because the page moved on, not the app failing: Chromium's and
-    /// Firefox's abort codes, and WebKit's text, read the way Playwright reads each browser's cancellation.
-    /// </summary>
-    private static bool IsCancelled(string errorText) =>
-        errorText is "net::ERR_ABORTED" or "NS_BINDING_ABORTED"
-        || errorText.Contains("cancelled", StringComparison.Ordinal);
 
     /// <summary>
     /// <c>navigated to /checkout</c>, <c>a background tab navigated to /help</c>, <c>frame "pay" loaded /embed</c>: one navigation as a
@@ -977,24 +961,5 @@ internal static class AppLog
             ? parsed + 1
             : null;
         return new LogLocation(location[..line], lineNumber + 1, columnNumber);
-    }
-
-    /// <summary>A browser's own request for a site icon the app never served: noise on every page of most apps.</summary>
-    private static bool IsMissingFavicon(IResponse response) =>
-        response.Status == 404
-        && Uri.TryCreate(response.Url, UriKind.Absolute, out var url)
-        && url.AbsolutePath == "/favicon.ico";
-
-    /// <summary><c>GET https://app.test/api/todos</c>: the request line a network entry starts with.</summary>
-    private static string RequestLine(IRequest request) => request.Method + " " + request.Url;
-
-    /// <summary><c>GET https://app.test/api/todos 500 Internal Server Error</c>: the request line and the status it got.</summary>
-    private static string ResponseLine(IResponse response)
-    {
-        var text = response.StatusText;
-        return RequestLine(response.Request)
-            + " "
-            + response.Status.ToString(CultureInfo.InvariantCulture)
-            + (text.Length == 0 ? "" : " " + text);
     }
 }

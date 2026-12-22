@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -17,6 +18,51 @@ internal abstract record AppEvent
 
     /// <summary>Where the app went.</summary>
     public sealed record Navigation(string Line) : AppEvent;
+
+    /// <summary>A request of a traced attempt, normalized.</summary>
+    public sealed record Network(AppNetworkEvent Request) : AppEvent;
+
+    /// <summary>A request as <c>OnEvent</c> hears it; it never waits for a step recorder.</summary>
+    public sealed record HeardNetwork(EngineEvent.Network Request) : AppEvent;
+}
+
+/// <summary>A request the app made, as the session passes it to the step recorder (upstream's <c>AppNetworkEvent</c>).</summary>
+internal sealed record AppNetworkEvent(
+    string Method,
+    string Url,
+    int? Status = null,
+    string? StatusText = null,
+    string? Error = null,
+    string? ResourceType = null,
+    long? DurationMs = null,
+    DateTimeOffset? StartedAt = null,
+    string? ContentType = null,
+    long? ResponseBytes = null,
+    string? ResponseBody = null,
+    bool UrlCut = false
+)
+{
+    /// <summary>Whether the request failed or got an error status (upstream's <c>isNetworkErrorOrWarning</c>).</summary>
+    public bool IsErrorOrWarning => Error is not null || Status >= 400;
+}
+
+/// <summary>What one attempt keeps of the app's requests (upstream's <c>NETWORK_LOG_LIMITS</c>).</summary>
+internal static class NetworkLogLimits
+{
+    /// <summary>Failed and error-status requests an attempt keeps as step events.</summary>
+    public const int Errors = 100;
+
+    /// <summary>Other requests an attempt keeps as step events.</summary>
+    public const int Info = 150;
+
+    /// <summary>Requests a step keeps.</summary>
+    public const int PerStep = 30;
+
+    /// <summary>Characters a kept error response body holds at most.</summary>
+    public const int ErrorBodyChars = 1_024;
+
+    /// <summary>Characters of error response bodies an attempt keeps in all.</summary>
+    public const int ErrorBodyBudgetChars = 32_768;
 }
 
 /// <summary>App log entries one attempt keeps (upstream's <c>APP_LOG_LIMITS</c>): errors and warnings, and info apart, so chatter never crowds out an error.</summary>
@@ -35,7 +81,7 @@ internal static class AppLogLimits
 /// routed waits, each kind within its own quota, so chatter before the first step never crowds out an error. The step recorder
 /// enforces <see cref="AppLogLimits"/> on what it keeps; the route holds no more than both while no recorder takes its events.
 /// </summary>
-internal sealed class AppLogRoute
+internal sealed partial class AppLogRoute
 {
     /// <summary>Navigations held while no step recorder takes them, apart from the log lines so neither crowds out the other.</summary>
     internal const int MaxWaitingNavigations = 50;
@@ -59,6 +105,8 @@ internal sealed class AppLogRoute
         TraceOnly,
         Other,
         Navigation,
+        NetworkErrors,
+        NetworkInfo,
     }
 
     private readonly Lock _gate = new();
@@ -241,20 +289,19 @@ internal sealed class AppLogRoute
     {
         ArgumentNullException.ThrowIfNull(network);
         var reason = string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText;
-        var outcome = network.Error
-            ?? (
-                network.Status is { } status
-                    ? status.ToString(System.Globalization.CultureInfo.InvariantCulture) + reason
-                    : ""
-            );
+        var error = string.IsNullOrEmpty(network.Error) ? null : network.Error;
+        var status = network.Status is { } code
+            ? code.ToString(System.Globalization.CultureInfo.InvariantCulture) + reason
+            : null;
+        var outcome = string.Join(' ', new[] { status, error }.Where(part => part is not null));
         var level =
-            network.Error is not null || network.Status >= 500 ? AppLogLevel.Error
+            error is not null || network.Status >= 500 ? AppLogLevel.Error
             : network.Status >= 400 ? AppLogLevel.Warning
             : AppLogLevel.Info;
         return new AppLogEntry(
             AppLogSource.Network,
             level,
-            $"{network.Method} {network.Url}{(outcome.Length == 0 ? "" : " " + outcome)}",
+            $"{network.Method} {NetworkUrlLabel(network.Url)}{(outcome.Length == 0 ? "" : " " + outcome)}",
             new AppLogRequest(network.Method, network.Url, network.Status, network.Error)
         );
     }
@@ -341,6 +388,143 @@ internal sealed class AppLogRoute
         return top is null ? head : head + " " + top;
     }
 
+    /// <summary>
+    /// Takes one request the engine reported, already redacted: <c>OnEvent</c> hears it as it is. A <paramref name="traced"/> attempt keeps it
+    /// as a structured network event, any other as an app log line, which the engine's error statuses and failures alone make.
+    /// </summary>
+    public void Network(EngineEvent.Network network, bool traced)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        Hear(new AppEvent.HeardNetwork(network));
+        if (traced)
+        {
+            if (NormalizeNetworkEvent(network) is { } normalized)
+            {
+                Network(normalized);
+            }
+
+            return;
+        }
+
+        var entry = AppLogEntryOf(network);
+        if (!string.IsNullOrWhiteSpace(entry.Text))
+        {
+            Pass(new AppEvent.Log(CutEntry(entry)), hear: false);
+        }
+    }
+
+    /// <summary>Takes one structured request for the step recorder; one with a blank method or URL is dropped (upstream's <c>network</c>).</summary>
+    public void Network(AppNetworkEvent network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        if (!string.IsNullOrWhiteSpace(network.Method) && !string.IsNullOrWhiteSpace(network.Url))
+        {
+            Pass(new AppEvent.Network(network), hear: false);
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="url"/> with no credentials, query, or fragment, or empty when nothing of it can be shown safely
+    /// (upstream's <c>networkUrlLabel</c>).
+    /// </summary>
+    internal static string NetworkUrlLabel(string? url)
+    {
+        var trimmed = url?.Trim() ?? "";
+        if (trimmed.Length == 0)
+        {
+            return "";
+        }
+
+        var labeled = Urls.NavigationLabel(trimmed);
+        if (labeled.Length > 0)
+        {
+            return labeled;
+        }
+
+        var end = trimmed.AsSpan().IndexOfAny('?', '#');
+        var withoutQuery = end < 0 ? trimmed : trimmed[..end];
+        if (SlashUserinfo().IsMatch(withoutQuery))
+        {
+            return "";
+        }
+
+        var scheme = AuthorityScheme().Match(withoutQuery);
+        var authorityStart =
+            scheme.Success ? scheme.Length
+            : withoutQuery.Length >= 2 && withoutQuery[0] is '/' or '\\' && withoutQuery[1] is '/' or '\\' ? 2
+            : -1;
+        if (authorityStart >= 0)
+        {
+            var separator = withoutQuery.AsSpan(authorityStart).IndexOfAny('/', '\\');
+            var authorityEnd = separator < 0 ? withoutQuery.Length : authorityStart + separator;
+            var at = authorityEnd > 0 ? withoutQuery.LastIndexOf('@', authorityEnd - 1) : -1;
+            if (at >= authorityStart)
+            {
+                return string.Concat(withoutQuery.AsSpan(0, authorityStart), withoutQuery.AsSpan(at + 1));
+            }
+        }
+
+        return withoutQuery;
+    }
+
+    /// <summary>
+    /// <paramref name="network"/> as the step recorder takes it, or null when its method or URL is blank (upstream's
+    /// <c>normalizeNetworkEvent</c>). Only an error response keeps its body.
+    /// </summary>
+    internal static AppNetworkEvent? NormalizeNetworkEvent(EngineEvent.Network network)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        static string? NonEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        static long? NonNegative(long? value) => value >= 0 ? value : null;
+
+        var method = NonEmpty(network.Method);
+        var url = NonEmpty(NetworkUrlLabel(network.Url));
+        if (method is null || url is null)
+        {
+            return null;
+        }
+
+        var status = network.Status >= 0 ? network.Status : null;
+        return new AppNetworkEvent(
+            method,
+            url,
+            status,
+            NonEmpty(network.StatusText),
+            NonEmpty(network.Error),
+            NonEmpty(network.ResourceType),
+            NonNegative(network.DurationMs),
+            network.StartedAt,
+            NonEmpty(network.ContentType),
+            NonNegative(network.ResponseBytes),
+            status >= 400 && !string.IsNullOrEmpty(network.ResponseBody) ? network.ResponseBody : null,
+            url != network.Url.Trim()
+        );
+    }
+
+    /// <summary><paramref name="network"/> with every text in it redacted (upstream's <c>redactHeardEvent</c>).</summary>
+    internal static EngineEvent.Network RedactNetwork(EngineEvent.Network network, Func<string, string> redact)
+    {
+        ArgumentNullException.ThrowIfNull(network);
+        ArgumentNullException.ThrowIfNull(redact);
+        string? Text(string? value) => value is null ? null : redact(value);
+        return network with
+        {
+            Method = redact(network.Method),
+            Url = redact(network.Url),
+            StatusText = Text(network.StatusText),
+            Error = Text(network.Error),
+            ResourceType = Text(network.ResourceType),
+            ContentType = Text(network.ContentType),
+            ResponseBody = Text(network.ResponseBody),
+        };
+    }
+
+    [GeneratedRegex(@"^[/\\][^/?#\\]*:[^/?#\\]*@", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex SlashUserinfo();
+
+    [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9+.-]*:[/\\]{2}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex AuthorityScheme();
+
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
     public void Navigated(string? line)
     {
@@ -388,9 +572,13 @@ internal sealed class AppLogRoute
         }
     }
 
-    private void Pass(AppEvent appEvent, AppEvent? heard = null)
+    private void Pass(AppEvent appEvent, AppEvent? heard = null, bool hear = true)
     {
-        Hear(heard ?? appEvent);
+        if (hear)
+        {
+            Hear(heard ?? appEvent);
+        }
+
         lock (_gate)
         {
             var at = _clock.GetUtcNow();
@@ -403,6 +591,8 @@ internal sealed class AppLogRoute
             var kind = appEvent switch
             {
                 AppEvent.Navigation => Waiting.Navigation,
+                AppEvent.Network { Request.IsErrorOrWarning: true } => Waiting.NetworkErrors,
+                AppEvent.Network => Waiting.NetworkInfo,
                 AppEvent.Log { Entry.TraceOnly: true } => Waiting.TraceOnly,
                 AppEvent.Log { Entry.Source: AppLogSource.Error } => Waiting.Errors,
                 AppEvent.Log { Entry.Source: not AppLogSource.Console } => Waiting.Other,
@@ -410,6 +600,19 @@ internal sealed class AppLogRoute
                 _ => Waiting.ConsoleErrorsAndWarnings,
             };
             var held = _waiting[(int)kind];
+            var limit = kind switch
+            {
+                Waiting.Navigation => MaxWaitingNavigations,
+                Waiting.NetworkErrors => AppLogLimits.ErrorsAndWarnings,
+                Waiting.NetworkInfo => NetworkLogLimits.Info,
+                _ => MaxWaiting,
+            };
+            // A burst of requests keeps its first ones: the step that started them is the one to tell.
+            if (appEvent is AppEvent.Network && held.Count >= limit)
+            {
+                return;
+            }
+
             _sequence++;
             held.Add(
                 (
@@ -420,7 +623,7 @@ internal sealed class AppLogRoute
                     _sequence
                 )
             );
-            if (held.Count > (kind == Waiting.Navigation ? MaxWaitingNavigations : MaxWaiting))
+            if (held.Count > limit)
             {
                 held.RemoveAt(0);
             }

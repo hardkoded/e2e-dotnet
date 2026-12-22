@@ -6872,8 +6872,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>Waits for the route and dialog handlers still running, whose failures go out as <c>error</c> events; never throws. Upstream's <c>flush</c>.</summary>
-        public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-            _handlers.FlushAsync(timeout, cancellationToken);
+        public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            await _handlers.FlushAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(_networkTraces.Values.Select(trace => trace.FlushAsync(cancellationToken)))
+                .ConfigureAwait(false);
+        }
 
         /// <inheritdoc />
         public Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended)
@@ -7993,7 +7997,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Every dialog of every page, the app's own tabs included, goes to the router: one nobody handles fails the next step.
             context.Dialog += (_, dialog) => _ = _dialogs.DispatchAsync(dialog);
-            AppLog.Install(
+            var networkTrace = AppLog.Install(
                 context,
                 entry => _appLog?.Invoke(entry),
                 new NavigationLog(
@@ -8002,8 +8006,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     OpenPage,
                     _pageLogs.IsLeftOut,
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
-                )
+                ),
+                ReportNetwork,
+                () => _traced,
+                _options.BrowserName
             );
+            _networkTraces[context] = networkTrace;
+            context.Close += (_, _) =>
+            {
+                if (_networkTraces.TryRemove(context, out var closed))
+                {
+                    _ = closed.FlushAsync(new CancellationToken(canceled: true));
+                }
+            };
             (Func<string, bool> Matches, Func<IRoute, Task> PlaywrightHandler)[] replay;
             lock (_routes)
             {
