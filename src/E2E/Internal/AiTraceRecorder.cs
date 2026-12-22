@@ -148,6 +148,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     }
 
                     _calls.Clear();
+                    _decides.Clear();
                 }
 
                 var spans = _ended.Select(Redacted).ToList();
@@ -621,7 +622,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
 
         lock (_gate)
         {
-            if (_disposed || !_calls.Remove(callId, out var state))
+            if (_disposed)
             {
                 return;
             }
@@ -633,6 +634,32 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                 var other => Convert.ToString(other, CultureInfo.InvariantCulture) ?? "unknown error",
             };
             var type = error.StatusCode?.ToString(CultureInfo.InvariantCulture) ?? error.ErrorType ?? "_OTHER";
+
+            if (_decides.Remove(callId, out var decide))
+            {
+                // A decide call that failed: end its model call span, then its operation span.
+                if (decide.ChildSpan is { } child)
+                {
+                    child.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
+                    child.Fail(message, type);
+                    End(child);
+                }
+
+                if (decide.RootSpan is { } root)
+                {
+                    root.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);
+                    root.Fail(message, type);
+                    End(root);
+                }
+
+                return;
+            }
+
+            if (!_calls.Remove(callId, out var state))
+            {
+                return;
+            }
+
             if (state.Chat is { } chat)
             {
                 chat.Set("http.response.status_code", error.StatusCode is { } status ? (long)status : null);

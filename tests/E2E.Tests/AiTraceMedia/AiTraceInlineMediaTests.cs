@@ -562,6 +562,10 @@ public sealed class AiTraceInlineMediaTests
             Assert.Equal("text", (string?)items[2]!["type"]);
             Assert.Equal("notes [secret]", (string?)items[2]!["text"]);
         }
+
+        // The original base64 is absent from the whole trace.
+        var json = string.Join("\n", spans.Select(span => span.ToJsonString()));
+        Assert.DoesNotContain(Convert.ToBase64String(bytes), json, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -588,6 +592,9 @@ public sealed class AiTraceInlineMediaTests
             JsonAttribute(spans[0]!, "ai.decision.state")!.ToJsonString(),
             StringComparison.Ordinal
         );
+        // The percent-encoding is absent from the whole trace.
+        var json2 = string.Join("\n", spans.Select(span => span.ToJsonString()));
+        Assert.DoesNotContain("%89PNG", json2, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -629,12 +636,16 @@ public sealed class AiTraceInlineMediaTests
         Assert.Equal("1", (string?)items[0]!["id"]);
         Assert.Equal("https://example.com/reference", (string?)items[0]!["url"]);
         Assert.Equal("url", (string?)items[1]!["sourceType"]);
+        Assert.Equal("2", (string?)items[1]!["id"]);
         Assert.Equal("[binary 4 bytes omitted]", (string?)items[1]!["url"]);
         Assert.Equal("document", (string?)items[2]!["sourceType"]);
+        Assert.Equal("3", (string?)items[2]!["id"]);
         Assert.Equal("Report", (string?)items[2]!["title"]);
         Assert.Equal("application/pdf", (string?)items[2]!["mediaType"]);
         // The output message keeps the text part and drops the citations.
         var outputParts = (JsonArray)recorded.Output![0]!["parts"]!;
         Assert.Single(outputParts);
+        Assert.Equal("text", (string?)outputParts[0]!["type"]);
+        Assert.Equal("answer", (string?)outputParts[0]!["content"]);
     }
 }
