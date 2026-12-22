@@ -1202,27 +1202,30 @@ internal static partial class Runner
                 .ConfigureAwait(false);
             sharing.Withdraw();
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
-            // A multi-target run shares them across its targets, so it finishes them after the last one.
+            // A multi-target run shares them across its targets: it ends this target's worker here and finishes them after the last one.
+            var finishScope = new FinishScope
+            {
+                RunId = AttemptReport.RunId,
+                Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                CleanupTimeout = E2EDefaults.CleanupTimeout,
+                Notice = (target, line) =>
+                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                OnFailure = failure =>
+                {
+                    // The targets finish concurrently.
+                    lock (exitCodes)
+                    {
+                        exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category));
+                    }
+                },
+            };
             if (options.SharedPrepared is null)
             {
-                await prepared
-                    .FinishAsync(
-                        new FinishScope
-                        {
-                            RunId = AttemptReport.RunId,
-                            Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
-                            CleanupTimeout = E2EDefaults.CleanupTimeout,
-                            Notice = (target, line) =>
-                                Console.Error.WriteLine(
-                                    $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
-                                ),
-                            OnFailure = failure =>
-                                exitCodes.Add(
-                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                                ),
-                        }
-                    )
-                    .ConfigureAwait(false);
+                await prepared.FinishAsync(finishScope).ConfigureAwait(false);
+            }
+            else
+            {
+                await prepared.DisposeWorkersAsync(config.Targets[0].Name, finishScope).ConfigureAwait(false);
             }
         }
 

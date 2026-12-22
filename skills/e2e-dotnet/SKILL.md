@@ -93,8 +93,8 @@ it needs an extra resource; leased devices never query local reservations.
 A run with several targets prepares the engine of every target a test selects
 before the first target runs, so a guest opened on another target
 (`Context.CreateAsync` with `Target`) sees the ids that target's run-level
-prepare reserved. Two selected targets on one engine object prepare with their
-own target's run.
+prepare reserved. Each target is prepared and finished on its own, even when two
+targets run on one engine object, and its worker shuts down after its tests.
 
 ## Workflow
 
