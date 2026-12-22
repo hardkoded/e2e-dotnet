@@ -1458,6 +1458,37 @@ public sealed class ServicesTests
         Assert.Empty(failures);
     }
 
+    // .NET-only: a model key is known to the process, not to the config's secrets.
+    [Fact]
+    public async Task Redacts_a_provider_key_from_the_run_error_of_a_failed_service()
+    {
+        const string key = "sk-server-failure-9f31c2a7";
+        var before = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
+        try
+        {
+            Action? crash = null;
+            var queue = Define.DefineService(context =>
+            {
+                crash = () => context.Fail(new InvalidOperationException("refused " + key));
+                return Once(new object());
+            });
+
+            var outcome = await Runner.RunDiscoveredAsync(ServerConfig(("queue", queue)), [Passes], _ =>
+            {
+                crash!();
+                return Task.CompletedTask;
+            });
+
+            var (_, message) = Assert.Single(RunErrors(outcome));
+            Assert.DoesNotContain(key, message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", before);
+        }
+    }
+
     // .NET-only: upstream's start takes no enumerator token.
     [Fact]
     public async Task Ends_the_start_as_cancelled_when_the_enumerator_token_is_cancelled_while_the_host_resolves()

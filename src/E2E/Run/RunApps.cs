@@ -303,16 +303,26 @@ internal static class RunApps
                 ServiceRunFailed.TryGetValue(key, out serviceFailed);
             }
 
-            var lease = await AcquireServicesAsync(
-                    config,
-                    targets,
-                    notice,
-                    cancellationToken,
-                    stopFailed,
-                    force,
-                    serviceFailed: serviceFailed
-                )
-                .ConfigureAwait(false);
+            ServiceLease lease;
+            try
+            {
+                lease = await AcquireServicesAsync(
+                        config,
+                        targets,
+                        notice,
+                        cancellationToken,
+                        stopFailed,
+                        force,
+                        serviceFailed: serviceFailed
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // No hold to tear down, so nothing else would drop the callback.
+                ServiceRunFailed.TryRemove(key, out _);
+                throw;
+            }
             ServiceRunHolds[key] = lease;
             ServiceRunValues[key] = lease.Values;
             // Before any app command starts (upstream's `checkAgentTools` in `runner.ts`): the hold above stays the run's, so
@@ -467,11 +477,28 @@ internal static class RunApps
                         var died = new CancellationTokenSource();
                         var watching = new List<CancellationTokenRegistration>();
                         Exception? diedOf = null;
+                        var diedGate = new Lock();
+                        var diedDisposed = false;
+                        void DisposeDied()
+                        {
+                            lock (diedGate)
+                            {
+                                diedDisposed = true;
+                                died.Dispose();
+                            }
+                        }
                         void Exit(Exception? cause)
                         {
                             Interlocked.CompareExchange(ref diedOf, cause, null);
                             exited();
-                            died.Cancel();
+                            lock (diedGate)
+                            {
+                                // `exited` starts the cleanup that disposes the source, which can be over before this line.
+                                if (!diedDisposed)
+                                {
+                                    died.Cancel();
+                                }
+                            }
                         }
                         try
                         {
@@ -546,7 +573,7 @@ internal static class RunApps
 
                                     await ReleaseHeldAsync(needed, stopFailures.Enqueue, stopForce)
                                         .ConfigureAwait(false);
-                                    died.Dispose();
+                                    DisposeDied();
                                 }
                             }
 
@@ -584,7 +611,7 @@ internal static class RunApps
                                 await watch.DisposeAsync().ConfigureAwait(false);
                             }
 
-                            died.Dispose();
+                            DisposeDied();
                             await ReleaseHeldAsync(needed, failure => hooks.StopFailed?.Invoke(failure), force)
                                 .ConfigureAwait(false);
                             throw;

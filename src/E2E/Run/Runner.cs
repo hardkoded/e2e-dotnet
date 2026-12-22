@@ -692,7 +692,8 @@ internal static partial class Runner
                     var services = await RunApps
                         .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal, cause =>
                         {
-                            var redact = Redactor.For(config.AllSecrets).Redact;
+                            var configured = Redactor.For(config.AllSecrets);
+                            string redact(string text) => Secrecy.RedactError(configured.Redact(text));
                             strayBetweenErrors.Enqueue(
                                 (
                                     ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact)),
@@ -1619,7 +1620,9 @@ internal static partial class Runner
         // A service that reported a failure after it yielded fails the run (upstream's `failed` hook of `startServices`).
         errors.AddRange(
             serviceFailures.Select(cause =>
-                ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact))
+                ReportError.Of(
+                    ErrorSerializer.Serialize(cause, config.ProjectRoot, text => Secrecy.RedactError(redact(text)))
+                )
             )
         );
 

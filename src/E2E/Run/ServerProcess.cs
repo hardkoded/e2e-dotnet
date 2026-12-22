@@ -69,6 +69,15 @@ internal static class ServerProcess
         }
 
         var readyUrl = ReadyPathUrl(spec.ReadyPath, url);
+        var reported = Task.CompletedTask;
+
+        // Read after ExitReport, which is where `reported` is set.
+        async Task Reported(Task exitReport)
+        {
+            await exitReport.ConfigureAwait(false);
+            await reported.ConfigureAwait(false);
+        }
+
         var server = new ManagedProcess(
             "the server",
             new CommandConfig
@@ -90,16 +99,16 @@ internal static class ServerProcess
                 Ci = context.Ci ?? E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
                 Env = context.Env,
                 Notice = context.Notice,
-                // An exit in the moment between the yield and the service counting as live is kept until then.
+                // An exit in the moment between the yield and the service counting as live is kept until then, and reported in order.
                 Exited = () =>
-                    _ = context.Published.ContinueWith(
+                    reported = context.Published.ContinueWith(
                         _ => context.Exiting(),
                         CancellationToken.None,
                         TaskContinuationOptions.ExecuteSynchronously,
                         TaskScheduler.Default
                     ),
                 UnexpectedExit = cause =>
-                    _ = context.Published.ContinueWith(
+                    reported = reported.ContinueWith(
                         _ => context.Fail(cause),
                         CancellationToken.None,
                         TaskContinuationOptions.ExecuteSynchronously,
@@ -139,7 +148,7 @@ internal static class ServerProcess
             await server.StopAsync(ready ? context.Signal : default).ConfigureAwait(false);
 
             // An exit seen before the stop is reported before the run reads its errors.
-            await Task.WhenAny(server.ExitReport, Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None))
+            await Task.WhenAny(Reported(server.ExitReport), Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None))
                 .ConfigureAwait(false);
         }
     }
