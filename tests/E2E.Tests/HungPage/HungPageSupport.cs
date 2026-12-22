@@ -31,6 +31,9 @@ internal static class HungPageSupport
     // How much sooner than the budget a call may fail.
     private static readonly TimeSpan Early = TimeSpan.FromMilliseconds(300);
 
+    // The least a call that must get its whole budget takes (upstream's AT_BUDGET_MS).
+    public static TimeSpan AtBudget => Budget - TimeSpan.FromMilliseconds(50);
+
     public static Task<IEngineSession> StartAsync()
     {
         return new WebEngine(headless: true).StartAsync(
@@ -56,7 +59,7 @@ internal static class HungPageSupport
     /// that failed well before its budget fails the test too: the budget must
     /// bound it, not cut it short.
     /// </summary>
-    public static async Task<EngineException> BoundedAsync(Func<Task> call)
+    public static async Task<EngineException> BoundedAsync(Func<Task> call, TimeSpan? atLeast = null)
     {
         var started = Stopwatch.StartNew();
         var running = call();
@@ -66,7 +69,7 @@ internal static class HungPageSupport
             $"still pending {(Budget + Slack).TotalMilliseconds}ms into a {Budget.TotalMilliseconds}ms budget"
         );
         Assert.True(
-            started.Elapsed >= Budget - Early,
+            started.Elapsed >= (atLeast ?? Budget - Early),
             $"failed after {started.ElapsedMilliseconds}ms of a {Budget.TotalMilliseconds}ms budget"
         );
         return await Assert.ThrowsAsync<EngineException>(() => running);

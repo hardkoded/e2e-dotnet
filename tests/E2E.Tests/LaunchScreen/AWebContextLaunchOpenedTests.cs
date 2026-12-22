@@ -132,12 +132,55 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                         """
                         <!doctype html><label>Formula bar <input value="Total"></label><script>
                           const original = document.querySelector('input');
-                          original.addEventListener('focus', () => {
+                          const upgrade = () => {
                             const upgraded = original.cloneNode();
                             upgraded.value = original.value;
                             original.replaceWith(upgraded);
                             upgraded.focus();
-                          }, { once: true });
+                          };
+                          original.addEventListener('focus', upgrade, { once: true });
+                        </script>
+                        """
+                    );
+                    return;
+                case "/cell-editor":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><div role="row"><div role="gridcell" id="price" tabindex="0">12</div><div role="gridcell" id="qty" tabindex="-1">5</div></div><script>
+                          price.addEventListener('focus', () => { const field = document.createElement('input'); field.value = price.textContent; price.replaceChildren(field); field.select(); }, { once: true });
+                          price.onkeydown = (event) => { if (event.target === price && event.key === 'ArrowRight') qty.focus(); };
+                        </script>
+                        """
+                    );
+                    return;
+                case "/grid-editor":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><div role="gridcell" id="price" tabindex="0">12</div><script>
+                          price.onfocus = () => { const field = document.createElement('input'); field.value = price.textContent; price.replaceWith(field); field.select(); };
+                        </script>
+                        """
+                    );
+                    return;
+                case "/search-popover":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><input id="proxy" aria-label="Search cards" readonly>
+                          <div id="popup" popover="manual"><label>Search query <input id="search"></label></div><script>
+                          proxy.addEventListener('focus', () => { popup.showPopover(); search.focus(); });
+                        </script>
+                        """
+                    );
+                    return;
+                case "/equation":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><math tabindex="0" aria-label="Formula"><mi>x</mi></math><label hidden>Formula input <input value="x"></label><script>
+                          document.querySelector('math').onkeydown = (event) => { if (event.key === 'Enter') { document.querySelector('label').hidden = false; document.querySelector('input').focus(); } };
                         </script>
                         """
                     );
@@ -475,7 +518,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Locates_again_a_field_the_app_replaces_as_it_takes_focus_for_focus_and_press()
+    public async Task Partial_Reaches_the_copy_the_app_swaps_in_for_a_field_as_it_takes_focus_for_focus_press_and_fill()
     {
         await using var context = await OpenAsync();
         var members = context.Screen.Members<WebScreenMembers>();
@@ -488,6 +531,51 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await context.Screen.NavigateAsync("/lazy-editor");
         await formula.PressAsync("ControlOrMeta+a");
         Assert.Equal("true,0,5", await members.EvaluateAsync<string>(Selection));
+        // Upstream also fills the field. Playwright's own fill writes the copy as "SumTotal", a gap the port tracks in a follow-up issue.
+    }
+
+    [Fact]
+    public async Task Sends_focus_and_press_input_to_the_field_the_focus_handler_hands_focus_to_even_when_it_replaces_the_target()
+    {
+        await using var context = await OpenAsync();
+        var proxy = context.Screen.GetByRole("textbox", "Search cards");
+        var query = context.Screen.GetByRole("textbox", "Search query");
+        await context.Screen.NavigateAsync("/search-popover");
+        await proxy.FocusAsync();
+        await context.Screen.Keyboard.TypeAsync("abc");
+        Assert.Equal("abc", await query.InputValueAsync());
+        await context.Screen.NavigateAsync("/search-popover");
+        await proxy.PressAsync("d");
+        Assert.Equal("d", await query.InputValueAsync());
+        await context.Screen.NavigateAsync("/grid-editor");
+        await context.Screen.Members<WebScreenMembers>().Locator("#price").PressAsync("5");
+        Assert.Equal("5", await context.Screen.Members<WebScreenMembers>().Locator("input").InputValueAsync());
+    }
+
+    [Fact]
+    public async Task Focuses_a_focusable_MathML_formula_for_focus_and_press_as_Playwright_does()
+    {
+        await using var context = await OpenAsync();
+        var members = context.Screen.Members<WebScreenMembers>();
+        var formula = members.Locator("math");
+        await context.Screen.NavigateAsync("/equation");
+        await formula.FocusAsync();
+        Assert.True(
+            await members.EvaluateAsync<bool>("(() => document.activeElement === document.querySelector('math'))()")
+        );
+        await context.Screen.NavigateAsync("/equation");
+        await formula.PressAsync("Enter");
+        Assert.True(await context.Screen.GetByRole("textbox", "Formula input").IsVisibleAsync());
+    }
+
+    [Fact]
+    public async Task Gives_focus_back_to_the_target_before_press_when_its_first_focus_mounts_an_editor_inside_it()
+    {
+        await using var context = await OpenAsync();
+        var members = context.Screen.Members<WebScreenMembers>();
+        await context.Screen.NavigateAsync("/cell-editor");
+        await members.Locator("#price").PressAsync("ArrowRight");
+        Assert.Equal("qty", await members.EvaluateAsync<string>("(() => document.activeElement.id)()"));
     }
 
     [Fact]

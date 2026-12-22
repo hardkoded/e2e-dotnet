@@ -545,7 +545,7 @@ public interface IExecutorActions
 
     /// <summary>
     /// Keyboard input to whatever holds focus. No node is resolved, so none is recorded: the trace keeps the value and replays it as given
-    /// after the actions that gave the field focus. An engine that finds nothing that takes text focused refuses with
+    /// after the actions that gave the field focus. An engine that finds nothing that accepts the keys focused refuses with
     /// <c>NOT_ACTIONABLE</c>, which reaches the executor as an ordinary failed action to read and work around. Needs
     /// <see cref="ExecutorVerb.TypeText"/> in <see cref="ExecutorTargetInfo.Verbs"/>. Upstream's <c>typeText</c>.
     /// </summary>

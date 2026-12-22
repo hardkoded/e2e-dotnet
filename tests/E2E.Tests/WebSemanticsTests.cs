@@ -417,8 +417,16 @@ public sealed class WebSemanticsTests
             CancellationToken.None
         );
 
-        await session.OpenAsync(url, CancellationToken.None);
-        return session;
+        try
+        {
+            await session.OpenAsync(url, CancellationToken.None);
+            return session;
+        }
+        catch
+        {
+            await session.DisposeAsync();
+            throw;
+        }
     }
 
     internal static async Task<E2ESession> StartSessionAsync(string url)
