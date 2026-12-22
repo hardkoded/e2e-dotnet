@@ -712,10 +712,11 @@ internal sealed class Browser
             throw new TestException("POLICY_DENIED", "cookie URL must be http(s): " + target);
         }
 
-        // Uri takes hosts the WHATWG parser refuses (https://example.123/), and upstream's resolveUrl is that parser.
-        if (!WhatwgUrl.CanParse(target))
+        // Uri takes URLs the WHATWG parser refuses (https://example.123/), and drops an IPv6 zone ID, so the URL as written
+        // is checked too. Upstream's resolveUrl is that parser.
+        if (!WhatwgUrl.CanParse(url, _baseUrl) || !WhatwgUrl.CanParse(target))
         {
-            throw new TestException("POLICY_DENIED", "malformed URL: " + target);
+            throw new TestException("POLICY_DENIED", "malformed URL: " + url);
         }
 
         return target;

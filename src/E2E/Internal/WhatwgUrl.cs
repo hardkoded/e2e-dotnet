@@ -489,7 +489,7 @@ internal sealed partial class WhatwgUrl
             return
                 IPAddress.TryParse(input[1..^1], out var address)
                 && address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
-                ? "[" + address.ToString().ToLowerInvariant() + "]"
+                ? "[" + SerializeIpv6(address) + "]"
                 : null;
         }
 
@@ -538,6 +538,30 @@ internal sealed partial class WhatwgUrl
         }
 
         return ParseIpv4(ascii) is { } numeric ? (numeric.Length == 0 ? null : numeric) : ascii;
+    }
+
+    /// <summary>
+    /// The IPv6 serializer of the URL standard: hexadecimal pieces with the first longest run of zeros compressed.
+    /// <c>IPAddress.ToString</c> writes an IPv4-mapped address dotted instead.
+    /// </summary>
+    private static string SerializeIpv6(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        var pieces = Enumerable.Range(0, 8).Select(i => (bytes[2 * i] << 8) | bytes[(2 * i) + 1]).ToArray();
+        var (start, length) = (-1, 1);
+        for (int i = 0, run = 0; i < pieces.Length; i++)
+        {
+            run = pieces[i] == 0 ? run + 1 : 0;
+            if (run > length)
+            {
+                (start, length) = (i - run + 1, run);
+            }
+        }
+
+        static string Join(IEnumerable<int> part) =>
+            string.Join(':', part.Select(piece => piece.ToString("x", CultureInfo.InvariantCulture)));
+
+        return start < 0 ? Join(pieces) : Join(pieces.Take(start)) + "::" + Join(pieces.Skip(start + length));
     }
 
     /// <summary>The IPv4 serialization of a host whose last label is a number, <c>""</c> when it is not an address, <c>null</c> when it is no number.</summary>
