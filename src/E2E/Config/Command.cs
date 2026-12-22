@@ -317,7 +317,17 @@ internal static partial class Command
             throw Invalid(label + " must be a string, got " + DescribeValue(value));
         }
 
-        var text = value.GetString()!;
+        return InheritPattern(value.GetString()!, label);
+    }
+
+    /// <summary>One <c>inheritEnv</c> entry given as a string (upstream's <c>inheritPattern</c>).</summary>
+    internal static string InheritPattern(string? text, string label)
+    {
+        if (text is null)
+        {
+            throw Invalid(label + " must be a string, got null");
+        }
+
         if (text == "*")
         {
             throw Invalid(
@@ -337,6 +347,23 @@ internal static partial class Command
 
         return text;
     }
+
+    /// <summary>The <c>args</c> of a command given as strings: no null entry (upstream's <c>commandArgs</c>).</summary>
+    internal static IReadOnlyList<string> CommandArgs(IReadOnlyList<string>? args, string label) =>
+        args is null
+            ? throw Invalid(label + " must be an array of strings")
+            : args.Select(
+                    (item, index) => item ?? throw Invalid(label + "[" + Number(index) + "] must be a string, got null")
+                )
+                .ToList()
+                .AsReadOnly();
+
+    /// <summary>The variables of a command: a null value is dropped, so the process keeps what it inherits (upstream's <c>envVariables</c>).</summary>
+    internal static IReadOnlyDictionary<string, string> EnvVariables(IReadOnlyDictionary<string, string?> env) =>
+        new ReadOnlyDictionary<string, string>(
+            env.Where(entry => entry.Value is not null)
+                .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal)
+        );
 
     internal static TimeSpan? PositiveMs(JsonElement? value, string label)
     {

@@ -104,6 +104,302 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
     }
 
+    [Theory]
+    [InlineData("a static env")]
+    [InlineData("an env function that reads no service")]
+    public async Task Shares_a_server_across_targets_that_need_different_optional_services_and_stops_the_optional_service_when_its_session_closes(
+        string kind
+    )
+    {
+        var port = FreePort();
+        var host = Host(_ =>
+        {
+            var payments = Needing("payments");
+            var app =
+                kind == "a static env"
+                    ? EventsServer(port, "none", autoStart: false)
+                    : EventsServer(
+                        port,
+                        null,
+                        env: (_, _) => Variables(("PORT", Text(port)), ("ALPHA_URL", "none")),
+                        autoStart: false
+                    );
+            return ServerConfig(
+                [("shop", ["payments", "app"]), ("blog", ["app"])],
+                ("payments", payments),
+                ("app", app)
+            );
+        });
+        var appStart = $"app start {port} none";
+        var shop = SessionId(await host.OpenAsync(Target("shop")));
+        var blog = SessionId(await host.OpenAsync(Target("blog")));
+
+        Assert.Equal(["start payments", appStart], EventLines());
+
+        await host.CloseAsync("done", shop);
+
+        Assert.Equal(["start payments", appStart, "stop payments"], EventLines());
+
+        await host.CloseAsync("done", blog);
+
+        Assert.Equal(["start payments", appStart, "stop payments", "app stop"], EventLines());
+    }
+
+    [Fact]
+    public async Task Keeps_a_service_an_edited_config_drops_while_a_server_that_needs_it_runs_for_another_session_and_stops_one_it_never_needed()
+    {
+        var port = FreePort();
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var alpha = Needing("alpha", autoStart: true);
+            var beta = Needing("beta", autoStart: true);
+            var payments = Needing("payments", autoStart: true);
+            var app = EventsServer(
+                port,
+                "http://beta.test",
+                needs: load == 0 ? new Dictionary<string, Service> { ["beta"] = beta } : null
+            );
+            return load == 0
+                ? ServerConfig([("web", [])], ("alpha", alpha), ("beta", beta), ("payments", payments), ("app", app))
+                : ServerConfig([("web", [])], ("alpha", alpha), ("app", app));
+        });
+        var appStart = $"app start {port} http://beta.test";
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        Assert.Equal(["start alpha", "start beta", "start payments", appStart], EventLines());
+
+        await host.CloseAsync("done", first);
+
+        Assert.Equal(["start alpha", "start beta", "start payments", appStart, "stop payments"], EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "start payments",
+                appStart,
+                "stop payments",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
+    }
+
+    [Fact]
+    public async Task Reuses_the_running_server_for_a_session_opened_after_its_args_were_edited_until_the_last_session_closes()
+    {
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var app = Define.Server(
+                new ServerOptions
+                {
+                    Executable = TestApp(),
+                    InheritEnv = ["DOTNET_ROOT"],
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
+                    ArgsFunction = (context, _) =>
+                        Task.FromResult<IReadOnlyList<string>>([
+                            "serve-events",
+                            Text(context.Port),
+                            EventsPath(),
+                            "edit-" + Text(load),
+                        ]),
+                    EnvFunction = (context, _) => Variables(("PORT", Text(context.Port)), ("ALPHA_URL", "none")),
+                }
+            );
+            return ServerConfig([("web", [])], ("app", app));
+        });
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        Assert.Matches(@"\Aapp start \d+ none\z", Assert.Single(EventLines()));
+
+        await host.CloseAsync("done", first);
+
+        Assert.DoesNotContain("app stop", EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Single(EventLines(), line => line == "app stop");
+    }
+
+    [Fact]
+    public async Task Keeps_a_service_another_session_needs_after_a_server_that_needed_it_exits_on_its_own_and_its_session_closes()
+    {
+        var port = FreePort();
+        var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var host = Host(
+            _ =>
+            {
+                var beta = Needing("beta");
+                var app = ExitingServer(port, new Dictionary<string, Service> { ["beta"] = beta }, autoStart: false);
+                return ServerConfig([("shop", ["beta", "app"]), ("blog", ["beta"])], ("beta", beta), ("app", app));
+            },
+            warnings.Enqueue
+        );
+        var shop = SessionId(await host.OpenAsync(Target("shop")));
+        var blog = SessionId(await host.OpenAsync(Target("blog")));
+
+        await ExitAsync(port);
+        await WaitForAsync(() =>
+            warnings.Any(warning => warning.StartsWith("service: service \"app\": ", StringComparison.Ordinal))
+        );
+        await host.CloseAsync("done", shop);
+
+        Assert.Equal(["start beta", "app start", "app exit"], EventLines());
+
+        await host.CloseAsync("done", blog);
+
+        Assert.Equal(["start beta", "app start", "app exit", "stop beta"], EventLines());
+    }
+
+    [Fact]
+    public async Task Waits_for_a_service_a_server_held_to_stop_when_the_server_exits_on_its_own_and_its_last_session_closes()
+    {
+        var port = FreePort();
+        var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var loads = 0;
+        var host = Host(
+            _ =>
+            {
+                var load = loads++;
+                var alpha = Needing("alpha", autoStart: true);
+                var beta = Define.DefineService(_ => SlowStop("beta"));
+                var app = ExitingServer(
+                    port,
+                    load == 0 ? new Dictionary<string, Service> { ["beta"] = beta } : null,
+                    autoStart: true
+                );
+                return load == 0
+                    ? ServerConfig([("web", [])], ("alpha", alpha), ("beta", beta), ("app", app))
+                    : ServerConfig([("web", [])], ("alpha", alpha), ("app", app));
+            },
+            warnings.Enqueue
+        );
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        await host.CloseAsync("done", first);
+        await ExitAsync(port);
+        await WaitForAsync(() =>
+            warnings.Any(warning => warning.StartsWith("service: service \"app\": ", StringComparison.Ordinal))
+        );
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(["start alpha", "start beta", "app start", "app exit", "stop beta", "stop alpha"], EventLines());
+    }
+
+    private async IAsyncEnumerable<object> SlowStop(string name)
+    {
+        Log($"start {name}");
+        await Task.Yield();
+        yield return new object();
+        await Task.Delay(300);
+        Log($"stop {name}");
+    }
+
+    private static E2E.Cli.Session.OpenSessionOptions Target(string name) => new() { Target = name };
+
+    private static string Text(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string TestApp() =>
+        Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+
+    private string EventsPath() => Path.Combine(_dir, "events.log");
+
+    private static Task<IReadOnlyDictionary<string, string?>> Variables(params (string Name, string Value)[] values) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(
+            values.ToDictionary(entry => entry.Name, entry => (string?)entry.Value, StringComparer.Ordinal)
+        );
+
+    // Upstream's `server.cjs`: logs "app start <PORT> <ALPHA_URL>" and "app stop" to the events file.
+    private Service EventsServer(
+        int port,
+        string? alphaUrl,
+        ServerEnvFunction? env = null,
+        IReadOnlyDictionary<string, Service>? needs = null,
+        bool autoStart = true,
+        string mode = "serve-events",
+        TimeSpan? shutdownTimeout = null
+    ) =>
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = TestApp(),
+                Args = [mode, Text(port), EventsPath()],
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(2),
+                Env = env is null
+                    ? new Dictionary<string, string?> { ["PORT"] = Text(port), ["ALPHA_URL"] = alphaUrl }
+                    : null,
+                EnvFunction = env,
+                Needs = needs,
+                AutoStart = autoStart,
+            }
+        );
+
+    // Upstream's `exiting.cjs`: exits on its own when /exit is requested.
+    private Service ExitingServer(int port, IReadOnlyDictionary<string, Service>? needs, bool autoStart) =>
+        EventsServer(port, null, needs: needs, autoStart: autoStart, mode: "serve-events-exit");
+
+    private static async Task ExitAsync(int port)
+    {
+        using var client = new HttpClient();
+        try
+        {
+            using var response = await client.GetAsync($"http://127.0.0.1:{Text(port)}/exit");
+        }
+        catch (HttpRequestException)
+        {
+            // The server exits while it answers.
+        }
+    }
+
+    private E2EConfig ServerConfig(
+        (string Name, string[] Needs)[] targets,
+        params (string Name, Service Service)[] services
+    )
+    {
+        var json = new JsonObject
+        {
+            ["targets"] = new JsonArray([
+                .. targets.Select(target =>
+                    (JsonNode)
+                        new JsonObject
+                        {
+                            ["name"] = target.Name,
+                            ["platform"] = "web",
+                            ["app"] = new JsonObject { ["url"] = "http://127.0.0.1:4173" },
+                            ["needs"] = new JsonObject(
+                                target.Needs.Select(need => KeyValuePair.Create(need, (JsonNode?)true))
+                            ),
+                        }
+                ),
+            ]),
+        };
+        var config = E2EConfig.Parse(json.ToJsonString(), _dir, _ => null);
+        foreach (var target in targets)
+        {
+            config = config.WithTarget(target.Name, new FakeEngine().Handle);
+        }
+
+        foreach (var (name, service) in services)
+        {
+            config = config.WithService(name, service);
+        }
+
+        return config;
+    }
+
     private static string ApiKeyName() => global::E2E.Secrets.Current.Get("apiKey").Name;
 
     private static async IAsyncEnumerable<object> Reading(List<string> reads)
@@ -669,7 +965,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     private SessionHost Host(int port, string? failing = null, bool held = false, bool ready = true) =>
         Host(_ => LoggingConfig(port, failing, held, ready));
 
-    private SessionHost Host(Func<string, E2EConfig> load)
+    private SessionHost Host(Func<string, E2EConfig> load, Action<string>? warned = null)
     {
         var fake = new FakeEngine();
         var host = new SessionHost(
@@ -683,7 +979,13 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 MaxSessions = 2,
                 Idle = SessionHost.SessionIdle,
                 Ttl = SessionHost.SessionTtl,
-                Log = (_, _) => { },
+                Log = (level, message) =>
+                {
+                    if (level == "warning")
+                    {
+                        warned?.Invoke(message);
+                    }
+                },
             }
         );
         _hosts.Add(host);

@@ -690,7 +690,16 @@ internal static partial class Runner
                 try
                 {
                     var services = await RunApps
-                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
+                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal, cause =>
+                        {
+                            var redact = Redactor.For(config.AllSecrets).Redact;
+                            strayBetweenErrors.Enqueue(
+                                (
+                                    ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact)),
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category)
+                                )
+                            );
+                        })
                         .ConfigureAwait(false);
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
@@ -1477,6 +1486,7 @@ internal static partial class Runner
         var failedAny = false;
         var started = false;
         var cleanup = new List<Exception>();
+        var serviceFailures = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         var startedAt = DateTimeOffset.UtcNow;
         // Upstream's `interruptSignal` is `cancellationToken` and its `forceSignal` is `forceToken`; a forced interrupt is also an interrupt.
         var abandoned = false;
@@ -1502,7 +1512,15 @@ internal static partial class Runner
             {
                 started = true;
                 var services = await RunApps
-                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
+                    .StartServicesAsync(
+                        config,
+                        activeTargets,
+                        null,
+                        cancellationToken,
+                        cleanup.Add,
+                        forceToken,
+                        serviceFailures.Enqueue
+                    )
                     .ConfigureAwait(false);
                 var configAgents = config.Agents.ToDictionary(
                     pair => pair.Key,
@@ -1598,6 +1616,13 @@ internal static partial class Runner
             }
         }
 
+        // A service that reported a failure after it yielded fails the run (upstream's `failed` hook of `startServices`).
+        errors.AddRange(
+            serviceFailures.Select(cause =>
+                ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact))
+            )
+        );
+
         // A failure to stop is a cleanup error of the run; the failure of the start, when there is one, is recorded after it, as upstream's is.
         var cleanupErrors = cleanup
             .Select(cause => ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup"))
@@ -1633,7 +1658,7 @@ internal static partial class Runner
 
         var exitCode = failure is null && failedAny ? 1 : ExitCodeOf(failure);
         var status = failure is null && failedAny ? RunStatus.Failed : StatusOf(failure);
-        foreach (var cause in cleanup)
+        foreach (var cause in cleanup.Concat(serviceFailures))
         {
             var code = ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category);
             if (code > exitCode)

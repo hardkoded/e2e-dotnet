@@ -92,7 +92,7 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Keeps_the_code_of_an_error_an_env_function_throws_with_one()
+    public async Task Keeps_the_code_of_an_error_an_app_command_env_function_throws_with_one()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
         var config = CommandConfig(dir, ["serve", "{port}"], new Dictionary<string, Service?>())
@@ -1312,6 +1312,556 @@ public sealed class ServicesTests
     );
 
     // Upstream's `commandTarget(() => { interrupt.abort(); return {}; })` over the given services: the first Ctrl+C lands while the app command starts.
+    [Fact]
+    public async Task Calls_args_and_env_functions_once_after_the_services_before_them_start()
+    {
+        var events = EventsFile();
+        var port = AppProgram.FreePort();
+        var seen = new List<(string From, int Port, string Alpha)>();
+        var notices = new List<string>();
+        var alpha = Yielding(new Alpha("http://alpha.test"));
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                ArgsFunction = (context, _) =>
+                {
+                    seen.Add(("args", context.Port, context.Services.Get<Alpha>("alpha").Url));
+                    return Arguments("serve-events", Text(context.Port), events);
+                },
+                EnvFunction = (context, _) =>
+                {
+                    var url = context.Services.Get<Alpha>("alpha").Url;
+                    seen.Add(("env", context.Port, url));
+                    return Variables(("PORT", Text(context.Port)), ("ALPHA_URL", url));
+                },
+            }
+        );
+        using var subscription = Notices(notices);
+
+        var outcome = await RunInProcess(ServerConfig(("alpha", alpha), ("app", app)));
+
+        Assert.Equal([("args", port, "http://alpha.test"), ("env", port, "http://alpha.test")], seen);
+        Assert.Equal([$"app start {port} http://alpha.test", "app stop"], Lines(events));
+        Assert.Empty(RunErrors(outcome));
+        Assert.DoesNotContain(notices, notice => notice.Contains("didn't get the variables", StringComparison.Ordinal));
+    }
+
+    // Upstream's it.each has four rows: a number, a string, and a Map are not expressible (the function returns a dictionary of strings), so the
+    // throwing row is ported here.
+    [Fact]
+    public async Task Partial_Fails_the_run_before_spawning_when_an_env_function_returns_service_app_server_env_threw_no_port_today()
+    {
+        var events = EventsFile();
+        var outcome = await RunInProcess(
+            ServerConfig(("app", AppServer(events, (_, _) => throw new InvalidOperationException("no port today"))))
+        );
+
+        Assert.Equal([("INVALID_CONFIG", "service \"app\": server() env threw: no port today")], RunErrors(outcome));
+        Assert.False(File.Exists(events));
+    }
+
+    [Fact]
+    public async Task Keeps_the_code_of_an_error_an_env_function_throws_with_one()
+    {
+        var outcome = await RunInProcess(
+            ServerConfig(
+                (
+                    "app",
+                    AppServer(EventsFile(), (_, _) =>
+                        throw new EngineException("APP_UNREACHABLE", "the database is down")
+                    )
+                )
+            )
+        );
+
+        Assert.Equal([("APP_UNREACHABLE", "service \"app\": the database is down")], RunErrors(outcome));
+    }
+
+    // Partial: the targets' `app: { service }` is not ported yet, so the run has one target and starts the server twice, as two runs of one config.
+    [Fact]
+    public async Task Partial_Serves_the_targets_of_one_run_from_one_server_and_gives_every_run_its_own_port()
+    {
+        var events = EventsFile();
+        var ports = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        Service Frontend() =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    InheritEnv = ["DOTNET_ROOT"],
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
+                    ArgsFunction = (context, _) =>
+                    {
+                        ports.Enqueue(context.Port);
+                        return Arguments("serve", Text(context.Port));
+                    },
+                }
+            );
+
+        var runs = await Task.WhenAll(
+            RunInProcess(ServerConfig(("frontend", Frontend()))),
+            RunInProcess(ServerConfig(("frontend", Frontend())))
+        );
+
+        Assert.All(runs, outcome => Assert.Equal(RunStatus.Passed, outcome.Status));
+        Assert.Equal(2, ports.Distinct().Count());
+        Assert.False(File.Exists(events));
+    }
+
+    [Fact]
+    public async Task Runs_a_server_as_a_plain_service_when_its_start_is_called_directly()
+    {
+        var events = EventsFile();
+        var port = AppProgram.FreePort();
+        var url = $"http://127.0.0.1:{port}";
+        var notices = new List<string>();
+        var failures = new List<Exception>();
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Args = ["serve-events", Text(port), events],
+                Port = port,
+                Env = new Dictionary<string, string?> { ["PORT"] = Text(port) },
+                InheritEnv = ["DOTNET_ROOT"],
+            }
+        );
+        using var signal = new CancellationTokenSource();
+        var running = app.Start(
+                new ServiceStartContext(signal.Token)
+                {
+                    ProjectRoot = Path.GetDirectoryName(events)!,
+                    Notice = notices.Add,
+                    Fail = failures.Add,
+                }
+            )
+            .GetAsyncEnumerator(signal.Token);
+
+        Assert.True(await running.MoveNextAsync());
+        Assert.Equal(new ServerValue(url, port), running.Current);
+        Assert.True(await AppProgram.IsReachable(url));
+        Assert.Equal([$"listening at {url}/"], notices);
+
+        await running.DisposeAsync();
+
+        Assert.False(await AppProgram.IsReachable(url));
+        Assert.Equal([$"app start {port} ", "app stop"], Lines(events));
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public async Task Calls_an_env_function_when_reuseExisting_uses_a_process_that_is_already_running()
+    {
+        var events = EventsFile();
+        using var listening = Listening(out var port);
+        var calls = 0;
+        var notices = new List<string>();
+        using var subscription = Notices(notices);
+
+        var outcome = await RunInProcess(
+            ServerConfig(
+                (
+                    "app",
+                    AppServer(
+                        events,
+                        (_, _) =>
+                        {
+                            calls++;
+                            return Variables(("PORT", Text(port)));
+                        },
+                        port,
+                        reuseExisting: true
+                    )
+                )
+            )
+        );
+
+        Assert.Equal([E2E.Reports.ResultStatus.Passed], outcome.Report.Run.Results.Select(result => result.Status));
+        Assert.Equal(1, calls);
+        Assert.False(File.Exists(events));
+        Assert.Single(notices, notice =>
+            notice.Contains("didn't get the variables from its env function", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            $"service: service \"app\": the server: reusing the process already serving http://127.0.0.1:{port}/",
+            notices
+        );
+    }
+
+    [Fact]
+    public async Task Drops_an_undefined_value_a_server_env_function_returns_so_the_app_keeps_the_variable_it_inherits()
+    {
+        const string name = "E2E_SERVER_INHERITED_ALPHA";
+        var events = EventsFile();
+        var port = AppProgram.FreePort();
+        Environment.SetEnvironmentVariable("ALPHA_URL", "inherited");
+        try
+        {
+            var outcome = await RunInProcess(
+                ServerConfig(
+                    (
+                        "app",
+                        AppServer(
+                            events,
+                            (_, _) => Variables(("PORT", Text(port)), ("ALPHA_URL", null), (name, null)),
+                            port,
+                            inheritEnv: ["ALPHA_URL"]
+                        )
+                    )
+                )
+            );
+
+            Assert.Empty(RunErrors(outcome));
+            Assert.Equal([$"app start {port} inherited", "app stop"], Lines(events));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ALPHA_URL", null);
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_the_readiness_error_and_output_while_killing_a_server_that_ignores_SIGTERM()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = "/bin/sh",
+                ArgsFunction = (_, _) =>
+                    Arguments("-c", "trap '' TERM; echo waiting for database >&2; while true; do sleep 1; done"),
+                Log = "app.log",
+                StartupTimeout = TimeSpan.FromMilliseconds(500),
+                ShutdownTimeout = TimeSpan.FromSeconds(6),
+            }
+        );
+
+        var outcome = await RunInProcess(ServerConfig(("app", app)));
+
+        var (code, message) = Assert.Single(RunErrors(outcome));
+        Assert.Equal("APP_UNREACHABLE", code);
+        Assert.Contains("waiting for database", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Waits_for_an_async_args_function_that_calls_a_service_it_needs()
+    {
+        var events = EventsFile();
+        var port = AppProgram.FreePort();
+        var alpha = Yielding(new Alpha("serve-events"));
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                ArgsFunction = async (context, _) =>
+                {
+                    await Task.Yield();
+                    return [context.Services.Get<Alpha>("alpha").Url, Text(port), events];
+                },
+                Env = new Dictionary<string, string?> { ["PORT"] = Text(port) },
+            }
+        );
+
+        var outcome = await RunInProcess(ServerConfig(("alpha", alpha), ("app", app)));
+
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal([$"app start {port} ", "app stop"], Lines(events));
+    }
+
+    [Theory]
+    [InlineData(true, "INVALID_CONFIG", "service \"app\": server() args threw: no flags today")]
+    [InlineData(false, "APP_UNREACHABLE", "service \"app\": server() args didn't return within 200 ms")]
+    public async Task Fails_the_run_before_spawning_when_an_async_args_function_fails(
+        bool throws,
+        string code,
+        string message
+    )
+    {
+        var events = EventsFile();
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Port = 1,
+                StartupTimeout = TimeSpan.FromMilliseconds(200),
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                ArgsFunction = async (_, _) =>
+                {
+                    await Task.Yield();
+                    if (throws)
+                    {
+                        throw new InvalidOperationException("no flags today");
+                    }
+
+                    await Task.Delay(Timeout.Infinite, CancellationToken.None);
+                    return [];
+                },
+            }
+        );
+
+        var outcome = await RunInProcess(ServerConfig(("app", app)));
+
+        Assert.Equal([(code, message)], RunErrors(outcome));
+        Assert.False(File.Exists(events));
+    }
+
+    [Fact]
+    public async Task Fails_with_APP_UNREACHABLE_when_a_server_env_function_does_not_return_within_startupTimeout_and_stops_the_services()
+    {
+        var stopped = new List<string>();
+        var passed = false;
+        var app = AppServer(
+            EventsFile(),
+            (_, _) => new TaskCompletionSource<IReadOnlyDictionary<string, string?>>().Task,
+            startupTimeout: TimeSpan.FromMilliseconds(200)
+        );
+        var config = ServerConfig(("alpha", Define.DefineService(_ => StopLogged(stopped, "alpha"))), ("app", app));
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ =>
+        {
+            passed = true;
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal(
+            [("APP_UNREACHABLE", "service \"app\": server() env didn't return within 200 ms")],
+            RunErrors(outcome)
+        );
+        Assert.Equal(["stop alpha"], stopped);
+        Assert.False(passed);
+    }
+
+    [Fact]
+    public async Task Stops_waiting_for_an_env_function_and_stops_the_services_when_the_run_is_interrupted()
+    {
+        using var interrupt = new CancellationTokenSource();
+        var stopped = new List<string>();
+        var app = AppServer(EventsFile(), (_, _) =>
+        {
+            interrupt.Cancel();
+            return new TaskCompletionSource<IReadOnlyDictionary<string, string?>>().Task;
+        });
+        var config = ServerConfig(("alpha", Define.DefineService(_ => StopLogged(stopped, "alpha"))), ("app", app));
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ => Task.CompletedTask, interrupt.Token);
+
+        Assert.Equal(RunStatus.Interrupted, outcome.Status);
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(["stop alpha"], stopped);
+    }
+
+    [Fact]
+    public async Task Scrubs_query_parameters_from_readyPath_in_APP_ALREADY_RUNNING_and_reuseExisting_notices()
+    {
+        using var listening = Listening(out var port);
+        Service App(bool reuse) =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    Args = ["serve", Text(port)],
+                    Port = port,
+                    ReadyPath = "/health?token=secret-query-token",
+                    ReuseExisting = reuse,
+                    EnvFunction = (_, _) => Variables(("PORT", Text(port))),
+                }
+            );
+
+        var alreadyRunning = await RunInProcess(ServerConfig(("app", App(false))));
+
+        var (code, message) = Assert.Single(RunErrors(alreadyRunning));
+        Assert.Equal("APP_ALREADY_RUNNING", code);
+        Assert.DoesNotContain("secret-query-token", message, StringComparison.Ordinal);
+
+        var notices = new List<string>();
+        using var subscription = Notices(notices);
+        var reused = await RunInProcess(ServerConfig(("app", App(true))));
+
+        Assert.Empty(RunErrors(reused));
+        Assert.Contains(notices, notice =>
+            notice.Contains($"http://127.0.0.1:{port}/health", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("secret-query-token", string.Join('\n', notices), StringComparison.Ordinal);
+    }
+
+    // Partial: the `e2e run` output part has no counterpart (the port has no run command), and a basic-auth password is registered as `<target>.basicAuth.password`.
+    [Fact]
+    public async Task Partial_Gives_a_service_the_project_root_and_the_runner_environment_and_redacts_the_secrets_in_its_notices()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
+        var config = E2EConfig
+            .Parse(
+                """
+                { "secrets": { "apiToken": "tok-svc-7731" }, "targets": [
+                  { "name": "local", "platform": "web", "app": { "url": "http://127.0.0.1:4173" } },
+                  { "name": "staging", "platform": "web", "app": { "url": "https://staging.example.com",
+                    "basicAuth": { "username": "qa", "password": "pw-basic-4821" } } } ] }
+                """,
+                dir,
+                name => name == "E2E_TARGET" ? "local" : null
+            )
+            .WithService(
+                "seed",
+                Define.DefineService(context => Seeding(context, Environment.GetEnvironmentVariable("PATH")!))
+            );
+        var notices = new List<string>();
+        using var subscription = Notices(notices);
+
+        var outcome = await RunInProcess(config);
+
+        Assert.Empty(RunErrors(outcome));
+        Assert.Contains(
+            $"service: service \"seed\": seeded {config.ProjectRoot} with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
+            notices
+        );
+    }
+
+    [Theory]
+    [InlineData("an error", "APP_UNREACHABLE", "service \"queue\" failed: the queue disconnected")]
+    [InlineData("a test error", "APP_UNREACHABLE", "service \"queue\" failed: the queue disconnected")]
+    [InlineData("a config error", "INVALID_CONFIG", "service \"queue\": the queue has no topic")]
+    public async Task Fails_the_run_once_when_a_service_reports_an_error_after_it_starts_and_ignores_a_report_before_it_starts(
+        string kind,
+        string code,
+        string message
+    )
+    {
+        Exception cause = kind switch
+        {
+            "a test error" => new TestException("ASSERTION_FAILED", "the queue disconnected"),
+            "a config error" => new ConfigurationException("INVALID_CONFIG", "the queue has no topic"),
+            _ => new InvalidOperationException("the queue disconnected"),
+        };
+        Action? crash = null;
+        var queue = Define.DefineService(context =>
+        {
+            context.Fail(new InvalidOperationException("reported before the queue started"));
+            crash = () =>
+            {
+                context.Fail(cause);
+                context.Fail(new InvalidOperationException("reported again"));
+            };
+            return Once(new object());
+        });
+
+        var outcome = await Runner.RunDiscoveredAsync(ServerConfig(("queue", queue)), [Passes], _ =>
+        {
+            crash!();
+            return Task.CompletedTask;
+        });
+
+        Assert.Equal([(code, message)], RunErrors(outcome));
+        Assert.Equal(RunStatus.Failed, outcome.Status);
+    }
+
+    private static async IAsyncEnumerable<object> Seeding(ServiceStartContext context, string path)
+    {
+        Assert.Equal(path, context.Env["PATH"]);
+        context.Notice($"seeded {context.ProjectRoot} with token tok-svc-7731 behind pw-basic-4821");
+        await Task.Yield();
+        yield return new object();
+    }
+
+    private static string Text(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string EventsFile() =>
+        Path.Combine(Directory.CreateTempSubdirectory("e2e-server-").FullName, "events.log");
+
+    private static string[] Lines(string file) => File.ReadAllLines(file);
+
+    private static Task<IReadOnlyList<string>> Arguments(params string[] args) =>
+        Task.FromResult<IReadOnlyList<string>>(args);
+
+    private static Task<IReadOnlyDictionary<string, string?>> Variables(params (string Name, string? Value)[] values) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(
+            values.ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal)
+        );
+
+    private static Service AppServer(
+        string events,
+        ServerEnvFunction env,
+        int port = 1,
+        TimeSpan? startupTimeout = null,
+        bool? reuseExisting = null,
+        string[]? inheritEnv = null
+    ) =>
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Args = ["serve-events", Text(port), events],
+                Port = port,
+                EnvFunction = env,
+                InheritEnv = [.. inheritEnv ?? [], "DOTNET_ROOT"],
+                StartupTimeout = startupTimeout,
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                ReuseExisting = reuseExisting,
+            }
+        );
+
+    private static E2EConfig ServerConfig(params (string Name, Service Service)[] services)
+    {
+        var config = E2EConfig.Parse(
+            """{ "targets": [{ "name": "fake", "platform": "web", "app": { "url": "http://127.0.0.1:4173" } }] }""",
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            _ => null
+        );
+        foreach (var (name, service) in services)
+        {
+            config = config.WithService(name, service);
+        }
+
+        return config;
+    }
+
+    private static IDisposable Notices(List<string> notices) =>
+        E2E.RunEvents.Subscribe(new RunEventSubscriber("notices", runEvent =>
+            {
+                if (runEvent.Fact is NoticeEvent notice)
+                {
+                    lock (notices)
+                    {
+                        notices.Add(notice.Target + ": " + notice.Message);
+                    }
+                }
+            }));
+
+    private static System.Net.HttpListener Listening(out int port)
+    {
+        port = AppProgram.FreePort();
+        var listener = new System.Net.HttpListener();
+        listener.Prefixes.Add($"http://127.0.0.1:{Text(port)}/");
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    (await listener.GetContextAsync()).Response.Close();
+                }
+            }
+            catch (Exception stopped) when (stopped is System.Net.HttpListenerException or ObjectDisposedException)
+            {
+                // The test closed the listener.
+            }
+        });
+        return listener;
+    }
+
     private static E2EConfig InterruptingConfig(
         CancellationTokenSource interrupt,
         params (string Name, Service Service)[] services

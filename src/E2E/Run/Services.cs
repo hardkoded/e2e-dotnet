@@ -275,6 +275,15 @@ internal sealed class ServiceHooks
 
     /// <summary>Stopping an already-started service failed after another service failed to start.</summary>
     public Action<Exception>? StopFailed { get; init; }
+
+    /// <summary>The project root each start context gets; null leaves the current directory.</summary>
+    public string? ProjectRoot { get; init; }
+
+    /// <summary>A service's notice, with its name in front of the message.</summary>
+    public Action<string>? Notice { get; init; }
+
+    /// <summary>A service reported a failure after it yielded: its name, and the failure attributed to it.</summary>
+    public Action<string, E2EException>? Failed { get; init; }
 }
 
 /// <summary>Started services for an active run (upstream's <c>RunServices</c>, <c>run/services.ts</c>).</summary>
@@ -344,6 +353,10 @@ internal sealed class RunServices : IAppProcesses
 
         Array.Reverse(stopping);
         using var held = Hold(_registry);
+        foreach (var service in stopping)
+        {
+            service.Live = false;
+        }
 
         // A forced stop cancels every service's signal right away, since one service's stop code can wait on another that stops after it.
         void AbortAll()
@@ -426,7 +439,7 @@ internal sealed class RunServices : IAppProcesses
 
                 // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
                 var available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
-                var value = await StartServiceAsync(name, service, available, signal, started, takeOrder)
+                var value = await StartServiceAsync(name, service, available, signal, started, hooks, takeOrder)
                     .ConfigureAwait(false);
                 if (value is null)
                 {
@@ -472,17 +485,33 @@ internal sealed class RunServices : IAppProcesses
         ServiceValues needed,
         CancellationToken signal,
         List<StartedService> started,
+        ServiceHooks hooks,
         Action? takeOrder = null
     )
     {
         var limit = service.StartupTimeout ?? DefaultStartupTimeout;
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
+        StartedService? entry = null;
+        var context = new ServiceStartContext(controller.Token, needed)
+        {
+            Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
+            Fail = cause =>
+            {
+                if (entry?.TryFail() == true)
+                {
+                    hooks.Failed?.Invoke(name, ServiceFailure(name, cause));
+                }
+            },
+        };
+        if (hooks.ProjectRoot is { } projectRoot)
+        {
+            context = context with { ProjectRoot = projectRoot };
+        }
+
         try
         {
-            enumerator = service
-                .Start(new ServiceStartContext(controller.Token, needed))
-                .GetAsyncEnumerator(controller.Token);
+            enumerator = service.Start(context).GetAsyncEnumerator(controller.Token);
         }
         catch (Exception cause)
         {
@@ -496,7 +525,7 @@ internal sealed class RunServices : IAppProcesses
             takeOrder?.Invoke();
             first = MoveFirstAsync(name, enumerator);
         }
-        var entry = new StartedService(
+        entry = new StartedService(
             name,
             enumerator,
             controller,
@@ -552,6 +581,7 @@ internal sealed class RunServices : IAppProcesses
             );
         }
 
+        entry.Live = true;
         return enumerator.Current
             ?? throw new ConfigurationException(
                 "INVALID_SERVICE_VALUE",
@@ -699,8 +729,34 @@ internal sealed class RunServices : IAppProcesses
         }
     }
 
-    private static EngineException StartFailure(string name, Exception cause) =>
-        new("SERVICE_START_FAILED", "service \"" + name + "\" failed to start: " + cause.Message, cause);
+    // An error that already says what is wrong keeps its code (upstream's `startFailure`): a config or infrastructure error, not a test one.
+    private static E2EException StartFailure(string name, Exception cause) =>
+        Attributed(name, cause)
+        ?? new EngineException(
+            "SERVICE_START_FAILED",
+            "service \"" + name + "\" failed to start: " + cause.Message,
+            cause
+        );
+
+    private static E2EException ServiceFailure(string name, Exception cause) =>
+        Attributed(name, cause)
+        ?? new EngineException("APP_UNREACHABLE", "service \"" + name + "\" failed: " + cause.Message, cause)
+        {
+            Mapped = true,
+        };
+
+    private static E2EException? Attributed(string name, Exception cause)
+    {
+        if (cause is not E2EException known || ErrorSerializer.Classify(cause).Category == "test")
+        {
+            return null;
+        }
+
+        var message = "service \"" + name + "\": " + known.Message;
+        return known is ConfigurationException
+            ? new ConfigurationException(known.Code, message, known) { Details = known.Details }
+            : new EngineException(known.Code, message, known) { Details = known.Details, Mapped = true };
+    }
 
     private static string Seconds(TimeSpan span) =>
         span.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -726,6 +782,18 @@ internal sealed class RunServices : IAppProcesses
         public Task<bool> First { get; } = first;
 
         public TimeSpan ShutdownTimeout { get; } = shutdownTimeout;
+
+        private int _live;
+
+        /// <summary>True between the yield and the stop, when a reported failure counts.</summary>
+        public bool Live
+        {
+            get => Volatile.Read(ref _live) == 1;
+            set => Volatile.Write(ref _live, value ? 1 : 0);
+        }
+
+        /// <summary>Takes the one failure report a live service gets.</summary>
+        public bool TryFail() => Interlocked.Exchange(ref _live, 0) == 1;
 
         public void Cancel()
         {

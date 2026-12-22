@@ -16,9 +16,17 @@ internal sealed class PooledService(
     ServiceValues values,
     Func<bool> running,
     Func<Action<Exception>, CancellationToken, Task> stop,
-    Action? cancel = null
+    Action? cancel = null,
+    CancellationToken exited = default,
+    Func<Exception?>? exitCause = null
 ) : IAppProcesses
 {
+    /// <summary>The failure that cancelled <see cref="Exited"/>, or null while the service is alive (upstream's <c>exited.reason</c>).</summary>
+    public Exception? ExitCause => exitCause?.Invoke();
+
+    /// <summary>Cancelled once the service, or one it needs, reported a failure after it yielded (upstream's <c>exited</c> signal of a hold).</summary>
+    public CancellationToken Exited { get; } = exited;
+
     /// <summary>The place in the start order: a dependent service starts after the services it needs.</summary>
     public int Order { get; } = order;
 
@@ -50,7 +58,7 @@ internal sealed class ServicePool
     /// <summary>Joins the service <paramref name="key"/> names, or starts it with <paramref name="start"/> once a stop of it still running has finished.</summary>
     public async Task<PooledService> AcquireAsync(
         string key,
-        Func<CancellationToken, Task<PooledService>> start,
+        Func<CancellationToken, Action, Task<PooledService>> start,
         CancellationToken signal
     )
     {
@@ -59,9 +67,9 @@ internal sealed class ServicePool
         var hold = await _shared
             .AcquireAsync(
                 key,
-                async (scope, _) =>
+                async (scope, exited) =>
                 {
-                    var service = await start(scope).ConfigureAwait(false);
+                    var service = await start(scope, exited).ConfigureAwait(false);
                     _running[key] = service;
                     return service;
                 },
@@ -80,7 +88,9 @@ internal sealed class ServicePool
             running.Values,
             () => hold.Running,
             (onFailure, force) => hold.StopAsync(onFailure, force),
-            running.Cancel
+            running.Cancel,
+            running.Exited,
+            () => running.ExitCause
         );
     }
 

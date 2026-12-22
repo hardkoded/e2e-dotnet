@@ -15,7 +15,7 @@ Namespace: [E2E.Engine](/api/E2E.Engine/)
 
 
 ```csharp
-public sealed record WebRequest : IEquatable<WebRequest>
+public record WebRequest : IEquatable<WebRequest>
 ```
 
 
@@ -24,6 +24,8 @@ A request the page made: what a route handler reads as [Request](/api/E2E.Engine
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 **Implements:** [IEquatable&lt;WebRequest&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+
+**Derived:** [TrackedRequest](/api/E2E/TrackedRequest/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IBrowserSession.cs)
 

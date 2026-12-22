@@ -170,6 +170,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     /// <summary>True once <see cref="StartAsync"/> spawned a process: not when it attached to one already serving the URL, found one there it may not reuse, or failed to spawn.</summary>
     public bool Spawned => _spawned;
 
+    /// <summary>True once <see cref="StartAsync"/> attached to a process already serving the URL (upstream's <c>'reused'</c> start result).</summary>
+    public bool Reused => _reusedExisting;
+
     /// <summary>Whether the app is still there: a process this one spawned that has not exited, or one it attached to.</summary>
     public bool Running => _reusedExisting || (_process is { } process && !HasExited(process));
 
@@ -230,8 +233,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         _hooks.Ready?.Invoke(_label, url, startedAt.Elapsed, _reusedExisting);
     }
 
-    /// <summary>Gracefully terminates the process, then force-kills its tree. A reused process was never ours to stop. Safe to call before start and more than once.</summary>
-    public async Task StopAsync()
+    /// <summary>Gracefully terminates the process, then force-kills its tree. A reused process was never ours to stop. Safe to call before start and more than once. A cancelled <paramref name="force"/> skips the wait for a graceful exit (upstream's <c>force</c>).</summary>
+    public async Task StopAsync(CancellationToken force = default)
     {
         if (_reusedExisting)
         {
@@ -261,7 +264,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     return;
                 }
 
-                stopped = _stopping = TerminateAsync(process, pump);
+                stopped = _stopping = TerminateAsync(process, pump, force);
             }
         }
 
@@ -281,7 +284,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    private async Task TerminateAsync(Process process, OutputPump? pump)
+    private async Task TerminateAsync(Process process, OutputPump? pump, CancellationToken force)
     {
         try
         {
@@ -303,7 +306,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     KillTree(process);
                 }
 
-                if (!await ExitedWithin(process, shutdownTimeout).ConfigureAwait(false))
+                if (!await ExitedWithin(process, shutdownTimeout, force).ConfigureAwait(false))
                 {
                     KillTree(process);
                     await ExitedWithin(process, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -319,7 +322,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 }
             }
 
-            await EndDescendantsAsync(descendants, shutdownTimeout).ConfigureAwait(false);
+            await EndDescendantsAsync(descendants, force.IsCancellationRequested ? TimeSpan.Zero : shutdownTimeout)
+                .ConfigureAwait(false);
 
             // On Windows what the leader started is in its job, which ends with it whether or not the leader is still there.
             _job?.Terminate();
@@ -397,7 +401,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         );
     }
 
-    private static IReadOnlyDictionary<string, string?> ProcessEnvironment()
+    internal static IReadOnlyDictionary<string, string?> ProcessEnvironment()
     {
         var result = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
@@ -435,9 +439,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    private static async Task<bool> ExitedWithin(Process process, TimeSpan timeout)
+    private static async Task<bool> ExitedWithin(Process process, TimeSpan timeout, CancellationToken force = default)
     {
-        using var bound = new CancellationTokenSource(timeout);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(force);
+        bound.CancelAfter(timeout);
         try
         {
             await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);

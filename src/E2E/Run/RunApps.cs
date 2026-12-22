@@ -134,12 +134,21 @@ internal static class RunApps
         TargetConfig target,
         Action<string>? notice,
         CancellationToken cancellationToken,
-        Action<string>? warning = null
+        Action<string>? warning = null,
+        Action<string>? serviceWarning = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(target);
-        var lease = await AcquireServicesAsync(config, [target], notice, cancellationToken, cancelOnCallerCancel: false)
+        var lease = await AcquireServicesAsync(
+                config,
+                [target],
+                notice,
+                cancellationToken,
+                cancelOnCallerCancel: false,
+                warning: serviceWarning ?? warning,
+                failOnExit: true
+            )
             .ConfigureAwait(false);
         try
         {
@@ -244,7 +253,8 @@ internal static class RunApps
         Action<string>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
-        CancellationToken force = default
+        CancellationToken force = default,
+        Action<E2EException>? serviceFailed = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -271,7 +281,15 @@ internal static class RunApps
                 return running;
             }
 
-            var lease = await AcquireServicesAsync(config, targets, notice, cancellationToken, stopFailed, force)
+            var lease = await AcquireServicesAsync(
+                    config,
+                    targets,
+                    notice,
+                    cancellationToken,
+                    stopFailed,
+                    force,
+                    serviceFailed: serviceFailed
+                )
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = lease;
             ServiceRunValues[key] = lease.Values;
@@ -379,7 +397,10 @@ internal static class RunApps
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
         CancellationToken force = default,
-        bool cancelOnCallerCancel = true
+        bool cancelOnCallerCancel = true,
+        Action<string>? warning = null,
+        Action<E2EException>? serviceFailed = null,
+        bool failOnExit = false
     )
     {
         // Upstream's servicesToStart: a service with autoStart: false starts only when a target lists it in needs, or when a service that starts
@@ -418,14 +439,26 @@ internal static class RunApps
             return await Services
                 .AcquireAsync(
                     key,
-                    async scope =>
+                    async (scope, exited) =>
                     {
                         var needed = new List<PooledService>();
+                        var died = new CancellationTokenSource();
+                        var watching = new List<CancellationTokenRegistration>();
+                        Exception? diedOf = null;
+                        void Exit(Exception? cause)
+                        {
+                            Interlocked.CompareExchange(ref diedOf, cause, null);
+                            exited();
+                            died.Cancel();
+                        }
                         try
                         {
                             foreach (var need in neededServices)
                             {
-                                needed.Add(await HoldAsync(need, scope, false).ConfigureAwait(false));
+                                var dependency = await HoldAsync(need, scope, false).ConfigureAwait(false);
+                                needed.Add(dependency);
+                                // A service that needs a dead one is dead too, so the next session starts both afresh.
+                                watching.Add(dependency.Exited.Register(() => Exit(dependency.ExitCause)));
                             }
 
                             var startOrder = 0;
@@ -439,10 +472,18 @@ internal static class RunApps
                                     : null;
                             var startSignal = interrupted?.Token ?? scope;
                             var run = await RunServices
-                                .StartAsync([service], startSignal, force, hooks, config.Secrets, neededValues, () =>
-                                {
-                                    startOrder = Services.NextOrder();
-                                })
+                                .StartAsync(
+                                    [service],
+                                    startSignal,
+                                    force,
+                                    Watched(Exit),
+                                    config.Secrets,
+                                    neededValues,
+                                    () =>
+                                    {
+                                        startOrder = Services.NextOrder();
+                                    }
+                                )
                                 .ConfigureAwait(false);
                             if (startSignal.IsCancellationRequested)
                             {
@@ -451,38 +492,66 @@ internal static class RunApps
                             }
 
                             PooledService raw = null!;
+                            Task? stopping = null;
+                            var stopGate = new Lock();
+                            var stopFailures = new ConcurrentQueue<Exception>();
+                            async Task StopOnceAsync(CancellationToken stopForce)
+                            {
+                                Services.ForgetRunning(key, raw);
+                                if (
+                                    ServiceValuesByKey.TryGetValue(key, out var active)
+                                    && ReferenceEquals(active, run.Values)
+                                )
+                                {
+                                    ServiceValuesByKey.TryRemove(key, out _);
+                                    ForgetServicesOf(config);
+                                    // An env call cached for a view that includes this service must not retain its stopped values.
+                                    CommandEnvs.ForgetService(ServicesKey(config), service.Name);
+                                }
+
+                                try
+                                {
+                                    await run.StopAsync(stopFailures.Enqueue, stopForce).ConfigureAwait(false);
+                                }
+                                catch (Exception cause)
+                                {
+                                    stopFailures.Enqueue(cause);
+                                }
+                                finally
+                                {
+                                    foreach (var watch in watching)
+                                    {
+                                        await watch.DisposeAsync().ConfigureAwait(false);
+                                    }
+
+                                    await ReleaseHeldAsync(needed, stopFailures.Enqueue, stopForce)
+                                        .ConfigureAwait(false);
+                                }
+                            }
+
                             raw = new PooledService(
                                 startOrder,
                                 run.Values,
-                                () => run.Running,
+                                () => run.Running && !died.IsCancellationRequested,
+                                // One stop however often it is asked for: the pool stops a dead service at once, and the last holder that
+                                // closes has to wait for that stop to finish.
                                 async (onFailure, stopForce) =>
                                 {
-                                    Services.ForgetRunning(key, raw);
-                                    if (
-                                        ServiceValuesByKey.TryGetValue(key, out var active)
-                                        && ReferenceEquals(active, run.Values)
-                                    )
+                                    Task once;
+                                    lock (stopGate)
                                     {
-                                        ServiceValuesByKey.TryRemove(key, out _);
-                                        ForgetServicesOf(config);
-                                        // An env call cached for a view that includes this service must not retain its stopped values.
-                                        CommandEnvs.ForgetService(ServicesKey(config), service.Name);
+                                        once = stopping ??= StopOnceAsync(stopForce);
                                     }
 
-                                    try
+                                    await once.ConfigureAwait(false);
+                                    foreach (var failure in stopFailures)
                                     {
-                                        await run.StopAsync(onFailure, stopForce).ConfigureAwait(false);
-                                    }
-                                    catch (Exception cause)
-                                    {
-                                        onFailure(cause);
-                                    }
-                                    finally
-                                    {
-                                        await ReleaseHeldAsync(needed, onFailure, stopForce).ConfigureAwait(false);
+                                        onFailure(failure);
                                     }
                                 },
-                                run.CancelAll
+                                run.CancelAll,
+                                died.Token,
+                                () => diedOf
                             );
                             ServiceValuesByKey[key] = run.Values;
                             return raw;
@@ -499,12 +568,53 @@ internal static class RunApps
                 .ConfigureAwait(false);
         }
 
+        // The hooks of one service's start: a failure it reports later takes it, and what needs it, out of the pool.
+        ServiceHooks Watched(Action<Exception> exit) =>
+            new()
+            {
+                Starting = hooks.Starting,
+                Ready = hooks.Ready,
+                StopFailed = hooks.StopFailed,
+                ProjectRoot = config.ProjectRoot,
+                Notice = message =>
+                {
+                    var shown = Redactor.For(config.AllSecrets).Redact(message);
+                    say(shown);
+                    RunEvents.Emit(new NoticeEvent("service", shown));
+                },
+                Failed = (_, cause) =>
+                {
+                    exit(cause);
+                    var shown = Redactor.For(config.AllSecrets).Redact(cause.Message);
+                    (warning ?? say)(shown);
+                    RunEvents.Emit(new NoticeEvent("service", shown));
+                    serviceFailed?.Invoke(cause);
+                },
+            };
+
         var held = new List<PooledService>();
         try
         {
             foreach (var service in toStart)
             {
                 held.Add(await HoldAsync(service, cancellationToken, cancelOnCallerCancel).ConfigureAwait(false));
+            }
+
+            // A session does not open on a service that died while the ones after it started (upstream's `ServicePool.start`); a run
+            // records the failure and goes on.
+            var dead = failOnExit ? held.FindIndex(part => part.Exited.IsCancellationRequested) : -1;
+            if (dead >= 0)
+            {
+                throw new EngineException(
+                    "APP_UNREACHABLE",
+                    "service \""
+                        + toStart[dead].Name
+                        + "\" stopped while the session started its services: "
+                        + Redactor.For(config.AllSecrets).Redact(held[dead].ExitCause?.Message ?? "")
+                )
+                {
+                    Mapped = true,
+                };
             }
 
             var values = MergeValues(held.OrderBy(part => part.Order).Select(part => part.Values));
