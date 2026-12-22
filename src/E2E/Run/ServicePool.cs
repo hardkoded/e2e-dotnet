@@ -2,9 +2,89 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections.Concurrent;
-
 namespace E2E;
+
+/// <summary>The failure one running service reported, told to every observer, those that join later too.</summary>
+internal sealed class FailureReports
+{
+    private readonly Lock _gate = new();
+    private readonly List<Action<E2EException>> _observers = [];
+    private E2EException? _failure;
+    private TaskCompletionSource? _expected;
+
+    /// <summary>Completes once the report of an exit already seen has been told to the observers; complete while none is expected.</summary>
+    public Task Pending
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _expected?.Task ?? Task.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Takes note of an exit whose report follows, once the process output has drained.</summary>
+    public void Expect()
+    {
+        lock (_gate)
+        {
+            if (_failure is null)
+            {
+                _expected ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
+
+    public void Report(E2EException failure)
+    {
+        Action<E2EException>[] observers;
+        lock (_gate)
+        {
+            _failure = failure;
+            observers = [.. _observers];
+        }
+
+        foreach (var observer in observers)
+        {
+            observer(failure);
+        }
+
+        lock (_gate)
+        {
+            _expected?.TrySetResult();
+        }
+    }
+
+    /// <summary>Observes until the returned value is disposed.</summary>
+    public IDisposable Observe(Action<E2EException> observer)
+    {
+        E2EException? known;
+        lock (_gate)
+        {
+            _observers.Add(observer);
+            known = _failure;
+        }
+
+        if (known is not null)
+        {
+            observer(known);
+        }
+
+        return new Observation(this, observer);
+    }
+
+    private sealed class Observation(FailureReports reports, Action<E2EException> observer) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (reports._gate)
+            {
+                reports._observers.Remove(observer);
+            }
+        }
+    }
+}
 
 /// <summary>
 /// A service in the pool, with <see cref="Order"/>, its place among the services that sessions started (upstream's <c>PooledService</c>,
@@ -16,9 +96,21 @@ internal sealed class PooledService(
     ServiceValues values,
     Func<bool> running,
     Func<Action<Exception>, CancellationToken, Task> stop,
-    Action? cancel = null
+    Action? cancel = null,
+    CancellationToken exited = default,
+    Func<Exception?>? exitCause = null,
+    FailureReports? failures = null
 ) : IAppProcesses
 {
+    /// <summary>The failures the service reports, for every holder to observe (upstream's <c>failed</c> hook of a run).</summary>
+    public FailureReports Failures { get; } = failures ?? new FailureReports();
+
+    /// <summary>The failure that cancelled <see cref="Exited"/>, or null while the service is alive (upstream's <c>exited.reason</c>).</summary>
+    public Exception? ExitCause => exitCause?.Invoke();
+
+    /// <summary>Cancelled once the service, or one it needs, reported a failure after it yielded (upstream's <c>exited</c> signal of a hold).</summary>
+    public CancellationToken Exited { get; } = exited;
+
     /// <summary>The place in the start order: a dependent service starts after the services it needs.</summary>
     public int Order { get; } = order;
 
@@ -44,57 +136,37 @@ internal sealed class PooledService(
 internal sealed class ServicePool
 {
     private readonly SharedAppProcesses _shared = new(waitForAbandonedStart: true);
-    private readonly ConcurrentDictionary<string, PooledService> _running = new(StringComparer.Ordinal);
     private int _started;
 
     /// <summary>Joins the service <paramref name="key"/> names, or starts it with <paramref name="start"/> once a stop of it still running has finished.</summary>
     public async Task<PooledService> AcquireAsync(
         string key,
-        Func<CancellationToken, Task<PooledService>> start,
+        Func<CancellationToken, Action, Task<PooledService>> start,
         CancellationToken signal
     )
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(start);
         var hold = await _shared
-            .AcquireAsync(
-                key,
-                async (scope, _) =>
-                {
-                    var service = await start(scope).ConfigureAwait(false);
-                    _running[key] = service;
-                    return service;
-                },
-                signal
-            )
+            .AcquireAsync(key, async (scope, exited) => await start(scope, exited).ConfigureAwait(false), signal)
             .ConfigureAwait(false);
 
-        // The pool returns a hold only for the service it started or joined, which its start put in the running table.
-        if (!_running.TryGetValue(key, out var running))
-        {
-            throw new InvalidOperationException("service \"" + key + "\" is not running");
-        }
-
+        // The hold carries the service it started or joined, even one that exited and left the pool already.
+        var running = (PooledService)((SharedAppProcesses.Hold)hold).Processes;
         return new PooledService(
             running.Order,
             running.Values,
             () => hold.Running,
             (onFailure, force) => hold.StopAsync(onFailure, force),
-            running.Cancel
+            running.Cancel,
+            running.Exited,
+            () => running.ExitCause,
+            running.Failures
         );
     }
 
     /// <summary>The place in the start order of a service whose own start begins now, after the services it needs are held.</summary>
     public int NextOrder() => Interlocked.Increment(ref _started);
-
-    /// <summary>Forgets the running service <paramref name="key"/> names once it stops, unless a fresh start took its place.</summary>
-    public void ForgetRunning(string key, PooledService service)
-    {
-        if (_running.TryGetValue(key, out var current) && ReferenceEquals(current, service))
-        {
-            _running.TryRemove(key, out _);
-        }
-    }
 
     /// <summary>Resolves once every stop still running, and every abandoned start's cleanup, has finished, including ones that begin while it waits.</summary>
     public Task DrainedAsync() => _shared.DrainedAsync();

@@ -23,8 +23,6 @@ Config file helpers (upstream's `config/define.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Config/Service.cs)
-
 ## Methods
 
 <a id="E2E_Define_DefineService_"></a>
@@ -59,3 +57,34 @@ it (a `finally` block) stops it. Yield exactly once.
 | `needs` | [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2) | The services this service uses, keyed by the names they have in the config's `services`; each value must be the same object the config has under that name. They start first and stop last, and `start` receives their values. |
 
 **Returns:** [Service](/api/E2E/Service/)
+
+<a id="E2E_Define_Server_"></a>
+<a id="E2E_Define_Server_E2E_ServerOptions_"></a>
+
+### Server(ServerOptions)
+
+
+```csharp
+public static Service Server(ServerOptions options)
+```
+
+
+A service that spawns [Executable](/api/E2E/ServerOptions/#E2E_ServerOptions_Executable) on a port, waits until its readiness URL answers 200 through 499, and yields a
+[ServerValue](/api/E2E/ServerValue/) (upstream's `server()`, `config/server.ts`). Without a port, each start picks a free one. The targets
+that hold the service share one server, and so do runs in one process that hold the same config and targets. An unexpected exit is reported
+through
+[Fail](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Fail).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ServerOptions](/api/E2E/ServerOptions/) |  |
+
+**Returns:** [Service](/api/E2E/Service/)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [ConfigurationException](/api/E2E/ConfigurationException/) | `INVALID_CONFIG` for an option that is not valid. |

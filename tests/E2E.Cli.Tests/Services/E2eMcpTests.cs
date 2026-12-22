@@ -104,6 +104,107 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         Assert.Equal(["start ada apiKey", "stop ada apiKey"], reads);
     }
 
+    private async IAsyncEnumerable<object> SlowStop(string name)
+    {
+        Log($"start {name}");
+        await Task.Yield();
+        yield return new object();
+        await Task.Delay(300);
+        Log($"stop {name}");
+    }
+
+    private static E2E.Cli.Session.OpenSessionOptions Target(string name) => new() { Target = name };
+
+    private static string Text(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string TestApp() =>
+        Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+
+    private string EventsPath() => Path.Combine(_dir, "events.log");
+
+    private static Task<IReadOnlyDictionary<string, string?>> Variables(params (string Name, string Value)[] values) =>
+        Task.FromResult<IReadOnlyDictionary<string, string?>>(
+            values.ToDictionary(entry => entry.Name, entry => (string?)entry.Value, StringComparer.Ordinal)
+        );
+
+    // Upstream's `server.cjs`: logs "app start <PORT> <ALPHA_URL>" and "app stop" to the events file.
+    private Service EventsServer(
+        int port,
+        string? alphaUrl,
+        ServerEnvFunction? env = null,
+        IReadOnlyDictionary<string, Service>? needs = null,
+        bool autoStart = true,
+        string mode = "serve-events",
+        TimeSpan? shutdownTimeout = null
+    ) =>
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = TestApp(),
+                Args = [mode, Text(port), EventsPath()],
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(2),
+                Env = env is null
+                    ? new Dictionary<string, string?> { ["PORT"] = Text(port), ["ALPHA_URL"] = alphaUrl }
+                    : null,
+                EnvFunction = env,
+                Needs = needs,
+                AutoStart = autoStart,
+            }
+        );
+
+    // Upstream's `exiting.cjs`: exits on its own when /exit is requested.
+    private Service ExitingServer(int port, IReadOnlyDictionary<string, Service>? needs, bool autoStart) =>
+        EventsServer(port, null, needs: needs, autoStart: autoStart, mode: "serve-events-exit");
+
+    private static async Task ExitAsync(int port)
+    {
+        using var client = new HttpClient();
+
+        // The server exits while it answers, so the request may fail.
+        await Record.ExceptionAsync(async () =>
+        {
+            using var response = await client.GetAsync($"http://127.0.0.1:{Text(port)}/exit");
+        });
+    }
+
+    private E2EConfig ServerConfig(
+        (string Name, string[] Needs)[] targets,
+        params (string Name, Service Service)[] services
+    )
+    {
+        var json = new JsonObject
+        {
+            ["targets"] = new JsonArray([
+                .. targets.Select(target =>
+                    (JsonNode)
+                        new JsonObject
+                        {
+                            ["name"] = target.Name,
+                            ["platform"] = "web",
+                            ["app"] = new JsonObject { ["url"] = "http://127.0.0.1:4173" },
+                            ["needs"] = new JsonObject(
+                                target.Needs.Select(need => KeyValuePair.Create(need, (JsonNode?)true))
+                            ),
+                        }
+                ),
+            ]),
+        };
+        var config = E2EConfig.Parse(json.ToJsonString(), _dir, _ => null);
+        foreach (var target in targets)
+        {
+            config = config.WithTarget(target.Name, new FakeEngine().Handle);
+        }
+
+        foreach (var (name, service) in services)
+        {
+            config = config.WithService(name, service);
+        }
+
+        return config;
+    }
+
     private static string ApiKeyName() => global::E2E.Secrets.Current.Get("apiKey").Name;
 
     private static async IAsyncEnumerable<object> Reading(List<string> reads)
@@ -669,7 +770,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
     private SessionHost Host(int port, string? failing = null, bool held = false, bool ready = true) =>
         Host(_ => LoggingConfig(port, failing, held, ready));
 
-    private SessionHost Host(Func<string, E2EConfig> load)
+    private SessionHost Host(Func<string, E2EConfig> load, Action<string>? warned = null)
     {
         var fake = new FakeEngine();
         var host = new SessionHost(
@@ -683,7 +784,13 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 MaxSessions = 2,
                 Idle = SessionHost.SessionIdle,
                 Ttl = SessionHost.SessionTtl,
-                Log = (_, _) => { },
+                Log = (level, message) =>
+                {
+                    if (level == "warning")
+                    {
+                        warned?.Invoke(message);
+                    }
+                },
             }
         );
         _hosts.Add(host);

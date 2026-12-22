@@ -19,6 +19,40 @@ namespace E2E;
 /// </param>
 public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues Services)
 {
+    private static readonly Action<string> s_noNotice = static _ => { };
+    private static readonly Action<Exception> s_noFail = static _ => { };
+    private IReadOnlyDictionary<string, string?>? _env;
+
+    /// <summary>The absolute project root directory (upstream's <c>projectRoot</c>). Resolve relative paths against it. Unset, the current directory.</summary>
+    public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
+
+    /// <summary>The environment variables of the runner (upstream's <c>env</c>): those of this process, unless a caller that starts the service sets others.</summary>
+    public IReadOnlyDictionary<string, string?> Env
+    {
+        get => _env ??= ManagedProcess.ProcessEnvironment();
+        init => _env = value;
+    }
+
+    /// <summary>Emits a one-line progress or diagnostic notice for this service (upstream's <c>notice</c>). Keep secrets out of it.</summary>
+    public Action<string> Notice { get; init; } = s_noNotice;
+
+    /// <summary>
+    /// Reports a failure the service cannot recover from after it yielded, such as its process exiting (upstream's <c>fail</c>). Ignored before
+    /// the yield, after the first report, and once the service stops. A session then starts the service again for the next open, and
+    /// <c>Runner.RunDiscoveredAsync</c> records it as a run error.
+    /// </summary>
+    public Action<Exception> Fail { get; init; } = s_noFail;
+
+    // Counts the service as live before its yield, for one whose failure can arrive before the runner sees the yield (.NET-only: upstream's event
+    // loop cannot run a report in between).
+    internal Action Publishing { get; init; } = static () => { };
+
+    // The service's process ended, before its output is read and Fail says why (upstream's pool hears of the exit at once).
+    internal Action Exiting { get; init; } = static () => { };
+
+    // Whether the run is in CI, as the config resolved it; null reads it from Env.
+    internal bool? Ci { get; init; }
+
     /// <summary>A context for a service that needs no other service.</summary>
     public ServiceStartContext(CancellationToken signal)
         : this(signal, ServiceValues.Empty) { }
@@ -206,7 +240,7 @@ public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(
 );
 
 /// <summary>Config file helpers (upstream's <c>config/define.ts</c>).</summary>
-public static class Define
+public static partial class Define
 {
     /// <summary>
     /// Defines a service (upstream's <c>defineService</c>). <paramref name="start"/> is an async iterator: the code before its

@@ -351,6 +351,59 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
+    public async Task Partial_Starts_a_server_once_across_targets_and_gives_its_env_function_only_the_services_it_needs()
+    {
+        var project = new Project();
+        var port = AppProgram.FreePort();
+        var seen = new List<string[]>();
+        var services = LoggedServices(project);
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Args =
+                [
+                    "serve-events",
+                    port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    project.Events,
+                ],
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                AutoStart = false,
+                Needs = new Dictionary<string, Service> { ["beta"] = services[1].Service },
+                EnvFunction = (context, _) =>
+                {
+                    seen.Add([.. context.Services.Keys]);
+                    return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["ALPHA_URL"] = "shared",
+                        }
+                    );
+                },
+            }
+        );
+        const string url = "\"app\": { \"url\": \"http://127.0.0.1:4173\" }";
+        var config = ConfigOf(
+            project,
+            [("web", ["app"], url), ("ios", ["app"], url)],
+            [.. services, ("app", app)],
+            selected: "web"
+        );
+
+        var outcome = await RunSeeing(config, project, ["web", "ios"]);
+
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(["beta"], Assert.Single(seen));
+        Assert.Equal(
+            [$"app start {port} shared", "app stop"],
+            project.Lines().Where(line => line.StartsWith("app", StringComparison.Ordinal))
+        );
+    }
+
+    [Fact]
     public async Task Calls_an_env_function_that_two_targets_share_once_for_each_targets_services()
     {
         var project = new Project();

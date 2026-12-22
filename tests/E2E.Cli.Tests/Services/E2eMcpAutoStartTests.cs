@@ -277,6 +277,199 @@ public sealed partial class E2eMcpTests
         Assert.Equal(["start alpha", "start beta", "stop beta", "stop alpha"], EventLines());
     }
 
+    [Theory]
+    [InlineData("a static env")]
+    [InlineData("an env function that reads no service")]
+    public async Task Shares_a_server_across_targets_that_need_different_optional_services_and_stops_the_optional_service_when_its_session_closes(
+        string kind
+    )
+    {
+        var port = FreePort();
+        var host = Host(_ =>
+        {
+            var payments = Needing("payments");
+            var app =
+                kind == "a static env"
+                    ? EventsServer(port, "none", autoStart: false)
+                    : EventsServer(
+                        port,
+                        null,
+                        env: (_, _) => Variables(("PORT", Text(port)), ("ALPHA_URL", "none")),
+                        autoStart: false
+                    );
+            return ServerConfig(
+                [("shop", ["payments", "app"]), ("blog", ["app"])],
+                ("payments", payments),
+                ("app", app)
+            );
+        });
+        var appStart = $"app start {port} none";
+        var shop = SessionId(await host.OpenAsync(Target("shop")));
+        var blog = SessionId(await host.OpenAsync(Target("blog")));
+
+        Assert.Equal(["start payments", appStart], EventLines());
+
+        await host.CloseAsync("done", shop);
+
+        Assert.Equal(["start payments", appStart, "stop payments"], EventLines());
+
+        await host.CloseAsync("done", blog);
+
+        Assert.Equal(["start payments", appStart, "stop payments", "app stop"], EventLines());
+    }
+
+    [Fact]
+    public async Task Keeps_a_service_an_edited_config_drops_while_a_server_that_needs_it_runs_for_another_session_and_stops_one_it_never_needed()
+    {
+        var port = FreePort();
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var alpha = Needing("alpha", autoStart: true);
+            var beta = Needing("beta", autoStart: true);
+            var payments = Needing("payments", autoStart: true);
+            var app = EventsServer(
+                port,
+                "http://beta.test",
+                needs: load == 0 ? new Dictionary<string, Service> { ["beta"] = beta } : null
+            );
+            return load == 0
+                ? ServerConfig([("web", [])], ("alpha", alpha), ("beta", beta), ("payments", payments), ("app", app))
+                : ServerConfig([("web", [])], ("alpha", alpha), ("app", app));
+        });
+        var appStart = $"app start {port} http://beta.test";
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        Assert.Equal(["start alpha", "start beta", "start payments", appStart], EventLines());
+
+        await host.CloseAsync("done", first);
+
+        Assert.Equal(["start alpha", "start beta", "start payments", appStart, "stop payments"], EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "start payments",
+                appStart,
+                "stop payments",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
+    }
+
+    [Fact]
+    public async Task Reuses_the_running_server_for_a_session_opened_after_its_args_were_edited_until_the_last_session_closes()
+    {
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var app = Define.Server(
+                new ServerOptions
+                {
+                    Executable = TestApp(),
+                    InheritEnv = ["DOTNET_ROOT"],
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
+                    ArgsFunction = (context, _) =>
+                        Task.FromResult<IReadOnlyList<string>>([
+                            "serve-events",
+                            Text(context.Port),
+                            EventsPath(),
+                            "edit-" + Text(load),
+                        ]),
+                    EnvFunction = (context, _) => Variables(("PORT", Text(context.Port)), ("ALPHA_URL", "none")),
+                }
+            );
+            return ServerConfig([("web", [])], ("app", app));
+        });
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        Assert.Matches(@"\Aapp start \d+ none\z", Assert.Single(EventLines()));
+
+        await host.CloseAsync("done", first);
+
+        Assert.DoesNotContain("app stop", EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Single(EventLines(), line => line == "app stop");
+    }
+
+    [Fact]
+    public async Task Keeps_a_service_another_session_needs_after_a_server_that_needed_it_exits_on_its_own_and_its_session_closes()
+    {
+        var port = FreePort();
+        var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var host = Host(
+            _ =>
+            {
+                var beta = Needing("beta");
+                var app = ExitingServer(port, new Dictionary<string, Service> { ["beta"] = beta }, autoStart: false);
+                return ServerConfig([("shop", ["beta", "app"]), ("blog", ["beta"])], ("beta", beta), ("app", app));
+            },
+            warnings.Enqueue
+        );
+        var shop = SessionId(await host.OpenAsync(Target("shop")));
+        var blog = SessionId(await host.OpenAsync(Target("blog")));
+
+        await ExitAsync(port);
+        await WaitForAsync(() =>
+            warnings.Any(warning => warning.StartsWith("service: service \"app\": ", StringComparison.Ordinal))
+        );
+        await host.CloseAsync("done", shop);
+
+        Assert.Equal(["start beta", "app start", "app exit"], EventLines());
+
+        await host.CloseAsync("done", blog);
+
+        Assert.Equal(["start beta", "app start", "app exit", "stop beta"], EventLines());
+    }
+
+    [Fact]
+    public async Task Waits_for_a_service_a_server_held_to_stop_when_the_server_exits_on_its_own_and_its_last_session_closes()
+    {
+        var port = FreePort();
+        var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var loads = 0;
+        var host = Host(
+            _ =>
+            {
+                var load = loads++;
+                var alpha = Needing("alpha", autoStart: true);
+                var beta = Define.DefineService(_ => SlowStop("beta"));
+                var app = ExitingServer(
+                    port,
+                    load == 0 ? new Dictionary<string, Service> { ["beta"] = beta } : null,
+                    autoStart: true
+                );
+                return load == 0
+                    ? ServerConfig([("web", [])], ("alpha", alpha), ("beta", beta), ("app", app))
+                    : ServerConfig([("web", [])], ("alpha", alpha), ("app", app));
+            },
+            warnings.Enqueue
+        );
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        await host.CloseAsync("done", first);
+        await ExitAsync(port);
+        await WaitForAsync(() =>
+            warnings.Any(warning => warning.StartsWith("service: service \"app\": ", StringComparison.Ordinal))
+        );
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(["start alpha", "start beta", "app start", "app exit", "stop beta", "stop alpha"], EventLines());
+    }
+
     private async IAsyncEnumerable<object> SlowStartBeta([EnumeratorCancellation] CancellationToken signal)
     {
         File.AppendAllText(Path.Combine(_dir, "events.log"), "start beta\n");

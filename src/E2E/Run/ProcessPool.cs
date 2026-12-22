@@ -438,7 +438,7 @@ internal sealed class SharedAppProcesses : IProcessPool
         }
     }
 
-    private sealed class SharedEntry(CancellationTokenSource abandon)
+    internal sealed class SharedEntry(CancellationTokenSource abandon)
     {
         public int Users { get; set; }
 
@@ -460,9 +460,12 @@ internal sealed class SharedAppProcesses : IProcessPool
         public Task<IAppProcesses> Started { get; set; } = null!;
     }
 
-    private sealed class Hold(SharedAppProcesses pool, string key, SharedEntry shared, IAppProcesses processes)
+    /// <summary>One hold, with what the shared start returned (upstream's <c>acquire</c> returns that object itself).</summary>
+    internal sealed class Hold(SharedAppProcesses pool, string key, SharedEntry shared, IAppProcesses processes)
         : IAppProcesses
     {
+        public IAppProcesses Processes => processes;
+
         private int _released;
 
         public bool Running => processes.Running;

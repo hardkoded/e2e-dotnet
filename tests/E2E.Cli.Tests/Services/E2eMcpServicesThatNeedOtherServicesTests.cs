@@ -50,6 +50,173 @@ public sealed partial class E2eMcpTests
         Log($"stop {name}");
     }
 
+    [Fact]
+    public async Task Stops_the_services_a_server_needs_after_the_server_when_the_last_session_using_it_closes()
+    {
+        var port = FreePort();
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var x = Needing("x", autoStart: true);
+            var y = Needing("y", autoStart: true);
+            var app = EventsServer(
+                port,
+                "x",
+                needs: load == 0 ? new Dictionary<string, Service> { ["x"] = x } : null,
+                autoStart: true
+            );
+            return load == 0
+                ? ServerConfig([("web", [])], ("x", x), ("app", app))
+                : ServerConfig([("web", [])], ("y", y), ("app", app));
+        });
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        await host.CloseAsync("done", first);
+
+        Assert.Equal(["start x", $"app start {port} x", "start y"], EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(["stop y", "app stop", "stop x"], EventLines().Skip(3));
+    }
+
+    [Fact]
+    public async Task Keeps_a_server_and_the_services_it_needs_with_the_ones_they_need_until_the_server_stops_after_an_edited_config_drops_them()
+    {
+        var port = FreePort();
+        var loads = 0;
+        var host = Host(_ =>
+        {
+            var load = loads++;
+            var backend = Needing("backend");
+            var seed = Needing("seed", new Dictionary<string, Service> { ["backend"] = backend });
+            var app = EventsServer(
+                port,
+                "seeded",
+                needs: load == 0 ? new Dictionary<string, Service> { ["seed"] = seed } : null,
+                autoStart: true
+            );
+            return load == 0
+                ? ServerConfig([("web", [])], ("backend", backend), ("seed", seed), ("app", app))
+                : ServerConfig([("web", [])], ("app", app));
+        });
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        await host.CloseAsync("done", first);
+
+        Assert.Equal(["start backend", "start seed", $"app start {port} seeded"], EventLines());
+
+        await host.CloseAsync("done", second);
+
+        Assert.Equal(["app stop", "stop seed", "stop backend"], EventLines().Skip(3));
+    }
+
+    [Fact]
+    public async Task Stops_and_starts_again_the_services_of_one_session_while_a_server_of_another_session_stops_slowly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var port = FreePort();
+        var host = Host(_ =>
+        {
+            var y = Needing("y");
+            var app = EventsServer(
+                port,
+                "none",
+                mode: "serve-events-hold",
+                shutdownTimeout: TimeSpan.FromSeconds(10),
+                autoStart: false
+            );
+            return ServerConfig([("shop", ["app"]), ("web", ["y"])], ("y", y), ("app", app));
+        });
+        var release = Path.Combine(_dir, "release-stop");
+        try
+        {
+            var shop = SessionId(await host.OpenAsync(Target("shop")));
+            var web = SessionId(await host.OpenAsync(Target("web")));
+            var shopClosing = host.CloseAsync("done", shop);
+
+            await WaitForAsync(() => EventLines().Contains("app stopping"));
+            await host.CloseAsync("done", web);
+
+            Assert.Contains("stop y", EventLines());
+
+            await host.OpenAsync(Target("web"));
+
+            Assert.Equal(2, EventLines().Count(line => line == "start y"));
+            Assert.DoesNotContain("app stop", EventLines());
+
+            File.WriteAllText(release, "");
+            await shopClosing;
+        }
+        finally
+        {
+            File.WriteAllText(release, "");
+        }
+    }
+
+    [Fact]
+    public async Task Evicts_dependent_services_transitively_when_a_backend_server_exits_unexpectedly_so_the_next_session_starts_a_fresh_pair()
+    {
+        var warnings = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var backends = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var host = Host(
+            _ =>
+            {
+                var backend = Define.Server(
+                    new ServerOptions
+                    {
+                        Executable = TestApp(),
+                        InheritEnv = ["DOTNET_ROOT"],
+                        ShutdownTimeout = TimeSpan.FromSeconds(2),
+                        ArgsFunction = (context, _) =>
+                            Task.FromResult<IReadOnlyList<string>>([
+                                "serve-events-exit",
+                                Text(context.Port),
+                                EventsPath(),
+                            ]),
+                    }
+                );
+                var frontend = Define.Server(
+                    new ServerOptions
+                    {
+                        Executable = TestApp(),
+                        InheritEnv = ["DOTNET_ROOT"],
+                        ShutdownTimeout = TimeSpan.FromSeconds(2),
+                        Needs = new Dictionary<string, Service> { ["backend"] = backend },
+                        ArgsFunction = (context, _) =>
+                        {
+                            backends.Enqueue(context.Services.Get<ServerValue>("backend").Url);
+                            return Task.FromResult<IReadOnlyList<string>>([
+                                "serve-events",
+                                Text(context.Port),
+                                EventsPath(),
+                            ]);
+                        },
+                    }
+                );
+                return ServerConfig([("web", ["backend", "frontend"])], ("backend", backend), ("frontend", frontend));
+            },
+            warnings.Enqueue
+        );
+        var first = SessionId(await host.OpenAsync(Target("web")));
+        await ExitAsync(new Uri(backends.First()).Port);
+        await WaitForAsync(() => !warnings.IsEmpty);
+
+        var second = SessionId(await host.OpenAsync(Target("web")));
+
+        Assert.Equal(2, backends.Count);
+        Assert.NotEqual(backends.First(), backends.Last());
+        await host.CloseAsync("done", first);
+        await host.CloseAsync("done", second);
+    }
+
     // Upstream's `chain`: three services with `autoStart: false`, each needing the one before it.
     private (Service Backend, Service Seed, Service Report) NeedsChain()
     {

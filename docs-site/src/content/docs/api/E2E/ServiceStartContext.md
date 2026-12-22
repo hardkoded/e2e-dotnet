@@ -69,6 +69,68 @@ Context passed to a service's [Start](/api/E2E/Service/#E2E_Service_Start) funct
 
 ## Properties
 
+<a id="E2E_ServiceStartContext_Env_"></a>
+<a id="E2E_ServiceStartContext_Env"></a>
+
+### Env
+
+
+```csharp
+public IReadOnlyDictionary<string, string?> Env { get; init; }
+```
+
+
+The environment variables of the runner (upstream's `env`): those of this process, unless a caller that starts the service sets others.
+
+**Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
+<a id="E2E_ServiceStartContext_Fail_"></a>
+<a id="E2E_ServiceStartContext_Fail"></a>
+
+### Fail
+
+
+```csharp
+public Action<Exception> Fail { get; init; }
+```
+
+
+Reports a failure the service cannot recover from after it yielded, such as its process exiting (upstream's `fail`). Ignored before
+the yield, after the first report, and once the service stops. A session then starts the service again for the next open, and
+`Runner.RunDiscoveredAsync` records it as a run error.
+
+**Value:** [Action&lt;Exception&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
+<a id="E2E_ServiceStartContext_Notice_"></a>
+<a id="E2E_ServiceStartContext_Notice"></a>
+
+### Notice
+
+
+```csharp
+public Action<string> Notice { get; init; }
+```
+
+
+Emits a one-line progress or diagnostic notice for this service (upstream's `notice`). Keep secrets out of it.
+
+**Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+
+<a id="E2E_ServiceStartContext_ProjectRoot_"></a>
+<a id="E2E_ServiceStartContext_ProjectRoot"></a>
+
+### ProjectRoot
+
+
+```csharp
+public string ProjectRoot { get; init; }
+```
+
+
+The absolute project root directory (upstream's `projectRoot`). Resolve relative paths against it. Unset, the current directory.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_ServiceStartContext_Services_"></a>
 <a id="E2E_ServiceStartContext_Services"></a>
 

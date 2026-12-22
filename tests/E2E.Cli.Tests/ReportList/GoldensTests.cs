@@ -59,7 +59,7 @@ public sealed partial class GoldensTests
         );
 
     private static SetupEvent Service(string label, SetupState state, long durationMs = 0) =>
-        new(new ServiceSetupStep(label), state, durationMs);
+        new(new ServiceSetupStep("compose", label), state, durationMs);
 
     [Fact]
     public void Prints_a_passing_run_header_with_agents_model_and_CI_a_ready_service_file_blocks_usage_cache_and_the_summary()

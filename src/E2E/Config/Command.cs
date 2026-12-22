@@ -317,7 +317,17 @@ internal static partial class Command
             throw Invalid(label + " must be a string, got " + DescribeValue(value));
         }
 
-        var text = value.GetString()!;
+        return InheritPattern(value.GetString()!, label);
+    }
+
+    /// <summary>One <c>inheritEnv</c> entry given as a string (upstream's <c>inheritPattern</c>).</summary>
+    internal static string InheritPattern(string? text, string label)
+    {
+        if (text is null)
+        {
+            throw Invalid(label + " must be a string, got null");
+        }
+
         if (text == "*")
         {
             throw Invalid(
@@ -337,6 +347,39 @@ internal static partial class Command
 
         return text;
     }
+
+    /// <summary>The <c>args</c> of a command given as strings: no null entry (upstream's <c>commandArgs</c>).</summary>
+    internal static IReadOnlyList<string> CommandArgs(IReadOnlyList<string>? args, string label) =>
+        args is null
+            ? throw Invalid(label + " must be an array of strings")
+            : args.Select(
+                    (item, index) =>
+                        item is null
+                            ? throw Invalid(label + "[" + Number(index) + "] must be a string, got null")
+                            : NoPortPlaceholder(item, label + "[" + Number(index) + "]")
+                )
+                .ToList()
+                .AsReadOnly();
+
+    /// <summary>The variables of a command: a null value is dropped, so the process keeps what it inherits (upstream's <c>envVariables</c>).</summary>
+    internal static IReadOnlyDictionary<string, string> EnvVariables(IReadOnlyDictionary<string, string?> env) =>
+        new ReadOnlyDictionary<string, string>(
+            env.Where(entry => entry.Value is not null)
+                .ToDictionary(
+                    entry => entry.Key,
+                    entry => NoPortPlaceholder(entry.Value!, "server().env." + entry.Key),
+                    StringComparer.Ordinal
+                )
+        );
+
+    // A `server()` takes no placeholder: its port reaches a function (upstream's `commandString`).
+    private static string NoPortPlaceholder(string value, string label) =>
+        value.Contains("{port}", StringComparison.Ordinal)
+            ? throw Invalid(
+                label
+                    + " uses {port}, which is not a placeholder; build the value from context.Port in ArgsFunction or EnvFunction"
+            )
+            : value;
 
     internal static TimeSpan? PositiveMs(JsonElement? value, string label)
     {

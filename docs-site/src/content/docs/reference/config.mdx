@@ -16,6 +16,8 @@ reads the values with `Context.Services.Get<T>(name)`.
 services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
 `INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
+`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A target cannot open it by name yet. Details: docs page `services`.
+
 The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
 spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to
 499 status within `startupTimeout` (default 60 s); later ones find it running

@@ -137,6 +137,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     // The exit code, kept before the process object is disposed, for an exit reported after a stop already cleaned up.
     private int? _exitCode;
 
+    // Completes once an exit after readiness has been reported, or at once when there is none to report.
+    internal Task ExitReport { get; private set; } = Task.CompletedTask;
+
     // .NET-only test seam: awaited before the exit is read, so a test can let a stop finish first.
     internal Task? BeforeExitReport { get; set; }
 
@@ -169,6 +172,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
 
     /// <summary>True once <see cref="StartAsync"/> spawned a process: not when it attached to one already serving the URL, found one there it may not reuse, or failed to spawn.</summary>
     public bool Spawned => _spawned;
+
+    /// <summary>True once <see cref="StartAsync"/> attached to a process already serving the URL (upstream's <c>'reused'</c> start result).</summary>
+    public bool Reused => _reusedExisting;
 
     /// <summary>Whether the app is still there: a process this one spawned that has not exited, or one it attached to.</summary>
     public bool Running => _reusedExisting || (_process is { } process && !HasExited(process));
@@ -230,8 +236,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         _hooks.Ready?.Invoke(_label, url, startedAt.Elapsed, _reusedExisting);
     }
 
-    /// <summary>Gracefully terminates the process, then force-kills its tree. A reused process was never ours to stop. Safe to call before start and more than once.</summary>
-    public async Task StopAsync()
+    /// <summary>Gracefully terminates the process, then force-kills its tree. A reused process was never ours to stop. Safe to call before start and more than once. A cancelled <paramref name="force"/> skips the wait for a graceful exit (upstream's <c>force</c>).</summary>
+    public async Task StopAsync(CancellationToken force = default)
     {
         if (_reusedExisting)
         {
@@ -261,7 +267,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     return;
                 }
 
-                stopped = _stopping = TerminateAsync(process, pump);
+                stopped = _stopping = TerminateAsync(process, pump, force);
             }
         }
 
@@ -281,7 +287,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    private async Task TerminateAsync(Process process, OutputPump? pump)
+    private async Task TerminateAsync(Process process, OutputPump? pump, CancellationToken force)
     {
         try
         {
@@ -303,7 +309,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                     KillTree(process);
                 }
 
-                if (!await ExitedWithin(process, shutdownTimeout).ConfigureAwait(false))
+                if (!await ExitedWithin(process, shutdownTimeout, force).ConfigureAwait(false))
                 {
                     KillTree(process);
                     await ExitedWithin(process, TimeSpan.FromSeconds(5)).ConfigureAwait(false);
@@ -319,7 +325,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 }
             }
 
-            await EndDescendantsAsync(descendants, shutdownTimeout).ConfigureAwait(false);
+            await EndDescendantsAsync(descendants, shutdownTimeout, force).ConfigureAwait(false);
 
             // On Windows what the leader started is in its job, which ends with it whether or not the leader is still there.
             _job?.Terminate();
@@ -397,9 +403,12 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         );
     }
 
-    private static IReadOnlyDictionary<string, string?> ProcessEnvironment()
+    internal static IReadOnlyDictionary<string, string?> ProcessEnvironment()
     {
-        var result = new Dictionary<string, string?>(StringComparer.Ordinal);
+        // Windows reads names case-insensitively, as upstream's process.env does there.
+        var result = new Dictionary<string, string?>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+        );
         foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
         {
             result[(string)entry.Key] = (string?)entry.Value;
@@ -435,9 +444,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
-    private static async Task<bool> ExitedWithin(Process process, TimeSpan timeout)
+    private static async Task<bool> ExitedWithin(Process process, TimeSpan timeout, CancellationToken force = default)
     {
-        using var bound = new CancellationTokenSource(timeout);
+        using var bound = CancellationTokenSource.CreateLinkedTokenSource(force);
+        bound.CancelAfter(timeout);
         try
         {
             await process.WaitForExitAsync(bound.Token).ConfigureAwait(false);
@@ -525,7 +535,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     /// <summary>Asks each descendant still running to stop, and kills what is left once the shutdown budget is spent.</summary>
-    private static async Task EndDescendantsAsync(List<int> pids, TimeSpan shutdownTimeout)
+    private static async Task EndDescendantsAsync(List<int> pids, TimeSpan shutdownTimeout, CancellationToken force)
     {
         var running = pids.Where(IsRunning).ToList();
         if (running.Count == 0)
@@ -539,7 +549,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
 
         var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < shutdownTimeout && running.Any(IsRunning))
+        while (!force.IsCancellationRequested && clock.Elapsed < shutdownTimeout && running.Any(IsRunning))
         {
             await Task.Delay(25).ConfigureAwait(false);
         }
@@ -621,10 +631,16 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         var clock = Stopwatch.StartNew();
         if (readyUrl is not null)
         {
+            // Upstream's two reuse notices name no process. `app.command` keeps its label while the port still has it (#4276).
+            var prefix = _label == "the server" ? "" : _label + ": ";
             var reuse = _command.ReuseExisting == true && !_hooks.Ci;
             if (_command.ReuseExisting == true && !reuse)
             {
-                _hooks.Notice?.Invoke(_label + ": reuseExisting is ignored in CI, starting the command");
+                _hooks.Notice?.Invoke(
+                    prefix
+                        + "reuseExisting is ignored in CI, starting the "
+                        + (prefix.Length == 0 ? "server" : "command")
+                );
             }
 
             if (
@@ -635,7 +651,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 if (reuse)
                 {
                     _reusedExisting = true;
-                    _hooks.Notice?.Invoke(_label + ": reusing the process already serving " + Shown(readyUrl));
+                    _hooks.Notice?.Invoke(prefix + "reusing the process already serving " + Shown(readyUrl));
                     return;
                 }
 
@@ -839,68 +855,70 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     private void Watch(Process process, Task exited, long? logOffset, OutputPump? pump)
     {
         Volatile.Write(ref _watching, 1);
-        _ = exited.ContinueWith(
-            async _ =>
-            {
-                if (Interlocked.Exchange(ref _watching, 0) != 1)
+        ExitReport = exited
+            .ContinueWith(
+                async _ =>
                 {
-                    return;
-                }
-
-                if (BeforeExitReport is { } gate)
-                {
-                    await gate.ConfigureAwait(false);
-                }
-
-                int code;
-                try
-                {
-                    code = process.ExitCode;
-                }
-                catch (InvalidOperationException)
-                {
-                    // Stop disposed the process first: it kept the code.
-                    if (_exitCode is not { } kept)
+                    if (Interlocked.Exchange(ref _watching, 0) != 1)
                     {
                         return;
                     }
 
-                    code = kept;
-                }
+                    if (BeforeExitReport is { } gate)
+                    {
+                        await gate.ConfigureAwait(false);
+                    }
 
-                // The pool lets go first: a session opened while the output drains must start the command afresh.
-                _hooks.Exited?.Invoke();
+                    int code;
+                    try
+                    {
+                        code = process.ExitCode;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Stop disposed the process first: it kept the code.
+                        if (_exitCode is not { } kept)
+                        {
+                            return;
+                        }
 
-                // What the process printed last is in the log before the message quotes it.
-                if (pump is not null)
-                {
-                    await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
-                }
+                        code = kept;
+                    }
 
-                try
-                {
-                    _hooks.UnexpectedExit?.Invoke(
-                        Unreachable(
-                            _label
-                                + " exited with code "
-                                + code.ToString(CultureInfo.InvariantCulture)
-                                + " after becoming ready",
-                            logOffset
-                        )
-                    );
-                }
+                    // The pool lets go first: a session opened while the output drains must start the command afresh.
+                    _hooks.Exited?.Invoke();
+
+                    // What the process printed last is in the log before the message quotes it.
+                    if (pump is not null)
+                    {
+                        await pump.DrainAsync(OutputDrain).ConfigureAwait(false);
+                    }
+
+                    try
+                    {
+                        _hooks.UnexpectedExit?.Invoke(
+                            Unreachable(
+                                _label
+                                    + " exited with code "
+                                    + code.ToString(CultureInfo.InvariantCulture)
+                                    + " after becoming ready",
+                                logOffset
+                            )
+                        );
+                    }
 #pragma warning disable CA1031 // The hook must not throw; a throwing one is not a failure of the process.
-                catch (Exception)
+                    catch (Exception)
 #pragma warning restore CA1031
-                {
-                    // Nothing to report.
-                    return;
-                }
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.None,
-            TaskScheduler.Default
-        );
+                    {
+                        // Nothing to report.
+                        return;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            )
+            .Unwrap();
     }
 
     /// <summary>A URL as a message shows it: without userinfo, query, or fragment, which may hold a token.</summary>

@@ -467,6 +467,8 @@ internal class SessionHost : IDisposable
     // A shared app command that exited on its own, as a warning with the command's recent output.
     private void AppExited(string message) => Log("warning", "app: " + message);
 
+    private void ServiceExited(string message) => Log("warning", "service: " + message);
+
     private async Task<OpenSessionResult> OpenSessionAsync(
         string id,
         OpenSessionOptions options,
@@ -570,7 +572,7 @@ internal class SessionHost : IDisposable
                 // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
                 var testAcquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, AppExited)
+                    .AcquireAsync(config, target, null, abort.Token, AppExited, ServiceExited)
                     .ConfigureAwait(false);
                 var hostTarget = testAcquisition.Target;
                 testHold = testAcquisition.Processes;
@@ -686,7 +688,7 @@ internal class SessionHost : IDisposable
 
                 // The target's app command starts before the session opens, and the URL is on the port it was started on.
                 var acquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, AppExited)
+                    .AcquireAsync(config, target, null, abort.Token, AppExited, ServiceExited)
                     .ConfigureAwait(false);
                 (target, apps) = acquisition;
                 var sessionServices = acquisition.Services;

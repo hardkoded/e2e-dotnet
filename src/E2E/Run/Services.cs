@@ -275,6 +275,21 @@ internal sealed class ServiceHooks
 
     /// <summary>Stopping an already-started service failed after another service failed to start.</summary>
     public Action<Exception>? StopFailed { get; init; }
+
+    /// <summary>The project root each start context gets; null leaves the current directory.</summary>
+    public string? ProjectRoot { get; init; }
+
+    /// <summary>A service's notice, with its name in front of the message.</summary>
+    public Action<string>? Notice { get; init; }
+
+    /// <summary>A service reported a failure after it yielded: its name, and the failure attributed to it.</summary>
+    public Action<string, E2EException>? Failed { get; init; }
+
+    /// <summary>A live service's process ended; <see cref="Failed"/> follows with why.</summary>
+    public Action<string>? Exited { get; init; }
+
+    /// <summary>Whether the run is in CI, for a service that reads it.</summary>
+    public bool? Ci { get; init; }
 }
 
 /// <summary>Started services for an active run (upstream's <c>RunServices</c>, <c>run/services.ts</c>).</summary>
@@ -344,6 +359,10 @@ internal sealed class RunServices : IAppProcesses
 
         Array.Reverse(stopping);
         using var held = Hold(_registry);
+        foreach (var service in stopping)
+        {
+            service.Live.Stopping();
+        }
 
         // A forced stop cancels every service's signal right away, since one service's stop code can wait on another that stops after it.
         void AbortAll()
@@ -426,7 +445,7 @@ internal sealed class RunServices : IAppProcesses
 
                 // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
                 var available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
-                var value = await StartServiceAsync(name, service, available, signal, started, takeOrder)
+                var value = await StartServiceAsync(name, service, available, signal, started, hooks, takeOrder)
                     .ConfigureAwait(false);
                 if (value is null)
                 {
@@ -472,17 +491,42 @@ internal sealed class RunServices : IAppProcesses
         ServiceValues needed,
         CancellationToken signal,
         List<StartedService> started,
+        ServiceHooks hooks,
         Action? takeOrder = null
     )
     {
         var limit = service.StartupTimeout ?? DefaultStartupTimeout;
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
+        var live = new LiveState();
+        var context = new ServiceStartContext(controller.Token, needed)
+        {
+            Publishing = live.Publish,
+            Ci = hooks.Ci,
+            Exiting = () =>
+            {
+                if (live.TryExit())
+                {
+                    hooks.Exited?.Invoke(name);
+                }
+            },
+            Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
+            Fail = cause =>
+            {
+                if (live.TryFail())
+                {
+                    hooks.Failed?.Invoke(name, ServiceFailure(name, cause));
+                }
+            },
+        };
+        if (hooks.ProjectRoot is { } projectRoot)
+        {
+            context = context with { ProjectRoot = projectRoot };
+        }
+
         try
         {
-            enumerator = service
-                .Start(new ServiceStartContext(controller.Token, needed))
-                .GetAsyncEnumerator(controller.Token);
+            enumerator = service.Start(context).GetAsyncEnumerator(controller.Token);
         }
         catch (Exception cause)
         {
@@ -494,14 +538,15 @@ internal sealed class RunServices : IAppProcesses
         lock (StartOrderGate)
         {
             takeOrder?.Invoke();
-            first = MoveFirstAsync(name, enumerator);
+            first = MoveFirstAsync(name, enumerator, live.Publish);
         }
         var entry = new StartedService(
             name,
             enumerator,
             controller,
             first,
-            service.ShutdownTimeout ?? DefaultShutdownTimeout
+            service.ShutdownTimeout ?? DefaultShutdownTimeout,
+            live
         );
         lock (started)
         {
@@ -687,11 +732,18 @@ internal sealed class RunServices : IAppProcesses
         }
     }
 
-    private static async Task<bool> MoveFirstAsync(string name, IAsyncEnumerator<object> enumerator)
+    private static async Task<bool> MoveFirstAsync(string name, IAsyncEnumerator<object> enumerator, Action yielded)
     {
         try
         {
-            return await enumerator.MoveNextAsync().ConfigureAwait(false);
+            var more = await enumerator.MoveNextAsync().ConfigureAwait(false);
+            if (more)
+            {
+                // Here, and not after the runner's wait, so a report made right after the yield counts.
+                yielded();
+            }
+
+            return more;
         }
         catch (Exception cause)
         {
@@ -699,8 +751,44 @@ internal sealed class RunServices : IAppProcesses
         }
     }
 
-    private static EngineException StartFailure(string name, Exception cause) =>
-        new("SERVICE_START_FAILED", "service \"" + name + "\" failed to start: " + cause.Message, cause);
+    // An error that already says what is wrong keeps its code (upstream's `startFailure`): a config or infrastructure error, not a test one.
+    private static E2EException StartFailure(string name, Exception cause) =>
+        Attributed(name, cause)
+        ?? new EngineException(
+            "SERVICE_START_FAILED",
+            "service \"" + name + "\" failed to start: " + cause.Message,
+            cause
+        );
+
+    private static E2EException ServiceFailure(string name, Exception cause) =>
+        Attributed(name, cause)
+        ?? new EngineException("APP_UNREACHABLE", "service \"" + name + "\" failed: " + cause.Message, cause)
+        {
+            Mapped = true,
+        };
+
+    private static E2EException? Attributed(string name, Exception cause)
+    {
+        if (cause is not E2EException known)
+        {
+            return null;
+        }
+
+        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
+        var message = "service \"" + name + "\": " + known.Message;
+        return category switch
+        {
+            "test" => null,
+            "configuration" => new ConfigurationException(code, message, known) { Details = known.Details },
+            _ when known is AgentException => new AgentException(code, message, known) { Details = known.Details },
+            _ => new EngineException(code, message, known)
+            {
+                Details = known.Details,
+                Mapped = true,
+                Retryable = retryable,
+            },
+        };
+    }
 
     private static string Seconds(TimeSpan span) =>
         span.TotalSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -709,13 +797,41 @@ internal sealed class RunServices : IAppProcesses
 
     internal static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>Whether a failure a service reports counts: from its yield until its stop, and once (upstream's <c>live</c> flag).</summary>
+    internal sealed class LiveState
+    {
+        private const int Starting = 0;
+        private const int Yielded = 1;
+        private const int Exited = 2;
+        private const int Over = 3;
+        private int _state;
+
+        public void Publish() => Interlocked.CompareExchange(ref _state, Yielded, Starting);
+
+        /// <summary>A stop ends the count, but not for an exit already seen.</summary>
+        public void Stopping()
+        {
+            Interlocked.CompareExchange(ref _state, Over, Starting);
+            Interlocked.CompareExchange(ref _state, Over, Yielded);
+        }
+
+        /// <summary>Takes note of a live service's process ending.</summary>
+        public bool TryExit() => Interlocked.CompareExchange(ref _state, Exited, Yielded) == Yielded;
+
+        /// <summary>Takes the one failure report a service gets.</summary>
+        public bool TryFail() =>
+            Interlocked.CompareExchange(ref _state, Over, Yielded) == Yielded
+            || Interlocked.CompareExchange(ref _state, Over, Exited) == Exited;
+    }
+
     /// <summary>Tracks a service iterator that has been created so it can be resumed on stop (upstream's <c>StartedService</c>).</summary>
     internal sealed class StartedService(
         string name,
         IAsyncEnumerator<object> enumerator,
         CancellationTokenSource controller,
         Task<bool> first,
-        TimeSpan shutdownTimeout
+        TimeSpan shutdownTimeout,
+        LiveState live
     ) : IDisposable
     {
         public string Name { get; } = name;
@@ -726,6 +842,9 @@ internal sealed class RunServices : IAppProcesses
         public Task<bool> First { get; } = first;
 
         public TimeSpan ShutdownTimeout { get; } = shutdownTimeout;
+
+        /// <summary>Whether a failure the service reports still counts.</summary>
+        public LiveState Live { get; } = live;
 
         public void Cancel()
         {

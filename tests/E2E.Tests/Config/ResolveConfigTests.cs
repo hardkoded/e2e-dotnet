@@ -1347,7 +1347,7 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Takes_inheritEnv_names_and_trailing_star_prefixes_refusing_a_bare_star_and_a_star_anywhere_else()
+    public void Takes_inheritEnv_names_and_trailing_star_prefixes_on_an_app_command_refusing_a_bare_star_and_a_star_anywhere_else()
     {
         static string Declare(string patterns) =>
             $$"""{ "url": "http://localhost:3000", "command": { "executable": "node", "inheritEnv": {{patterns}} } }""";
@@ -1580,6 +1580,92 @@ public sealed class ResolveConfigTests
         Assert.True(info.AllPermissions);
         Assert.Null(info.Permissions);
         Assert.Equal("all", TargetApps.DigestTargetApp(declared.App)["permissions"]!.GetValue<string>());
+    }
+
+    /// <summary>Partial: the options are typed, so an arg or env value that is not a string, a secret handle included, does not compile.</summary>
+    [Fact]
+    public void Partial_Takes_a_server_executable_and_only_strings_in_its_args_and_env_naming_secrets_get_for_a_handle()
+    {
+        Define.Server(new ServerOptions { Executable = "node", Port = 3000 });
+        var empty = Assert.Throws<ConfigurationException>(() =>
+            Define.Server(new ServerOptions { Executable = "", Port = 3000 })
+        );
+        Assert.StartsWith("server().executable is required", empty.Message, StringComparison.Ordinal);
+        var arg = Assert.Throws<ConfigurationException>(() =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Args = ["server.mjs", null!],
+                    Port = 3000,
+                }
+            )
+        );
+        Assert.Equal("server().args[1] must be a string, got null", arg.Message);
+        foreach (
+            var placeholder in new[]
+            {
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Args = ["{port}"],
+                    Port = 3000,
+                },
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Port = 3000,
+                    Env = new Dictionary<string, string?> { ["PORT"] = "{port}" },
+                },
+            }
+        )
+        {
+            var refused = Assert.Throws<ConfigurationException>(() => Define.Server(placeholder));
+            Assert.Contains("uses {port}, which is not a placeholder", refused.Message, StringComparison.Ordinal);
+        }
+
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "node",
+                Port = 3000,
+                Env = new Dictionary<string, string?> { ["PORT"] = "3000", ["UNSET"] = null },
+            }
+        );
+    }
+
+    [Fact]
+    public void Takes_inheritEnv_names_and_trailing_star_prefixes_refusing_a_bare_star_and_a_star_anywhere_else()
+    {
+        static Service With(params string[] patterns) =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Port = 3000,
+                    InheritEnv = patterns,
+                }
+            );
+
+        With("DATABASE_URL", "STRIPE_*");
+        Assert.Equal(
+            "server().inheritEnv[0] cannot be \"*\": it would pass every variable to the app, model keys included; list the names or prefixes it needs",
+            Assert.Throws<ConfigurationException>(() => With("*")).Message
+        );
+        foreach (
+            var (entry, shown) in new[]
+            {
+                ("STRIPE*_KEY", "\"STRIPE*_KEY\""),
+                ("PORT=3000", "\"PORT=3000\""),
+                ("", "\"\""),
+            }
+        )
+        {
+            Assert.Equal(
+                $"server().inheritEnv[1] must be a variable name or a prefix ending in * (such as \"STRIPE_*\"), got {shown}",
+                Assert.Throws<ConfigurationException>(() => With("DATABASE_URL", entry)).Message
+            );
+        }
     }
 
     private sealed class AllPermissionsEngine(bool grants)

@@ -759,6 +759,121 @@ Returns the current title. A page that does not answer within the action timeout
 
 **Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_WebContext_TrackRequestsAsync_"></a>
+<a id="E2E_WebContext_TrackRequestsAsync_E2E_RouteMatcher_E2E_TrackRequestsOptions_System_Threading_CancellationToken_"></a>
+
+### TrackRequestsAsync(RouteMatcher, TrackRequestsOptions?, CancellationToken)
+
+
+```csharp
+public Task<RequestTracker> TrackRequestsAsync(RouteMatcher pattern, TrackRequestsOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [RouteMatcher](/api/E2E/RouteMatcher/) |  |
+| `options` | [TrackRequestsOptions](/api/E2E/TrackRequestsOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;RequestTracker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WebContext_TrackRequestsAsync_E2E_TrackRequestsOptions_System_Threading_CancellationToken_"></a>
+
+### TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)
+
+
+```csharp
+public Task<RequestTracker> TrackRequestsAsync(TrackRequestsOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [TrackRequestsOptions](/api/E2E/TrackRequestsOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;RequestTracker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WebContext_TrackRequestsAsync_System_Func_E2E_Engine_WebRequest_System_Boolean__E2E_TrackRequestsOptions_System_Threading_CancellationToken_"></a>
+
+### `TrackRequestsAsync(Func<WebRequest, bool>, TrackRequestsOptions?, CancellationToken)`
+
+
+```csharp
+public Task<RequestTracker> TrackRequestsAsync(Func<WebRequest, bool> filter, TrackRequestsOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `filter` | [Func&lt;WebRequest, bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `options` | [TrackRequestsOptions](/api/E2E/TrackRequestsOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;RequestTracker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WebContext_TrackRequestsAsync_System_String_E2E_TrackRequestsOptions_System_Threading_CancellationToken_"></a>
+
+### TrackRequestsAsync(string, TrackRequestsOptions?, CancellationToken)
+
+
+```csharp
+public Task<RequestTracker> TrackRequestsAsync(string pattern, TrackRequestsOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `options` | [TrackRequestsOptions](/api/E2E/TrackRequestsOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;RequestTracker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_WebContext_TrackRequestsAsync_System_Text_RegularExpressions_Regex_E2E_TrackRequestsOptions_System_Threading_CancellationToken_"></a>
+
+### TrackRequestsAsync(Regex, TrackRequestsOptions?, CancellationToken)
+
+
+```csharp
+public Task<RequestTracker> TrackRequestsAsync(Regex pattern, TrackRequestsOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) |  |
+| `options` | [TrackRequestsOptions](/api/E2E/TrackRequestsOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;RequestTracker&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_WebContext_UnrouteAllAsync_"></a>
 <a id="E2E_WebContext_UnrouteAllAsync_System_Threading_CancellationToken_"></a>
 

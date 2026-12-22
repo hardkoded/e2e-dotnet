@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Tests.ManagedProcess;
 
 namespace E2E.Tests.Services;
 
@@ -22,6 +23,40 @@ public sealed class ServicesThatNeedOtherServicesTests
         "sees the services",
         []
     );
+
+    [Fact]
+    public async Task Scrubs_query_parameters_from_readyPath_in_APP_ALREADY_RUNNING_and_reuseExisting_notices()
+    {
+        using var listening = ServerHelpers.Listening(out var port);
+        Service App(bool reuse) =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    Args = ["serve", ServerHelpers.Port(port)],
+                    Port = port,
+                    ReadyPath = "/health?token=secret-query-token",
+                    ReuseExisting = reuse,
+                    EnvFunction = (_, _) => ServerHelpers.Variables(("PORT", ServerHelpers.Port(port))),
+                }
+            );
+
+        var alreadyRunning = await ServerHelpers.RunInProcess(ServerHelpers.ServerConfig(("app", App(false))));
+
+        var (code, message) = Assert.Single(ServerHelpers.RunErrors(alreadyRunning));
+        Assert.Equal("APP_ALREADY_RUNNING", code);
+        Assert.DoesNotContain("secret-query-token", message, StringComparison.Ordinal);
+
+        var notices = new List<string>();
+        using var subscription = ServerHelpers.Notices(notices);
+        var reused = await ServerHelpers.RunInProcess(ServerHelpers.ServerConfig(("app", App(true))));
+
+        Assert.Empty(ServerHelpers.RunErrors(reused));
+        Assert.Contains(notices, notice =>
+            notice.Contains($"http://127.0.0.1:{port}/health", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain("secret-query-token", string.Join('\n', notices), StringComparison.Ordinal);
+    }
 
     private sealed record User(string Name, int Id);
 
