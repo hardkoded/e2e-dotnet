@@ -201,7 +201,19 @@ internal sealed partial class NetworkTrace<TRequest>
                 reading = new BodyRead(Task.FromResult(new BodyReadResult(null, null)), Task.CompletedTask);
             }
 
-            _ = ReleaseSlotAsync(reading.Settled);
+            // A body read holds its slot until every call it made settles, past its own timeout.
+            _ = reading.Settled.ContinueWith(
+                _ =>
+                {
+                    lock (_gate)
+                    {
+                        _activeBodyReads--;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            );
             Enqueue(async () =>
             {
                 BodyReadResult read;
@@ -227,16 +239,6 @@ internal sealed partial class NetworkTrace<TRequest>
                     EmitResponse(request, entry, read.WireBytes ?? entry.DeclaredBytes, body, durationMs, Terminal);
                 }
             });
-        }
-    }
-
-    // A body read holds its slot until every call it made settles, past its own timeout.
-    private async Task ReleaseSlotAsync(Task settled)
-    {
-        await settled.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        lock (_gate)
-        {
-            _activeBodyReads--;
         }
     }
 
@@ -383,21 +385,21 @@ internal sealed partial class NetworkTrace<TRequest>
     private void Enqueue(Func<Task> run)
     {
         _queued++;
-        _order = ChainAsync(_order, run);
-    }
+        _order = Chain(_order);
 
-    private async Task ChainAsync(Task prior, Func<Task> run)
-    {
-        await prior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
-        try
+        async Task Chain(Task prior)
         {
-            await run().ConfigureAwait(false);
-        }
-        finally
-        {
-            lock (_gate)
+            await prior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
+            try
             {
-                _queued--;
+                await run().ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    _queued--;
+                }
             }
         }
     }

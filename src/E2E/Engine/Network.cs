@@ -40,7 +40,8 @@ internal static class Network
                 awaitingHeaders.Remove(request);
             }
 
-            hub.Failed(request, errorText, DurationOf(request, StartOf(request), failed: true));
+            var timing = TimingOf(request, StartOf(request), failed: true, TimeProvider.System);
+            hub.Failed(request, errorText, TimeSpan.FromMilliseconds(timing.DurationMs));
         }
 
         void Abandon(IPage? page)
@@ -304,9 +305,6 @@ internal static class Network
         };
     }
 
-    private static TimeSpan DurationOf(IRequest request, DateTimeOffset? observedStart, bool failed) =>
-        TimeSpan.FromMilliseconds(TimingOf(request, observedStart, failed, TimeProvider.System).DurationMs);
-
     /// <summary>Whether the transfer finished (<c>Error</c> null) or failed with <c>Error</c>; null when neither happened by the deadline.</summary>
     private static async Task<Transfer?> WaitTransferAsync(
         IResponse response,
@@ -405,7 +403,7 @@ internal static class Network
             response.Status,
             response.StatusText,
             headers,
-            DurationOf(request, start, failed: false),
+            TimeSpan.FromMilliseconds(TimingOf(request, start, failed: false, TimeProvider.System).DurationMs),
             CaptureAsync,
             ReadAsync
         );

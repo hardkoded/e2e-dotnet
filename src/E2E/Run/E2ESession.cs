@@ -1938,6 +1938,8 @@ public sealed class E2ESession : IAsyncDisposable
             _scope.Steps.DropDiscardedResponseBodies(steps);
         }
 
+        _scope.Steps.ResetNetworkQuotas();
+
         var log = _scope.Steps.AppLog().Skip(_memberLogFrom).ToList();
         var secondary = SecondaryErrorsSnapshot().Skip(_memberSecondaryFrom).ToList();
         ReportSkip? skip = null;

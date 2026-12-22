@@ -2499,6 +2499,21 @@ internal sealed partial class StepRecorder : IStepReport
         }
     }
 
+    /// <summary>
+    /// Gives the next member of a serial group its own network quotas, as upstream's member does with a recorder of its own. .NET-only: the
+    /// members of an adapter's group share one recorder.
+    /// </summary>
+    public void ResetNetworkQuotas()
+    {
+        var root = Root;
+        lock (root._networkGate)
+        {
+            root._networkErrorCount = 0;
+            root._networkInfoCount = 0;
+            root._networkBodyChars = 0;
+        }
+    }
+
     private void RedactNetworkAgain()
     {
         var root = Root;
