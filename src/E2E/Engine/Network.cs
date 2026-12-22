@@ -77,7 +77,15 @@ internal static class Network
 
             if (watch)
             {
-                page!.Close += (_, _) => Abandon(page);
+                page!.Close += (_, _) =>
+                {
+                    Abandon(page);
+                    // Upstream's WeakSet: a closed tab is not kept for as long as the context.
+                    lock (gate)
+                    {
+                        watchedPages.Remove(page);
+                    }
+                };
             }
 
             hub.Request(

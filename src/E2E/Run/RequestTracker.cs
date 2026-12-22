@@ -100,11 +100,13 @@ public sealed class RequestTracker : IAsyncDisposable
     private readonly Lock _gate = new();
     private readonly List<InternalEntry> _entries = [];
     private readonly Dictionary<object, InternalEntry> _byRequest = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<Action> _listeners = [];
+
+    // A list: waiters are woken in the order they registered, as upstream's insertion-ordered Set does.
+    private readonly List<Action> _listeners = [];
     private readonly RequestTrackerHub _hub;
     private readonly TrackPattern _pattern;
     private readonly bool _captureBodies;
-    private readonly Func<Func<Task<byte[]>>, Task<byte[]>> _readTrackedBody;
+    private readonly Func<Func<Task<byte[]>>, CancellationToken, Task<byte[]>> _readTrackedBody;
     private readonly Func<WaitArgs, Task<TrackedRequest>> _waitForStep;
     private readonly Func<Task<bool>> _stopStep;
     private readonly Action _detach;
@@ -125,7 +127,7 @@ public sealed class RequestTracker : IAsyncDisposable
         _hub = hub;
         _pattern = pattern;
         _captureBodies = options.CaptureBodies;
-        _readTrackedBody = step.Step<Func<Task<byte[]>>, byte[]>(
+        _readTrackedBody = step.Step<Func<Task<byte[]>>, CancellationToken, byte[]>(
             new EngineStepOptions { Name = "context.trackRequests.body" },
             ReadTrackedBodyAsync
         );
@@ -378,8 +380,14 @@ public sealed class RequestTracker : IAsyncDisposable
     private static string Stage(TrackedRequestStage stage) =>
         stage == TrackedRequestStage.Request ? "request" : "settled request";
 
-    private static async Task<byte[]> ReadTrackedBodyAsync(EngineCall call, Func<Task<byte[]>> load)
+    private static async Task<byte[]> ReadTrackedBodyAsync(
+        EngineCall call,
+        Func<Task<byte[]>> load,
+        CancellationToken callerToken
+    )
     {
+        // The caller's cancel ends the recorded step too, not only the caller's wait for it.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(call.Signal, callerToken);
         var wait = Timing.WaitDeadline(call.Timeout).Remaining(DateTimeOffset.UtcNow);
         return await Timing
             .RaceAbortAsync(
@@ -393,7 +401,7 @@ public sealed class RequestTracker : IAsyncDisposable
                             )
                         )
                     ),
-                call.Signal,
+                linked.Token,
                 "trackRequests body"
             )
             .ConfigureAwait(false);
@@ -531,7 +539,7 @@ public sealed class RequestTracker : IAsyncDisposable
             entry.State = TrackedRequestState.Responded;
             entry.ResponseStatus = status;
             entry.Duration = source.Duration;
-            entry.Response = new TrackedWebResponse(source, () => _readTrackedBody(load));
+            entry.Response = new TrackedWebResponse(source, token => _readTrackedBody(load, token));
             entry.LoadBody = load;
             Settle();
         }
@@ -918,8 +926,8 @@ public sealed class RequestTracker : IAsyncDisposable
             {
                 predicateView = view with
                 {
-                    Response = new TrackedWebResponse(response.Source, () =>
-                        Timing.RaceAbortAsync(load, predicateSignal, "trackRequests body")
+                    Response = new TrackedWebResponse(response.Source, token =>
+                        Timing.RaceAbortAsync(load, predicateSignal, "trackRequests body").WaitAsync(token)
                     ),
                 };
             }
@@ -1308,9 +1316,9 @@ internal sealed class RequestTrackerHub(BackgroundHandlers handlers)
 /// <summary>The response of a <see cref="TrackedRequest"/>: its body comes from the tracker's buffer, else from the browser.</summary>
 internal sealed class TrackedWebResponse : WebResponse
 {
-    private readonly Func<Task<byte[]>> _read;
+    private readonly Func<CancellationToken, Task<byte[]>> _read;
 
-    internal TrackedWebResponse(TrackedResponseSource source, Func<Task<byte[]>> read)
+    internal TrackedWebResponse(TrackedResponseSource source, Func<CancellationToken, Task<byte[]>> read)
         : base(
             new BrowserResponse
             {
@@ -1330,8 +1338,17 @@ internal sealed class TrackedWebResponse : WebResponse
 
     internal TrackedResponseSource Source { get; }
 
-    private protected override Task<byte[]> ReadBytesAsync(CancellationToken cancellationToken) =>
-        _read().WaitAsync(cancellationToken);
+    private protected override async Task<byte[]> ReadBytesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _read(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException("the body read was cancelled", cause, cancellationToken);
+        }
+    }
 
     private protected override async Task<string> ReadTextAsync(CancellationToken cancellationToken) =>
         System.Text.Encoding.UTF8.GetString(await ReadBytesAsync(cancellationToken).ConfigureAwait(false));

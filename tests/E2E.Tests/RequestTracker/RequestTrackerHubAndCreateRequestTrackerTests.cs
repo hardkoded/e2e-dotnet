@@ -370,6 +370,23 @@ public sealed class RequestTrackerHubAndCreateRequestTrackerTests
         Assert.DoesNotContain("#frag", failure.Message, StringComparison.Ordinal);
     }
 
+    // .NET-only: upstream's body readers take no AbortSignal.
+    [Fact]
+    public async Task A_caller_cancel_ends_the_recorded_body_read()
+    {
+        var hub = new RequestTrackerHub(new BackgroundHandlers());
+        var step = new TestStep();
+        var tracker = Create(hub, step);
+        Settled(hub, "http://localhost/api/slow", Text, () => new TaskCompletionSource<byte[]>().Task);
+        using var caller = new CancellationTokenSource();
+
+        var reading = tracker.Requests()[0].Response!.BodyAsync(caller.Token);
+        await caller.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reading);
+        Assert.Equal(1, step.Ended);
+    }
+
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static TrackedRequestWaitOptions Within(int milliseconds) =>
@@ -431,6 +448,9 @@ public sealed class RequestTrackerHubAndCreateRequestTrackerTests
     {
         public List<(string Name, string Label)> Recorded { get; } = [];
 
+        /// <summary>How many step bodies have ended.</summary>
+        public int Ended { get; private set; }
+
         public override Func<Task<TResult>> Step<TResult>(
             EngineStepOptions options,
             Func<EngineCall, Task<TResult>> run
@@ -457,7 +477,14 @@ public sealed class RequestTrackerHubAndCreateRequestTrackerTests
             var timeout = options.Timeout?.Invoke(args) is EngineStepBudget.FixedBudget fixedBudget
                 ? fixedBudget.Timeout
                 : TimeSpan.FromSeconds(5);
-            return await run(new EngineCall(CancellationToken.None, timeout, OperationOrigin.Test));
+            try
+            {
+                return await run(new EngineCall(CancellationToken.None, timeout, OperationOrigin.Test));
+            }
+            finally
+            {
+                Ended++;
+            }
         }
     }
 }
