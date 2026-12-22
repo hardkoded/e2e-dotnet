@@ -857,11 +857,20 @@ public sealed class CoreTests : IAsyncLifetime
     public async Task Reads_storage_as_a_Blob_and_restores_it_into_a_launch_or_a_sibling_of_the_same_engine()
     {
         var fake = new CoreFakeEngine(state: true);
-        var context = await HostOf(fake, new LaunchOptions { App = FakeApp });
+        await using var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                Cwd = _dir,
+                App = FakeApp,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        var context = await Launch.LaunchAsync(runtime);
         var storage = await context.Storage.GetAsync();
         Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(await storage.ToArrayAsync()));
 
-        var sibling = await context.CreateAsync(new ContextOptions { Storage = storage });
+        var sibling = await Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage });
         await sibling.Storage.SetAsync(storage);
         // An engine with no reset cannot clear, and says so with nothing of its own attached.
         var clear = await Assert.ThrowsAsync<ConfigurationException>(() => sibling.Storage.ClearAsync());
