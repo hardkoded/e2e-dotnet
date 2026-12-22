@@ -150,7 +150,8 @@ property overrides it. Each test records every model round trip, and the test
 process writes them to `ai-trace-<process id>.json` next to the results
 directory every few seconds and on exit. Each test project runs in its own
 process, so several projects write several files; delete old ones, a new
-process does not clear them.
+process does not clear them. When the trace cannot be written, `report.json`
+holds a `REPORT_WRITE_FAILED` run error and the run's status is `error`.
 
 Each `chat` span carries `gen_ai.response.id`, the provider's id for that response,
 so you can find the same call in the provider's logs. OpenAI-compatible, OpenAI

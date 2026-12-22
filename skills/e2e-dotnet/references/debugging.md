@@ -227,7 +227,8 @@ and `error.type` as the error code; a provider failure sets `error.type` to the
 reply's HTTP status and `http.response.status_code`. Post it to an OTLP/HTTP
 receiver such as Jaeger
 (`http://localhost:4318/v1/traces`) to browse it. Add `.e2e/ai-trace-*.json` to
-`.gitignore`.
+`.gitignore`. A trace that cannot be written is a `REPORT_WRITE_FAILED` run
+error in `report.json`.
 
 Full reference: docs/features/debugging.md.
 
