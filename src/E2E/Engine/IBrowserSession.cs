@@ -407,18 +407,43 @@ public interface IBrowserRoute
 /// <summary>A request the page made: what a route handler reads as <see cref="IBrowserRoute.Request"/> and <c>WaitForRequestAsync</c> returns.</summary>
 public record WebRequest
 {
-    public required string Url { get; init; }
+    private string _url = null!;
+    private string _method = null!;
+    private IReadOnlyDictionary<string, string> _headers = null!;
+    private string? _postData;
 
-    public required string Method { get; init; }
+    public required string Url
+    {
+        get => _url;
+        init => _url = value;
+    }
+
+    public required string Method
+    {
+        get => _method;
+        init => _method = value;
+    }
 
     /// <summary>
     /// Request headers, with lower-cased names. The cookie headers the browser adds on its own are there only when a route
     /// intercepts the request, so always in <see cref="IBrowserRoute.Request"/>.
     /// </summary>
-    public required IReadOnlyDictionary<string, string> Headers { get; init; }
+    public required IReadOnlyDictionary<string, string> Headers
+    {
+        get => _headers;
+        init => _headers = value;
+    }
 
     /// <summary>Request body as text; <c>null</c> when the request has none.</summary>
-    public string? PostData { get; init; }
+    public string? PostData
+    {
+        get => _postData;
+        init => _postData = value;
+    }
+
+    /// <summary>Takes on what <paramref name="sent"/> reads: a <c>waitForRequest</c> result changes to the request <c>route.continue</c> sent.</summary>
+    internal void Assign(WebRequest sent) =>
+        (_url, _method, _headers, _postData) = (sent.Url, sent.Method, sent.Headers, sent.PostData);
 }
 
 /// <summary>

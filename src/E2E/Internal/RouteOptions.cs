@@ -69,7 +69,7 @@ internal static partial class RouteOptions
             ?? new Dictionary<string, string>();
         var type = response.ContentType is null
             ? headers
-                .FirstOrDefault(header => string.Equals(header.Key, "content-type", StringComparison.OrdinalIgnoreCase))
+                .LastOrDefault(header => string.Equals(header.Key, "content-type", StringComparison.OrdinalIgnoreCase))
                 .Value
             : RequireString("route.fulfill", "contentType", response.ContentType, nonempty: true);
         return new RouteFulfillResponse
