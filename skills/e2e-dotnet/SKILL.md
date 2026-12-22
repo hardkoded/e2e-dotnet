@@ -152,6 +152,10 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
+- **Page functions, routes, and the clock:** a function given to `EvaluateAsync`
+  or an init script with no argument gets one `undefined` argument. A
+  `WaitForRequestAsync` result changes to the request a route's `ContinueAsync`
+  sent. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead

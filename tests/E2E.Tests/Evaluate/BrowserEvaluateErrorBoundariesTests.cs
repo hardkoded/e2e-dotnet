@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E;
 using E2E.Engine;
 
@@ -85,7 +86,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     }
 
     [Fact]
-    public async Task Preserves_JSON_results_explicit_arguments_and_zero_argument_invocation()
+    public async Task Preserves_JSON_results_and_explicit_arguments_and_calls_a_function_with_one_argument_when_none_is_given()
     {
         await AttemptAsync(async session =>
         {
@@ -97,8 +98,36 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                 .Web()
                 .EvaluateAsync<Outcome>("async () => ({ success: false, message: \"ordinary data\" })");
             Assert.Equal(new Outcome(false, "ordinary data"), data);
-            Assert.Equal(0, await session.Web().EvaluateAsync<int>("function () { return arguments.length; }"));
+            Assert.Equal(
+                ["1", "undefined"],
+                (
+                    await session
+                        .Web()
+                        .EvaluateAsync<string[]>(
+                            "function () { return [String(arguments.length), typeof arguments[0]]; }"
+                        )
+                )!
+            );
             Assert.Equal(1, await session.Web().EvaluateAsync<int>("function () { return arguments.length; }", null));
+            var store = new { name = "Mill" };
+            Assert.Equal(
+                0,
+                await session
+                    .Web()
+                    .EvaluateAsync<int>(
+                        "(list) => list.stores.indexOf(list.selected)",
+                        new { stores = new object[] { store }, selected = store }
+                    )
+            );
+            Assert.True(await session.Web().EvaluateAsync<bool>("(zero) => Object.is(zero, -0)", -0.0));
+            var rounded = await session
+                .Web()
+                .EvaluateAsync<JsonElement>(
+                    "(change) => [Object.is(change.deltas[0], -0), Math.round(-0.2)]",
+                    new { deltas = new[] { -0.0 } }
+                );
+            Assert.True(rounded[0].GetBoolean());
+            Assert.True(double.IsNegative(rounded[1].GetDouble()));
         });
     }
 

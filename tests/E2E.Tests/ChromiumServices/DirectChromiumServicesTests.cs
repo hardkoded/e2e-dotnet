@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -71,6 +73,190 @@ public sealed class DirectChromiumServicesTests
     }
 
     private static JsonObject Entry(string key, JsonNode? value) => new() { ["k"] = key, ["v"] = value };
+
+    [Fact]
+    public async Task Gives_a_service_worker_in_another_renderer_the_configured_user_agent_locale_and_time_zone()
+    {
+        using var site = await TinySite.StartAsync(async context =>
+        {
+            var request = context.Request;
+            switch (request.Url!.AbsolutePath)
+            {
+                case "/identity.js":
+                    await WriteAsync(
+                        context,
+                        "text/javascript",
+                        """
+                        addEventListener('message', async (event) => {
+                          const headers = await fetch('/echo').then((response) => response.json());
+                          event.source.postMessage([navigator.language, headers['user-agent'], headers['accept-language'], Intl.DateTimeFormat().resolvedOptions().timeZone]);
+                        });
+                        """
+                    );
+                    return;
+                case "/echo":
+                    await WriteAsync(
+                        context,
+                        "application/json",
+                        JsonSerializer.Serialize(
+                            new Dictionary<string, string?>
+                            {
+                                ["user-agent"] = request.Headers["User-Agent"],
+                                ["accept-language"] = request.Headers["Accept-Language"],
+                            }
+                        )
+                    );
+                    return;
+                default:
+                    if (request.Url.AbsolutePath == "/isolated")
+                    {
+                        context.Response.AddHeader("Cross-Origin-Opener-Policy", "same-origin");
+                        context.Response.AddHeader("Cross-Origin-Embedder-Policy", "require-corp");
+                    }
+
+                    await TinySite.RespondAsync(context, Page);
+                    return;
+            }
+        });
+        await using var session = await new WebEngine(
+            new WebEngineOptions
+            {
+                Headless = true,
+                UserAgent = "Dispatch/23",
+                Locale = "de-DE",
+                TimezoneId = "Pacific/Chatham",
+            }
+        ).StartAsync(new EngineStartOptions { BaseUrl = site.Url }, CancellationToken.None);
+        await session.OpenAsync(site.Url + "isolated", CancellationToken.None);
+        var tab = WebEngine.SurfaceOf(session)!.Page();
+        Assert.True(await tab.EvaluateAsync<bool>("() => crossOriginIsolated"));
+        Assert.Equal(
+            ["de-DE", "Dispatch/23", "de-DE", "Pacific/Chatham"],
+            await tab.EvaluateAsync<string[]>(
+                """
+                async () => {
+                  const container = navigator.serviceWorker;
+                  await container.register('/identity.js');
+                  const { active } = await container.ready;
+                  return new Promise((resolve) => {
+                    container.addEventListener('message', (event) => resolve(event.data), { once: true });
+                    active?.postMessage('identify', []);
+                  });
+                }
+                """
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Decodes_supported_route_fetch_encodings_keeps_the_upstream_encoding_headers_and_rejects_an_undecodable_body()
+    {
+        const string Text = "\u017c\u00f3\u0142w";
+        using var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(Encoding.UTF8.GetBytes(Text));
+        }
+
+        var body = compressed.ToArray();
+        using var site = await TinySite.StartAsync(async context =>
+        {
+            switch (context.Request.Url!.AbsolutePath)
+            {
+                case "/compressed":
+                    context.Response.AddHeader("Content-Encoding", "gzip");
+                    await WriteAsync(context, "text/plain; charset=utf-8", body);
+                    return;
+                case "/encoded":
+                    context.Response.AddHeader("Content-Encoding", "custom");
+                    await WriteAsync(context, "text/plain", "opaque");
+                    return;
+                case "/corrupt":
+                    context.Response.AddHeader("Content-Encoding", "gzip");
+                    await WriteAsync(context, "application/json", "{\"ok\":true}");
+                    return;
+                default:
+                    await TinySite.RespondAsync(context, Page);
+                    return;
+            }
+        });
+        var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                    new WebEngine(new WebEngineOptions { Headless = true })
+                ),
+                BaseUrl = site.Url,
+                TestTitle = "direct Chromium services",
+                ActionTimeout = TimeSpan.FromSeconds(10),
+                TestTimeout = TimeSpan.FromSeconds(30),
+            }
+        );
+        await WebEngineTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var browser = session.Web();
+            await browser.RouteAsync("**/compressed", async route =>
+            {
+                var response = await route.FetchAsync();
+                await route.FulfillAsync(
+                    new RouteFulfillResponse { Headers = response.Headers, BodyBytes = await response.BodyAsync() }
+                );
+            });
+            await browser.RouteAsync("**/encoded", async route =>
+            {
+                var response = await route.FetchAsync();
+                await route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Json = new
+                        {
+                            encoding = response.Headers.GetValueOrDefault("content-encoding"),
+                            length = response.Headers.GetValueOrDefault("content-length"),
+                            body = await response.TextAsync(),
+                        },
+                    }
+                );
+            });
+            var read = await browser.EvaluateAsync<string[]>(
+                "() => fetch('/compressed').then(async r => [r.headers.get('content-encoding'), r.headers.get('content-length'), await r.text()])"
+            );
+            Assert.Equal(["gzip", body.Length.ToString(CultureInfo.InvariantCulture), Text], read!);
+            var encoded = await browser.EvaluateAsync<JsonElement>("() => fetch('/encoded').then(r => r.json())");
+            Assert.Equal("custom", encoded.GetProperty("encoding").GetString());
+            Assert.Equal("opaque", encoded.GetProperty("body").GetString());
+            await browser.RouteAsync("**/corrupt", async route =>
+            {
+                string text;
+                try
+                {
+                    text = await (await route.FetchAsync()).TextAsync();
+                }
+                catch (E2EException cause)
+                {
+                    text = cause.Message;
+                }
+
+                await route.FulfillAsync(new RouteFulfillResponse { Body = text });
+            });
+            Assert.Contains(
+                "failed to decompress 'gzip' encoding",
+                await browser.EvaluateAsync<string>("() => fetch('/corrupt').then(r => r.text())"),
+                StringComparison.Ordinal
+            );
+        });
+    }
+
+    private static Task WriteAsync(System.Net.HttpListenerContext context, string type, string body) =>
+        WriteAsync(context, type, Encoding.UTF8.GetBytes(body));
+
+    private static async Task WriteAsync(System.Net.HttpListenerContext context, string type, byte[] body)
+    {
+        context.Response.ContentType = type;
+        context.Response.ContentLength64 = body.Length;
+        await context.Response.OutputStream.WriteAsync(body);
+        context.Response.Close();
+    }
 
     [Fact]
     public async Task Partial_restores_Chromium_extended_IndexedDB_records_views_holes_invalid_dates_literal_hole_entries_through_Playwright_restoreStorage()

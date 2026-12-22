@@ -108,11 +108,13 @@ internal sealed class CountingSite : IDisposable
                 return;
             }
 
-            if (path == "/redirect")
+            if (path is "/redirect" or "/redirect-307")
             {
                 await stream.WriteAsync(
                     Encoding.ASCII.GetBytes(
-                        "HTTP/1.1 302 Found\r\nlocation: /echo\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                        "HTTP/1.1 "
+                            + (path == "/redirect" ? "302 Found" : "307 Temporary Redirect")
+                            + "\r\nlocation: /echo\r\nset-cookie: hop=redirect\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
                     )
                 );
                 await stream.FlushAsync();

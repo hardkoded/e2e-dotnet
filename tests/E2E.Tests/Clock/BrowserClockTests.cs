@@ -129,7 +129,67 @@ public sealed class BrowserClockTests
     }
 
     [Fact]
-    public async Task Holds_Date_at_a_fixed_time_while_timers_keep_running_and_lets_a_paused_clock_resume()
+    public async Task Paints_the_frame_a_60_Hz_interval_requests_less_than_1_ms_before_runFor_ends()
+    {
+        await InAttemptAsync(
+            async (session, app, clock, _) =>
+            {
+                await OpenAsync(session, app);
+                await clock.InstallAsync(new BrowserClockInstallOptions { Time = 0L });
+                await clock.PauseAtAsync(60_000L);
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                await page.EvaluateAsync(
+                    """
+                    () => {
+                      let frame = 0;
+                      setInterval(() => {
+                        const shown = ++frame;
+                        requestAnimationFrame(() => { Reflect.set(window, 'shown', shown); });
+                      }, 1000 / 60);
+                    }
+                    """
+                );
+                await clock.RunForAsync(384);
+                Assert.Equal(23, await page.EvaluateAsync<int>("() => Reflect.get(window, 'shown')"));
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Lets_the_page_replace_Date_now_and_performance_now_on_the_fake_clock()
+    {
+        await InAttemptAsync(
+            async (session, app, clock, _) =>
+            {
+                await clock.SetFixedTimeAsync(T0);
+                await OpenAsync(session, app);
+                var replaced = await WebEngine
+                    .SurfaceOf(session)!
+                    .Page()
+                    .EvaluateAsync<JsonElement>(
+                        """
+                        () => {
+                          const localNow = Date.now;
+                          Date.now = () => localNow() + 120_000;
+                          const assigned = Reflect.set(performance, 'now', () => -1);
+                          return { date: Date.now(), assigned, perf: performance.now() };
+                        }
+                        """
+                    );
+                Assert.Equal(
+                    (T0 + 120_000, true, -1),
+                    (
+                        replaced.GetProperty("date").GetInt64(),
+                        replaced.GetProperty("assigned").GetBoolean(),
+                        replaced.GetProperty("perf").GetInt32()
+                    )
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Holds_Date_at_a_fixed_time_while_timers_keep_running_through_pauseAt_and_runFor_on_an_open_page_and_lets_a_paused_clock_resume()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -141,6 +201,8 @@ public sealed class BrowserClockTests
                 Assert.Equal(new Reading(Iso(T0), T0, "fired"), await ReadAsync(session));
 
                 await clock.PauseAtAsync(T0 + Hour);
+                await clock.RunForAsync(2000);
+                Assert.Equal(T0, (await ReadAsync(session)).Now);
                 await OpenAsync(session, app);
                 await clock.ResumeAsync();
                 await WaitForTimerAsync(page);

@@ -45,7 +45,7 @@ internal static class Evaluation
                 return value ? 'true' : 'false';
               case 'number':
                 if (value !== value || value === Infinity || value === -Infinity) throw invalid('contains a non-finite number');
-                return `${value}`;
+                return value === 0 && 1 / value < 0 ? '-0' : `${value}`;
               case 'object':
                 break;
               default:
@@ -107,7 +107,7 @@ internal static class Evaluation
                   return '{"ok":false,"message":"evaluate result cannot be read"}';
                 }
               })(({{PageValueEncoder}})(), async () => ((result) => typeof result === 'function' ? result({{(
-                hasArg ? "arguments[0]" : ""
+                hasArg ? "arguments[0]" : "undefined"
             )}}) : result)(({{expression}}
               )));
             }

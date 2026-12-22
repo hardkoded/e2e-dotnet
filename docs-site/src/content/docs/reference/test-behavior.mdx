@@ -529,7 +529,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   `JsonAsync` fail with `ACTION_FAILED`; `WaitForResponseAsync` can return
   before the body finishes, so they may still wait for it. `JsonAsync` throws
   `JsonException` if the body isn't valid JSON. `WaitForRequestAsync` resolves when the page sends the
-  request. Both hear every tab of the browser, not only the active one, and hear
+  request. When a route calls `ContinueAsync` with overrides, the `WebRequest` it returned changes to
+  the request that was sent; a predicate sees the request as the page sent it. Both hear every tab of the browser, not only the active one, and hear
   page requests only, not a service worker's own fetches. `WaitForDownloadAsync` and
   `WaitForDownloadsAsync` hear every tab too. Start either wait before the triggering action, and await it after.
   Nothing matching in time is `ACTION_FAILED`, and a relative pattern with no
@@ -576,7 +577,9 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   `Assert.Ignore(reason)`.
 - **Init scripts:** `AddInitScriptAsync(source | WebInitScript)` runs before the
   page's own scripts, in every tab and frame; call it before `App.OpenAsync`.
-  For every test, set `InitScripts` on the engine.
+  For every test, set `InitScripts` on the engine. Each script runs inside its
+  own function, as in Playwright: a top-level `const` stays local to it and
+  `return` ends it, so set a `window` property to share a value with the page.
 
 ```csharp
 await WebContext.AddInitScriptAsync(WebInitScript.FromFunction("(value) => { Math.random = () => value; }"), 0.5);
