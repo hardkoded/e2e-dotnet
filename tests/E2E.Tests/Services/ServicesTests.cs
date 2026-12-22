@@ -1489,6 +1489,36 @@ public sealed class ServicesTests
         }
     }
 
+    // .NET-only, as above: a failure to start is serialized on its own path.
+    [Fact]
+    public async Task Redacts_a_provider_key_from_the_run_error_of_a_server_that_fails_to_start()
+    {
+        const string key = "sk-server-startup-4b7e90d2";
+        var before = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
+        Environment.SetEnvironmentVariable("OPENAI_API_KEY", key);
+        try
+        {
+            var app = Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    Port = 1,
+                    ArgsFunction = (_, _) => throw new InvalidOperationException("refused " + key),
+                }
+            );
+
+            var outcome = await RunInProcess(ServerConfig(("app", app)));
+
+            var (code, message) = Assert.Single(RunErrors(outcome));
+            Assert.Equal("INVALID_CONFIG", code);
+            Assert.DoesNotContain(key, message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("OPENAI_API_KEY", before);
+        }
+    }
+
     // .NET-only: upstream's start takes no enumerator token.
     [Fact]
     public async Task Ends_the_start_as_cancelled_when_the_enumerator_token_is_cancelled_while_the_host_resolves()

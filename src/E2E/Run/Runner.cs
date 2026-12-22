@@ -733,10 +733,8 @@ internal static partial class Runner
             {
                 suiteRunErrors.Add(
                     ReportError.Of(
-                        ErrorSerializer.Serialize(
-                            factoryFailure,
-                            config.ProjectRoot,
-                            Redactor.For(config.AllSecrets).Redact
+                        ErrorSerializer.Serialize(factoryFailure, config.ProjectRoot, text =>
+                            Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text))
                         )
                     )
                 );
@@ -1482,7 +1480,9 @@ internal static partial class Runner
         ArgumentNullException.ThrowIfNull(body);
         var results = new List<ReportResult>();
         var errors = new List<ReportError>();
-        var redact = Redactor.For(config.AllSecrets).Redact;
+        // The config's secrets and what only the process knows, such as a model key a service's error quotes.
+        var configured = Redactor.For(config.AllSecrets);
+        string redact(string text) => Secrecy.RedactError(configured.Redact(text));
         E2EException? failure = null;
         var failedAny = false;
         var started = false;
@@ -1620,9 +1620,7 @@ internal static partial class Runner
         // A service that reported a failure after it yielded fails the run (upstream's `failed` hook of `startServices`).
         errors.AddRange(
             serviceFailures.Select(cause =>
-                ReportError.Of(
-                    ErrorSerializer.Serialize(cause, config.ProjectRoot, text => Secrecy.RedactError(redact(text)))
-                )
+                ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact))
             )
         );
 
