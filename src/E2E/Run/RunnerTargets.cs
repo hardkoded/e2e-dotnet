@@ -26,17 +26,13 @@ internal static partial class Runner
         var failed = options.FailuresBefore;
         // Upstream's `provisionEngines`: every target is prepared with one shared set of engine resources before the first target runs, so a guest
         // runtime on another target sees the ids that target's run-level prepare reserved.
-        // .NET-only: prepare state is keyed by the engine object, so two planned targets that run on one engine object keep preparing per target run.
-        var prepared = SharesEngineObject(options, config) ? null : new PreparedEngines();
-        var reservations = prepared is null ? null : ReservationsOf(prepared, ScheduledAllocations(options, config));
+        var prepared = new PreparedEngines();
+        var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
         try
         {
-            if (prepared is not null && reservations is not null)
-            {
-                await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
+                .ConfigureAwait(false);
 
             for (var index = 0; index < config.Targets.Count; index++)
             {
@@ -71,27 +67,22 @@ internal static partial class Runner
         finally
         {
             // The engines the run prepared are finished on every exit path, after the last target: a failure is a cleanup failure of the run.
-            if (prepared is not null)
-            {
-                await prepared
-                    .FinishAsync(
-                        new FinishScope
-                        {
-                            RunId = AttemptReport.RunId,
-                            Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
-                            CleanupTimeout = E2EDefaults.CleanupTimeout,
-                            Notice = (target, line) =>
-                                Console.Error.WriteLine(
-                                    $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
-                                ),
-                            OnFailure = failure =>
-                                finishCodes.Add(
-                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                                ),
-                        }
-                    )
-                    .ConfigureAwait(false);
-            }
+            await prepared
+                .FinishAsync(
+                    new FinishScope
+                    {
+                        RunId = AttemptReport.RunId,
+                        Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                        CleanupTimeout = E2EDefaults.CleanupTimeout,
+                        Notice = (target, line) =>
+                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                        OnFailure = failure =>
+                            finishCodes.Add(
+                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                            ),
+                    }
+                )
+                .ConfigureAwait(false);
         }
 
         var models = outcomes.Select(entry => entry.Outcome.Model!).ToList();
@@ -245,32 +236,6 @@ internal static partial class Runner
                 prepared.AllocationOf(target.Name)?.Limit
             );
         }
-    }
-
-    /// <summary>Whether two targets that some test selects run on one engine object (<see cref="RuntimeForTarget"/>).</summary>
-    private static bool SharesEngineObject(RunOptions options, E2EConfig config)
-    {
-        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-        foreach (var target in config.Targets)
-        {
-            if (!TargetIsPlanned(options, target))
-            {
-                continue;
-            }
-
-            var runtime = RuntimeForTarget(options, target);
-            object? engine = (target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null)
-                ?? (object?)runtime?.Engine
-                ?? runtime?.Handle
-                ?? options.Engine
-                ?? (object?)options.EngineHandle;
-            if (engine is not null && !seen.Add(engine))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     // Upstream plans work only for a target some test selects.

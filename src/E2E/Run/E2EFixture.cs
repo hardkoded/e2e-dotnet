@@ -748,7 +748,7 @@ public abstract class E2EFixture
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                workerSessions = Prepared.Worker(definition);
+                workerSessions = Prepared.Worker(definition, TargetName);
             }
             else if (handle is not null)
             {
@@ -764,7 +764,7 @@ public abstract class E2EFixture
                         cancellationToken
                     )
                     .ConfigureAwait(false);
-                workerSessions = Prepared.Worker(handle);
+                workerSessions = Prepared.Worker(handle, TargetName);
             }
 
             // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.

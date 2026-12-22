@@ -458,7 +458,7 @@ internal sealed class StandaloneHost
                     _signal
                 )
                 .ConfigureAwait(false);
-            _workerSessions = _engines.Worker(started);
+            _workerSessions = _engines.Worker(started, _options.TargetName);
         }
         else if (_options.EngineHandle is { } initialized)
         {
@@ -474,7 +474,7 @@ internal sealed class StandaloneHost
                     _signal
                 )
                 .ConfigureAwait(false);
-            _workerSessions = _engines.Worker(initialized);
+            _workerSessions = _engines.Worker(initialized, _options.TargetName);
         }
 
         if (_signal.IsCancellationRequested)
