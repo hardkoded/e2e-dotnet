@@ -156,7 +156,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
 - **Page functions, routes, and the clock:** a function given to `EvaluateAsync`
-  or an init script with no argument gets one `undefined` argument. A
+  or an init script with no argument gets one `undefined` argument. An object
+  an `EvaluateAsync` result reaches twice arrives as two equal copies; a very
+  large result of shared objects is `INVALID_ARGUMENT`. A
   `WaitForRequestAsync` result changes to the request a route's `ContinueAsync`
   sent. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`

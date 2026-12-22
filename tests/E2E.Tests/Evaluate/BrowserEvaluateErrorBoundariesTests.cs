@@ -178,8 +178,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         });
     }
 
+    // Partial: upstream also asserts the two shared places are one object, which the typed result cannot be.
     [Fact]
-    public async Task Returns_JSON_only()
+    public async Task Partial_returns_JSON_only()
     {
         await AttemptAsync(async session =>
         {
@@ -213,6 +214,31 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             Assert.Equal(
                 "quote \" line\n\u2028 \ud83d\ude00 lone \ud800",
                 await session.Web().EvaluateAsync<string>("""() => "quote \" line\n\u2028 \ud83d\ude00 lone \ud800" """)
+            );
+        });
+    }
+
+    [Fact]
+    public async Task Returns_each_object_the_page_returned_once_the_page_replaced_Map_with_one_that_lacks_methods_or_lies()
+    {
+        await AttemptAsync(async session =>
+        {
+            await SetContentAsync(session, "<script>window.Map = class {};</script>");
+            Assert.Equal(
+                [new Item("a"), new Item("a")],
+                (
+                    await session
+                        .Web()
+                        .EvaluateAsync<Item[]>("""() => { const item = { sku: "a" }; return [item, item]; }""")
+                )!
+            );
+            await SetContentAsync(
+                session,
+                "<script>window.Map = class { set(key, id) { this.last = id; } get() { return this.last >= 1 ? 1 : undefined; } };</script>"
+            );
+            Assert.Equal(
+                [new Item("a"), new Item("b")],
+                (await session.Web().EvaluateAsync<Item[]>("""() => [{ sku: "a" }, { sku: "b" }]"""))!
             );
         });
     }

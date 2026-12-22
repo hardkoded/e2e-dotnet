@@ -383,7 +383,10 @@ internal sealed class Browser
     /// Evaluates trusted test code in the page: an expression, or a function
     /// source that is called. The result must be plain JSON, <c>null</c> when the code returns nothing, and is deserialized to
     /// <typeparamref name="T"/>. A class instance, such as a <c>DOMRect</c> or an element, fails with <c>INVALID_ARGUMENT</c>: return
-    /// <c>rect.toJSON()</c> or the fields you need. A throwing script fails with <c>EVALUATE_FAILED</c>, and so does a page that replaced
+    /// <c>rect.toJSON()</c> or the fields you need. An object the result reaches more than once deserializes as equal, separate copies.
+    /// A result of more than 268,435,456 values fails with <c>INVALID_ARGUMENT</c>, and so does one that holds a shared object and,
+    /// written out at each place, takes more than 536,870,912 bytes of JSON or 67,108,864 tokens (values, keys, and closing
+    /// brackets). A throwing script fails with <c>EVALUATE_FAILED</c>, and so does a page that replaced
     /// a JavaScript built-in (such as <c>Map</c>) that the engine's in-page code needs. A script that does not finish within the action
     /// timeout fails with <c>OPERATION_TIMEOUT</c>.
     /// </summary>
