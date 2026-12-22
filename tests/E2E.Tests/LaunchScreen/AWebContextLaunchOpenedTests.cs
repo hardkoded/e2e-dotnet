@@ -476,7 +476,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Fails_screen_navigate_and_the_history_steps_at_the_launch_timeout_not_before()
+    public async Task Partial_Fails_screen_navigate_and_reload_at_the_launch_timeout_not_before()
     {
         await using var context = await OpenAsync(LaunchTimeout);
         var started = Stopwatch.StartNew();
