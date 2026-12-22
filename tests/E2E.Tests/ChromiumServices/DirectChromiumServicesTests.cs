@@ -133,18 +133,19 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal(
             ["de-DE", "Dispatch/23", "de-DE", "Pacific/Chatham"],
             await tab.EvaluateAsync<string[]>(
-                """
-                async () => {
-                  const container = navigator.serviceWorker;
-                  await container.register('/identity.js');
-                  const { active } = await container.ready;
-                  return new Promise((resolve) => {
-                    container.addEventListener('message', (event) => resolve(event.data), { once: true });
-                    active?.postMessage('identify', []);
-                  });
-                }
-                """
-            )
+                    """
+                    async () => {
+                      const container = navigator.serviceWorker;
+                      await container.register('/identity.js');
+                      const { active } = await container.ready;
+                      return new Promise((resolve) => {
+                        container.addEventListener('message', (event) => resolve(event.data), { once: true });
+                        active?.postMessage('identify', []);
+                      });
+                    }
+                    """
+                )
+                .WaitAsync(TimeSpan.FromSeconds(30))
         );
     }
 
@@ -168,8 +169,12 @@ public sealed class DirectChromiumServicesTests
                     await WriteAsync(context, "text/plain; charset=utf-8", body);
                     return;
                 case "/encoded":
+                    // Chunked, with no Content-Length, as upstream's server answers.
                     context.Response.AddHeader("Content-Encoding", "custom");
-                    await WriteAsync(context, "text/plain", "opaque");
+                    context.Response.ContentType = "text/plain";
+                    context.Response.SendChunked = true;
+                    await context.Response.OutputStream.WriteAsync("opaque"u8.ToArray());
+                    context.Response.Close();
                     return;
                 case "/corrupt":
                     context.Response.AddHeader("Content-Encoding", "gzip");
@@ -225,6 +230,7 @@ public sealed class DirectChromiumServicesTests
             var encoded = await browser.EvaluateAsync<JsonElement>("() => fetch('/encoded').then(r => r.json())");
             Assert.Equal("custom", encoded.GetProperty("encoding").GetString());
             Assert.Equal("opaque", encoded.GetProperty("body").GetString());
+            Assert.Equal(JsonValueKind.Null, encoded.GetProperty("length").ValueKind);
             await browser.RouteAsync("**/corrupt", async route =>
             {
                 string text;
