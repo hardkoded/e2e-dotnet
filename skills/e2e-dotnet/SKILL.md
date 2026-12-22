@@ -203,7 +203,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   says. A name made again after its context closed is keyed `<name>~2`, and an
   unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
-  what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash, as Playwright 1.66 sets it —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
+  what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
   `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,

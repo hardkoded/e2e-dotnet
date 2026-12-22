@@ -640,7 +640,8 @@ public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationTo
 
 Sets cookies. Each target URL, or the origin a domain cookie is sent to, must pass the URL rule. A relative url resolves against the base URL.
 A cookie URL that does not parse, or uses a scheme other than `http:` or `https:` (`about:blank` included),
-is `POLICY_DENIED`.
+is `POLICY_DENIED`. A malformed cookie, and on Chromium `SameSite` `None` without an effective `Secure`,
+is `INVALID_ARGUMENT`, and then nothing is set.
 
 **Parameters**
 

@@ -4878,9 +4878,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return state;
         }
 
-        /// <summary>Seconds from 0 through the end of the year 9999, or the `-1` Playwright reads as a session cookie. Upstream's <c>MAX_EXPIRES</c> (<c>cookies.ts</c>).</summary>
-        private const double MaxExpires = 253_402_300_799;
-
         /// <summary>Check the envelope contents before Playwright applies browser-specific validation. Upstream's <c>isStorageState</c>.</summary>
         private static bool IsStorageState(JsonObject data) =>
             EveryOf(Field(data, "cookies"), IsCookie) && EveryOf(Field(data, "origins"), IsOrigin);
@@ -4895,7 +4892,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             && IsStringField(cookie, "value", required: true)
             && IsStringField(cookie, "domain", required: true)
             && IsStringField(cookie, "path", required: true)
-            && (!cookie.ContainsKey("expires") || IsExpiry(Field(cookie, "expires")))
+            && (
+                !cookie.ContainsKey("expires")
+                || (
+                    Field(cookie, "expires") is JsonValue expiresValue
+                    && expiresValue.TryGetValue<double>(out var expires)
+                    && Cookies.IsExpiry(expires)
+                )
+            )
             && IsBoolField(cookie, "httpOnly")
             && IsBoolField(cookie, "secure")
             && (
@@ -4951,12 +4955,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     part is JsonValue value && value.TryGetValue<string>(out _)
                 )
             );
-
-        /// <summary>Upstream's <c>isExpiry</c>: a Unix timestamp in seconds, or `-1` for a session cookie.</summary>
-        private static bool IsExpiry(JsonNode? node) =>
-            node is JsonValue value
-            && value.TryGetValue<double>(out var expires)
-            && (expires == -1 || (expires >= 0 && expires <= MaxExpires));
 
         private static JsonNode? Field(JsonObject record, string name) =>
             record.TryGetPropertyValue(name, out var value) ? value : null;
@@ -5775,6 +5773,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var cookies = urls is { Count: 0 }
                     ? []
                     : await RequireContext().CookiesAsync(urls ?? []).ConfigureAwait(false);
+                var expiries =
+                    IsChromium && cookies.Any(cookie => cookie.Expires >= 0)
+                        ? await CookieExpiriesAsync().ConfigureAwait(false)
+                        : null;
                 return cookies
                     .Select(cookie => new BrowserCookie
                     {
@@ -5782,7 +5784,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Value = cookie.Value,
                         Domain = cookie.Domain,
                         Path = cookie.Path,
-                        Expires = cookie.Expires >= 0 ? (long)Math.Floor(cookie.Expires) : null,
+                        Expires =
+                            cookie.Expires < 0 ? null
+                            : expiries?.TryGetValue((cookie.Name, cookie.Domain, cookie.Path), out var expires) == true
+                                ? expires
+                            : (long)Math.Floor(cookie.Expires),
                         HttpOnly = cookie.HttpOnly,
                         Secure = cookie.Secure,
                         SameSite = cookie.SameSite.ToString(),
@@ -5795,6 +5801,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ArgumentNullException.ThrowIfNull(cookies);
+                if (IsChromium)
+                {
+                    return SetCookiesOverCdpAsync(cookies);
+                }
+
                 return RequireContext()
                     .AddCookiesAsync(
                         cookies.Select(cookie => new Cookie
