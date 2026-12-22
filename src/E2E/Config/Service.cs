@@ -43,9 +43,9 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
     /// </summary>
     public Action<Exception> Fail { get; init; } = s_noFail;
 
-    // Completes once the runner counts the yielded service as live, so a report made on another thread just after the yield is not lost
-    // (.NET-only: upstream's event loop cannot run one in between).
-    internal Task Published { get; init; } = Task.CompletedTask;
+    // Counts the service as live before its yield, for one whose failure can arrive before the runner sees the yield (.NET-only: upstream's event
+    // loop cannot run a report in between).
+    internal Action Publishing { get; init; } = static () => { };
 
     // The service's process ended, before its output is read and Fail says why (upstream's pool hears of the exit at once).
     internal Action Exiting { get; init; } = static () => { };

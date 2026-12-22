@@ -361,7 +361,7 @@ internal sealed class RunServices : IAppProcesses
         using var held = Hold(_registry);
         foreach (var service in stopping)
         {
-            service.Stopping();
+            service.Live.Stopping();
         }
 
         // A forced stop cancels every service's signal right away, since one service's stop code can wait on another that stops after it.
@@ -498,15 +498,14 @@ internal sealed class RunServices : IAppProcesses
         var limit = service.StartupTimeout ?? DefaultStartupTimeout;
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
-        StartedService? entry = null;
-        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var live = new LiveState();
         var context = new ServiceStartContext(controller.Token, needed)
         {
-            Published = published.Task,
+            Publishing = live.Publish,
             Ci = hooks.Ci,
             Exiting = () =>
             {
-                if (entry?.TryExit() == true)
+                if (live.TryExit())
                 {
                     hooks.Exited?.Invoke(name);
                 }
@@ -514,7 +513,7 @@ internal sealed class RunServices : IAppProcesses
             Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
             Fail = cause =>
             {
-                if (entry?.TryFail() == true)
+                if (live.TryFail())
                 {
                     hooks.Failed?.Invoke(name, ServiceFailure(name, cause));
                 }
@@ -539,14 +538,15 @@ internal sealed class RunServices : IAppProcesses
         lock (StartOrderGate)
         {
             takeOrder?.Invoke();
-            first = MoveFirstAsync(name, enumerator);
+            first = MoveFirstAsync(name, enumerator, live.Publish);
         }
-        entry = new StartedService(
+        var entry = new StartedService(
             name,
             enumerator,
             controller,
             first,
-            service.ShutdownTimeout ?? DefaultShutdownTimeout
+            service.ShutdownTimeout ?? DefaultShutdownTimeout,
+            live
         );
         lock (started)
         {
@@ -597,8 +597,6 @@ internal sealed class RunServices : IAppProcesses
             );
         }
 
-        entry.Live = true;
-        published.TrySetResult();
         return enumerator.Current
             ?? throw new ConfigurationException(
                 "INVALID_SERVICE_VALUE",
@@ -734,11 +732,18 @@ internal sealed class RunServices : IAppProcesses
         }
     }
 
-    private static async Task<bool> MoveFirstAsync(string name, IAsyncEnumerator<object> enumerator)
+    private static async Task<bool> MoveFirstAsync(string name, IAsyncEnumerator<object> enumerator, Action yielded)
     {
         try
         {
-            return await enumerator.MoveNextAsync().ConfigureAwait(false);
+            var more = await enumerator.MoveNextAsync().ConfigureAwait(false);
+            if (more)
+            {
+                // Here, and not after the runner's wait, so a report made right after the yield counts.
+                yielded();
+            }
+
+            return more;
         }
         catch (Exception cause)
         {
@@ -792,13 +797,41 @@ internal sealed class RunServices : IAppProcesses
 
     internal static readonly TimeSpan DefaultShutdownTimeout = TimeSpan.FromSeconds(10);
 
+    /// <summary>Whether a failure a service reports counts: from its yield until its stop, and once (upstream's <c>live</c> flag).</summary>
+    internal sealed class LiveState
+    {
+        private const int Starting = 0;
+        private const int Yielded = 1;
+        private const int Exited = 2;
+        private const int Over = 3;
+        private int _state;
+
+        public void Publish() => Interlocked.CompareExchange(ref _state, Yielded, Starting);
+
+        /// <summary>A stop ends the count, but not for an exit already seen.</summary>
+        public void Stopping()
+        {
+            Interlocked.CompareExchange(ref _state, Over, Starting);
+            Interlocked.CompareExchange(ref _state, Over, Yielded);
+        }
+
+        /// <summary>Takes note of a live service's process ending.</summary>
+        public bool TryExit() => Interlocked.CompareExchange(ref _state, Exited, Yielded) == Yielded;
+
+        /// <summary>Takes the one failure report a service gets.</summary>
+        public bool TryFail() =>
+            Interlocked.CompareExchange(ref _state, Over, Yielded) == Yielded
+            || Interlocked.CompareExchange(ref _state, Over, Exited) == Exited;
+    }
+
     /// <summary>Tracks a service iterator that has been created so it can be resumed on stop (upstream's <c>StartedService</c>).</summary>
     internal sealed class StartedService(
         string name,
         IAsyncEnumerator<object> enumerator,
         CancellationTokenSource controller,
         Task<bool> first,
-        TimeSpan shutdownTimeout
+        TimeSpan shutdownTimeout,
+        LiveState live
     ) : IDisposable
     {
         public string Name { get; } = name;
@@ -810,23 +843,8 @@ internal sealed class RunServices : IAppProcesses
 
         public TimeSpan ShutdownTimeout { get; } = shutdownTimeout;
 
-        // 0: not counting. 1: live. 2: its process ended and the report of why is on its way.
-        private int _live;
-
-        /// <summary>True from the yield until the stop, when a reported failure counts.</summary>
-        public bool Live
-        {
-            set => Volatile.Write(ref _live, value ? 1 : 0);
-        }
-
-        /// <summary>A stop ends the count, but not for an exit already seen.</summary>
-        public void Stopping() => Interlocked.CompareExchange(ref _live, 0, 1);
-
-        /// <summary>Takes note of a live service's process ending.</summary>
-        public bool TryExit() => Interlocked.CompareExchange(ref _live, 2, 1) == 1;
-
-        /// <summary>Takes the one failure report a service gets.</summary>
-        public bool TryFail() => Interlocked.Exchange(ref _live, 0) != 0;
+        /// <summary>Whether a failure the service reports still counts.</summary>
+        public LiveState Live { get; } = live;
 
         public void Cancel()
         {

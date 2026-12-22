@@ -490,15 +490,16 @@ internal static class RunApps
                         void Exit(Exception? cause)
                         {
                             Interlocked.CompareExchange(ref diedOf, cause, null);
-                            exited();
                             lock (diedGate)
                             {
-                                // `exited` starts the cleanup that disposes the source, which can be over before this line.
                                 if (!diedDisposed)
                                 {
                                     died.Cancel();
                                 }
                             }
+
+                            // Cancelled above first: `exited` starts the cleanup, which disposes the source.
+                            exited();
                         }
                         try
                         {

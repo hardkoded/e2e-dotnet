@@ -71,6 +71,9 @@ internal static class ServerProcess
         var readyUrl = ReadyPathUrl(spec.ReadyPath, url);
         var reported = Task.CompletedTask;
 
+        // Its continuations run inline, so what waited on it is reported before anything after the publish, a stop included.
+        var published = new TaskCompletionSource();
+
         // Read after ExitReport, which is where `reported` is set.
         async Task Reported(Task exitReport)
         {
@@ -99,9 +102,9 @@ internal static class ServerProcess
                 Ci = context.Ci ?? E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
                 Env = context.Env,
                 Notice = context.Notice,
-                // An exit in the moment between the yield and the service counting as live is kept until then, and reported in order.
+                // An exit seen before the service is published waits for that, then is reported in order.
                 Exited = () =>
-                    reported = context.Published.ContinueWith(
+                    reported = published.Task.ContinueWith(
                         _ => context.Exiting(),
                         CancellationToken.None,
                         TaskContinuationOptions.ExecuteSynchronously,
@@ -126,6 +129,8 @@ internal static class ServerProcess
                 yield break;
             }
 
+            context.Publishing();
+            published.TrySetResult();
             if (!server.Reused)
             {
                 context.Notice("listening at " + Urls.PrintableUrl(url));
@@ -146,6 +151,9 @@ internal static class ServerProcess
         {
             // The signal of a ready server aborts on a second Ctrl+C or an overrun stop: the process is killed at once.
             await server.StopAsync(ready ? context.Signal : default).ConfigureAwait(false);
+
+            // Releases an exit of a server that never got published: it does not count.
+            published.TrySetResult();
 
             // An exit seen before the stop is reported before the run reads its errors.
             await Task.WhenAny(Reported(server.ExitReport), Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None))
