@@ -28,6 +28,12 @@ public sealed class SessionRecorderTests : IDisposable
 
     private bool _tainted;
 
+    /// <summary>
+    /// When the segments of the running recording began: two seconds before its start call. Taken at the start, not the stop, so a slow
+    /// runner can only lengthen the recording.
+    /// </summary>
+    private DateTimeOffset _segmentsStartedAt;
+
     public SessionRecorderTests()
     {
         _attemptDir = Path.Combine(_dir, "attempt");
@@ -215,6 +221,7 @@ public sealed class SessionRecorderTests : IDisposable
             async token =>
             {
                 _calls.Add("start");
+                _segmentsStartedAt = DateTimeOffset.UtcNow.AddSeconds(-2);
                 await _startGate.WaitAsync(token);
                 if (_failing.Contains("start"))
                 {
@@ -241,7 +248,7 @@ public sealed class SessionRecorderTests : IDisposable
                                 new SessionVideoSegmentFile
                                 {
                                     Path = relative,
-                                    StartedAt = DateTimeOffset.UtcNow.AddSeconds(-2).ToString("O"),
+                                    StartedAt = _segmentsStartedAt.ToString("O"),
                                 };
                         }
                     ),
