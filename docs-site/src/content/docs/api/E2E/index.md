@@ -220,9 +220,9 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/) | An error nothing in the app caught. Upstream's { type: 'pageError', text, error?, screenId?, firstScreen?, traceOnly? }. |
 | [SessionEvent.System](/api/E2E/SessionEvent.System/) | The system the app runs on: a crash, an OS log. Upstream's { type: 'system', level, text }. |
 | [SkipException](/api/E2E/SkipException/) | Thrown by Skip when a test stops early and is reported skipped. |
-| [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/) | The browser matchers of BrowserExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does. |
+| [SoftBrowserExpect](/api/E2E/SoftBrowserExpect/) | The browser matchers of BrowserExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, as SoftLocatorExpect does. |
 | [SoftLocatorExpect](/api/E2E/SoftLocatorExpect/) | The locator matchers of LocatorExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, and the test body runs on. Any other error, such as INVALID_ARGUMENT, still throws. |
-| [SoftScreenExpect](/api/E2E/SoftScreenExpect/) | The screen matchers of ScreenExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does. |
+| [SoftScreenExpect](/api/E2E/SoftScreenExpect/) | The screen matchers of ScreenExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, as SoftLocatorExpect does. |
 | [SoftValueExpectation&lt;T&gt;](/api/E2E/SoftValueExpectation-1/) | The value matchers of ValueExpectation&lt;T&gt;, but an ASSERTION_FAILED is kept on the session instead of thrown, and the test body runs on. Any other error, such as INVALID_ARGUMENT, still throws. |
 | [StandardSchemaV1Issue](/api/E2E/StandardSchemaV1Issue/) | Upstream's StandardSchemaV1.Issue: one problem with a value, and the path to it. .NET has no Standard Schema, so a schema is any StandardSchemaV1&lt;T&gt;. |
 | [StandardSchemaV1Result&lt;TOutput&gt;](/api/E2E/StandardSchemaV1Result-1/) | Upstream's StandardSchemaV1.Result: the output when the value matches, or the issues when it does not. Issues is null on a match. |

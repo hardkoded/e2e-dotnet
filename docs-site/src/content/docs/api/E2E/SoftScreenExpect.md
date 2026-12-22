@@ -1,6 +1,6 @@
 ---
 title: "SoftScreenExpect"
-description: "The screen matchers of ScreenExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does."
+description: "The screen matchers of ScreenExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, as SoftLocatorExpect does."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class SoftScreenExpect
 
 
 The screen matchers of [ScreenExpect](/api/E2E/ScreenExpect/), but an
-`ASSERTION_FAILED` is kept on the session instead of thrown, as [SoftLocatorExpect](/api/E2E/SoftLocatorExpect/) does.
+`ASSERTION_FAILED` or `LOCATOR_AMBIGUOUS` is kept on the session instead of thrown, as [SoftLocatorExpect](/api/E2E/SoftLocatorExpect/) does.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

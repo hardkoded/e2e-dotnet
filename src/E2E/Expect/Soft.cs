@@ -160,7 +160,7 @@ public sealed class SoftLocatorExpect
 
 /// <summary>
 /// The screen matchers of <see cref="ScreenExpect"/>, but an
-/// <c>ASSERTION_FAILED</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
+/// <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
 /// </summary>
 public sealed class SoftScreenExpect
 {
@@ -188,7 +188,7 @@ public sealed class SoftScreenExpect
 
 /// <summary>
 /// The browser matchers of <see cref="BrowserExpect"/>, but an
-/// <c>ASSERTION_FAILED</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
+/// <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
 /// </summary>
 public sealed class SoftBrowserExpect
 {
