@@ -28,6 +28,30 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
             Refuses(action).Message
         );
 
+    private static Task<EngineException> RefusesAsync(Func<Task> action) => Assert.ThrowsAsync<EngineException>(action);
+
+    private static async Task<EngineException> RefusesWithAsync(Func<Task> action, string pattern)
+    {
+        var refused = await Assert.ThrowsAsync<EngineException>(action);
+        Assert.Matches(new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), refused.Message);
+        return refused;
+    }
+
+    private static EngineException RefusesSynchronously(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (EngineException refused)
+        {
+            return refused;
+        }
+
+        Assert.Fail("expected a synchronous refusal");
+        throw new InvalidOperationException("unreachable");
+    }
+
     private static void Link(string existing, string link)
     {
         var info = new ProcessStartInfo("ln") { UseShellExecute = false };
@@ -76,23 +100,26 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         }
 
         var nested = new EngineStorageData(output.ToArray());
-        foreach (
-            var action in new Action[]
-            {
-                () => StateCodec.UnpackMobileStateBlob(nested),
-                () => Archive.ValidateTarBuffer(compressed),
-                () => Archive.CanonicalizeAndroidTar(compressed),
-            }
-        )
+        var refused = Refuses(() => StateCodec.UnpackMobileStateBlob(nested));
+        Assert.Equal("INVALID_STATE", refused.Code);
+        Assert.Contains("uncompressed tar", refused.Message, StringComparison.Ordinal);
+        // The archive helpers also reject a compressed tar before returning their task.
+        var invalidTar = RefusesSynchronously(() =>
         {
-            var refused = Refuses(action);
-            Assert.Equal("INVALID_STATE", refused.Code);
-            Assert.Contains("uncompressed tar", refused.Message, StringComparison.Ordinal);
-        }
+            Archive.ValidateTarBuffer(compressed);
+        });
+        Assert.Equal("INVALID_STATE", invalidTar.Code);
+        Assert.Contains("uncompressed tar", invalidTar.Message, StringComparison.Ordinal);
+        var invalidCanonical = RefusesSynchronously(() =>
+        {
+            Archive.CanonicalizeAndroidTar(compressed);
+        });
+        Assert.Equal("INVALID_STATE", invalidCanonical.Code);
+        Assert.Contains("uncompressed tar", invalidCanonical.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Rejects_traversal_protected_paths_disallowed_entry_types_and_external_symlinks()
+    public async Task Rejects_traversal_protected_paths_disallowed_entry_types_and_external_symlinks()
     {
         var protectedPaths = new HashSet<string> { ".com.apple.mobile_container_manager.metadata.plist", "SystemData" };
         var badCases = new (TestTarEntry[] Entries, string Pattern)[]
@@ -109,7 +136,7 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         };
         foreach (var (entries, pattern) in badCases)
         {
-            RefusesWith(
+            await RefusesWithAsync(
                 () =>
                     Archive.ValidateTarBuffer(
                         MakeTar(entries),
@@ -135,7 +162,9 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         File.CreateSymbolicLink(Path.Combine(source, "backtrack"), "sub/../file");
         File.CreateSymbolicLink(Path.Combine(source, "drive"), "C:notes");
         var destination = MakeTempDir("e2e-link-dest-");
-        Archive.UnpackDirectory(destination, Archive.ValidateTarBuffer(await Archive.PackDirectoryAsync(source)));
+        var packed = await Archive.PackDirectoryAsync(source);
+        var tar = await Archive.ValidateTarBuffer(packed);
+        await Archive.UnpackDirectory(destination, tar);
         Assert.Equal("ok", File.ReadAllText(Path.Combine(destination, "sub", "direct")));
         Assert.False(Lexists(Path.Combine(destination, "chain")));
         Assert.False(Lexists(Path.Combine(destination, "backtrack")));
@@ -146,21 +175,24 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
             new("chain", "symlink", null, null, "sub/direct"),
             new("sub/direct", "symlink", null, null, "../file"),
         ];
-        RefusesWith(() => Archive.ValidateTarBuffer(MakeTar(links)), "symlink chain");
-        RefusesWith(() => Archive.ValidateTarBuffer(MakeTar(links.Reverse())), "symlink chain");
+        await RefusesWithAsync(() => Archive.ValidateTarBuffer(MakeTar(links)), "symlink chain");
+        await RefusesWithAsync(() => Archive.ValidateTarBuffer(MakeTar(links.Reverse())), "symlink chain");
         foreach (var linkname in new[] { "sub/../file", "C:notes", "c:/notes" })
         {
             var unsafeTar = MakeTar([new TestTarEntry("link", "symlink", null, null, linkname)]);
-            var refused = Refuses(() => Archive.ValidateTarBuffer(unsafeTar));
+            var refused = await RefusesAsync(() => Archive.ValidateTarBuffer(unsafeTar));
             Assert.Equal("INVALID_STATE", refused.Code);
             Assert.Equal("session state archive contains an unsafe symlink", refused.Message);
         }
 
-        RefusesWith(() => Archive.ValidateTarBuffer(MakeTar([TestTarEntry.File("C:notes", "data")])), "invalid path");
+        await RefusesWithAsync(
+            () => Archive.ValidateTarBuffer(MakeTar([TestTarEntry.File("C:notes", "data")])),
+            "invalid path"
+        );
     }
 
     [Fact]
-    public void Does_not_follow_symlinks_in_clearDirs_and_safely_unpacks_or_clears_read_only_directories()
+    public async Task Does_not_follow_symlinks_in_clearDirs_and_safely_unpacks_or_clears_read_only_directories()
     {
         var outsideDir = MakeTempDir("e2e-outside-");
         File.WriteAllText(Path.Combine(outsideDir, "precious.txt"), "do-not-delete");
@@ -168,13 +200,13 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         var rootDir = MakeTempDir("e2e-unpack-root-");
         File.CreateSymbolicLink(Path.Combine(rootDir, "tmp"), outsideDir);
 
-        var tarBuf = Archive.ValidateTarBuffer(
+        var tarBuf = await Archive.ValidateTarBuffer(
             MakeTar([
                 new TestTarEntry("readonly-dir", "directory", 0x16d),
                 new TestTarEntry("readonly-dir/child.txt", "file", 0x1a4, Encoding.UTF8.GetBytes("hello")),
             ])
         );
-        Archive.UnpackDirectory(
+        await Archive.UnpackDirectory(
             rootDir,
             tarBuf,
             new UnpackDirectoryOptions { ClearDirs = ["tmp"], EnsureDirs = ["tmp"] }
@@ -188,7 +220,7 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         Assert.Equal("hello", File.ReadAllText(Path.Combine(roDir, "child.txt")));
         File.SetUnixFileMode(roDir, (UnixFileMode)0x16d);
 
-        Archive.UnpackDirectory(
+        await Archive.UnpackDirectory(
             rootDir,
             null,
             new UnpackDirectoryOptions { ClearDirs = ["tmp"], EnsureDirs = ["tmp"] }
@@ -197,18 +229,20 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
     }
 
     [Fact]
-    public void Makes_read_only_Android_directories_extractable_and_expands_only_known_hard_links_on_capture()
+    public async Task Makes_read_only_Android_directories_extractable_and_expands_only_known_hard_links_on_capture()
     {
         var raw = MakeTar([
             new TestTarEntry("./files", "directory", 0x16d),
             new TestTarEntry("./files/original", "file", 0x124, Encoding.UTF8.GetBytes("session")),
             new TestTarEntry("./files/alias", "link", null, null, "./files/original"),
         ]);
-        var refused = Refuses(() => Archive.ValidateAndroidTar(raw));
+        var refused = await RefusesAsync(() => Archive.ValidateAndroidTar(raw));
         Assert.Equal("INVALID_STATE", refused.Code);
         Assert.Equal("Android session state directories must be writable and searchable by the app", refused.Message);
         var destination = MakeTempDir("e2e-android-extract-");
-        Archive.UnpackDirectory(destination, Archive.ValidateAndroidTar(Archive.CanonicalizeAndroidTar(raw)));
+        var canonical = await Archive.CanonicalizeAndroidTar(raw);
+        var validated = await Archive.ValidateAndroidTar(canonical);
+        await Archive.UnpackDirectory(destination, validated);
         var files = Path.Combine(destination, "files");
         Assert.Equal(0x1c0, (int)File.GetUnixFileMode(files) & 0x1c0);
         Assert.Equal("session", File.ReadAllText(Path.Combine(files, "original")));
@@ -216,11 +250,11 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         Assert.Equal("session", File.ReadAllText(Path.Combine(files, "alias")));
         Assert.Equal(0x124, (int)File.GetUnixFileMode(Path.Combine(files, "alias")) & 0x1ff);
         var unsafeTar = MakeTar([new TestTarEntry("alias", "link", null, null, "../outside")]);
-        RefusesWith(() => Archive.CanonicalizeAndroidTar(unsafeTar), "earlier regular file");
+        await RefusesWithAsync(() => Archive.CanonicalizeAndroidTar(unsafeTar), "earlier regular file");
     }
 
     [Fact]
-    public void Validates_and_canonicalizes_Android_tar_streams_enforcing_protected_paths_and_Toybox_ustar_symlink_bounds()
+    public async Task Validates_and_canonicalizes_Android_tar_streams_enforcing_protected_paths_and_Toybox_ustar_symlink_bounds()
     {
         var badAndroidCases = new (TestTarEntry[] Entries, string Pattern)[]
         {
@@ -256,7 +290,7 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         };
         foreach (var (entries, pattern) in badAndroidCases)
         {
-            RefusesWith(() => Archive.ValidateAndroidTar(MakeTar(entries)), pattern);
+            await RefusesWithAsync(() => Archive.ValidateAndroidTar(MakeTar(entries)), pattern);
         }
 
         var longFile = $"files/{string.Concat(Enumerable.Repeat("nested_dir_segment_", 5))}end/target.json";
@@ -267,16 +301,16 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
             new TestTarEntry("files/chain", "symlink", null, null, "rel-link"),
             TestTarEntry.File(longFile, "long-ok"),
         ]);
-        var canonical = Archive.CanonicalizeAndroidTar(goodTar);
+        var canonical = await Archive.CanonicalizeAndroidTar(goodTar);
         var trailing = MakeTar([TestTarEntry.File("lib/hidden", "unvalidated")]);
-        var validated = Archive.ValidateAndroidTar([.. canonical, .. trailing]);
+        var validated = await Archive.ValidateAndroidTar([.. canonical, .. trailing]);
         Assert.DoesNotContain("unvalidated", Encoding.Latin1.GetString(validated), StringComparison.Ordinal);
         Assert.Contains(longFile, ListTarPaths(validated));
         var destination = MakeTempDir("e2e-android-restore-");
-        Archive.UnpackDirectory(destination, validated);
+        await Archive.UnpackDirectory(destination, validated);
         Assert.Equal("ok", File.ReadAllText(Path.Combine(destination, "files/rel-link")));
         Assert.Equal(0x1b0, (int)File.GetUnixFileMode(Path.Combine(destination, "files/a.txt")) & 0x1ff);
-        Assert.Empty(Archive.ValidateAndroidTar(MakeTar([new TestTarEntry(".", "directory")])));
+        Assert.Empty(await Archive.ValidateAndroidTar(MakeTar([new TestTarEntry(".", "directory")])));
 
         var longLinkTar = MakeTar([
             new TestTarEntry(
@@ -287,8 +321,8 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
                 $"{string.Concat(Enumerable.Repeat("a_very_long_segment_name_", 4))}data.json"
             ),
         ]);
-        RefusesWith(() => Archive.ValidateAndroidTar(longLinkTar), "symlink");
-        Assert.Empty(Archive.CanonicalizeAndroidTar(longLinkTar));
+        await RefusesWithAsync(() => Archive.ValidateAndroidTar(longLinkTar), "symlink");
+        Assert.Empty(await Archive.CanonicalizeAndroidTar(longLinkTar));
     }
 
     [Fact]
@@ -302,13 +336,14 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         Assert.Equal("ENGINE_FAILURE", tooBig.Code);
 
         var packed = await Archive.PackDirectoryAsync(dir);
-        RefusesWith(
+        await RefusesWithAsync(
             () => Archive.ValidateTarBuffer(packed, new ValidateTarOptions { MaxUncompressedBytes = 512 }),
             "session state limit"
         );
 
         var dest = MakeTempDir("e2e-limit-dest-");
-        Archive.UnpackDirectory(dest, Archive.ValidateTarBuffer(packed));
+        var parsed = await Archive.ValidateTarBuffer(packed);
+        await Archive.UnpackDirectory(dest, parsed);
         Assert.Equal(2048, File.ReadAllBytes(Path.Combine(dest, "big.bin")).Length);
     }
 
@@ -324,7 +359,7 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
                 Exclude = new HashSet<string> { ".com.apple.mobile_container_manager.metadata.plist" },
             }
         );
-        var emptyTar = Archive.ValidateTarBuffer(emptyRaw, new ValidateTarOptions { MaxUncompressedBytes = 0 });
+        var emptyTar = await Archive.ValidateTarBuffer(emptyRaw, new ValidateTarOptions { MaxUncompressedBytes = 0 });
         Assert.Empty(emptyTar);
 
         var src = MakeTempDir("e2e-edge-pack-");
@@ -335,11 +370,11 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
         Link(Path.Combine(src, "original.txt"), Path.Combine(src, "hardlink.txt"));
 
         var packed = await Archive.PackDirectoryAsync(src);
-        var parsed = Archive.ValidateTarBuffer(packed);
+        var parsed = await Archive.ValidateTarBuffer(packed);
         var dest = MakeTempDir("e2e-edge-unpack-");
         File.WriteAllText(Path.Combine(dest, "original.txt"), "old");
         File.SetUnixFileMode(Path.Combine(dest, "original.txt"), (UnixFileMode)0x124);
-        Archive.UnpackDirectory(dest, parsed);
+        await Archive.UnpackDirectory(dest, parsed);
         Assert.Equal("at-file", File.ReadAllText(Path.Combine(dest, "@notes")));
         Assert.Equal(0x1b0, (int)File.GetUnixFileMode(Path.Combine(dest, "@notes")) & 0x1ff);
         Assert.Equal("shared-body", File.ReadAllText(Path.Combine(dest, "original.txt")));

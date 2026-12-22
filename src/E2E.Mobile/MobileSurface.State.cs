@@ -87,6 +87,14 @@ internal sealed partial class MobileSurface
         }
     }
 
+    /// <summary>Runs one app operation that returns nothing after the ones before it.</summary>
+    internal Task AppOperationAsync(CancellationToken cancellationToken, Func<Task> work) =>
+        AppOperationAsync<object?>(cancellationToken, async () =>
+        {
+            await work().ConfigureAwait(false);
+            return null;
+        });
+
     /// <summary>The app a state operation reads or replaces: the pinned one, which must be a bundle id or package name. Upstream's <c>requireStateAppId</c>.</summary>
     internal string RequireStateAppId(string label)
     {

@@ -72,6 +72,12 @@ public sealed class ContextDeviceMembersUnstableRawTests
 
         await session.DisposeAsync();
 
+        // The worker of a lease-less local device is kept at the attempt end, so the device members stay available.
+        Assert.NotNull(device.UnstableRaw);
+        Assert.NotNull(handle.Client);
+
+        await h.Engine.DisposeAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+
         Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => device.UnstableRaw).Code);
         Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => handle.Client).Code);
     }

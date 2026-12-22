@@ -693,12 +693,12 @@ internal static class StateArchive
     }
 
     /// <summary>Checks a raw tar before anything restores it, and returns the bytes to restore: unchanged, or for the Toybox extractor rewritten as clean ustar. Upstream's <c>validateTarBuffer</c>.</summary>
-    public static byte[] ValidateTarBuffer(byte[] tarBuffer, ValidateTarOptions? options = null)
+    public static Task<byte[]> ValidateTarBuffer(byte[] tarBuffer, ValidateTarOptions? options = null)
     {
         options ??= new ValidateTarOptions();
         if (tarBuffer.Length == 0)
         {
-            return tarBuffer;
+            return Task.FromResult<byte[]>(tarBuffer);
         }
 
         StateCodec.AssertRawTar(tarBuffer);
@@ -831,11 +831,11 @@ internal static class StateArchive
             throw DeviceSupport.InvalidState("session state archive contains a symlink chain");
         }
 
-        return androidEntries is null ? tarBuffer : PackAndroidTar(androidEntries);
+        return Task.FromResult(androidEntries is null ? tarBuffer : PackAndroidTar(androidEntries));
     }
 
     /// <summary>Replaces the directory's contents with the tar's, keeping what <c>Preserve</c> names. Upstream's <c>unpackDirectory</c>.</summary>
-    public static void UnpackDirectory(string destDir, byte[]? tarBuffer, UnpackDirectoryOptions? options = null)
+    public static Task UnpackDirectory(string destDir, byte[]? tarBuffer, UnpackDirectoryOptions? options = null)
     {
         options ??= new UnpackDirectoryOptions();
         var canonicalRoot = RealPath(destDir);
@@ -884,6 +884,8 @@ internal static class StateArchive
         {
             Directory.CreateDirectory(Path.Combine(canonicalRoot, rel));
         }
+
+        return Task.CompletedTask;
     }
 
     /// <summary>Extracts the validated tar into the root: replacing what is in the way, never writing through a symlink, with each entry's mode exact. Stands for the <c>tar</c> package's <c>extract</c> with <c>unlink</c> and <c>chmod</c>.</summary>
@@ -1039,11 +1041,11 @@ internal static class StateArchive
     }
 
     /// <summary>Rewrites the tar a device's <c>tar</c> printed as the clean ustar Android restores: hard links become files, links that cannot be restored are dropped. Upstream's <c>canonicalizeAndroidTar</c>.</summary>
-    public static byte[] CanonicalizeAndroidTar(byte[] rawTar)
+    public static Task<byte[]> CanonicalizeAndroidTar(byte[] rawTar)
     {
         if (rawTar.Length == 0)
         {
-            return [];
+            return Task.FromResult<byte[]>([]);
         }
 
         StateCodec.AssertRawTar(rawTar);
@@ -1117,19 +1119,21 @@ internal static class StateArchive
             cleanEntries.Add(clean);
         }
 
-        return PackAndroidTar([
-            .. cleanEntries.Where(entry =>
-                !symlinkTargets.TryGetValue(entry, out var target) || !MatchesPrefix(target, symlinkKeys, false)
-            ),
-        ]);
+        return Task.FromResult(
+            PackAndroidTar([
+                .. cleanEntries.Where(entry =>
+                    !symlinkTargets.TryGetValue(entry, out var target) || !MatchesPrefix(target, symlinkKeys, false)
+                ),
+            ])
+        );
     }
 
     /// <summary>Validates a tar for restore on Android: no protected <c>lib</c>, ustar-sized names, writable directories. Upstream's <c>validateAndroidTar</c>.</summary>
-    public static byte[] ValidateAndroidTar(byte[] tarBuffer)
+    public static Task<byte[]> ValidateAndroidTar(byte[] tarBuffer)
     {
         if (tarBuffer.Length == 0)
         {
-            return [];
+            return Task.FromResult<byte[]>([]);
         }
 
         return ValidateTarBuffer(

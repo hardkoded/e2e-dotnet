@@ -843,7 +843,10 @@ internal sealed partial class MobileSurface
     /// test's <c>Screen.NavigateAsync</c> takes a custom deep link too (<see cref="DeviceLinks.ScreenLink"/>), into <paramref name="app"/> (the <c>app</c>
     /// of <see cref="MobileNavigateOptions"/>) or the pinned app. Upstream's <c>navigate</c> in <c>mobile/src/handle.ts</c>.
     /// </summary>
-    public async Task NavigateAsync(
+    public Task NavigateAsync(string url, string? app, OperationContext context, CancellationToken cancellationToken) =>
+        AppOperationAsync(cancellationToken, () => NavigateCoreAsync(url, app, context, cancellationToken));
+
+    private async Task NavigateCoreAsync(
         string url,
         string? app,
         OperationContext context,
@@ -976,7 +979,10 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>Clears the pinned app's persisted state and leaves it closed: the device equivalent of a fresh context. The next <c>app.open()</c> launches it fresh. Upstream's <c>reset</c>.</summary>
-    public async Task ClearStateAsync(CancellationToken cancellationToken)
+    public Task ClearStateAsync(CancellationToken cancellationToken) =>
+        AppOperationAsync(cancellationToken, () => ClearStateCoreAsync(cancellationToken));
+
+    private async Task ClearStateCoreAsync(CancellationToken cancellationToken)
     {
         var app = PinnedApp
             ?? throw DeviceSupport.Unsupported(
@@ -1164,18 +1170,14 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Ends this attempt (the run's <c>IEngineSession.DisposeAsync</c>, once per test attempt). A leased device stays booted under its
-    /// session for the next attempt on the slot, as upstream's <c>endAttempt</c> leaves its worker; the run's finish closes it. A device
-    /// without a lease closes with its attempt, as it always did.
+    /// Ends this attempt (the run's <c>IEngineSession.DisposeAsync</c>, once per test attempt). The device stays booted under its
+    /// session for the next attempt on the slot, as upstream's <c>endAttempt</c> leaves its worker; the run's finish closes it, for a
+    /// device with or without a lease.
     /// </summary>
     public ValueTask DisposeAsync()
     {
         var (timeout, signal) = EndBudget ?? (E2EDefaults.CleanupTimeout, CancellationToken.None);
-        return new(
-            _worker.Binding?.LeaseId is null && !IsAttached
-                ? CloseAsync(timeout, signal)
-                : EndAttemptAsync(timeout, signal)
-        );
+        return new(EndAttemptAsync(timeout, signal));
     }
 
     /// <summary>The budget and signal the attempt's end runs under, when the host gave one. Upstream's <c>close(options)</c> takes them; the port's revocable handle disposes without arguments.</summary>
