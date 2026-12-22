@@ -49,7 +49,9 @@ public sealed partial class WebEngine
                 }
                 finally
                 {
-                    await DetachQuietlyAsync(cdp).ConfigureAwait(false);
+                    // Not awaited: the detach of a page session does not answer while the page holds a paused request, and a
+                    // route handler that sets a cookie runs inside one.
+                    _ = DetachQuietlyAsync(cdp);
                 }
             }
             finally
