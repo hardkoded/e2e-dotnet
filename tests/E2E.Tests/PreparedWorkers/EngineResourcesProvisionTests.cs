@@ -15,6 +15,7 @@ namespace E2E.Tests.PreparedWorkers;
 /// interrupted-provision and preflight <c>it</c>s, <c>overrides</c>, and the non-array or non-string <c>reservedResources</c> (a typed list holds
 /// only strings) are not here.
 /// </summary>
+[Collection(StandaloneHostCollection.Name)]
 public sealed class EngineResourcesProvisionTests : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
