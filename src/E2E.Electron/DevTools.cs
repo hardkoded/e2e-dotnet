@@ -143,6 +143,15 @@ internal class DevTools
         ArgumentNullException.ThrowIfNull(parent);
         ArgumentNullException.ThrowIfNull(browser);
         ArgumentNullException.ThrowIfNull(touchFailed);
+        _ = parent.On("Target.targetInfoChanged", @event =>
+        {
+            if (@event.GetProperty("targetInfo").GetProperty("type").GetString() != "iframe")
+            {
+                return;
+            }
+
+            page.NavigatedInChildFrame();
+        });
         _ = parent.On("Target.attachedToTarget", @event =>
         {
             if (@event.GetProperty("targetInfo").GetProperty("type").GetString() != "iframe")
@@ -151,8 +160,25 @@ internal class DevTools
             }
 
             var frame = browser.Session(@event.GetProperty("sessionId").GetString()!);
-            _ = frame.On("Page.frameNavigated", _ => page.NavigatedInChildFrame());
-            _ = frame.On("Page.navigatedWithinDocument", _ => page.NavigatedInChildFrame());
+            var targetId = @event.GetProperty("targetInfo").GetProperty("targetId").GetString()!;
+            _ = frame.On("Page.frameNavigated", @event =>
+            {
+                if (@event.GetProperty("frame").GetProperty("id").GetString() == targetId)
+                {
+                    return;
+                }
+
+                page.NavigatedInChildFrame();
+            });
+            _ = frame.On("Page.navigatedWithinDocument", @event =>
+            {
+                if (@event.GetProperty("frameId").GetString() == targetId)
+                {
+                    return;
+                }
+
+                page.NavigatedInChildFrame();
+            });
             FollowOtherRenderers(page, frame, browser, touchscreen, touchFailed, false);
             Ignore(frame.SendAsync("Page.enable"));
             if (touchscreen)

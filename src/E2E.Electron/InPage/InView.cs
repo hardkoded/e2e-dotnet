@@ -146,9 +146,9 @@ internal static class InView
 
           const chain = [];
           for (let at = owner; !inTopLayer(at); ) {
-            const root = at.getRootNode();
-            const parent = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
-            if (parent === null) break;
+            const container = Reflect.get(Element.prototype, 'assignedSlot', at) ?? Reflect.get(Node.prototype, 'parentNode', at);
+            const parent = container instanceof ShadowRoot ? container.host : container;
+            if (!(parent instanceof Element)) break;
             chain.push({ parent, style: getComputedStyle(parent) });
             at = parent;
           }
