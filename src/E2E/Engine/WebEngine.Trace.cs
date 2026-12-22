@@ -32,6 +32,28 @@ public sealed partial class WebEngine
         // the entry is set to the URL of a document request a test route aborted during it.
         private readonly List<RouteAbortWatch> _navigationAborts = [];
 
+        // Whether the attempt keeps a trace, which is what makes the network trace tell successful requests and read error bodies.
+        private volatile bool _traced;
+
+        // Upstream's networkTraces: one per context, drained when the attempt settles.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<
+            IBrowserContext,
+            NetworkTraceHandle
+        > _networkTraces = new();
+
+        // A request the app made goes to the harness as an event; a session started with only an app log gets the line of a failed one.
+        private void ReportNetwork(EngineEvent.Network network)
+        {
+            if (_onEvent is { } tell)
+            {
+                tell(network);
+            }
+            else if (network.Error is not null || network.Status >= 400)
+            {
+                _appLog?.Invoke(global::E2E.AppLogRoute.AppLogEntryOf(network));
+            }
+        }
+
         /// <summary>Opens the attempt's trace feed over the sinks the harness handed <paramref name="options"/>.</summary>
         internal WebSession TraceTo(EngineStartOptions options)
         {
@@ -40,6 +62,7 @@ public sealed partial class WebEngine
             _navigation = options.Navigation;
             _download = options.Download;
             _onEvent = options.OnEvent;
+            _traced = options.Screen is not null;
             return this;
         }
 

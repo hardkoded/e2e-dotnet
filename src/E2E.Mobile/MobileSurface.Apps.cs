@@ -649,7 +649,10 @@ internal sealed partial class MobileSurface
     /// ended the session without launching it, only the session ends. A handle with no session open sends nothing. Upstream's
     /// <c>closeApp</c>.
     /// </summary>
-    public async Task CloseAppAsync(CancellationToken cancellationToken = default)
+    public Task CloseAppAsync(CancellationToken cancellationToken = default) =>
+        AppOperationAsync(cancellationToken, () => CloseAppCoreAsync(cancellationToken));
+
+    private async Task CloseAppCoreAsync(CancellationToken cancellationToken)
     {
         if (Options.Provider is { AttachesToRunningApp: true } || IsAttached)
         {
@@ -758,10 +761,16 @@ internal sealed partial class MobileSurface
     /// install replaces the binary and keeps its data. Without a path the target's <c>AppPath</c> is installed. A leased
     /// daemon can resolve an absolute path on its own filesystem. Other explicit paths must exist on the runner.
     /// </summary>
-    public async Task<InstalledApp> InstallAppAsync(
+    public Task<InstalledApp> InstallAppAsync(
         string? appPath = null,
         InstallAppOptions? options = null,
         CancellationToken cancellationToken = default
+    ) => AppOperationAsync(cancellationToken, () => InstallAppCoreAsync(appPath, options, cancellationToken));
+
+    private async Task<InstalledApp> InstallAppCoreAsync(
+        string? appPath,
+        InstallAppOptions? options,
+        CancellationToken cancellationToken
     )
     {
         options ??= new InstallAppOptions();
@@ -841,7 +850,10 @@ internal sealed partial class MobileSurface
     /// the nodes read from the session's screen, and removing the build <see cref="InstallAppAsync"/> pinned without an
     /// <c>app.bundleId</c> unpins it, so <c>app.open()</c> asks for an install instead of launching an app that is gone.
     /// </summary>
-    public async Task<bool> UninstallAppAsync(string? app = null, CancellationToken cancellationToken = default)
+    public Task<bool> UninstallAppAsync(string? app = null, CancellationToken cancellationToken = default) =>
+        AppOperationAsync(cancellationToken, () => UninstallAppCoreAsync(app, cancellationToken));
+
+    private async Task<bool> UninstallAppCoreAsync(string? app, CancellationToken cancellationToken)
     {
         var target = AppArgument("uninstallApp", app);
         var result = await CommandAsync(

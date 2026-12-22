@@ -47,6 +47,21 @@ public static class ReportSchema
     public static JsonNode ReadJson(params string[] segments) =>
         JsonNode.Parse(File.ReadAllText(SchemaPath(segments)))!;
 
+    /// <summary>Every subschema that refused the document, each as its location in the document and its path in the schema (Ajv's <c>instancePath</c> and <c>schemaPath</c>).</summary>
+    public static IReadOnlyList<(string Location, string SchemaPath)> FailedSubschemas(JsonNode? document)
+    {
+        var results = Schema.Value.Evaluate(
+            JsonSerializer.SerializeToElement(document),
+            new EvaluationOptions { OutputFormat = OutputFormat.List, RequireFormatValidation = true }
+        );
+        return
+        [
+            .. (results.Details ?? [])
+                .Where(detail => !detail.IsValid)
+                .Select(detail => (detail.InstanceLocation.ToString(), detail.EvaluationPath.ToString())),
+        ];
+    }
+
     /// <summary>Every failure the schema found in the document, each as <c>(keyword, message, location in the document)</c>; empty when it is valid.</summary>
     public static IReadOnlyList<(string Keyword, string Message, string Location)> Violations(JsonNode? document)
     {

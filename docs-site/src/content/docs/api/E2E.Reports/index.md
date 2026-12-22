@@ -82,6 +82,7 @@ Public types in the `E2E.Reports` namespace.
 | [SkipInfo](/api/E2E.Reports/SkipInfo/) | Why a test or an attempt skipped (upstream's SkipInfo). |
 | [StepCacheRecord](/api/E2E.Reports/StepCacheRecord/) | How an agent step used the cache (upstream's StepCacheRecord). |
 | [StepEvent](/api/E2E.Reports/StepEvent/) | One thing a step did (upstream's StepEvent). |
+| [StepEventNetwork](/api/E2E.Reports/StepEventNetwork/) | A request the app made during a step (upstream's StepEventNetwork). |
 | [StepMetrics](/api/E2E.Reports/StepMetrics/) | What an agent step used (upstream's StepMetrics). |
 | [StepModelInfo](/api/E2E.Reports/StepModelInfo/) | The model an agent step called and what it cost (upstream's StepModelInfo). |
 | [StepProgress](/api/E2E.Reports/StepProgress/) | Live progress notification for one step, streamed as the step runs (upstream's StepProgress, run/steps.ts). Derived from the same records the report persists; the report stays the canonical record. Which members are set depends on Phase. It lives in E2E.Reports with the report types it uses, because the port's own records for the same parts keep upstream's names in E2E. |

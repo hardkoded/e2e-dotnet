@@ -146,6 +146,21 @@ public string? Name { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Reports_StepEvent_Network_"></a>
+<a id="E2E_Reports_StepEvent_Network"></a>
+
+### Network
+
+
+```csharp
+public StepEventNetwork? Network { get; init; }
+```
+
+
+The HTTP details of a [Network](/api/E2E.Reports/StepEventKind/#E2E_Reports_StepEventKind_Network) event.
+
+**Value:** [StepEventNetwork](/api/E2E.Reports/StepEventNetwork/)
+
 <a id="E2E_Reports_StepEvent_OutputTokens_"></a>
 <a id="E2E_Reports_StepEvent_OutputTokens"></a>
 

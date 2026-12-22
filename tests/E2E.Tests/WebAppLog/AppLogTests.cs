@@ -57,6 +57,7 @@ public sealed partial class AppLogTests
             {
                 context.Response.StatusCode = 500;
                 context.Response.StatusDescription = "Internal Server Error";
+                context.Response.ContentType = "application/json";
                 context.Response.Close(Encoding.UTF8.GetBytes("{}"), willBlock: false);
             }
             else if (path == "/")
@@ -85,8 +86,20 @@ public sealed partial class AppLogTests
         using var site = await StartSiteAsync();
         var url = site.Url.TrimEnd('/');
         var entries = new ConcurrentQueue<AppLogEntry>();
+        var requests = new ConcurrentQueue<EngineEvent.Network>();
         await using var session = await new WebEngine(headless: true).StartAsync(
-            new EngineStartOptions { BaseUrl = site.Url, AppLog = entries.Enqueue },
+            new EngineStartOptions
+            {
+                BaseUrl = site.Url,
+                AppLog = entries.Enqueue,
+                OnEvent = engineEvent =>
+                {
+                    if (engineEvent is EngineEvent.Network request)
+                    {
+                        requests.Enqueue(request);
+                    }
+                },
+            },
             CancellationToken.None
         );
 
@@ -97,12 +110,13 @@ public sealed partial class AppLogTests
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        await WaitUntilAsync(() => entries.Count >= 7);
+        await WaitUntilAsync(() => entries.Count + requests.Count >= 7);
 
         // A request the page abandoned, the echo of a failed load, and the missing icon add nothing: seven lines, no more.
         await Task.Delay(300);
         var logged = entries.ToArray();
-        Assert.Equal(7, logged.Length);
+        var network = requests.ToArray();
+        Assert.Equal(7, logged.Length + network.Length);
         Assert.Contains(logged, entry =>
             entry
             == new AppLogEntry(
@@ -136,23 +150,30 @@ public sealed partial class AppLogTests
                 FirstScreen: true
             )
         );
-        Assert.Contains(logged, entry =>
+        Assert.Contains(network, entry =>
             entry
-            == new AppLogEntry(
-                AppLogSource.Network,
-                AppLogLevel.Error,
-                $"GET {url}/api/todos 500 Internal Server Error",
-                new AppLogRequest("GET", $"{url}/api/todos", 500)
-            )
+                is {
+                    Method: "GET",
+                    Status: 500,
+                    StatusText: "Internal Server Error",
+                    ResourceType: "fetch",
+                    ContentType: "application/json",
+                    DurationMs: not null,
+                    StartedAt: not null
+                }
+            && entry.Url == $"{url}/api/todos"
         );
-        Assert.Contains(logged, entry =>
+        Assert.Contains(network, entry =>
             entry
-            == new AppLogEntry(
-                AppLogSource.Network,
-                AppLogLevel.Warning,
-                $"GET {url}/api/missing 404 Not Found",
-                new AppLogRequest("GET", $"{url}/api/missing", 404)
-            )
+                is {
+                    Method: "GET",
+                    Status: 404,
+                    StatusText: "Not Found",
+                    ResourceType: "fetch",
+                    DurationMs: not null,
+                    StartedAt: not null
+                }
+            && entry.Url == $"{url}/api/missing"
         );
         Assert.Contains(logged, entry =>
             entry
@@ -166,10 +187,12 @@ public sealed partial class AppLogTests
             && error.Stack.Contains("RangeError: render loop exceeded", StringComparison.Ordinal)
             && entry.Text.StartsWith("RangeError: render loop exceeded", StringComparison.Ordinal)
         );
-        Assert.Contains(logged, entry =>
-            entry is { Source: AppLogSource.Network, Level: AppLogLevel.Error }
-            && entry.Text.StartsWith($"GET {url}/api/reset net::ERR_", StringComparison.Ordinal)
+        Assert.Contains(network, entry =>
+            entry.Url == $"{url}/api/reset"
+            && entry is { Method: "GET", ResourceType: "fetch", DurationMs: not null, StartedAt: not null }
+            && entry.Error!.StartsWith("net::ERR_", StringComparison.Ordinal)
         );
+        Assert.DoesNotContain(network, entry => entry.ResponseBody is not null);
         Assert.DoesNotContain(logged, entry =>
             entry.Text.StartsWith("Failed to load resource", StringComparison.Ordinal)
         );

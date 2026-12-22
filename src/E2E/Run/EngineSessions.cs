@@ -165,6 +165,12 @@ internal sealed record EngineAttemptSinks
 
     public required Action<string> Navigation { get; init; }
 
+    /// <summary>
+    /// Takes a request the engine reported, with whether the attempt is traced. Null: it becomes an app log line. Upstream's <c>network</c>
+    /// case of <c>route</c> in <c>HandleSession</c>.
+    /// </summary>
+    public Action<EngineEvent.Network, bool>? Network { get; init; }
+
     public required Action<IReadOnlyDictionary<string, string>> Environment { get; init; }
 
     /// <summary>Keeps a download the app finished in the report; null until the attempt's scope exists.</summary>
@@ -1220,7 +1226,17 @@ internal sealed class EngineSessions
 
                         break;
                     case EngineEvent.Network network:
-                        sinks.AppLog(AppLogRoute.AppLogEntryOf(network));
+                        // A body is kept only of a traced error response.
+                        var safe = traced && network.Status >= 400 ? network : network with { ResponseBody = null };
+                        if (sinks.Network is { } keepRequest)
+                        {
+                            keepRequest(safe, traced);
+                        }
+                        else
+                        {
+                            sinks.AppLog(AppLogRoute.AppLogEntryOf(safe));
+                        }
+
                         break;
                     case EngineEvent.System system:
                         sinks.AppLog(new AppLogEntry(AppLogSource.System, system.Level, system.Text));

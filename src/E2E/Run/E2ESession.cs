@@ -600,6 +600,8 @@ public sealed class E2ESession : IAsyncDisposable
                             {
                                 AppLog = PushRedacted,
                                 Navigation = appLog.Navigated,
+                                Network = (request, traced) =>
+                                    appLog.Network(AppLogRoute.RedactNetwork(request, RedactNow), traced),
                                 Environment = environment.Push,
                                 Download = downloads.Push,
                                 Screen = screens.Push,
@@ -1931,6 +1933,14 @@ public sealed class E2ESession : IAsyncDisposable
         var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
         var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
         var steps = StepRecords.Skip(_memberStepsFrom).ToList();
+        // A response body is kept only with the member's own trace (upstream drops it in each member's attempt).
+        if (!(_trace is { Keep: { } memberKeep } && RecordingModes.Keeps(memberKeep, status)))
+        {
+            _scope.Steps.DropDiscardedResponseBodies(steps);
+        }
+
+        _scope.Steps.ResetNetworkQuotas();
+
         var log = _scope.Steps.AppLog().Skip(_memberLogFrom).ToList();
         var secondary = SecondaryErrorsSnapshot().Skip(_memberSecondaryFrom).ToList();
         ReportSkip? skip = null;
@@ -2841,6 +2851,12 @@ public sealed class E2ESession : IAsyncDisposable
             {
                 await WriteSerialGroupAsync(trace).ConfigureAwait(false);
                 return;
+            }
+
+            // A response body is kept only with the attempt's trace.
+            if (!kept)
+            {
+                _scope.Steps.DropDiscardedResponseBodies(_scope.Steps.All());
             }
 
             // Every attempt joins its test's report, and the run's report.json tells them all.

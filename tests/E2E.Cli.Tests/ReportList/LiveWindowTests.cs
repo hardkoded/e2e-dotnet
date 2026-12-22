@@ -143,6 +143,24 @@ public sealed partial class LiveWindowTests
         Assert.Contains("agent.act \"pay\"", Shown(), StringComparison.Ordinal);
         Assert.Contains("tap button \"Pay\"", Shown(), StringComparison.Ordinal);
         Assert.Contains("Acting", Shown(), StringComparison.Ordinal);
+        Feed(
+            "s0",
+            new StepProgress
+            {
+                Phase = StepProgressPhase.Event,
+                Api = "agent.act",
+                Event = new StepEvent
+                {
+                    Kind = StepEventKind.Network,
+                    Detail = "GET /api/cart 200",
+                    StartedAt = DateTimeOffset.UnixEpoch,
+                    DurationMs = 12,
+                    Status = StepEventStatus.Passed,
+                    Network = new StepEventNetwork("GET", "/api/cart", 200),
+                },
+            }
+        );
+        Assert.Contains("Acting", Shown(), StringComparison.Ordinal);
         Assert.DoesNotContain("screen.screenshot", Shown(), StringComparison.Ordinal);
         Feed(
             "s0",

@@ -54,7 +54,29 @@ public abstract record SessionEvent
     /// <param name="Url">The request's URL, with the host's secrets redacted; empty when the engine reported the line alone, which <paramref name="Error"/> then holds.</param>
     /// <param name="Status">The status the response carried; unset when none arrived.</param>
     /// <param name="Error">Why a request with no response failed, with the host's secrets redacted.</param>
-    public sealed record Network(string Method, string Url, int? Status = null, string? Error = null) : SessionEvent;
+    public sealed record Network(string Method, string Url, int? Status = null, string? Error = null) : SessionEvent
+    {
+        /// <summary>The status line's text.</summary>
+        public string? StatusText { get; init; }
+
+        /// <summary>The browser's resource classification (<c>fetch</c>, <c>xhr</c>, <c>document</c>, ...), when the engine knows it.</summary>
+        public string? ResourceType { get; init; }
+
+        /// <summary>Elapsed milliseconds from request start to response or failure, when known.</summary>
+        public long? DurationMs { get; init; }
+
+        /// <summary>When the request started, when known.</summary>
+        public DateTimeOffset? StartedAt { get; init; }
+
+        /// <summary>The response's MIME type without parameters, when known.</summary>
+        public string? ContentType { get; init; }
+
+        /// <summary>The response's payload size in bytes, when known.</summary>
+        public long? ResponseBytes { get; init; }
+
+        /// <summary>The body of a 4xx or 5xx response of a traced attempt, with the host's secrets redacted.</summary>
+        public string? ResponseBody { get; init; }
+    }
 
     /// <summary>The system the app runs on: a crash, an OS log. Upstream's <c>{ type: 'system', level, text }</c>.</summary>
     /// <param name="Level">How bad the line was.</param>
@@ -80,6 +102,21 @@ internal static class HeardEvents
         appEvent switch
         {
             AppEvent.Navigation navigation => new SessionEvent.Navigation(navigation.Line),
+            AppEvent.HeardNetwork { Request: var request } => new SessionEvent.Network(
+                request.Method,
+                request.Url,
+                request.Status,
+                request.Error
+            )
+            {
+                StatusText = request.StatusText,
+                ResourceType = request.ResourceType,
+                DurationMs = request.DurationMs,
+                StartedAt = request.StartedAt,
+                ContentType = request.ContentType,
+                ResponseBytes = request.ResponseBytes,
+                ResponseBody = request.ResponseBody,
+            },
             AppEvent.Log { Entry: var entry } => entry.Source switch
             {
                 AppLogSource.Console => new SessionEvent.Console(
@@ -129,8 +166,13 @@ internal static class HeardEvents
             SessionEvent.System system => system with { Text = redact(system.Text) },
             SessionEvent.Network network => network with
             {
+                Method = redact(network.Method),
                 Url = redact(network.Url),
                 Error = network.Error is null ? null : redact(network.Error),
+                StatusText = network.StatusText is null ? null : redact(network.StatusText),
+                ResourceType = network.ResourceType is null ? null : redact(network.ResourceType),
+                ContentType = network.ContentType is null ? null : redact(network.ContentType),
+                ResponseBody = network.ResponseBody is null ? null : redact(network.ResponseBody),
             },
             SessionEvent.Navigation navigation => navigation with { Line = redact(navigation.Line) },
             SessionEvent.Failure error => error with { Cause = RedactedError(error.Cause, redact) },

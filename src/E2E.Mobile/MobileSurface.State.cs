@@ -83,9 +83,19 @@ internal sealed partial class MobileSurface
         }
         finally
         {
-            _appOperations.Release();
+            // Hold the gate until the device commands this operation dispatched have settled, so a later
+            // operation cannot overtake a launch the operation started but the caller already left.
+            _inflight.WhenSettled(() => _appOperations.Release());
         }
     }
+
+    /// <summary>Runs one app operation that returns nothing after the ones before it.</summary>
+    internal Task AppOperationAsync(CancellationToken cancellationToken, Func<Task> work) =>
+        AppOperationAsync<object?>(cancellationToken, async () =>
+        {
+            await work().ConfigureAwait(false);
+            return null;
+        });
 
     /// <summary>The app a state operation reads or replaces: the pinned one, which must be a bundle id or package name. Upstream's <c>requireStateAppId</c>.</summary>
     internal string RequireStateAppId(string label)

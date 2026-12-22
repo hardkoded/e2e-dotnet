@@ -57,6 +57,8 @@ internal static partial class FailureText
 
     /// <summary>Events a page lists under one step before saying how many more there were.</summary>
     private const int MaxStepEvents = 20;
+    private const int MaxStepNetworkLines = 15;
+    private const int MaxTraceErrorBodyChars = 600;
 
     /// <summary>Turns shown under a failed agent step on the run page; the trace page shows every kept turn.</summary>
     private const int MaxSummaryTurns = 3;
@@ -501,7 +503,12 @@ internal static partial class FailureText
     }
 
     /// <summary>One line a page lists, when it happened, and whether it outranks the rest when there is no room for all.</summary>
-    private sealed record PageItem(DateTimeOffset At, bool Important, string Line);
+    private sealed record PageItem(
+        DateTimeOffset At,
+        bool Important,
+        string Line,
+        IReadOnlyList<string>? Children = null
+    );
 
     /// <summary>
     /// The items a page has room for, in the order they happened: past <paramref name="max"/>, the important ones take the slots
@@ -545,39 +552,143 @@ internal static partial class FailureText
             : glyph + " " + source + " " + (entry.Level == AppLogLevel.Error ? "error" : "warning") + ": " + text;
     }
 
+    private static string NetworkLevel(StepEventNetwork network) =>
+        network.Error is not null || network.Status >= 500 ? "error"
+        : network.Status >= 400 ? "warning"
+        : "info";
+
+    private static PageItem NetworkItem(StepEvent item)
+    {
+        if (item.Network is not { } network)
+        {
+            var detail = ShortenLoopback(item.Detail ?? "network");
+            var failed = item.Status != StepEventStatus.Passed;
+            return new PageItem(
+                item.StartedAt,
+                failed,
+                (failed ? "✗" : "⇄") + " " + Code(detail, MaxDetailChars) + " (" + FormatDuration(item.DurationMs) + ")"
+            );
+        }
+
+        var level = NetworkLevel(network);
+        var glyph = level switch
+        {
+            "error" => "✗",
+            "warning" => "⚠",
+            _ => "⇄",
+        };
+        var target = Code(network.Method + " " + ShortenLoopback(network.Url), MaxDetailChars);
+        var outcome = string.Join(
+            ' ',
+            new[]
+            {
+                network.Status?.ToString(CultureInfo.InvariantCulture),
+                network.Error is null ? null : Cell(network.Error, MaxDetailChars),
+            }.Where(part => part is not null)
+        );
+        var count = (item.Count ?? 1) > 1 ? " ×" + item.Count!.Value.ToString(CultureInfo.InvariantCulture) : "";
+        var line =
+            glyph
+            + " "
+            + target
+            + (outcome.Length == 0 ? "" : " " + outcome)
+            + count
+            + " ("
+            + FormatDuration(item.DurationMs)
+            + ")";
+        return new PageItem(
+            item.StartedAt,
+            level != "info",
+            line,
+            network.ResponseBody is { } body ? ["body: " + Code(body, MaxTraceErrorBodyChars)] : null
+        );
+    }
+
     /// <summary>
     /// The lines under one step on the page, oldest first: the cache's decision for an agent step, then each action it took (the
-    /// node it landed on), each poll that waited or failed (the values it read in order), where the app went, and every line the app
-    /// logged while it ran.
+    /// node it landed on), each poll that waited or failed (the values it read in order), where the app went, every line the app
+    /// logged while it ran, and every request it made, with the body of an error response under it.
     /// </summary>
     private static List<string> StepDetailLines(ReportStep step, IReadOnlyList<AppLogRecord> appLog, string? cacheDir)
     {
         List<string> lines = [];
         if (step.Cache is { } cache)
         {
-            lines.Add(CacheLine(cache, cacheDir));
+            lines.Add("   - " + CacheLine(cache, cacheDir));
         }
 
-        var items = step
+        var networkEvents = step.Events.Where(item => item.Kind == StepEventKind.Network).ToList();
+        // A request the step tells is not told again by the app log line that mirrors it.
+        Dictionary<string, long> represented = new(StringComparer.Ordinal);
+        foreach (var item in networkEvents)
+        {
+            if (item.Detail is { } detail)
+            {
+                represented[detail] = represented.GetValueOrDefault(detail) + (item.Count ?? 1);
+            }
+        }
+
+        var logged = appLog
+            .Where(entry =>
+            {
+                if (entry.Step != step.Index)
+                {
+                    return false;
+                }
+
+                if (entry.Source != AppLogSource.Network)
+                {
+                    return true;
+                }
+
+                var remaining = represented.GetValueOrDefault(entry.Text);
+                if (remaining == 0)
+                {
+                    return true;
+                }
+
+                represented[entry.Text] = remaining - 1;
+                return false;
+            })
+            .Select(entry => new PageItem(entry.At, entry.Level != AppLogLevel.Info, AppLogLine(entry)));
+        var others = step
             .Events.Where(item =>
                 item.Kind is StepEventKind.Engine or StepEventKind.Navigation
                 || (item.Kind == StepEventKind.Poll && ((item.Count ?? 0) > 1 || item.Status != StepEventStatus.Passed))
             )
             .Select(item => new PageItem(item.StartedAt, item.Status != StepEventStatus.Passed, EventLine(item)))
-            .Concat(
-                appLog
-                    .Where(entry => entry.Step == step.Index)
-                    .Select(entry => new PageItem(entry.At, entry.Level != AppLogLevel.Info, AppLogLine(entry)))
-            );
-        var (shown, left) = ImportantThenLatest(items, MaxStepEvents);
+            .Concat(logged)
+            .ToList();
+        var (shown, left) = ImportantThenLatest(others, MaxStepEvents);
+        var (shownNetwork, leftNetwork) = ImportantThenLatest(networkEvents.Select(NetworkItem), MaxStepNetworkLines);
         if (left > 0)
         {
             lines.Add(
-                left.ToString(CultureInfo.InvariantCulture) + " " + (left == 1 ? "event" : "events") + " left out"
+                "   - "
+                    + left.ToString(CultureInfo.InvariantCulture)
+                    + " "
+                    + (left == 1 ? "event" : "events")
+                    + " left out"
             );
         }
 
-        lines.AddRange(shown.Select(item => item.Line));
+        if (leftNetwork > 0)
+        {
+            lines.Add(
+                "   - "
+                    + leftNetwork.ToString(CultureInfo.InvariantCulture)
+                    + " "
+                    + (leftNetwork == 1 ? "request" : "requests")
+                    + " left out"
+            );
+        }
+
+        foreach (var item in shown.Concat(shownNetwork).OrderBy(item => item.At))
+        {
+            lines.Add("   - " + item.Line);
+            lines.AddRange((item.Children ?? []).Select(child => "     - " + child));
+        }
+
         return lines;
     }
 
@@ -1035,9 +1146,7 @@ internal static partial class FailureText
                     lines.Add("   > " + Cell(step.Explanation, MaxDetailChars));
                 }
 
-                lines.AddRange(
-                    StepDetailLines(step, told.AppLog ?? [], options.CacheDir).Select(line => "   - " + line)
-                );
+                lines.AddRange(StepDetailLines(step, told.AppLog ?? [], options.CacheDir));
                 foreach (var artifact in told.Artifacts)
                 {
                     if (artifact.Kind == ArtifactKind.Screenshot && step.Artifacts.Contains(artifact.Id))
