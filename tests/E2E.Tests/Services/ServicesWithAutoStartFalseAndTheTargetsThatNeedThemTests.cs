@@ -351,7 +351,7 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Starts_a_server_once_across_targets_and_gives_its_env_function_only_the_services_it_needs()
+    public async Task Partial_Starts_a_server_once_across_targets_and_gives_its_env_function_only_the_services_it_needs()
     {
         var project = new Project();
         var port = AppProgram.FreePort();

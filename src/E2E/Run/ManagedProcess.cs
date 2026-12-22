@@ -322,8 +322,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 }
             }
 
-            await EndDescendantsAsync(descendants, force.IsCancellationRequested ? TimeSpan.Zero : shutdownTimeout)
-                .ConfigureAwait(false);
+            await EndDescendantsAsync(descendants, shutdownTimeout, force).ConfigureAwait(false);
 
             // On Windows what the leader started is in its job, which ends with it whether or not the leader is still there.
             _job?.Terminate();
@@ -530,7 +529,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     }
 
     /// <summary>Asks each descendant still running to stop, and kills what is left once the shutdown budget is spent.</summary>
-    private static async Task EndDescendantsAsync(List<int> pids, TimeSpan shutdownTimeout)
+    private static async Task EndDescendantsAsync(List<int> pids, TimeSpan shutdownTimeout, CancellationToken force)
     {
         var running = pids.Where(IsRunning).ToList();
         if (running.Count == 0)
@@ -544,7 +543,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
 
         var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < shutdownTimeout && running.Any(IsRunning))
+        while (!force.IsCancellationRequested && clock.Elapsed < shutdownTimeout && running.Any(IsRunning))
         {
             await Task.Delay(25).ConfigureAwait(false);
         }

@@ -26,7 +26,7 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
     /// <summary>The absolute project root directory (upstream's <c>projectRoot</c>). Resolve relative paths against it. Unset, the current directory.</summary>
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
-    /// <summary>The environment variables of the runner (upstream's <c>env</c>). Unset, those of this process.</summary>
+    /// <summary>The environment variables of the runner (upstream's <c>env</c>): those of this process, unless a caller that starts the service sets others.</summary>
     public IReadOnlyDictionary<string, string?> Env
     {
         get => _env ??= ManagedProcess.ProcessEnvironment();
@@ -42,6 +42,10 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
     /// <c>Runner.RunDiscoveredAsync</c> records it as a run error.
     /// </summary>
     public Action<Exception> Fail { get; init; } = s_noFail;
+
+    // Completes once the runner counts the yielded service as live, so a report made on another thread just after the yield is not lost
+    // (.NET-only: upstream's event loop cannot run one in between).
+    internal Task Published { get; init; } = Task.CompletedTask;
 
     /// <summary>A context for a service that needs no other service.</summary>
     public ServiceStartContext(CancellationToken signal)

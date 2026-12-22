@@ -1,6 +1,6 @@
 ---
 title: "ServerArgsFunction"
-description: "Builds a server's arguments, called once per run (the function form of upstream's args)."
+description: "Builds a server's arguments, called once each time the server starts (the function form of upstream's args)."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public delegate Task<IReadOnlyList<string>> ServerArgsFunction(ServerContext con
 ```
 
 
-Builds a server's arguments, called once per run (the function form of upstream's `args`).
+Builds a server's arguments, called once each time the server starts (the function form of upstream's `args`).
 
 **Parameters**
 

@@ -1436,7 +1436,7 @@ public sealed class ServicesTests
             }
         );
         using var signal = new CancellationTokenSource();
-        var running = app.Start(
+        await using var running = app.Start(
                 new ServiceStartContext(signal.Token)
                 {
                     ProjectRoot = Path.GetDirectoryName(events)!,
@@ -1561,7 +1561,7 @@ public sealed class ServicesTests
     {
         var events = EventsFile();
         var port = AppProgram.FreePort();
-        var alpha = Yielding(new Alpha("serve-events"));
+        var alpha = Yielding(new Script(() => Task.FromResult("serve-events")));
         var app = Define.Server(
             new ServerOptions
             {
@@ -1572,8 +1572,7 @@ public sealed class ServicesTests
                 Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
                 ArgsFunction = async (context, _) =>
                 {
-                    await Task.Yield();
-                    return [context.Services.Get<Alpha>("alpha").Url, Port(port), events];
+                    return [await context.Services.Get<Script>("alpha").Run(), Port(port), events];
                 },
                 Env = new Dictionary<string, string?> { ["PORT"] = Port(port) },
             }
@@ -1764,6 +1763,8 @@ public sealed class ServicesTests
             StringComparison.Ordinal
         );
     }
+
+    private sealed record Script(Func<Task<string>> Run);
 
     private static Service Yielding(object value) => Define.DefineService(_ => Once(value));
 

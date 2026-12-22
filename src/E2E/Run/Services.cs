@@ -493,8 +493,10 @@ internal sealed class RunServices : IAppProcesses
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
         StartedService? entry = null;
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var context = new ServiceStartContext(controller.Token, needed)
         {
+            Published = published.Task,
             Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
             Fail = cause =>
             {
@@ -582,6 +584,7 @@ internal sealed class RunServices : IAppProcesses
         }
 
         entry.Live = true;
+        published.TrySetResult();
         return enumerator.Current
             ?? throw new ConfigurationException(
                 "INVALID_SERVICE_VALUE",

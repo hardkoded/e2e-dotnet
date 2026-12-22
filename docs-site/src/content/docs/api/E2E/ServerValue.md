@@ -46,7 +46,7 @@ The value a [Server(ServerOptions)](/api/E2E/Define/#E2E_Define_Server_E2E_Serve
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | `http://<host>:<port>`, with an IPv6 host in brackets. |
+| `Url` | [string](https://learn.microsoft.com/dotnet/api/system.string) | `http://<host>:<port>`, with an IPv6 host in brackets. A host of `0.0.0.0` or `::` is written as `127.0.0.1` or `::1`. |
 | `Port` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | The port the server listens on. |
 
 ## Properties
@@ -77,6 +77,6 @@ public string Url { get; init; }
 ```
 
 
-`http://<host>:<port>`, with an IPv6 host in brackets.
+`http://<host>:<port>`, with an IPv6 host in brackets. A host of `0.0.0.0` or `::` is written as `127.0.0.1` or `::1`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

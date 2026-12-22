@@ -21,7 +21,9 @@ internal static class ServerProcess
         [EnumeratorCancellation] CancellationToken cancellationToken = default
     )
     {
-        var signal = context.Signal;
+        // The caller's enumerator token ends the start as the signal does, but surfaces as a cancellation.
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, cancellationToken);
+        var signal = linked.Token;
         var projectRoot = context.ProjectRoot;
         Command.CheckLog(new CommandConfig { Executable = spec.Executable, Log = spec.Log }, "server()", projectRoot);
         var port = spec.Port ?? await FreePort(spec.Host).ConfigureAwait(false);
@@ -42,6 +44,7 @@ internal static class ServerProcess
 
         if (signal.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             yield break;
         }
 
@@ -61,6 +64,7 @@ internal static class ServerProcess
 
         if (signal.IsCancellationRequested)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             yield break;
         }
 
@@ -86,7 +90,14 @@ internal static class ServerProcess
                 Ci = E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
                 Env = context.Env,
                 Notice = context.Notice,
-                UnexpectedExit = context.Fail,
+                // An exit in the moment between the yield and the service counting as live is kept until then.
+                UnexpectedExit = cause =>
+                    _ = context.Published.ContinueWith(
+                        _ => context.Fail(cause),
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    ),
             }
         );
         var ready = false;
@@ -95,6 +106,7 @@ internal static class ServerProcess
             await server.StartAsync(signal).ConfigureAwait(false);
             if (signal.IsCancellationRequested)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield break;
             }
 
@@ -117,7 +129,7 @@ internal static class ServerProcess
         finally
         {
             // The signal of a ready server aborts on a second Ctrl+C or an overrun stop: the process is killed at once.
-            await server.StopAsync(ready ? signal : default).ConfigureAwait(false);
+            await server.StopAsync(ready ? context.Signal : default).ConfigureAwait(false);
         }
     }
 
@@ -194,7 +206,16 @@ internal static class ServerProcess
         var left = timeout - clock.Elapsed;
 
         // Task.Run: a function that blocks before its first await is still bounded.
-        var running = Task.Run(() => call(signal), CancellationToken.None);
+        // The function's token is cancelled at the deadline too, so work it left does not stay pending.
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(signal);
+        var token = deadline.Token;
+        var running = Task.Run(() => call(token), CancellationToken.None);
+        _ = running.ContinueWith(
+            _ => deadline.Dispose(),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
         try
         {
             _ = running.ContinueWith(
@@ -211,6 +232,7 @@ internal static class ServerProcess
         }
         catch (TimeoutException) when (!running.IsCompleted)
         {
+            await deadline.CancelAsync().ConfigureAwait(false);
             throw new EngineException(
                 "APP_UNREACHABLE",
                 what

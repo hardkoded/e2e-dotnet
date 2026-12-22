@@ -126,7 +126,7 @@ public sealed class ServerTests
     [Fact]
     public void Partial_Rejects_non_positive_integer_timeouts()
     {
-        foreach (var value in new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(-1) })
+        foreach (var value in new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(-1), TimeSpan.FromTicks(15_000) })
         {
             Assert.Contains(
                 "server().startupTimeout must be a positive safe integer",

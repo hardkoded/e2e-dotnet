@@ -11,7 +11,9 @@ using System.Text.RegularExpressions;
 namespace E2E;
 
 /// <summary>The value a <see cref="Define.Server"/> service yields (upstream's <c>ServerValue</c>, <c>types/services.ts</c>).</summary>
-/// <param name="Url"><c>http://&lt;host&gt;:&lt;port&gt;</c>, with an IPv6 host in brackets.</param>
+/// <param name="Url">
+/// <c>http://&lt;host&gt;:&lt;port&gt;</c>, with an IPv6 host in brackets. A host of <c>0.0.0.0</c> or <c>::</c> is written as <c>127.0.0.1</c> or <c>::1</c>.
+/// </param>
 /// <param name="Port">The port the server listens on.</param>
 public sealed record ServerValue(string Url, int Port);
 
@@ -22,13 +24,13 @@ public sealed record ServerValue(string Url, int Port);
 /// <param name="Services">The values of the services in its <see cref="ServerOptions.Needs"/>, keyed by name.</param>
 public sealed record ServerContext(int Port, ServiceValues Services);
 
-/// <summary>Builds a server's arguments, called once per run (the function form of upstream's <c>args</c>).</summary>
+/// <summary>Builds a server's arguments, called once each time the server starts (the function form of upstream's <c>args</c>).</summary>
 public delegate Task<IReadOnlyList<string>> ServerArgsFunction(
     ServerContext context,
     CancellationToken cancellationToken
 );
 
-/// <summary>Builds a server's variables, called once per run (the function form of upstream's <c>env</c>). A null value is dropped.</summary>
+/// <summary>Builds a server's variables, called once each time the server starts (the function form of upstream's <c>env</c>). A null value is dropped.</summary>
 public delegate Task<IReadOnlyDictionary<string, string?>> ServerEnvFunction(
     ServerContext context,
     CancellationToken cancellationToken
@@ -62,7 +64,7 @@ public sealed class ServerOptions
     /// <summary>The variables as a function of the port and the needed services. .NET-only name, as <see cref="ArgsFunction"/>.</summary>
     public ServerEnvFunction? EnvFunction { get; init; }
 
-    /// <summary>Variable names, or prefixes ending in <c>*</c>, copied from the environment of the run.</summary>
+    /// <summary>Variable names, or prefixes ending in <c>*</c>, copied from <see cref="ServiceStartContext.Env"/>: the environment of this process.</summary>
     public IReadOnlyList<string>? InheritEnv { get; init; }
 
     /// <summary>A fixed port, 1 through 65535. Unset, each run picks a free one on <see cref="Host"/>.</summary>
@@ -99,8 +101,9 @@ public static partial class Define
 
     /// <summary>
     /// A service that spawns <see cref="ServerOptions.Executable"/> on a port, waits until its readiness URL answers 200 through 499, and yields a
-    /// <see cref="ServerValue"/> (upstream's <c>server()</c>, <c>config/server.ts</c>). Without a port, each run picks a free one, so two runs of
-    /// one config never share a server while the targets of one run do. An unexpected exit is reported through
+    /// <see cref="ServerValue"/> (upstream's <c>server()</c>, <c>config/server.ts</c>). Without a port, each start picks a free one. The targets
+    /// that hold the service share one server, and so do runs in one process that hold the same config and targets. An unexpected exit is reported
+    /// through
     /// <see cref="ServiceStartContext.Fail"/>.
     /// </summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c> for an option that is not valid.</exception>
@@ -243,7 +246,7 @@ public static partial class Define
         }
 
         var shown = time.TotalMilliseconds.ToString(CultureInfo.InvariantCulture);
-        if (time <= TimeSpan.Zero)
+        if (time <= TimeSpan.Zero || time.Ticks % TimeSpan.TicksPerMillisecond != 0)
         {
             throw Invalid(label + " must be a positive safe integer of milliseconds, got " + shown);
         }

@@ -1,6 +1,6 @@
 ---
 title: "ServerEnvFunction"
-description: "Builds a server's variables, called once per run (the function form of upstream's env). A null value is dropped."
+description: "Builds a server's variables, called once each time the server starts (the function form of upstream's env). A null value is dropped."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public delegate Task<IReadOnlyDictionary<string, string?>> ServerEnvFunction(Ser
 ```
 
 
-Builds a server's variables, called once per run (the function form of upstream's `env`). A null value is dropped.
+Builds a server's variables, called once each time the server starts (the function form of upstream's `env`). A null value is dropped.
 
 **Parameters**
 

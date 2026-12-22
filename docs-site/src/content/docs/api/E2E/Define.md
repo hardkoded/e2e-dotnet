@@ -70,8 +70,9 @@ public static Service Server(ServerOptions options)
 
 
 A service that spawns [Executable](/api/E2E/ServerOptions/#E2E_ServerOptions_Executable) on a port, waits until its readiness URL answers 200 through 499, and yields a
-[ServerValue](/api/E2E/ServerValue/) (upstream's `server()`, `config/server.ts`). Without a port, each run picks a free one, so two runs of
-one config never share a server while the targets of one run do. An unexpected exit is reported through
+[ServerValue](/api/E2E/ServerValue/) (upstream's `server()`, `config/server.ts`). Without a port, each start picks a free one. The targets
+that hold the service share one server, and so do runs in one process that hold the same config and targets. An unexpected exit is reported
+through
 [Fail](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Fail).
 
 **Parameters**

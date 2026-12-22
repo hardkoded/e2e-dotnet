@@ -353,7 +353,10 @@ internal static partial class Command
         args is null
             ? throw Invalid(label + " must be an array of strings")
             : args.Select(
-                    (item, index) => item ?? throw Invalid(label + "[" + Number(index) + "] must be a string, got null")
+                    (item, index) =>
+                        item is null
+                            ? throw Invalid(label + "[" + Number(index) + "] must be a string, got null")
+                            : NoPortPlaceholder(item, label + "[" + Number(index) + "]")
                 )
                 .ToList()
                 .AsReadOnly();
@@ -362,8 +365,21 @@ internal static partial class Command
     internal static IReadOnlyDictionary<string, string> EnvVariables(IReadOnlyDictionary<string, string?> env) =>
         new ReadOnlyDictionary<string, string>(
             env.Where(entry => entry.Value is not null)
-                .ToDictionary(entry => entry.Key, entry => entry.Value!, StringComparer.Ordinal)
+                .ToDictionary(
+                    entry => entry.Key,
+                    entry => NoPortPlaceholder(entry.Value!, "server().env." + entry.Key),
+                    StringComparer.Ordinal
+                )
         );
+
+    // A `server()` takes no placeholder: its port reaches a function (upstream's `commandString`).
+    private static string NoPortPlaceholder(string value, string label) =>
+        value.Contains("{port}", StringComparison.Ordinal)
+            ? throw Invalid(
+                label
+                    + " uses {port}, which is not a placeholder; build it with a function of the port, like ArgsFunction = (context, _) => ... context.Port"
+            )
+            : value;
 
     internal static TimeSpan? PositiveMs(JsonElement? value, string label)
     {

@@ -60,6 +60,11 @@ internal static class RunApps
     private static readonly ConcurrentDictionary<string, ServiceValues> ServiceRunValues = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, IAppProcesses> ServiceRunHolds = new(StringComparer.Ordinal);
 
+    // The failure callback of the run that first started a set, for a later restart by a caller that has none (the fixture).
+    private static readonly ConcurrentDictionary<string, Action<E2EException>> ServiceRunFailed = new(
+        StringComparer.Ordinal
+    );
+
     // One values instance per config's running services for as long as they do not change, so caches keyed on the instances keep them.
     private static readonly Dictionary<string, ServiceValues> ServicesOfCache = new(StringComparer.Ordinal);
     private static readonly Lock ServicesOfGate = new();
@@ -287,6 +292,15 @@ internal static class RunApps
                 }
 
                 return running;
+            }
+
+            if (serviceFailed is not null)
+            {
+                ServiceRunFailed[key] = serviceFailed;
+            }
+            else
+            {
+                ServiceRunFailed.TryGetValue(key, out serviceFailed);
             }
 
             var lease = await AcquireServicesAsync(
@@ -532,6 +546,7 @@ internal static class RunApps
 
                                     await ReleaseHeldAsync(needed, stopFailures.Enqueue, stopForce)
                                         .ConfigureAwait(false);
+                                    died.Dispose();
                                 }
                             }
 
@@ -569,6 +584,7 @@ internal static class RunApps
                                 await watch.DisposeAsync().ConfigureAwait(false);
                             }
 
+                            died.Dispose();
                             await ReleaseHeldAsync(needed, failure => hooks.StopFailed?.Invoke(failure), force)
                                 .ConfigureAwait(false);
                             throw;
@@ -669,6 +685,7 @@ internal static class RunApps
             if (ServiceRunHolds.TryRemove(key, out var held))
             {
                 ServiceRunValues.TryRemove(key, out _);
+                ServiceRunFailed.TryRemove(key, out _);
                 await held.StopAsync(failure =>
                         Console.Error.WriteLine("e2e: stopping a service failed: " + failure.Message)
                     )
@@ -704,6 +721,7 @@ internal static class RunApps
             if (ServiceRunHolds.TryRemove(key, out var services))
             {
                 ServiceRunValues.TryRemove(key, out _);
+                ServiceRunFailed.TryRemove(key, out _);
                 await services.StopAsync(onFailure, force).ConfigureAwait(false);
             }
         }

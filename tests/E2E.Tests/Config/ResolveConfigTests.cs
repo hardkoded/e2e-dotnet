@@ -1602,6 +1602,28 @@ public sealed class ResolveConfigTests
             )
         );
         Assert.Equal("server().args[1] must be a string, got null", arg.Message);
+        foreach (
+            var placeholder in new[]
+            {
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Args = ["{port}"],
+                    Port = 3000,
+                },
+                new ServerOptions
+                {
+                    Executable = "node",
+                    Port = 3000,
+                    Env = new Dictionary<string, string?> { ["PORT"] = "{port}" },
+                },
+            }
+        )
+        {
+            var refused = Assert.Throws<ConfigurationException>(() => Define.Server(placeholder));
+            Assert.Contains("uses {port}, which is not a placeholder", refused.Message, StringComparison.Ordinal);
+        }
+
         Define.Server(
             new ServerOptions
             {
