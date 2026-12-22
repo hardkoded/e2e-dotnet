@@ -652,20 +652,25 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         IEngineSession? session = null;
         try
         {
-            session = await WebSemanticsTests.OpenAsync(
-                site.Url + path.TrimStart('/'),
-                new WebEngineOptions { Headless = true }
-            );
+            // The navigation that can fail runs once the session is owned here.
+            session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
+            await session.OpenAsync(site.Url + path.TrimStart('/'), CancellationToken.None);
             return new Tab(site, session, WebEngine.SurfaceOf(session)!.Page());
         }
         catch
         {
-            if (session is not null)
+            try
             {
-                await session.DisposeAsync();
+                if (session is not null)
+                {
+                    await session.DisposeAsync();
+                }
+            }
+            finally
+            {
+                site.Dispose();
             }
 
-            site.Dispose();
             throw;
         }
     }
