@@ -42,13 +42,18 @@ public enum APIRequestErrorKind
     /// <summary>The call exceeded its own <see cref="APIRequestOptions.Timeout"/>.</summary>
     Timeout,
 
-    /// <summary>The caller's <see cref="CancellationToken"/> was canceled.</summary>
+    /// <summary>
+    /// The caller's <see cref="CancellationToken"/> was canceled. When it was canceled through a <see cref="CancellationSignal"/>,
+    /// <see cref="Exception.InnerException"/> holds that signal's reason; e2e reports leave it out.
+    /// </summary>
     Aborted,
 }
 
 /// <summary>
 /// A request that failed after validation, including a failed integrity check (upstream's <c>APIRequestError</c>). Its
 /// <see cref="E2EException.Code"/> is <c>ACTION_FAILED</c>. Invalid options and expired test or hook budgets keep their own error codes.
+/// When the caller's signal aborts the call, <see cref="Exception.InnerException"/> holds the reason a <see cref="CancellationSignal"/>
+/// carries, left out of e2e reports and failure messages; logging the exception itself can still show it through its inner exception.
 /// </summary>
 public sealed class APIRequestError : TestException
 {
@@ -497,6 +502,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     )
     {
         var prepared = Prepare(api, readMethod, url, options);
+        // Keeps the signal's reason while this call settles, even when the caller disposes its signal right after cancelling.
+        using var callerReason = CancelReasons.Retain(cancellationToken);
         try
         {
             return await wiring
@@ -1214,7 +1221,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
         if (caller.IsCancellationRequested)
         {
-            throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
+            throw AbortedFailure(label, caller);
         }
 
         using var timeout =
@@ -1352,7 +1359,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         }
         catch (OperationCanceledException) when (caller.IsCancellationRequested)
         {
-            throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
+            throw AbortedFailure(label, caller);
         }
         catch (OperationCanceledException) when (timeout?.IsCancellationRequested == true)
         {
@@ -1368,7 +1375,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
             if (caller.IsCancellationRequested)
             {
-                throw new APIRequestError(APIRequestErrorKind.Aborted, $"{label} was aborted by its signal");
+                throw AbortedFailure(label, caller);
             }
 
             if (timeout?.IsCancellationRequested == true)
@@ -1535,6 +1542,18 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
     private Exception BudgetFailure(string label) =>
         wiring.Budget.AbortReason() ?? new TestException(ErrorSerializer.Cancelled, $"{label} cancelled");
+
+    /// <summary>
+    /// The failure of a call the caller's token aborted: <see cref="APIRequestErrorKind.Aborted"/>, with the reason a
+    /// <see cref="CancellationSignal"/> carries kept as the caller's own cause and left out of reports (upstream's <c>withCallerCause</c>).
+    /// </summary>
+    private static APIRequestError AbortedFailure(string label, CancellationToken caller)
+    {
+        var message = $"{label} was aborted by its signal";
+        return CancelReasons.For(caller) is { } reason
+            ? ErrorSerializer.WithCallerCause(new APIRequestError(APIRequestErrorKind.Aborted, message, reason), reason)
+            : new APIRequestError(APIRequestErrorKind.Aborted, message);
+    }
 
     private static APIRequestError TimeoutFailure(string label, TimeSpan timeout) =>
         new(APIRequestErrorKind.Timeout, $"{label} exceeded its timeout of {(long)timeout.TotalMilliseconds}ms");

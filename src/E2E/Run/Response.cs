@@ -199,10 +199,12 @@ internal static class MultipartForm
 }
 
 /// <summary>
-/// What a <c>request</c> call returns once the response headers arrive (the Fetch <c>Response</c> upstream returns). The body is not read
-/// yet: read it once, with <see cref="TextAsync"/>, <see cref="JsonAsync{T}"/>, <see cref="BytesAsync"/>, <see cref="FormDataAsync"/>, <see cref="BlobAsync"/>,
-/// or in chunks from <see cref="Body"/>, or <see cref="Clone"/> the response first. Reads fail with <see cref="OperationCanceledException"/>
-/// when the call's signal aborts or the attempt ends, and an unfinished body is cancelled then.
+/// What a <c>request</c> call returns once the response headers arrive (the Fetch <c>Response</c> upstream returns); with
+/// <see cref="APIRequestOptions.Integrity"/> set, the whole body is read from a clone and checked before the call returns. The returned
+/// response's body is not read yet: read it once, with <see cref="TextAsync"/>, <see cref="JsonAsync{T}"/>, <see cref="BytesAsync"/>,
+/// <see cref="FormDataAsync"/>, <see cref="BlobAsync"/>, or in chunks from <see cref="Body"/>, or <see cref="Clone"/> the response first.
+/// Reads fail with <see cref="OperationCanceledException"/> when the call's signal aborts or the attempt ends while the body is still
+/// unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes.
 /// </summary>
 public sealed class Response
 {

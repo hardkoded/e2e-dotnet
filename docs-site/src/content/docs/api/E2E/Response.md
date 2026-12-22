@@ -1,6 +1,6 @@
 ---
 title: "Response"
-description: "What a request call returns once the response headers arrive (the Fetch Response upstream returns). The body is not read yet: read it once, with TextAsync(Ca..."
+description: "What a request call returns once the response headers arrive (the Fetch Response upstream returns); with Integrity set, the whole body is read from a clone a..."
 editUrl: false
 prev: false
 next: false
@@ -19,10 +19,12 @@ public sealed class Response
 ```
 
 
-What a `request` call returns once the response headers arrive (the Fetch `Response` upstream returns). The body is not read
-yet: read it once, with [TextAsync(CancellationToken)](#E2E_Response_TextAsync_System_Threading_CancellationToken_), `JsonAsync<T>`, [BytesAsync(CancellationToken)](#E2E_Response_BytesAsync_System_Threading_CancellationToken_), [FormDataAsync(CancellationToken)](#E2E_Response_FormDataAsync_System_Threading_CancellationToken_), [BlobAsync(CancellationToken)](#E2E_Response_BlobAsync_System_Threading_CancellationToken_),
-or in chunks from [Body](#E2E_Response_Body), or [Clone()](#E2E_Response_Clone) the response first. Reads fail with [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception)
-when the call's signal aborts or the attempt ends, and an unfinished body is cancelled then.
+What a `request` call returns once the response headers arrive (the Fetch `Response` upstream returns); with
+[Integrity](/api/E2E/APIRequestOptions/#E2E_APIRequestOptions_Integrity) set, the whole body is read from a clone and checked before the call returns. The returned
+response's body is not read yet: read it once, with [TextAsync(CancellationToken)](#E2E_Response_TextAsync_System_Threading_CancellationToken_), `JsonAsync<T>`, [BytesAsync(CancellationToken)](#E2E_Response_BytesAsync_System_Threading_CancellationToken_),
+[FormDataAsync(CancellationToken)](#E2E_Response_FormDataAsync_System_Threading_CancellationToken_), [BlobAsync(CancellationToken)](#E2E_Response_BlobAsync_System_Threading_CancellationToken_), or in chunks from [Body](#E2E_Response_Body), or [Clone()](#E2E_Response_Clone) the response first.
+Reads fail with [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) when the call's signal aborts or the attempt ends while the body is still
+unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

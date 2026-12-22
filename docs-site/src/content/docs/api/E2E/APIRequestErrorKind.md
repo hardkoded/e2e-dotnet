@@ -35,7 +35,8 @@ Aborted = 3
 ```
 
 
-The caller's [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) was canceled.
+The caller's [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) was canceled. When it was canceled through a [CancellationSignal](/api/E2E/CancellationSignal/),
+[InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) holds that signal's reason; e2e reports leave it out.
 
 **Value:** [APIRequestErrorKind](./)
 
