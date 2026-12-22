@@ -50,7 +50,9 @@ or infinite is `INVALID_CONFIG`), `Agent`, and `OnStep`, which gets each
 `E2E.Reports.StepProgress` as the step runs and must not block or throw.
 
 The token you pass to `OpenAsync` cancels provisioning, initialization, and every
-session's operations; `CloseAsync` still releases. The token you pass to
+session's operations; `CloseAsync` still releases. A cancel during provisioning
+waits for it to settle, up to `cleanupTimeout`, before `OpenAsync` fails;
+provisioning still running then keeps the engine busy until it settles. The token you pass to
 `OpenSessionAsync` cancels that opening. A cancel stays an
 `OperationCanceledException`. A session whose operation that cancel cut ends as
 `interrupted`, not passed: its trace says so, and a `retain-on-failure` video is kept.

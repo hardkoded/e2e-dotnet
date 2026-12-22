@@ -266,6 +266,7 @@ internal sealed class StandaloneHost
     private HostReservation? _reservation;
     private HostAllocation? _allocation;
     private bool _abandoned;
+    private Task? _unsettled;
     private bool _closed;
     private bool _unsafeToReuse;
     private readonly bool _concurrent;
@@ -436,18 +437,23 @@ internal sealed class StandaloneHost
             ReserveHost = reserve,
             Track = Track,
         };
-        var prepared =
+        var provisioning =
             _options.Definition is { } definition
-                ? await _engines
-                    .PrepareAsync(definition, _options.TargetName, 1, scope, _options.App, _signal)
-                    .ConfigureAwait(false)
+                ? _engines.PrepareAsync(definition, _options.TargetName, 1, scope, _options.App, _signal)
             : _options.EngineHandle is { } handle
-                ? await _engines
-                    .PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
-                    .ConfigureAwait(false)
-            : await _engines
-                .PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal)
-                .ConfigureAwait(false);
+                ? _engines.PrepareAsync(handle, _options.TargetName, 1, scope, _options.App, _signal)
+            : _engines.PrepareAsync(_options.Engine!, _options.TargetName, 1, scope, _signal);
+        EnginePrepareResult<object>? prepared;
+        try
+        {
+            prepared = await provisioning.ConfigureAwait(false);
+        }
+        catch when (_signal.IsCancellationRequested)
+        {
+            await SettleProvisioningAsync().ConfigureAwait(false);
+            throw;
+        }
+
         CheckCapacity(prepared?.Limit);
         if (prepared is not null)
         {
@@ -497,6 +503,37 @@ internal sealed class StandaloneHost
         {
             throw HostCancelled();
         }
+    }
+
+    /// <summary>
+    /// Waits, within the cleanup budget, for the prepare a cancel left running, so the next host finds the engine free once the cancel is
+    /// reported. One still running then marks the engine blocked, and the host is torn down when it settles. Upstream's <c>startHost</c>
+    /// (<c>run/standalone.ts</c>).
+    /// </summary>
+    private async Task SettleProvisioningAsync()
+    {
+        Task[] work;
+        lock (_pending)
+        {
+            work = [.. _pending];
+        }
+
+        var settled = Task.WhenAll(work);
+        var budget = _options.CleanupTimeout > TimeSpan.Zero ? _options.CleanupTimeout : Timeout.InfiniteTimeSpan;
+        await settled.WaitAsync(budget).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (settled.IsCompleted)
+        {
+            return;
+        }
+
+        CommitAbandoned();
+        Add([
+            new EngineException(
+                "CLEANUP_TIMEOUT",
+                $"provisioning target \"{_options.TargetName}\" did not stop after cancellation"
+            ),
+        ]);
+        _unsettled = settled;
     }
 
     private EngineException HostCancelled() =>
@@ -737,12 +774,26 @@ internal sealed class StandaloneHost
         }
 
         await _hostEnd.CancelAsync().ConfigureAwait(false);
-        await _tearingDown.Value.ConfigureAwait(false);
+        if (_unsettled is { } unsettled)
+        {
+            _ = TearDownOnceSettledAsync(unsettled);
+        }
+        else
+        {
+            await _tearingDown.Value.ConfigureAwait(false);
+        }
+
         _hostEnd.Dispose();
         lock (_gate)
         {
             return [.. _errors];
         }
+    }
+
+    private async Task TearDownOnceSettledAsync(Task unsettled)
+    {
+        await unsettled.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await _tearingDown.Value.ConfigureAwait(false);
     }
 
     /// <summary>Releases what prepare acquired, once, whichever of the host's close and the end of the process gets there first.</summary>
