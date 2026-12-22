@@ -549,7 +549,7 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   call on: act, then `await tracker.WaitForAsync()` or read `tracker.Count`
   (see [`TrackRequestsAsync`](/reference/web/#trackrequestsasync)).
 - **State:** `CookiesAsync(urls?)`, `SetCookiesAsync([...])` (refuses a
-  non-http(s) URL with `POLICY_DENIED`), `ClearCookiesAsync(new CookieFilter { ... })`
+  non-http(s) URL with `POLICY_DENIED` and a malformed cookie with `INVALID_ARGUMENT`), `ClearCookiesAsync(new CookieFilter { ... })`
   (a `Regex` runs as JavaScript, so write `$` not `\z`; no options removes every
   cookie, local and session storage stay), and
   `EmulateMediaAsync(new WebMedia { ColorScheme, ReducedMotion })` (call it
