@@ -303,19 +303,34 @@ internal sealed partial class NetworkTrace<TRequest>
     /// </summary>
     public async Task FlushAsync(CancellationToken cancellationToken)
     {
-        Task order;
         lock (_gate)
         {
             _flushing = true;
-            order = _queued > 0 ? _order : Task.CompletedTask;
         }
 
         try
         {
-            if (!order.IsCompleted && !cancellationToken.IsCancellationRequested)
+            // What is queued while this waits is waited for too, within the one deadline: upstream's microtask order runs it before its
+            // flush resumes, where a task queued here would not.
+            var started = _clock.GetTimestamp();
+            Task? waited = null;
+            while (!cancellationToken.IsCancellationRequested)
             {
+                Task order;
+                lock (_gate)
+                {
+                    order = _queued > 0 ? _order : Task.CompletedTask;
+                }
+
+                var left = NetworkTrace.FlushTimeout - _clock.GetElapsedTime(started);
+                if (order.IsCompleted || ReferenceEquals(order, waited) || left <= TimeSpan.Zero)
+                {
+                    break;
+                }
+
+                waited = order;
                 await order
-                    .WaitAsync(NetworkTrace.FlushTimeout, _clock, cancellationToken)
+                    .WaitAsync(left, _clock, cancellationToken)
                     .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
 
