@@ -145,8 +145,9 @@ public sealed class AiTraceRedactionAndMediaTests
         );
     }
 
+    // Partial: the port has no toModelOutput, so the next turn's tool message is written by hand.
     [Fact]
-    public async Task Omits_inline_media_from_the_prompt_and_binary_from_a_tool_result_on_the_tool_span_and_in_the_next_prompt()
+    public async Task Partial_omits_inline_media_from_the_prompt_and_binary_from_a_tool_result_on_the_tool_span_and_in_the_next_prompt()
     {
         const string token = "synthetic-buffer-secret-161803";
         var recorder = new AiTraceRecorder(text => text.Replace(token, "<secret:key>", StringComparison.Ordinal));
@@ -226,8 +227,9 @@ public sealed class AiTraceRedactionAndMediaTests
         );
     }
 
+    // Partial: no tool runs and the port has no toModelOutput, so the tool message is written by hand.
     [Fact]
-    public async Task Omits_actual_file_content_alongside_ordinary_JSON_that_looks_like_a_file()
+    public async Task Partial_omits_actual_file_content_alongside_ordinary_JSON_that_looks_like_a_file()
     {
         var recorder = new AiTraceRecorder();
         var invoice = O(
