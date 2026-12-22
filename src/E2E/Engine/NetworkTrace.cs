@@ -295,20 +295,6 @@ internal sealed partial class NetworkTrace<TRequest>
         }
     }
 
-    /// <summary>Takes a request whose transfer nothing will end, as when its tab is gone.</summary>
-    public void Abandon(TRequest request)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        lock (_gate)
-        {
-            ClearOpenTimer(request);
-            if (_pendingResponses.ContainsKey(request))
-            {
-                RunInOrder(() => EmitOpen(request));
-            }
-        }
-    }
-
     /// <summary>
     /// Waits, at most <see cref="NetworkTraceRules.FlushTimeout"/> or until <paramref name="cancellationToken"/> is cancelled, for the body
     /// reads in flight, then tells every response still open. No new body read starts while it drains. Never throws.
