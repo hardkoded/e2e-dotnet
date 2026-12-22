@@ -128,6 +128,37 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 `WebContext.WaitForResponseAsync` and a route's `Route.FetchAsync()` return a `WebResponse` (`PageResponse` adds `Request`). `WebResponse.Ok` is `true` for a 2xx status, from 200 to 299 (the rule `Expect.That(response).ToBeOK()` holds to, not Playwright's `Ok()`, which also passes status 0); `WebResponse.StatusText` is the text the server sent with the status, empty over HTTP/2.  The `request` fixture returns a [`Response`](/reference/request#response), whose body is read once.
 
+#### `TrackRequestsAsync`
+
+`WebContext.TrackRequestsAsync(pattern, options)` records every matching request from the call on, so a test can act first and wait or count afterwards. `WaitForRequestAsync` and `WaitForResponseAsync` only hear what comes after they start.
+
+```csharp
+await using var orders = await WebContext.TrackRequestsAsync(new RouteMatcher { Method = "POST", Url = "**/api/orders" });
+
+await Screen.GetByRole("button", "Place order").TapAsync();
+
+var order = await orders.WaitForAsync();
+Assert.That(order.PostData, Does.Contain("sku"));
+await Expect.That(order.Response!).ToBeOK();
+Assert.That(orders.Count, Is.EqualTo(1));
+```
+
+The pattern is a URL glob, a `Regex`, a `RouteMatcher`, or a synchronous `Func<WebRequest, bool>`; without one, every request is recorded. It covers every tab and survives navigation, `App.RestartAsync`, and `Context.Storage.ClearAsync`. Service worker fetches are left out. Track with `await using`, or call `StopAsync()`; recorded requests stay readable.
+
+| Member | What it does |
+| --- | --- |
+| `WaitForAsync(options)` / `WaitForAsync(predicate, options)` | The next matching request no earlier call took, in request order, including ones recorded before the call. The predicate may be async and may read the body; candidates are checked concurrently and the first match wins. `Stage` is `Settled` (default: a response arrived or the request failed) or `Request` (the page sent it). `Timeout` defaults to the action timeout; `TimeSpan.Zero` waits until the test deadline. |
+| `Count` | Matching requests seen, past the 2,000 that are kept. Poll it with `Expect.Poll(() => tracker.Count)`. |
+| `Requests()`, `First()`, `Last()`, `At(index)` | Snapshots, in request order. A negative index counts from the end. |
+| `Clear()` | Forgets the recorded requests and resets the cursor. |
+| `StopAsync()` | Stops recording. Calling it again does nothing more. |
+
+A `TrackedRequest` is a `WebRequest` (`Url`, `Method`, `Headers`, `PostData`) with `ResourceType`, `StartedAt`, `Duration`, `State` (`Pending`, `Responded`, `Failed`), `Response`, and `Error`. `Response` is `null` while pending or when the request failed first.
+
+Response bodies of `http(s)` requests are read as they arrive, so they stay readable after the page navigates. Only bodies up to 512 KiB, 16 MiB per tracker, are kept, and redirects, event streams, and attachments are not captured; reading any of those asks the browser, which may have dropped it. Set `new TrackRequestsOptions { CaptureBodies = false }` to read every body on demand.
+
+A `WaitForAsync` that nothing satisfies is `ACTION_FAILED` and lists the recorded requests with query strings masked. A filter that throws fails the next step with `ACTION_FAILED`. Only the web engine supports `TrackRequestsAsync`.
+
 #### `Name`, `Version`
 
 `WebContext.Metadata.Browser` is the browser the test runs in (`BrowserName.Chromium`, `Firefox`, or `Webkit`) and `WebContext.Metadata.Version` the version it reports. Skip a test on one browser from its body:

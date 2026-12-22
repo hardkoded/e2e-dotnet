@@ -152,6 +152,10 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
+- **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
+  before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
+  `calls.Requests()` after it. Use it for call counts and request bodies instead
+  of a `RouteAsync` handler that records.
 - **WebMCP:** to list or call the tools a page registers through WebMCP, set
   `WebEngineOptions.WebMcp = true` and use `screen.Members<WebScreenMembers>().WebMcp`
   (`ListToolsAsync`, `CallToolAsync`); the page must be a secure context.
