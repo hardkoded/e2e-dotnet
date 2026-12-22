@@ -203,6 +203,7 @@ Full reference: docs/features/video.md.
 | `E2E_TRACE=on` | Keep a trace page for a passing attempt too |
 | `CI=1 dotnet test` | Reproduce CI-only behavior (`read-only` cache) |
 | `WebContext.WaitForResponseAsync`, `WebContext.WaitForRequestAsync` | Check what the app's API answered, or what the page sent |
+| `WebContext.TrackRequestsAsync` | List every matching request the page made, with its outcome |
 | `E2E_DEBUG=1 dotnet test` | Phase timings, including mobile waits, snapshots and swipes, plus agent step durations, model calls, cost and transcripts |
 | `E2E_AI_TRACE=1 dotnet test`, then query `.e2e/ai-trace-<pid>.json` with `jq` | What the model saw and called (OTLP spans) |
 

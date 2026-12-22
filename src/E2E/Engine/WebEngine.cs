@@ -2203,6 +2203,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // which core throws from the next step that enters the session.
         private readonly BackgroundHandlers _handlers;
         private readonly DialogRouter _dialogs;
+
         private int _artifactCounter;
         private readonly object _downloadGate = new();
         private string? _downloadScratch;
@@ -2284,6 +2285,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _noTabRefs = new RefRegistry(_ids);
             _handlers = new BackgroundHandlers(Report);
             _dialogs = new DialogRouter(_handlers);
+            RequestTrackers = new RequestTrackerHub(_handlers);
             _playwright = playwright;
             _documentSetup = documentSetup;
             _browser = browser;
@@ -5219,7 +5221,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             listener => context.Response += listener,
                             listener => context.Response -= listener,
                             async candidate =>
-                                OfPage(candidate.Request) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                                Network.OfPage(candidate.Request)
+                                && await matches(ViewOf(candidate)).ConfigureAwait(false),
                             timeout,
                             cancellationToken
                         )
@@ -5270,7 +5273,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             listener => context.Request += listener,
                             listener => context.Request -= listener,
                             async candidate =>
-                                OfPage(candidate) && await matches(ViewOf(candidate)).ConfigureAwait(false),
+                                Network.OfPage(candidate) && await matches(ViewOf(candidate)).ConfigureAwait(false),
                             timeout,
                             cancellationToken
                         )
@@ -5283,7 +5286,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         {
                             if (!viewed.TryGetValue(candidate, out var view))
                             {
-                                view = RequestView(candidate);
+                                view = Network.RequestView(candidate);
                                 viewed[candidate] = view;
                             }
 
@@ -5296,39 +5299,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "waitForRequest");
                 }
             });
-
-        /// <summary>
-        /// Whether a request is the page's own, not a service worker's fetch for it: the page's request, and the response the worker answered
-        /// it with, are what a wait names. .NET-only probe: Playwright .NET has no <c>request.serviceWorker()</c>, but a worker's request has no
-        /// frame, which a navigation request without one (a popup's first, whose frame is not reported yet) is not.
-        /// </summary>
-        private static bool OfPage(IRequest request)
-        {
-            if (request.IsNavigationRequest)
-            {
-                return true;
-            }
-
-            try
-            {
-                _ = request.Frame;
-                return true;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        /// <summary>The <see cref="WebRequest"/> over a Playwright request: one reading for route handlers and <c>WaitForRequestAsync</c>, so the two cannot drift (upstream's <c>webRequest</c>).</summary>
-        internal static WebRequest RequestView(IRequest request) =>
-            new()
-            {
-                Url = request.Url,
-                Method = request.Method,
-                Headers = request.Headers,
-                PostData = request.PostData,
-            };
 
         /// <summary>
         /// The <see cref="BrowserResponse"/> over a response a wait saw. Its body read starts when first asked for, through
@@ -5344,7 +5314,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 Status = response.Status,
                 StatusText = response.StatusText,
                 Headers = response.Headers,
-                Request = RequestView(response.Request),
+                Request = Network.RequestView(response.Request),
                 Body = AsText(read.Task),
                 BodyBytes = read.Task,
                 StartBody = () =>
@@ -6923,6 +6893,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Late recovery and page work can only reach this retired session.
             _disposed = true;
+            RequestTrackers.Dispose();
             Invalidate();
             ForgetTabs();
             var connected = _lease is not null && _browser.IsConnected;
@@ -8012,6 +7983,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
                 )
             );
+            var untracked = RequestTrackers.AddSource(() =>
+                Network.FeedTrackedRequests(context, RequestTrackers, _pageLogs.IsLeftOut)
+            );
+            context.Close += (_, _) => untracked();
             (Func<string, bool> Matches, Func<IRoute, Task> PlaywrightHandler)[] replay;
             lock (_routes)
             {
@@ -8021,6 +7996,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             foreach (var (matches, playwrightHandler) in replay)
             {
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+
+                // A route whose `times` were spent while it was being added here is gone already.
+                bool listed;
+                lock (_routes)
+                {
+                    listed = _routes.Exists(stored => stored.PlaywrightHandler == playwrightHandler);
+                }
+
+                if (!listed)
+                {
+                    await context
+                        .UnrouteAsync(matches, playwrightHandler)
+                        .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
             }
 
             List<IPage> opened;
@@ -9682,7 +9671,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
             _noteAbort = noteAbort;
-            Request = WebSession.RequestView(route.Request);
+            Request = Network.RequestView(route.Request);
         }
 
         public WebRequest Request { get; }

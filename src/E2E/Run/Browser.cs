@@ -525,6 +525,59 @@ internal sealed class Browser
     }
 
     /// <summary>
+    /// Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
+    /// or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+    /// </summary>
+    public Task<RequestTracker> TrackRequestsAsync(
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => TrackRequestsCoreAsync(null, options, cancellationToken);
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)"/>
+    public Task<RequestTracker> TrackRequestsAsync(
+        string pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return TrackRequestsCoreAsync(pattern, options, cancellationToken);
+    }
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)"/>
+    public Task<RequestTracker> TrackRequestsAsync(
+        Regex pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return TrackRequestsCoreAsync(pattern, options, cancellationToken);
+    }
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)"/>
+    public Task<RequestTracker> TrackRequestsAsync(
+        RouteMatcher pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(pattern);
+        return TrackRequestsCoreAsync(pattern, options, cancellationToken);
+    }
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)"/>
+    public Task<RequestTracker> TrackRequestsAsync(
+        Func<WebRequest, bool> filter,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        return TrackRequestsCoreAsync(filter, options, cancellationToken);
+    }
+
+    /// <summary>
     /// Adds a network route for the rest of the attempt, matching a complete URL with
     /// the glob <paramref name="pattern"/> that <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>
     /// takes. The route registered last runs first. <paramref name="handler"/> must take
@@ -1090,6 +1143,30 @@ internal sealed class Browser
             return session.WaitForRequestAsync(matches, budget, Token(cancellationToken));
         });
 
+    private Task<RequestTracker> TrackRequestsCoreAsync(
+        object? pattern,
+        TrackRequestsOptions? options,
+        CancellationToken cancellationToken
+    ) => RunStepAsync(StepKind.Resource, "context.trackRequests", RequestTracker.TrackPatternLabel(pattern), () =>
+        {
+            Token(cancellationToken).ThrowIfCancellationRequested();
+            var compiled = RequestTracker.CompileTrackPattern(pattern, BaseHref);
+            var session =
+                Require("trackRequests") as IRequestTrackingSession
+                ?? throw new EngineException(
+                    "UNSUPPORTED_CAPABILITY",
+                    "context.trackRequests is not supported by this engine."
+                );
+            return Task.FromResult(
+                RequestTracker.CreateRequestTracker(
+                    session.RequestTrackers,
+                    new TrackerSteps(this),
+                    compiled,
+                    options ?? new TrackRequestsOptions()
+                )
+            );
+        });
+
     private Task RouteCoreAsync(
         object pattern,
         Func<WebRoute, Task> handler,
@@ -1248,6 +1325,54 @@ internal sealed class Browser
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>The steps a tracker's members record, over this browser's own (upstream's <c>step</c> factory handed to <c>createRequestTracker</c>).</summary>
+    private sealed class TrackerSteps(Browser browser) : EngineStepFactory
+    {
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => () => RunAsync(options, [], run);
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => first => RunAsync(options, [first], call => run(call, first));
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => (first, second) => RunAsync(options, [first, second], call => run(call, first, second));
+
+        private Task<TResult> RunAsync<TResult>(
+            EngineStepOptions options,
+            object?[] args,
+            Func<EngineCall, Task<TResult>> run
+        )
+        {
+            var verifies = options.Verifies ?? options.Assertion;
+            return browser.RunStepAsync(
+                StepKind.Resource,
+                options.Name,
+                options.Label?.Invoke(args) ?? "",
+                () =>
+                {
+                    var declared = options.Timeout?.Invoke(args) as EngineStepBudget.FixedBudget;
+                    var call = new EngineCall(
+                        browser.Token(default),
+                        browser.StepBudget(declared?.Timeout, options.Name),
+                        OperationOrigin.Test
+                    );
+
+                    // A verifying step is handed a failure the engine reports while it runs, which ends its wait at once.
+                    return verifies && browser.Pending is { } pending
+                        ? pending.StepAsync(call, run, verifies: true)
+                        : run(call);
+                },
+                verifies
+            );
         }
     }
 
@@ -1423,7 +1548,10 @@ public class WebResponse
     /// Returns the body bytes (upstream's <c>body()</c>), a copy on every call. Fails with <c>ACTION_FAILED</c> if the body cannot be
     /// read or does not finish within the action timeout.
     /// </summary>
-    public async Task<byte[]> BodyAsync(CancellationToken cancellationToken = default) =>
+    public Task<byte[]> BodyAsync(CancellationToken cancellationToken = default) => ReadBytesAsync(cancellationToken);
+
+    /// <summary>What <see cref="BodyAsync"/> reads. .NET-only: a <c>trackRequests</c> response reads its tracker's buffer instead.</summary>
+    private protected virtual async Task<byte[]> ReadBytesAsync(CancellationToken cancellationToken) =>
         _bytes is null
             ? System.Text.Encoding.UTF8.GetBytes(await TextAsync(cancellationToken).ConfigureAwait(false))
             : (byte[])(await WaitForAsync(_bytes, cancellationToken).ConfigureAwait(false)).Clone();
@@ -1432,7 +1560,10 @@ public class WebResponse
     /// Decodes the body as UTF-8 text. Fails with <c>ACTION_FAILED</c> if the body cannot be read or does not finish within the action
     /// timeout.
     /// </summary>
-    public Task<string> TextAsync(CancellationToken cancellationToken = default) =>
+    public Task<string> TextAsync(CancellationToken cancellationToken = default) => ReadTextAsync(cancellationToken);
+
+    /// <summary>What <see cref="TextAsync"/> reads, as <see cref="ReadBytesAsync"/>.</summary>
+    private protected virtual Task<string> ReadTextAsync(CancellationToken cancellationToken) =>
         WaitForAsync(_body, cancellationToken);
 
     private protected void StartBody() => _startBody?.Invoke();
