@@ -22,3 +22,8 @@ test("htmlBlocksToMarkdown writes a table and a list as Markdown", () => {
 test("plainText drops tables and list markers", () => {
     assert.equal(plainText("Errors.\n\n| A | B |\n| --- | --- |\n\n- One.\n- Two."), "Errors. One. Two.");
 });
+
+test("htmlBlocksToMarkdown keeps every row of a table without a header", () => {
+    assert.equal(htmlBlocksToMarkdown("<table><tbody><tr><td>A</td></tr></tbody></table>").trim(), "|  |\n| --- |\n| A |");
+    assert.equal(htmlBlocksToMarkdown("<table></table>"), "");
+});

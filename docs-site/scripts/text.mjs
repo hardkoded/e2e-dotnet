@@ -17,7 +17,9 @@ export function htmlBlocksToMarkdown(text) {
                 [...row.matchAll(/<t[hd](?:\s[^>]*)?>([\s\S]*?)<\/t[hd]>/g)].map(([, cell]) => oneLine(cell).replace(/\|/g, "\\|")),
             );
             const line = (cells) => `| ${cells.join(" | ")} |`;
-            const [head, ...body] = rows;
+            if (rows.length === 0) return "";
+            // A list without a <listheader> has no header row, so its first item stays in the body.
+            const [head, ...body] = table.includes("<thead>") ? rows : [rows[0].map(() => ""), ...rows];
             return `\n\n${[line(head), line(head.map(() => "---")), ...body.map(line)].join("\n")}\n\n`;
         })
         .replace(/<(ul|ol)>([\s\S]*?)<\/\1>/g, (_, tag, list) => {
