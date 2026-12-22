@@ -5823,23 +5823,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     return await GetCookiesOverCdpAsync(urls, cancellationToken).ConfigureAwait(false);
                 }
 
-                // The driver reads an empty list as no filter; a list that came out empty must not widen to every site's cookies.
-                var cookies = urls is { Count: 0 }
-                    ? []
-                    : await RequireContext().CookiesAsync(urls ?? []).ConfigureAwait(false);
-                return cookies
-                    .Select(cookie => new BrowserCookie
-                    {
-                        Name = cookie.Name,
-                        Value = cookie.Value,
-                        Domain = cookie.Domain,
-                        Path = cookie.Path,
-                        Expires = cookie.Expires >= 0 ? (long)Math.Floor(cookie.Expires) : null,
-                        HttpOnly = cookie.HttpOnly,
-                        Secure = cookie.Secure,
-                        SameSite = cookie.SameSite.ToString(),
-                    })
-                    .ToList();
+                return await GetCookiesOverProtocolAsync(urls, cancellationToken).ConfigureAwait(false);
             });
 
         public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken) =>
@@ -5852,27 +5836,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     return SetCookiesOverCdpAsync(cookies, cancellationToken);
                 }
 
-                return RequireContext()
-                    .AddCookiesAsync(
-                        cookies.Select(cookie => new Cookie
-                        {
-                            Name = cookie.Name,
-                            Value = cookie.Value,
-                            Url = cookie.Url,
-                            Domain = cookie.Url is null ? cookie.Domain : null,
-                            Path = cookie.Url is null ? cookie.Path ?? "/" : null,
-                            Expires = cookie.Expires,
-                            HttpOnly = cookie.HttpOnly,
-                            Secure = cookie.Secure,
-                            SameSite = cookie.SameSite switch
-                            {
-                                null => null,
-                                "Strict" => SameSiteAttribute.Strict,
-                                "Lax" => SameSiteAttribute.Lax,
-                                _ => SameSiteAttribute.None,
-                            },
-                        })
-                    );
+                return SetCookiesOverProtocolAsync(cookies);
             });
 
         public Task ClearCookiesAsync(CookieFilter? options, CancellationToken cancellationToken) =>

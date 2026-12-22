@@ -4,14 +4,16 @@
 
 using System.Globalization;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 using E2E.Internal;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
-// Cookies on Chromium (upstream's chromium/cookies.ts). They are read and set over CDP, because Playwright for .NET holds an expiry in a float,
-// which rounds a present-day timestamp by up to 64 seconds, and it replaces the Secure flag of a URL cookie.
+// Playwright for .NET holds an expiry in a float, which rounds a present-day timestamp by up to 64 seconds, and it replaces the Secure flag of a
+// URL cookie. So Chromium cookies are read and set over CDP (upstream's chromium/cookies.ts), and Firefox and WebKit ones over Playwright's
+// protocol, which holds a double (upstream's cookies and setCookies in browser.ts).
 public sealed partial class WebEngine
 {
     private sealed partial class WebSession
@@ -104,8 +106,7 @@ public sealed partial class WebEngine
                 }
 
                 param["domain"] = url.Hostname;
-                var slash = url.Pathname.LastIndexOf('/');
-                param["path"] = slash > 0 ? url.Pathname[..slash] : "/";
+                param["path"] = DefaultPath(url);
             }
 
             if (secure is { } flag)
@@ -129,6 +130,102 @@ public sealed partial class WebEngine
             }
 
             return param;
+        }
+
+        /// <summary>The default path of a URL-form cookie (RFC 6265, section 5.1.4).</summary>
+        private static string DefaultPath(WhatwgUrl url)
+        {
+            var slash = url.Pathname.LastIndexOf('/');
+            return slash > 0 ? url.Pathname[..slash] : "/";
+        }
+
+        /// <summary>
+        /// Upstream's <c>setCookies</c> of <c>browser.ts</c>. A URL cookie with an explicit <c>secure</c> is sent as its domain and path,
+        /// because Playwright takes <c>secure</c> from a <c>url</c>.
+        /// </summary>
+        private Task SetCookiesOverProtocolAsync(IReadOnlyList<BrowserCookie> cookies)
+        {
+            var batch = cookies.Select(cookie =>
+            {
+                var url = cookie.Url is not null && cookie.Secure is not null ? WhatwgUrl.Parse(cookie.Url)! : null;
+                return new
+                {
+                    cookie.Name,
+                    cookie.Value,
+                    Url = url is null ? cookie.Url : null,
+                    Domain = url?.Hostname ?? (cookie.Url is null ? cookie.Domain : null),
+                    Path = url is not null ? DefaultPath(url)
+                    : cookie.Url is null ? cookie.Path ?? "/"
+                    : null,
+                    cookie.Expires,
+                    cookie.HttpOnly,
+                    cookie.Secure,
+                    cookie.SameSite,
+                };
+            });
+            return SendCookieMessageAsync("AddCookiesAsync", new { Cookies = batch });
+        }
+
+        /// <summary>Upstream's <c>cookies</c> of <c>browser.ts</c>.</summary>
+        private async Task<IReadOnlyList<BrowserCookie>> GetCookiesOverProtocolAsync(
+            IReadOnlyList<string>? urls,
+            CancellationToken cancellationToken
+        )
+        {
+            // The driver reads an empty list as no filter; a list that came out empty must not widen to every site's cookies.
+            if (urls is { Count: 0 })
+            {
+                return [];
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = await SendCookieMessageAsync("CookiesAsync", new { Urls = urls ?? [] }).ConfigureAwait(false);
+            return result.GetProperty("cookies").EnumerateArray().Select(ReadCookie).ToList();
+        }
+
+        /// <summary>
+        /// Calls <paramref name="method"/> of the context's internal protocol channel, which has no public form that keeps a double.
+        /// Returns the result as JSON, or an undefined element for a method with none.
+        /// </summary>
+        private async Task<JsonElement> SendCookieMessageAsync(string method, object args)
+        {
+            var context = RequireContext();
+            var assembly = typeof(IBrowserContext).Assembly;
+            var channel = assembly
+                .GetType("Microsoft.Playwright.Impl.ChannelOwner")
+                ?.GetField("_channel", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(context);
+            var noTimeout = assembly
+                .GetType("Microsoft.Playwright.Impl.TimeoutSettings")
+                ?.GetField("NoTimeout", BindingFlags.Static | BindingFlags.NonPublic)
+                ?.GetValue(null);
+            var send = channel?.GetType().GetMethod(method);
+            if (noTimeout is null || send?.GetParameters() is not [var first, _])
+            {
+                // A newer Playwright than the port was built against moved its internals.
+                throw new TestException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"cookies on Firefox and WebKit do not work with Microsoft.Playwright {assembly.GetName().Version}; "
+                        + "use the version E2E depends on"
+                );
+            }
+
+            var parameters = JsonSerializer
+                .SerializeToElement(args, JsonSerializerOptions.Web)
+                .Deserialize(first.ParameterType, JsonSerializerOptions.Web);
+            var sent = (Task)send.Invoke(channel, [parameters, noTimeout])!;
+            await sent.ConfigureAwait(false);
+            if (!send.ReturnType.IsGenericType)
+            {
+                return default;
+            }
+
+            var result = send.ReturnType.GetProperty(nameof(Task<object>.Result))!;
+            return JsonSerializer.SerializeToElement(
+                result.GetValue(sent),
+                result.PropertyType,
+                JsonSerializerOptions.Web
+            );
         }
 
         /// <summary>

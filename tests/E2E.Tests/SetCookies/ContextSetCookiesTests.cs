@@ -383,7 +383,10 @@ public sealed class ContextSetCookiesTests
     }
 
     /// <summary>Opens an empty page on a local site, whose origin is the base URL.</summary>
-    internal static async Task WithBrowserAsync(Func<Browser, string, Task> body)
+    internal static async Task WithBrowserAsync(
+        Func<Browser, string, Task> body,
+        BrowserName name = BrowserName.Chromium
+    )
     {
         using var site = await TinySite.StartAsync("<!doctype html><title>Cookies</title>");
         var projectRoot = Directory.CreateTempSubdirectory("e2e-set-cookies-").FullName;
@@ -393,7 +396,7 @@ public sealed class ContextSetCookiesTests
                 new E2ESessionOptions
                 {
                     EngineHandle = EngineHandleAdapter.ToHandle(
-                        new WebEngine(new WebEngineOptions { Headless = true })
+                        new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true })
                     ),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
