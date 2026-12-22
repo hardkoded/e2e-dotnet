@@ -203,9 +203,10 @@ public sealed class DeviceProviderTests
 
         // Hold slot 0 until slot 1 finishes both steps. The workers must still be in slot order.
         var firstBoot = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var boots = 0;
-        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, (_, _) =>
-            Interlocked.Increment(ref boots) == 1 ? firstBoot.Task : Task.FromResult<JsonNode?>(new JsonObject())
+        // By device, not by call order: the fake yields before it answers, so sim-1's boot can be answered first, and held it would wait
+        // on itself.
+        h.Fake.RespondAsync(DeviceMethods.DevicesBoot, (args, _) =>
+            args?["device"]?.ToString() == "sim-0" ? firstBoot.Task : Task.FromResult<JsonNode?>(new JsonObject())
         );
         var result = await h.Engine.PrepareAsync(
             h.PrepareInfo(
