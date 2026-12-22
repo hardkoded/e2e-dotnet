@@ -77,6 +77,20 @@ await using var context = await Launch.LaunchAsync(
 await context.App.OpenAsync();
 ```
 
+## Share a browser
+
+To drive two users in one browser, pass the shared settings to `Launch.Prepare` once. The first launch starts the browser; the next opens a separate browser context with its own storage.
+
+```csharp
+await using var browser = Launch.Prepare(
+    new WebEngine(),
+    new PrepareOptions { App = new LaunchApp { Url = "https://shop.example.com" } });
+await using var alice = await Launch.LaunchAsync(browser, new ContextOptions { Name = "alice" });
+await using var bob = await Launch.LaunchAsync(browser, new ContextOptions { Name = "bob" });
+```
+
+Closing Alice's context leaves Bob's open. `await using` on the prepared engine closes the browser and any context still open. See [Prepare](/reference/core/#prepare).
+
 ## Let the agent act
 
 `context.Agent` acts on the context with the `Agents` you pass to `LaunchAsync`, as `e2e.config.json` declares them. Its `ActAsync`, `AssertAsync`, `WaitForAsync`, and `ExtractAsync` work as they do in a test.

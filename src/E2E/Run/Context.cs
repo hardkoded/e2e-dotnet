@@ -100,7 +100,7 @@ public class Context : IAsyncDisposable
         );
 
     /// <summary>
-    /// The secrets <see cref="LaunchOptions.Secrets"/> and <see cref="LaunchOptions.SecretProviders"/> gave <c>launch()</c>, by name, for
+    /// The secrets <see cref="PrepareOptions.Secrets"/> and <see cref="PrepareOptions.SecretProviders"/> gave <c>launch()</c>, by name, for
     /// <c>Locator.FillAsync</c> and the agent. A name <c>launch()</c> lacks fails with
     /// <c>SECRET_UNAVAILABLE</c>, naming <c>launch({ secrets })</c>. Upstream's global <c>secrets.get</c>, which finds the launch's secrets
     /// itself. .NET-only: tests run side by side in one process, so a launched context holds its own. Only a context <c>launch()</c> opened has

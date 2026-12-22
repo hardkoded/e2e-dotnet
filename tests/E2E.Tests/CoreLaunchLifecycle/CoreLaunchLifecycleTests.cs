@@ -86,6 +86,150 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         throw new Xunit.Sdk.XunitException("the call did not fail");
     }
 
+    private PreparedEngine Prepare(CoreFakeEngine engine) =>
+        Launch.Prepare(
+            (IEngine)engine,
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+
+    [Fact]
+    public async Task RefusesAnAbortedSignalWithCANCELLEDBeforeTheEnginePreparesForDirectAndPreparedLaunches()
+    {
+        var fake = new CoreFakeEngine();
+        var aborted = new CancellationToken(canceled: true);
+        var direct = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Host(fake, new LaunchOptions { Signal = aborted })
+        );
+        Assert.Equal("CANCELLED", direct.Code);
+        Assert.Empty(fake.Events);
+        await using var runtime = Prepare(fake);
+        var shared = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Signal = aborted })
+        );
+        Assert.Equal("CANCELLED", shared.Code);
+        Assert.Empty(fake.Events);
+        await Launch.LaunchAsync(runtime);
+        Assert.Equal(1, fake.Starts);
+    }
+
+    [Fact]
+    public async Task ReportsFailedStartupCleanupToTheRuntimeOwnerOrTheDirectCaller()
+    {
+        var fake = new CoreFakeEngine
+        {
+            OnPrepare = _ => throw new InvalidOperationException("startup failed"),
+            OnDispose = () => throw new InvalidOperationException("release failed"),
+        };
+        var runtime = Prepare(fake);
+        var startup = await FailureOf(Launch.LaunchAsync(runtime));
+        Assert.Contains("startup failed", startup.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("release failed", startup.Message, StringComparison.Ordinal);
+        var disposal = await FailureOf(runtime.DisposeAsync().AsTask());
+        Assert.Contains(ErrorsOf(disposal), message => message.Contains("release failed", StringComparison.Ordinal));
+        // A fresh engine: the port refuses to reuse an instance whose last shutdown failed.
+        var direct = await FailureOf(
+            Host(new CoreFakeEngine { OnPrepare = fake.OnPrepare, OnDispose = fake.OnDispose })
+        );
+        Assert.Contains("startup failed", direct.Message, StringComparison.Ordinal);
+        Assert.Contains("release failed", direct.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task KeepsStartingTheSharedEngineWhenTheFirstCallerCancels()
+    {
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        var fake = new CoreFakeEngine
+        {
+            OnPrepare = _ =>
+            {
+                starting.SetResult();
+                release.Wait(TimeSpan.FromSeconds(20));
+            },
+        };
+        await using var runtime = Prepare(fake);
+        using var controller = new CancellationTokenSource();
+        var first = Launch.LaunchAsync(runtime, new ContextOptions { Signal = controller.Token });
+        await starting.Task;
+        var second = Launch.LaunchAsync(runtime);
+        await controller.CancelAsync();
+        Assert.Equal("CANCELLED", (await Assert.ThrowsAnyAsync<E2EException>(() => first)).Code);
+        release.Set();
+        await using var context = await second;
+        await context.App.OpenAsync();
+        Assert.Single(fake.Events, name => name == "init");
+        Assert.Equal(1, fake.Starts);
+        Assert.Equal(0, fake.Stats().Disposes);
+    }
+
+    [Fact]
+    public async Task CancelsOnlyTheAffectedContextBeforeAndAfterItsMembersAreBuilt()
+    {
+        using var aborting = new CancellationTokenSource();
+        var fake = new CoreFakeEngine
+        {
+            OnExtend = index =>
+            {
+                if (index == 3)
+                {
+                    aborting.Cancel();
+                }
+            },
+        };
+        await using var runtime = Launch.Prepare(
+            fake,
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        var context = await Launch.LaunchAsync(runtime);
+        using var cancelled = new CancellationTokenSource();
+        await using var sibling = await Launch.LaunchAsync(runtime, new ContextOptions { Signal = cancelled.Token });
+        // .NET-only: the token the launch call takes reaches the context after it returned, as Signal does.
+        using var called = new CancellationTokenSource();
+        await using var third = await Launch.LaunchAsync(runtime, cancellationToken: called.Token);
+        await cancelled.CancelAsync();
+        await called.CancelAsync();
+        // A cancelled context's calls surface as a .NET cancellation, where upstream's fail with CANCELLED.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sibling.App.OpenAsync());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => third.App.OpenAsync());
+        await context.App.OpenAsync();
+        Assert.Equal(3, fake.Starts);
+        var building = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Signal = aborting.Token })
+        );
+        Assert.Equal("CANCELLED", building.Code);
+        Assert.Equal(4, fake.Starts);
+        Assert.Equal(1, fake.Disposes);
+    }
+
+    [Fact]
+    public async Task ReportsAQueuedEngineErrorWhenRuntimeDisposeClosesAnOutstandingContext()
+    {
+        var fake = new CoreFakeEngine();
+        var runtime = Prepare(fake);
+        var first = await Launch.LaunchAsync(runtime);
+        await Launch.LaunchAsync(runtime);
+        await first.DisposeAsync();
+        fake.Emit(1, new EngineEvent.Failure(new InvalidOperationException("queued route failed")));
+        var closing = runtime.DisposeAsync().AsTask();
+        var failure = await FailureOf(closing);
+        Assert.Contains(ErrorsOf(failure), message =>
+            message.Contains("queued route failed", StringComparison.Ordinal)
+        );
+        Assert.Same(closing, runtime.DisposeAsync().AsTask());
+        Assert.Equal(2, fake.Disposes);
+        Assert.Equal(1, fake.Stats().Disposes);
+    }
+
     [Fact]
     public async Task RefusesAnAbortedSignalWithCANCELLEDBeforeTheEnginePreparesInLaunchAndCreate()
     {

@@ -301,6 +301,28 @@ public sealed class WebEngineOptions
 }
 
 /// <summary>
+/// The live Playwright surface of a Firefox or WebKit web context (<see cref="WebEngine.SurfaceOf(object)"/>), for test code that needs the
+/// driver itself. Direct Playwright calls bypass action authorization and replay. Upstream's <c>PlaywrightLiveSurface</c> (<c>web/engine.ts</c>).
+/// </summary>
+public sealed class PlaywrightLiveSurface
+{
+    private readonly Func<IPage> _page;
+    private readonly Func<IBrowserContext> _context;
+
+    internal PlaywrightLiveSurface(Func<IPage> page, Func<IBrowserContext> context)
+    {
+        _page = page;
+        _context = context;
+    }
+
+    /// <summary>The active page of the context. Fails with <c>INVALID_STATE</c> once the context is closed or while no page is open.</summary>
+    public IPage Page() => _page();
+
+    /// <summary>The context's <see cref="IBrowserContext"/>. Fails with <c>INVALID_STATE</c> once the context is closed.</summary>
+    public IBrowserContext Context() => _context();
+}
+
+/// <summary>
 /// Browser engine for the web target. It drives Chromium, Firefox, or WebKit through Playwright,
 /// reads a semantic tree (role, name, text, test id, state), and performs the
 /// same node actions the document engine does. Install browsers once with
@@ -308,6 +330,36 @@ public sealed class WebEngineOptions
 /// </summary>
 public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 {
+    /// <summary>
+    /// The live Playwright surface bound to a Firefox or WebKit web context, a test's own or one <c>launch</c> opened. Null for a Chromium
+    /// context, whose upstream counterpart drives the browser without Playwright, and for every other value. Passing the engine itself
+    /// is an error. Upstream's <c>surfaceOf</c> (<c>web/engine.ts</c>).
+    /// </summary>
+    /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: <paramref name="context"/> is a web engine.</exception>
+    public static PlaywrightLiveSurface? SurfaceOf(object? context)
+    {
+        var bound = context switch
+        {
+            WebContext web => web.Browser.Session,
+            IEngineSession open => EngineSession.Unwrap(open),
+            _ => null,
+        };
+        if (bound is WebSession session)
+        {
+            return session.LiveSurface();
+        }
+
+        if (context is IEngine { Name: "web", Platform: "web" } or EngineHandle { Name: "web", Platform: "web" })
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "Use SurfaceOf(context) instead of SurfaceOf(engine). One WebEngine can serve multiple contexts."
+            );
+        }
+
+        return null;
+    }
+
     private static readonly string[] s_webActionKinds =
     [
         .. EngineActionKinds.Locator,
@@ -2271,6 +2323,36 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         internal bool IsLeftOut(IPage page) => _pageLogs.IsLeftOut(page);
 
         internal IBrowserContext LiveContext => RequireContext();
+
+        /// <summary>This session's page and context for <see cref="SurfaceOf(object)"/>; null on Chromium.</summary>
+        internal PlaywrightLiveSurface? LiveSurface() =>
+            _browser.BrowserType.Name == BrowserConnection.NameOf(BrowserName.Chromium)
+                ? null
+                : new PlaywrightLiveSurface(
+                    () =>
+                    {
+                        ThrowIfEnded();
+                        return Page is { IsClosed: false } page
+                            ? page
+                            : throw new EngineException(EngineErrorCodes.InvalidState, TabSet.NoPageOpen);
+                    },
+                    () =>
+                    {
+                        ThrowIfEnded();
+                        return RequireContext();
+                    }
+                );
+
+        private void ThrowIfEnded()
+        {
+            if (_disposed)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    "the attempt this browser belongs to has ended"
+                );
+            }
+        }
 
         public string Route => Routes.LocationOf(Page.Url);
 

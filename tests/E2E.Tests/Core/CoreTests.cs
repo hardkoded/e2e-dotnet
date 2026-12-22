@@ -188,6 +188,97 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Prepares_lazily_shares_a_single_start_across_concurrent_launches_and_owns_outstanding_contexts()
+    {
+        var fake = new CoreFakeEngine(
+            scene:
+            [
+                new SemanticNode(
+                    new NodeRef("price", ""),
+                    Role: "text",
+                    Name: "Price",
+                    Text: "39,000",
+                    TestId: "sale-price"
+                ),
+            ]
+        );
+        await using var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                Cwd = _dir,
+                App = FakeApp,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        Assert.Empty(fake.Events);
+        var clients = await Task.WhenAll(
+            Launch.LaunchAsync(runtime, new ContextOptions { Name = "alice" }),
+            Launch.LaunchAsync(runtime, new ContextOptions { Name = "bob" })
+        );
+        var alice = clients[0];
+        var bob = clients[1];
+        Assert.Single(fake.Events, name => name == "init");
+        Assert.Equal(2, fake.Starts);
+        await alice.DisposeAsync();
+        await alice.DisposeAsync();
+        await bob.App.OpenAsync();
+        Assert.Equal("39,000", await bob.Screen.GetByTestId("sale-price").TextContentAsync());
+        await bob.DisposeAsync();
+        Assert.Equal(2, fake.Disposes);
+        Assert.Equal(0, fake.Stats().Disposes);
+        var next = await Launch.LaunchAsync(runtime);
+        await next.App.OpenAsync();
+        var closing = runtime.DisposeAsync().AsTask();
+        Assert.Same(closing, runtime.DisposeAsync().AsTask());
+        await closing;
+        var cancelled = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            next.Screen.GetByTestId("sale-price").CountAsync()
+        );
+        Assert.Equal("CANCELLED", cancelled.Code);
+        cancelled = await Assert.ThrowsAnyAsync<E2EException>(() => Launch.LaunchAsync(runtime));
+        Assert.Equal("CANCELLED", cancelled.Code);
+        Assert.Equal(1, fake.Stats().Inits);
+        Assert.Equal(3, fake.Starts);
+        Assert.Equal(3, fake.Disposes);
+        Assert.Equal(1, fake.Stats().Disposes);
+        Assert.Single(fake.Events, name => name == "dispose");
+    }
+
+    // Partial: upstream mutates the object it passed and expects the engine to get what it held at the call. A C# override is a typed
+    // object the port cannot clone, so this checks what reaches the engine and the refused secret.
+    [Fact]
+    public async Task Partial_snapshots_overrides_before_startup_and_passes_them_to_runtime_launch()
+    {
+        var received = new List<object?>();
+        var fake = new CoreFakeEngine { OnStart = options => received.Add(options.Overrides) };
+        await using var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                Cwd = _dir,
+                App = FakeApp,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        var first = new CoreViewport(390);
+        var second = new CoreViewport(1200);
+        await Launch.LaunchAsync(runtime, new ContextOptions { Overrides = first });
+        await Launch.LaunchAsync(runtime, new ContextOptions { Overrides = second });
+        var secret = new Dictionary<string, object>
+        {
+            ["password"] = Secret.Create("PASSWORD", "hunter2-hunter2", "generic-secret"),
+        };
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Overrides = secret })
+        );
+        Assert.Equal("POLICY_DENIED", refused.Code);
+        Assert.Equal([first, second], received);
+    }
+
+    private sealed record CoreViewport(int Width);
+
+    [Fact]
     public async Task RunsPastScreenPauseRightAwayInAProgram()
     {
         var fake = new CoreFakeEngine(

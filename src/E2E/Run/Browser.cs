@@ -41,6 +41,9 @@ internal sealed class Browser
     private readonly Action _verified;
     private readonly List<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)> _routes = [];
 
+    /// <summary>The engine's session this runs over, which <see cref="WebEngine.SurfaceOf(object)"/> reads.</summary>
+    internal IBrowserSession? Session => _session;
+
     internal Browser(
         IBrowserSession? session,
         string platform,

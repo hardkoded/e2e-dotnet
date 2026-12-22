@@ -10,6 +10,12 @@ namespace E2E;
 /// <summary>What <see cref="Standalone.OpenWorkerAsync"/> is given. Upstream's <c>StandaloneHostOptions</c> (<c>run/standalone.ts</c>).</summary>
 internal sealed record StandaloneHostOptions
 {
+    /// <summary>
+    /// Told what closing after a failed prepare found, which then leaves the failure as it was; without it the two are joined. Upstream's
+    /// <c>onStartupCleanup</c>.
+    /// </summary>
+    public Action<Exception>? OnStartupCleanup { get; init; }
+
     /// <summary>The target's engine; set this, <see cref="EngineHandle"/> or <see cref="Definition"/>.</summary>
     public IEngine? Engine { get; init; }
 
@@ -212,6 +218,16 @@ internal static class Standalone
         {
             // What prepare acquired before it failed is still owed back; the failure of prepare is the one to report.
             var cleanup = await host.CloseAsync().ConfigureAwait(false);
+            if (options.OnStartupCleanup is { } collect)
+            {
+                foreach (var error in cleanup)
+                {
+                    collect(error);
+                }
+
+                throw;
+            }
+
             if (cleanup.Count == 0)
             {
                 throw;

@@ -78,6 +78,31 @@ each context closes alone, and the last one to close ends the engine. Its steps 
 
 **Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
+<a id="E2E_Launch_LaunchAsync_E2E_PreparedEngine_E2E_ContextOptions_System_Threading_CancellationToken_"></a>
+
+### LaunchAsync(PreparedEngine, ContextOptions?, CancellationToken)
+
+
+```csharp
+public static Task<Context> LaunchAsync(PreparedEngine engine, ContextOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Opens one isolated context on `engine`'s shared runtime, starting it if this is the first. Of `options`,
+a client gives [Name](/api/E2E/ContextOptions/#E2E_ContextOptions_Name), [Storage](/api/E2E/ContextOptions/#E2E_ContextOptions_Storage), [Signal](/api/E2E/ContextOptions/#E2E_ContextOptions_Signal) and
+[Overrides](/api/E2E/ContextOptions/#E2E_ContextOptions_Overrides); every other setting belongs to `Prepare`. Closing the context
+leaves the runtime running. Upstream's `launch(prepared, options)`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | [PreparedEngine](/api/E2E/PreparedEngine/) |  |
+| `options` | [ContextOptions](/api/E2E/ContextOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
 <a id="E2E_Launch_LaunchAsync__1_E2E_Engine_Engine___0__E2E_LaunchOptions_System_Threading_CancellationToken_"></a>
 
 ### `LaunchAsync<TWorkerData>(Engine<TWorkerData>, LaunchOptions?, CancellationToken)`
@@ -136,3 +161,102 @@ Launches an engine that contributes fixtures (`IEngine<T>`), so each context it 
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;Context&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Launch_Prepare_"></a>
+<a id="E2E_Launch_Prepare_E2E_Engine_EngineHandle_E2E_PrepareOptions_"></a>
+
+### Prepare(EngineHandle, PrepareOptions?)
+
+
+```csharp
+public static PreparedEngine Prepare(EngineHandle engine, PrepareOptions? options = null)
+```
+
+
+Prepares an engine handle ([DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_)): see `Prepare`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | [EngineHandle](/api/E2E.Engine/EngineHandle/) |  |
+| `options` | [PrepareOptions](/api/E2E/PrepareOptions/) |  |
+
+**Returns:** [PreparedEngine](/api/E2E/PreparedEngine/)
+
+<a id="E2E_Launch_Prepare_E2E_Engine_IEngine_E2E_PrepareOptions_"></a>
+
+### Prepare(IEngine, PrepareOptions?)
+
+
+```csharp
+public static PreparedEngine Prepare(IEngine engine, PrepareOptions? options = null)
+```
+
+
+Shares one runtime across independent clients until the returned owner is disposed. Nothing starts before the first
+`LaunchAsync`, which resolves `options` for every client. Upstream's `prepare`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | [IEngine](/api/E2E.Engine/IEngine/) |  |
+| `options` | [PrepareOptions](/api/E2E/PrepareOptions/) |  |
+
+**Returns:** [PreparedEngine](/api/E2E/PreparedEngine/)
+
+<a id="E2E_Launch_Prepare__1_E2E_Engine_Engine___0__E2E_PrepareOptions_"></a>
+
+### `Prepare<TWorkerData>(Engine<TWorkerData>, PrepareOptions?)`
+
+
+```csharp
+public static PreparedEngine Prepare<TWorkerData>(Engine<TWorkerData> engine, PrepareOptions? options = null)
+```
+
+
+Prepares a v2 engine (`Engine<T>`): see `Prepare`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TWorkerData` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `Engine<TWorkerData>` |  |
+| `options` | [PrepareOptions](/api/E2E/PrepareOptions/) |  |
+
+**Returns:** [PreparedEngine](/api/E2E/PreparedEngine/)
+
+<a id="E2E_Launch_Prepare__1_E2E_Engine_IEngine___0__E2E_PrepareOptions_"></a>
+
+### `Prepare<TFixtures>(IEngine<TFixtures>, PrepareOptions?)`
+
+
+```csharp
+public static PreparedEngine Prepare<TFixtures>(IEngine<TFixtures> engine, PrepareOptions? options = null) where TFixtures : class
+```
+
+
+Prepares an engine that contributes fixtures, so each context launched on it holds them as `Members<T>`:
+see `Prepare`.
+
+**Type parameters**
+
+| Name | Description |
+| --- | --- |
+| `TFixtures` |  |
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `engine` | `IEngine<TFixtures>` |  |
+| `options` | [PrepareOptions](/api/E2E/PrepareOptions/) |  |
+
+**Returns:** [PreparedEngine](/api/E2E/PreparedEngine/)

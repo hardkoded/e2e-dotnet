@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E;
 
 /// <summary>
-/// What happened outside operations, on a host or any session of it, as <see cref="LaunchOptions.OnEvent"/> hears it. Upstream's <c>SessionEvent</c>
+/// What happened outside operations, on a host or any session of it, as <see cref="PrepareOptions.OnEvent"/> hears it. Upstream's <c>SessionEvent</c>
 /// (<c>engine/session.ts</c>), the engine events other than a download or a snapshot: <see cref="Notice"/>, <see cref="Console"/>,
 /// <see cref="PageError"/>, <see cref="Network"/>, <see cref="System"/>, <see cref="Navigation"/>, and <see cref="Failure"/>.
 /// </summary>

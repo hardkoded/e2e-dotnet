@@ -47,13 +47,13 @@ internal static class ContextOptionChecks
     /// Refuses a name <c>context.create()</c> cannot give a context: one outside the filename alphabet, or one the report already uses. Returns the name it
     /// checked (upstream's <c>checkContextName</c>, whose assertion narrows the <c>unknown</c> it is handed to a string).
     /// </summary>
-    public static string CheckContextName(string? name)
+    public static string CheckContextName(string? name, string api = "context.create()")
     {
         if (name is null || !SafeMatch(ContextNamePattern, name))
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                $"context.create() needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
+                $"{api} needs a name of 1 through 64 ASCII letters, numbers, \"_\", \"-\", or \".\", got {JsonSerializer.Serialize(name)}: it names the context's steps, video, and recordings"
             );
         }
 
@@ -61,10 +61,7 @@ internal static class ContextOptionChecks
         {
             if (SafeMatch(pattern, name))
             {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"context.create() cannot name a context \"{name}\": {why}"
-                );
+                throw new TestException("INVALID_ARGUMENT", $"{api} cannot name a context \"{name}\": {why}");
             }
         }
 

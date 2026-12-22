@@ -242,9 +242,19 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
             }
         );
 
-    /// <summary>Leaves out upstream's <c>surfaceOf</c> checks, and reads a shared browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
+    private PreparedEngine Prepare(WebEngine engine) =>
+        Launch.Prepare(
+            engine,
+            new PrepareOptions
+            {
+                App = new LaunchApp { Url = _url },
+                Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
+            }
+        );
+
+    /// <summary>Reads the shared browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
     [Fact]
-    public async Task Partial_shares_a_browser_while_keeping_viewport_locale_and_time_zone_local_to_each_launch()
+    public async Task Shares_a_browser_while_keeping_viewport_locale_and_time_zone_local_to_each_launch()
     {
         var launches = 0;
         var engine = new WebEngine(
@@ -269,20 +279,48 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
             TimezoneId = "Europe/Warsaw",
             Viewport = new WebViewport(390, 844),
         };
-        await using var alice = (WebContext)await LaunchWithAsync(engine, options);
+        await using var prepared = Prepare(engine);
+        await using var alice = (WebContext)
+            await Launch.LaunchAsync(prepared, new ContextOptions { Name = "alice", Overrides = options });
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            LaunchWithAsync(engine, new WebLaunchOptions { Locale = "!!" })
+            Launch.LaunchAsync(prepared, new ContextOptions { Overrides = new WebLaunchOptions { Locale = "!!" } })
         );
         Assert.Equal("INVALID_ARGUMENT", refused.Code);
         Assert.Contains("web launch overrides", refused.Message, StringComparison.Ordinal);
-        await using var bob = (WebContext)await LaunchWithAsync(engine);
+        await using var bob = (WebContext)await Launch.LaunchAsync(prepared, new ContextOptions { Name = "bob" });
         Assert.Equal(1, launches);
         await Task.WhenAll(alice.App.OpenAsync(), bob.App.OpenAsync());
         var aliceMembers = alice.Screen.Members<WebScreenMembers>();
         var bobMembers = bob.Screen.Members<WebScreenMembers>();
         Assert.Equal("390,844,pl-PL,Europe/Warsaw", await aliceMembers.EvaluateAsync<string>(Profile));
+        var thrown = Assert.Throws<ConfigurationException>(() => WebEngine.SurfaceOf(engine));
+        Assert.Equal("INVALID_CONFIG", thrown.Code);
+        Assert.Contains("SurfaceOf(context)", thrown.Message, StringComparison.Ordinal);
+        Assert.Null(WebEngine.SurfaceOf(new DocumentEngineAdapter(new DocumentWorld())));
+        Assert.Null(WebEngine.SurfaceOf(prepared));
+        Assert.Null(WebEngine.SurfaceOf(alice));
+        Assert.Null(WebEngine.SurfaceOf(bob));
         await alice.DisposeAsync();
         Assert.Equal("1024,768,en-US,UTC", await bobMembers.EvaluateAsync<string>(Profile));
+    }
+
+    // WebKit runs where Playwright's build is installed; without it the test returns at once, as upstream's `it.runIf(hasWebKit)` skips it.
+    [Fact]
+    public async Task Exposes_the_live_Playwright_page_and_context_until_the_client_closes()
+    {
+        if (!await InstalledAsync(BrowserName.Webkit))
+        {
+            return;
+        }
+
+        await using var client = await OpenAsync(browser: BrowserName.Webkit);
+        await client.App.OpenAsync();
+        var live = WebEngine.SurfaceOf(client)!;
+        Assert.Same(live.Context(), live.Page().Context);
+        Assert.Equal("Form", await live.Page().TitleAsync());
+        await client.DisposeAsync();
+        Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => live.Context()).Code);
+        Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => live.Page()).Code);
     }
 
     [Fact]
@@ -301,13 +339,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         Assert.DoesNotContain(Token, refused.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Reads each launched browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>, and leaves out the last check: a standalone engine closes the browser it shares with its last client, where upstream's worker keeps it until it is disposed.</summary>
+    /// <summary>Reads each launched browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Partial_closes_only_the_dedicated_browser_with_its_client_dedicatedProcess_default(
-        bool dedicatedProcess
-    )
+    public async Task Closes_only_the_dedicated_browser_with_its_client_dedicatedProcess_default(bool dedicatedProcess)
     {
         var launched = new List<IBrowser>();
         var engine = new WebEngine(new WebEngineOptions { Headless = true, DedicatedProcess = dedicatedProcess })
@@ -323,10 +359,11 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                 return browser;
             },
         };
-        await using var first = await LaunchWithAsync(engine);
-        await using var second = await LaunchWithAsync(
-            engine,
-            new WebLaunchOptions { DedicatedProcess = !dedicatedProcess }
+        await using var prepared = Prepare(engine);
+        await using var first = await Launch.LaunchAsync(prepared);
+        await using var second = await Launch.LaunchAsync(
+            prepared,
+            new ContextOptions { Overrides = new WebLaunchOptions { DedicatedProcess = !dedicatedProcess } }
         );
         Assert.Equal(2, launched.Count);
         var (privateClient, sharedClient) = dedicatedProcess ? (first, second) : (second, first);
@@ -336,6 +373,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         Assert.False(browser.IsConnected);
         Assert.True(shared.IsConnected);
         await sharedClient.DisposeAsync();
+        Assert.True(shared.IsConnected);
     }
 
     [Fact]
@@ -375,14 +413,14 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await using var context = await OpenAsync();
         var screen = context.Screen;
         var members = screen.Members<WebScreenMembers>();
-        await members.GotoAsync("/stalled", new GotoOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
+        await screen.NavigateAsync("/stalled", new WebNavigateOptions { WaitUntil = GotoWaitUntil.DomContentLoaded });
         await Assert.ThrowsAsync<TestException>(() =>
-            members.GotoAsync(
+            screen.NavigateAsync(
                 "/stalled",
-                new GotoOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromMilliseconds(500) }
+                new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromMilliseconds(500) }
             )
         );
-        await members.GotoAsync("/", new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle });
+        await screen.NavigateAsync("/", new WebNavigateOptions { WaitUntil = GotoWaitUntil.NetworkIdle });
         var popup = await context.WaitForScreenAsync(async () =>
             await members.EvaluateAsync<object>("(() => { window.open('/popup'); return null; })()")
         );

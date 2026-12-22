@@ -191,9 +191,8 @@ public sealed class ContextAgentTests : IAsyncLifetime
         Assert.Matches("\"targetId\":\\s*\"document\"", File.ReadAllText(entry));
     }
 
-    // Partial: the port has no prepare(), so the preview host passes app.environment to Launch.LaunchAsync instead of prepare() + launch(runtime).
     [Fact]
-    public async Task Partial_Replays_a_local_checkout_on_a_preview_host_only_in_the_same_app_environment()
+    public async Task Replays_a_local_checkout_on_a_preview_host_only_in_the_same_app_environment()
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
@@ -225,7 +224,18 @@ public sealed class ContextAgentTests : IAsyncLifetime
             Cwd = _dir,
             Env = new Dictionary<string, string?>(),
         };
-        var session = await Launch.LaunchAsync(engine, readOnly with { App = preview with { Environment = "test" } });
+        await using var runtime = Launch.Prepare(
+            engine,
+            new PrepareOptions
+            {
+                App = preview with { Environment = "test" },
+                Cwd = readOnly.Cwd,
+                Env = readOnly.Env,
+                Agents = readOnly.Agents,
+                Cache = readOnly.Cache,
+            }
+        );
+        var session = await Launch.LaunchAsync(runtime);
         _hosts.Add(session);
         await session.Screen.NavigateAsync("/");
         Assert.Equal("self-finalized", (await session.Agent.ActAsync("checkout with the coupon")).Cache?.Mode);

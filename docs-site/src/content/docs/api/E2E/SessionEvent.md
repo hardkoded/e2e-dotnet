@@ -19,7 +19,7 @@ public abstract record SessionEvent : IEquatable<SessionEvent>
 ```
 
 
-What happened outside operations, on a host or any session of it, as [OnEvent](/api/E2E/LaunchOptions/#E2E_LaunchOptions_OnEvent) hears it. Upstream's `SessionEvent`
+What happened outside operations, on a host or any session of it, as [OnEvent](/api/E2E/PrepareOptions/#E2E_PrepareOptions_OnEvent) hears it. Upstream's `SessionEvent`
 (`engine/session.ts`), the engine events other than a download or a snapshot: [SessionEvent.Notice](/api/E2E/SessionEvent.Notice/), [SessionEvent.Console](/api/E2E/SessionEvent.Console/),
 [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/), [SessionEvent.Network](/api/E2E/SessionEvent.Network/), [SessionEvent.System](/api/E2E/SessionEvent.System/), [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/), and [SessionEvent.Failure](/api/E2E/SessionEvent.Failure/).
 
