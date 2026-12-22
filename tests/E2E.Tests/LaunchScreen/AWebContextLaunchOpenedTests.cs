@@ -385,7 +385,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Matches_in_screen_waitForURL_a_URL_the_tab_shows_for_less_than_one_read()
+    public async Task Partial_Matches_in_screen_waitForURL_a_URL_the_tab_shows_for_less_than_one_read()
     {
         await using var context = await OpenAsync();
         await context.Screen.NavigateAsync("/");
