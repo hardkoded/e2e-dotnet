@@ -2,15 +2,15 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Net;
 using System.Text.Json.Nodes;
 using E2E.Internal;
 using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
 namespace E2E.Tests.AiTrace;
 
-// The tests that need the AI SDK itself (a string rejection, SDK retries, wall time during sleep, streams that disconnect, runtime
-// context, host tracing and metrics) have no port: the port has no AI SDK, and AiTraceModel feeds the recorder from its own model seam.
-// They are tracked in #4225.
+// The tests of a string rejection, streams, runtime context and host tracing and metrics have no port (COMPATIBILITY.md, "AI trace").
 /// <summary>Upstream's <c>AiTraceRecorder</c> describe.</summary>
 public sealed class AiTraceRecorderTests
 {
@@ -713,5 +713,139 @@ public sealed class AiTraceRecorderTests
 
         Assert.Empty(Status(generation).AsObject());
         Assert.Equal(100L, AttributesOf(generation)["gen_ai.usage.input_tokens"]);
+    }
+
+    [Fact]
+    public async Task Writes_a_scope_span_once_though_work_that_outlives_the_scope_makes_a_model_call_later()
+    {
+        var recorder = new AiTraceRecorder();
+        var release = new TaskCompletionSource();
+        Task? late = null;
+        async Task Later()
+        {
+            await release.Task;
+            await Generate(recorder);
+        }
+
+        await InScope(Scope, () => Step("agent.act", "abandoned", async () =>
+            {
+                await Generate(recorder);
+                late = Later();
+            }));
+        var first = SpansOf(recorder.Drain());
+        release.SetResult();
+        await late!;
+        var second = SpansOf(recorder.Drain());
+
+        Assert.Equal(
+            [$"chat {Model}", $"invoke_agent {Model}", "step 1"],
+            second.Select(Name).Order(StringComparer.Ordinal)
+        );
+        Assert.Equal(
+            (string?)Named(first, "agent.act \"abandoned\"")["spanId"],
+            (string?)Named(second, $"invoke_agent {Model}")["parentSpanId"]
+        );
+    }
+
+    [Fact]
+    public async Task Does_not_put_a_transient_error_on_a_successful_non_streaming_retry()
+    {
+        var recorder = new AiTraceRecorder();
+        using var handler = new Provider(
+            (HttpStatusCode.TooManyRequests, """{"error":{"message":"rate limited"}}"""),
+            (HttpStatusCode.OK, """{"id":"r2","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}""")
+        );
+
+        await Ask(recorder, handler);
+
+        Assert.Equal(2, handler.Requests);
+        var chat = Assert.Single(Chats(SpansOf(recorder.Drain())));
+        Assert.Empty(Status(chat).AsObject());
+        Assert.DoesNotContain("http.response.status_code", AttributesOf(chat).Keys);
+        Assert.Equal("r2", AttributesOf(chat)["gen_ai.response.id"]);
+    }
+
+    // Partial: the port's provider failure has its own wording and no separate provider message, so upstream's two rows (with and
+    // without one) are one case here.
+    [Fact]
+    public async Task Partial_keeps_the_redacted_explanation_for_an_unparsed_provider_response()
+    {
+        var recorder = new AiTraceRecorder(text => text.Replace("bad-key", "[secret]", StringComparison.Ordinal));
+        using var handler = new Provider((HttpStatusCode.BadRequest, "Unsupported tier for bad-key"));
+
+        await Assert.ThrowsAsync<AgentException>(() => Ask(recorder, handler));
+
+        var spans = SpansOf(recorder.Drain());
+        foreach (var name in new[] { "chat served", "step 1", "invoke_agent served" })
+        {
+            var span = Named(spans, name);
+            Assert.Equal(
+                "The model provider failed: HTTP 400: Unsupported tier for [secret]",
+                (string?)Status(span)["message"]
+            );
+            Assert.Equal("400", AttributesOf(span)["error.type"]);
+        }
+
+        Assert.DoesNotContain(
+            "bad-key",
+            string.Join("", spans.Select(span => span.ToJsonString())),
+            StringComparison.Ordinal
+        );
+    }
+
+    // Partial: upstream fakes the wall clock ahead of the SDK's monotonic one. The port's recorder reads one clock.
+    [Fact]
+    public async Task Partial_keeps_a_failed_call_within_its_step_when_wall_time_has_advanced_during_sleep()
+    {
+        var recorder = new AiTraceRecorder();
+        using var handler = new Provider((HttpStatusCode.BadRequest, "unavailable"));
+
+        await Assert.ThrowsAsync<AgentException>(() => Ask(recorder, handler));
+
+        var spans = SpansOf(recorder.Drain());
+        var chat = Named(spans, "chat served");
+        var end = long.Parse((string)chat["endTimeUnixNano"]!, CultureInfo.InvariantCulture);
+        Assert.True(end >= long.Parse((string)chat["startTimeUnixNano"]!, CultureInfo.InvariantCulture));
+        Assert.True(
+            end <= long.Parse((string)Named(spans, "step 1")["endTimeUnixNano"]!, CultureInfo.InvariantCulture)
+        );
+    }
+
+    private static async Task Ask(AiTraceRecorder recorder, HttpMessageHandler handler)
+    {
+        using var http = new HttpClient(handler, disposeHandler: false);
+        using var model = new OpenAiCompatibleModel(
+            new OpenAiCompatibleModelOptions { Model = "served", BaseUrl = "https://provider.test/v1" },
+            http
+        );
+        await AiTraceModel.CompleteAsync(
+            recorder,
+            model,
+            new ModelRequest
+            {
+                System = "rules",
+                Messages = [new ModelMessage { Role = "user", Content = "go" }],
+                Tools = [],
+                Redactor = Redactor.None,
+            },
+            CancellationToken.None
+        );
+    }
+
+    /// <summary>A provider that answers with each response in turn, asking to be retried at once.</summary>
+    private sealed class Provider(params (HttpStatusCode Status, string Body)[] answers) : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            var (status, body) = answers[Requests++];
+            var response = new HttpResponseMessage(status) { Content = new StringContent(body) };
+            response.Headers.Add("retry-after-ms", "1");
+            return Task.FromResult(response);
+        }
     }
 }

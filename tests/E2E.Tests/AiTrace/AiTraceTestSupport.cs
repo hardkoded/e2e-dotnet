@@ -134,7 +134,11 @@ internal static class AiTraceTestSupport
         );
 
     /// <summary>One tool call of a scripted turn, with what the tool does when it runs.</summary>
-    public sealed record ToolRun(string Name, object? Input, Func<Task<string>> Run, string Id = "c1");
+    public sealed record ToolRun(string Name, object? Input, Func<Task<string>> Run, string Id = "c1")
+    {
+        /// <summary>What the span keeps in place of the text <see cref="Run"/> returns: a tool result that is not text.</summary>
+        public object? Returns { get; init; }
+    }
 
     /// <summary>What a driven generation does, in the SDK's terms.</summary>
     public sealed class Turn
@@ -230,7 +234,9 @@ internal static class AiTraceTestSupport
             {
                 try
                 {
-                    await recorder.ExecuteTool(callId, run.Id, run.Name, run.Input, run.Run, result => result);
+                    await recorder.ExecuteTool(callId, run.Id, run.Name, run.Input, run.Run, result =>
+                        run.Returns ?? result
+                    );
                 }
                 catch (InvalidOperationException ex)
                 {

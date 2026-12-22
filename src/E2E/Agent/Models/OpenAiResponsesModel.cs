@@ -328,6 +328,7 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
             FinishReason = ModelHttp.FinishReason(incomplete, "content_filter"),
             RawFinishReason = incomplete,
+            ResponseId = ModelHttp.OptionalString(root, "id"),
         };
     }
 }
