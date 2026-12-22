@@ -341,7 +341,10 @@ public Task<T?> EvaluateAsync<T>(string expression, CancellationToken cancellati
 Evaluates trusted test code in the page: an expression, or a function
 source that is called. The result must be plain JSON, `null` when the code returns nothing, and is deserialized to
 `T`. A class instance, such as a `DOMRect` or an element, fails with `INVALID_ARGUMENT`: return
-`rect.toJSON()` or the fields you need. A throwing script fails with `EVALUATE_FAILED`, and so does a page that replaced
+`rect.toJSON()` or the fields you need. An object the result reaches more than once deserializes as equal, separate copies.
+A result of more than 268,435,456 values fails with `INVALID_ARGUMENT`, and so does one that holds a shared object and,
+written out at each place, takes more than 536,870,912 bytes of JSON or 67,108,864 tokens (values, keys, and closing
+brackets). A throwing script fails with `EVALUATE_FAILED`, and so does a page that replaced
 a JavaScript built-in (such as `Map`) that the engine's in-page code needs. A script that does not finish within the action
 timeout fails with `OPERATION_TIMEOUT`.
 

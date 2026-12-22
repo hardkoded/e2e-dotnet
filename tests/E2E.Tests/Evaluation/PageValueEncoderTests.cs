@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E;
 using E2E.Engine;
 using static E2E.Tests.CheckActions.CheckPage;
 using EngineEvaluation = E2E.Engine.Evaluation;
@@ -11,7 +12,7 @@ namespace E2E.Tests.Evaluation;
 
 /// <summary>
 /// <c>describe('pageValueEncoder')</c> of upstream's <c>evaluation.test.ts</c>. The encoder is page source here, so each case builds its value
-/// in a live page and reads back the JSON text it encodes, or the reason it refuses.
+/// in a live page and reads back the text it encodes, or the reason it refuses.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class PageValueEncoderTests
@@ -44,12 +45,24 @@ public sealed class PageValueEncoderTests
         );
     }
 
+    /// <summary>Upstream's <c>roundTrip</c>: what the host decodes from the text the page encodes.</summary>
+    private static async Task<JsonElement> RoundTripAsync(IEngineSession session, string valueSource)
+    {
+        var (text, invalid) = await EncodeAsync(session, valueSource);
+        Assert.Null(invalid);
+        return Decode(text!);
+    }
+
+    private static JsonElement Decode(string wire) =>
+        EngineEvaluation.DecodeEvaluation("{\"ok\":true,\"value\":" + wire + "}")!.Value;
+
     [Theory]
     [InlineData("({ a: [1, 'b', null, true], c: { d: -1.5 } })")]
     [InlineData("'tab\\t \"quoted\" \\\\ \\u0000 \\u2028 \\ud83d\\ude00'")]
     [InlineData("[]")]
     [InlineData("({})")]
-    public async Task Encodes_JSON_text_that_parses_back_to_the_value(string valueSource)
+    [InlineData("""JSON.parse('{"__proto__":{"admin":true}}')""")]
+    public async Task Encodes_text_that_decodes_back_to_the_value(string valueSource)
     {
         await RunAsync(string.Empty, async session =>
         {
@@ -59,13 +72,9 @@ public sealed class PageValueEncoderTests
                 hasArg: false,
                 CancellationToken.None
             );
-            var (text, invalid) = await EncodeAsync(session, valueSource);
-            Assert.Null(invalid);
-            Assert.NotNull(text);
-            Assert.Equal(
-                JsonSerializer.Serialize(JsonDocument.Parse(expected!.Value.GetString()!).RootElement),
-                JsonSerializer.Serialize(JsonDocument.Parse(text).RootElement)
-            );
+            var decoded = await RoundTripAsync(session, valueSource);
+            using var document = JsonDocument.Parse(expected!.Value.GetString()!);
+            Assert.True(JsonElement.DeepEquals(document.RootElement, decoded), decoded.GetRawText());
         });
     }
 
@@ -99,17 +108,17 @@ public sealed class PageValueEncoderTests
         });
     }
 
+    // Partial: upstream also asserts the two decoded places are one object, which a JsonElement cannot be.
     [Fact]
-    public async Task Rejects_a_cycle_but_not_a_shared_object()
+    public async Task Partial_rejects_a_cycle_and_keeps_a_shared_object_shared()
     {
         await RunAsync(string.Empty, async session =>
         {
-            var (shared, sharedInvalid) = await EncodeAsync(
-                session,
-                "(() => { const shared = { sku: 'a' }; return [shared, shared]; })()"
-            );
-            Assert.Null(sharedInvalid);
-            Assert.Equal("[{\"sku\":\"a\"},{\"sku\":\"a\"}]", shared);
+            const string source = "(() => { const shared = { sku: 'a' }; return [shared, shared]; })()";
+            var (text, _) = await EncodeAsync(session, source);
+            Assert.Equal("[0,[[1,[\"sku\",\"a\"]],[2,1]]]", text);
+            var decoded = Decode(text!);
+            Assert.Equal("[{\"sku\":\"a\"},{\"sku\":\"a\"}]", decoded.GetRawText());
             var (_, cycle) = await EncodeAsync(
                 session,
                 "(() => { const cyclic = {}; cyclic.self = cyclic; return cyclic; })()"
@@ -119,12 +128,52 @@ public sealed class PageValueEncoderTests
     }
 
     [Fact]
+    public async Task Rejects_a_shared_result_that_would_hold_too_many_values_once_each_object_counts_at_every_place_it_appears()
+    {
+        await RunAsync(string.Empty, async session =>
+        {
+            var (text, _) = await EncodeAsync(
+                session,
+                "(() => { let doubled = 0; for (let level = 0; level < 40; level++) doubled = [doubled, doubled]; return doubled; })()"
+            );
+            var error = Assert.Throws<TestException>(() => Decode(text!));
+            Assert.Equal("INVALID_ARGUMENT", error.Code);
+        });
+    }
+
+    // .NET-only: the host writes a shared object at every place, so a result far under the value limit can outgrow JsonDocument.
+    [Fact]
+    public void Rejects_a_shared_result_too_large_to_write_out()
+    {
+        var zeros = string.Join(',', Enumerable.Repeat('0', 1000));
+        var repeats = string.Concat(Enumerable.Repeat(",[2,1]", 70_000));
+        var error = Assert.Throws<TestException>(() => Decode("[0,[[0,[" + zeros + "]]" + repeats + "]]"));
+        Assert.Equal("INVALID_ARGUMENT", error.Code);
+        Assert.StartsWith("evaluate result holds a shared object", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Decodes_a_result_nested_deeper_than_the_host_stack_allows_recursion()
+    {
+        const int depth = 20_000;
+        var wire = string.Concat(Enumerable.Repeat("[1,[\"next\",", depth)) + "null" + new string(']', depth * 2);
+        var node = Decode(wire);
+        var levels = 0;
+        for (; node.ValueKind != JsonValueKind.Null; node = node.GetProperty("next"))
+        {
+            levels += 1;
+        }
+
+        Assert.Equal(depth, levels);
+    }
+
+    [Fact]
     public async Task Encodes_a_null_prototype_object()
     {
         await RunAsync(string.Empty, async session =>
         {
-            var (text, _) = await EncodeAsync(session, "Object.assign(Object.create(null), { sku: 'a' })");
-            Assert.Equal("{\"sku\":\"a\"}", text);
+            var decoded = await RoundTripAsync(session, "Object.assign(Object.create(null), { sku: 'a' })");
+            Assert.Equal("{\"sku\":\"a\"}", decoded.GetRawText());
         });
     }
 
