@@ -359,7 +359,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | `StorageState` file, `Context.StorageStateAsync(new() { Path })` | `[E2ESetup]` and `[E2ESession]`. [Sessions last one run](#what-differs-on-purpose), so there is no file |
 | `Page.WaitForTimeoutAsync(ms)`, `Page.WaitForLoadStateAsync()` | A locator assertion on the state you wait for: `ToBeVisibleAsync()` on what appears, `ToBeHiddenAsync()` on what goes away; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil })` on the navigation itself |
 | `Page.QuerySelectorAsync()`, `EvalOnSelectorAsync()`, `ElementHandle`, non-JSON `EvaluateAsync` values, `Locator.Page` | Locators, and `WebContext.EvaluateAsync<T>` with JSON in and out, which the report records and redacts. Pass `Browser` to a page object. A raw `ILocator` passed to `Expect.That` does not compile: rewrite the query on `Screen` |
-| A dialog with no handler, dismissed silently | `WebContext.OnDialogAsync(DialogHandler.Dismiss)`. An unhandled dialog fails the next step |
+| A dialog with no handler, dismissed silently | `WebContext.OnDialogAsync(DialogHandler.Dismiss)`. An unhandled `alert`, `confirm`, or `prompt` fails the next step; an unhandled `beforeunload` is accepted so the page can leave |
 | `Page.GotoAsync("data:...")`, `"file://..."` | `route.FulfillAsync(new RouteFulfillResponse { Body = html, ContentType = "text/html" })` on an app URL. Only `http` and `https` open |
 | `GetByRole(role, new() { IncludeHidden = true })` | `screen.Locator("role=button[include-hidden=true]")`. A role query follows the accessibility tree |
 | `GetByTitle()` | `screen.Locator("[title=\"Close\"]")`. A title is a DOM attribute, so it has no `Screen` query |

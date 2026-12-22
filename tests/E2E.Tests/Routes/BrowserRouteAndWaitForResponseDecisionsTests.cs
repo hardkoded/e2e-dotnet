@@ -1024,6 +1024,54 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             }
         });
 
+    [Fact]
+    public Task Accepts_a_beforeunload_dialog_no_handler_takes_so_navigate_leaves_the_page_without_failing_the_step() =>
+        WithRoutesAsync(async routes =>
+        {
+            await routes.Browser.RouteAsync("/draft-unhandled", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body = """
+                        <!doctype html>
+                        <title>Draft Unhandled</title>
+                        <input id="note" type="text">
+                        <script>
+                          window.addEventListener('beforeunload', (event) => {
+                            event.preventDefault();
+                            event.returnValue = '';
+                          });
+                        </script>
+                        """,
+                    }
+                ));
+            await routes.Browser.GotoAsync("/draft-unhandled");
+            var input = Assert.Single(
+                await routes.Engine.LocateAsync(
+                    new LocatorExpression
+                    {
+                        Kind = "role",
+                        Role = "textbox",
+                        Exact = true,
+                    },
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            await routes.Engine.PerformAsync(
+                input,
+                new LocatorAction.Fill("unsaved", Sensitive: false),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(5),
+                },
+                CancellationToken.None
+            );
+            await routes.Browser.GotoAsync("/other");
+            Assert.Equal(routes.Site.Origin + "/other", await routes.Browser.UrlAsync());
+            Assert.Null(await routes.ReportedFailureAsync());
+        });
+
     /// <summary>Polls <paramref name="condition"/> for up to ten seconds, as upstream's <c>vi.waitFor</c> does.</summary>
     private static async Task WaitUntilAsync(Func<bool> condition, string what)
     {
@@ -1043,7 +1091,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
     /// is that server, with a configured header and a project root that holds
     /// <c>quote.json</c>. The page is open on the server's root.
     /// </summary>
-    private static async Task WithRoutesAsync(
+    internal static async Task WithRoutesAsync(
         Func<RouteSession, Task> body,
         Func<IRoute, RouteFetchOptions, Task<IAPIResponse>>? fetchRoute = null
     )
@@ -1120,13 +1168,13 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record Reply(string? ContentType, string Body);
+    internal sealed record Reply(string? ContentType, string Body);
 
     private sealed record Reply2(int Status, string Body);
 
     private sealed record DialogAnswers(bool Confirmed, string? Prompt);
 
-    private sealed record Echo(string Path, string Method, Dictionary<string, string> Headers, string Body);
+    internal sealed record Echo(string Path, string Method, Dictionary<string, string> Headers, string Body);
 
     /// <summary>Cancels a download the test caught, once it arrived, so a body that never finishes does not outlive the test.</summary>
     private static async Task CancelAsync(Task<IDownload> started)
@@ -1366,7 +1414,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             }
         });
 
-    private sealed record RouteSession(
+    internal sealed record RouteSession(
         CountingSite Site,
         CountingSite Unlisted,
         CountingSite Listed,

@@ -4284,7 +4284,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             new PageGoBackOptions
                                             {
                                                 WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.PlaywrightTimeout,
+                                                Timeout = budget.FullPlaywrightTimeout,
                                             }
                                         )
                                     )
@@ -4317,7 +4317,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                         new PageGoForwardOptions
                                         {
                                             WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.PlaywrightTimeout,
+                                            Timeout = budget.FullPlaywrightTimeout,
                                         }
                                     )
                                 )
@@ -4439,7 +4439,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                             new PageReloadOptions
                                             {
                                                 WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.PlaywrightTimeout,
+                                                Timeout = budget.FullPlaywrightTimeout,
                                             }
                                         )
                                     )
@@ -5444,8 +5444,25 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     _handlers.Track("route", work);
                     return work;
                 };
-                await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
-                _routes.Add((matches, playwrightHandler, handler));
+                // Listed before the context takes it, so a route spent at once (`times`) finds its entry to remove.
+                lock (_routes)
+                {
+                    _routes.Add((matches, playwrightHandler, handler));
+                }
+
+                try
+                {
+                    await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                }
+                catch
+                {
+                    lock (_routes)
+                    {
+                        _routes.RemoveAll(stored => stored.Handler == handler);
+                    }
+
+                    throw;
+                }
             });
 
         public Task UnrouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellationToken) =>
@@ -5453,15 +5470,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
-                var index = _routes.FindIndex(stored => stored.Handler == handler);
-                if (index == -1)
+                Func<string, bool> matches;
+                Func<IRoute, Task> playwrightHandler;
+                int index;
+                lock (_routes)
                 {
-                    return;
+                    index = _routes.FindIndex(stored => stored.Handler == handler);
+                    if (index == -1)
+                    {
+                        return;
+                    }
+
+                    (matches, playwrightHandler, _) = _routes[index];
+                    _routes.RemoveAt(index);
                 }
 
-                var (matches, playwrightHandler, _) = _routes[index];
-                _routes.RemoveAt(index);
-                await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                try
+                {
+                    await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The context still holds the route, so it stays listed for a later unroute and for replay (upstream splices after `surface.unroute` succeeds).
+                    lock (_routes)
+                    {
+                        _routes.Insert(Math.Min(index, _routes.Count), (matches, playwrightHandler, handler));
+                    }
+
+                    throw;
+                }
             });
 
         public Task<Action> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken)
@@ -7967,7 +8004,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
                 )
             );
-            foreach (var (matches, playwrightHandler, _) in _routes)
+            (Func<string, bool> Matches, Func<IRoute, Task> PlaywrightHandler)[] replay;
+            lock (_routes)
+            {
+                replay = [.. _routes.Select(stored => (stored.Matches, stored.PlaywrightHandler))];
+            }
+
+            foreach (var (matches, playwrightHandler) in replay)
             {
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }
@@ -10093,6 +10136,13 @@ internal sealed class OperationBudget
             return (float)Math.Ceiling(left - Math.Min(PlaywrightTimeoutLeadMs, left / 2));
         }
     }
+
+    /// <summary>
+    /// The time left before the deadline: the Playwright timeout of a call whose upstream's bound is 'full' (navigations and history
+    /// steps), which gives the call its whole timeout.
+    /// </summary>
+    /// Throws the deadline answer once the budget has expired or was cancelled, so a spent budget is not handed a Playwright call.
+    public float FullPlaywrightTimeout => (float)Remaining().TotalMilliseconds;
 
     /// <summary>
     /// Awaits a call whose own timeout is the lead ahead of the deadline. If the deadline passes first, because both fired in one stall

@@ -395,6 +395,7 @@ public sealed class GoogleModel : IAgentModel, IDisposable
                 ReasoningText = reasoningText,
                 FinishReason = ModelResponse.ContentFilter,
                 RawFinishReason = blocked,
+                ResponseId = ModelHttp.OptionalString(root, "responseId"),
             };
         }
 
@@ -415,6 +416,7 @@ public sealed class GoogleModel : IAgentModel, IDisposable
                 "IMAGE_SAFETY"
             ),
             RawFinishReason = finish,
+            ResponseId = ModelHttp.OptionalString(root, "responseId"),
         };
     }
 }

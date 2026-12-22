@@ -219,6 +219,12 @@ public sealed class ModelResponse
     /// <summary>The provider's own word for the stop, such as <c>refusal</c>, when it sent one. Provider text: redact it before it reaches a message.</summary>
     public string? RawFinishReason { get; init; }
 
+    /// <summary>
+    /// The provider's id of this response (upstream's <c>StepResult.response.id</c>), which the AI trace writes as
+    /// <c>gen_ai.response.id</c>. Null when the provider sent none. Set by the built-in providers only.
+    /// </summary>
+    internal string? ResponseId { get; init; }
+
     /// <summary>The finish reason of a turn the provider refused (upstream's <c>content-filter</c>).</summary>
     public const string ContentFilter = "content-filter";
 

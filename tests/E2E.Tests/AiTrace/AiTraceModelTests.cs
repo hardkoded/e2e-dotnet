@@ -58,6 +58,87 @@ public sealed class AiTraceModelTests
         Assert.Contains("[redacted]", document, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("chat", """{"id":"r1","choices":[{"message":{"content":"ok"}}]}""", "r1")]
+    [InlineData("chat", """{"choices":[{"message":{"content":"ok"}}]}""", null)]
+    [InlineData("responses", """{"id":"r1","output":[]}""", "r1")]
+    [InlineData("responses", """{"output":[]}""", null)]
+    [InlineData("anthropic", """{"id":"r1","content":[{"type":"text","text":"ok"}]}""", "r1")]
+    [InlineData("anthropic", """{"content":[{"type":"text","text":"ok"}]}""", null)]
+    [InlineData("google", """{"responseId":"r1","candidates":[{"content":{"parts":[{"text":"ok"}]}}]}""", "r1")]
+    [InlineData("google", """{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}""", null)]
+    [InlineData("google", """{"responseId":"r1","promptFeedback":{"blockReason":"SAFETY"}}""", "r1")]
+    public async Task Records_the_response_id_each_built_in_provider_sends(string provider, string body, string? id)
+    {
+        using var handler = new Answering(body);
+        using var http = new HttpClient(handler, disposeHandler: false);
+        const string url = "https://provider.test/v1";
+        IAgentModel model = provider switch
+        {
+            "chat" => new OpenAiCompatibleModel(new() { Model = "m", BaseUrl = url }, http),
+            "responses" => new OpenAiResponsesModel(
+                new()
+                {
+                    Model = "m",
+                    BaseUrl = url,
+                    ApiKey = "k",
+                },
+                http
+            ),
+            "anthropic" => new AnthropicModel(
+                new()
+                {
+                    Model = "m",
+                    BaseUrl = url,
+                    ApiKey = "k",
+                },
+                http
+            ),
+            _ => new GoogleModel(
+                new()
+                {
+                    Model = "m",
+                    BaseUrl = url,
+                    ApiKey = "k",
+                },
+                http
+            ),
+        };
+        using var disposable = (IDisposable)model;
+        var recorder = new AiTraceRecorder();
+
+        await AiTraceModel.CompleteAsync(
+            recorder,
+            model,
+            Request(Redactor.None, new ModelMessage { Role = "user", Content = "go" }),
+            CancellationToken.None
+        );
+
+        var chat = Assert.Single(Chats(SpansOf(recorder.Drain())));
+        Assert.Equal(id, AttributesOf(chat).GetValueOrDefault("gen_ai.response.id"));
+    }
+
+    [Fact]
+    public void Keeps_the_response_id_of_a_structured_answer_and_a_downgraded_tool_choice()
+    {
+        var response = new ModelResponse
+        {
+            ResponseId = "r1",
+            ToolCalls =
+            [
+                new ModelToolCall
+                {
+                    Id = "c1",
+                    Name = ModelHttp.JsonToolName,
+                    Arguments = Element(new { }),
+                },
+            ],
+        };
+
+        Assert.Equal("r1", ModelHttp.StructuredAnswer(response).ResponseId);
+        Assert.Equal("r1", ModelHttp.WithToolChoiceDowngrade(response, ModelToolChoice.Required).ResponseId);
+    }
+
     [Fact]
     public async Task Records_the_provider_status_of_an_agent_failure_as_the_error_type()
     {
@@ -299,5 +380,16 @@ public sealed class AiTraceModelTests
         Assert.All(Chats(spans), chat =>
             Assert.Equal(AttributesOf(chat)["e2e.step.label"], AttributesOf(chat)["e2e.test.title"])
         );
+    }
+
+    private sealed class Answering(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(
+                new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) }
+            );
     }
 }

@@ -540,7 +540,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   step with `ACTION_FAILED`). `UnrouteAllAsync()` removes every route. A pattern
   is a glob string (`*` within one path segment, `**` across `/`) or a `Regex`
   matched against the full URL, or a `RouteMatcher { Method, Url | UrlRegex }`
-  for one HTTP method.
+  for one HTTP method. Pass `new RouteOptions { Times = n }` as the third
+  argument to answer only the first `n` matching requests: later ones go to the
+  routes registered before it, or the network, and the route removes itself once
+  its handlers finish. A `Times` below 1 is `INVALID_ARGUMENT`.
 - **State:** `CookiesAsync(urls?)`, `SetCookiesAsync([...])` (refuses a
   non-http(s) URL with `POLICY_DENIED`), `ClearCookiesAsync(new CookieFilter { ... })`
   (a `Regex` runs as JavaScript, so write `$` not `\z`; no options removes every
@@ -582,10 +585,11 @@ script added after the page opened runs from the next navigation or reload.
 
 ### Handle a dialog
 
-An unhandled `alert`, `confirm`, `prompt`, or `beforeunload` dialog fails the
-next step, and is dismissed. Register a handler first. It covers every tab for
-the rest of the test, and the newest one answers. The call returns a function
-that removes it:
+An unhandled `alert`, `confirm`, or `prompt` dialog fails the next step,
+and is dismissed. An unhandled `beforeunload` dialog is accepted, so the
+page leaves; use a handler that dismisses to stay on the page. Register a
+handler first. It covers every tab for the rest of the test, and the newest
+one answers. The call returns a function that removes it:
 
 ```csharp
 var off = await WebContext.OnDialogAsync(DialogHandler.Accept);

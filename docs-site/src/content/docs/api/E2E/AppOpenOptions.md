@@ -25,7 +25,7 @@ What `OpenAsync` opens the app with (upstream's `AppOpenOptions`).
 
 **Implements:** [IEquatable&lt;AppOpenOptions&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
-**Derived:** [ElectronAppOpenOptions](/api/E2E.Electron/ElectronAppOpenOptions/)
+**Derived:** [ElectronAppOpenOptions](/api/E2E.Electron/ElectronAppOpenOptions/), [MobileAppOpenOptions](/api/E2E.Mobile/MobileAppOpenOptions/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/AppOpenOptions.cs)
 

@@ -153,7 +153,13 @@ public Action<SessionEvent>? OnEvent { get; init; }
 
 What happened outside operations, on any context:
 
-&lt;ul&gt;&lt;li&gt;[SessionEvent.Notice](/api/E2E/SessionEvent.Notice/): progress such as provisioning, downloads, device leases.&lt;/li&gt;&lt;li&gt;[SessionEvent.Console](/api/E2E/SessionEvent.Console/), [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/), [SessionEvent.Network](/api/E2E/SessionEvent.Network/), [SessionEvent.System](/api/E2E/SessionEvent.System/), [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/): what the app did on its own.&lt;/li&gt;&lt;li&gt;[SessionEvent.Failure](/api/E2E/SessionEvent.Failure/): a failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine. If the error is still pending at [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), closing fails.&lt;/li&gt;&lt;/ul&gt;
+
+
+- [SessionEvent.Notice](/api/E2E/SessionEvent.Notice/): progress such as provisioning, downloads, device leases.
+- [SessionEvent.Console](/api/E2E/SessionEvent.Console/), [SessionEvent.PageError](/api/E2E/SessionEvent.PageError/), [SessionEvent.Network](/api/E2E/SessionEvent.Network/), [SessionEvent.System](/api/E2E/SessionEvent.System/), [SessionEvent.Navigation](/api/E2E/SessionEvent.Navigation/): what the app did on its own.
+- [SessionEvent.Failure](/api/E2E/SessionEvent.Failure/): a failure on a path no call awaited, such as a throwing route handler. The error can fail a call already in progress. Otherwise, the next call into that context fails before it reaches the engine. If the error is still pending at [CloseAsync()](/api/E2E/Context/#E2E_Context_CloseAsync), closing fails.
+
+
 
 Every event arrives with the host's secrets redacted, the `App.BasicAuth` password among them. What the listener throws is ignored. Upstream's `onEvent`, which replaces `onNotice`.
 

@@ -19,7 +19,7 @@ public sealed record NormalizedBaseUrl : IEquatable<NormalizedBaseUrl>
 ```
 
 
-An app base URL as [NormalizeBaseUrl(string)](https://learn.microsoft.com/dotnet/api/system.string) read it. Upstream's `NormalizedBaseUrl`, exported so an engine resolves a navigation against the app's `base`.
+An app base URL as `NormalizeBaseUrl(string)` read it. Upstream's `NormalizedBaseUrl`, exported so an engine resolves a navigation against the app's `base`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public NormalizedBaseUrl(string Href, string Origin, string BasePath)
 ```
 
 
-An app base URL as [NormalizeBaseUrl(string)](https://learn.microsoft.com/dotnet/api/system.string) read it. Upstream's `NormalizedBaseUrl`, exported so an engine resolves a navigation against the app's `base`.
+An app base URL as `NormalizeBaseUrl(string)` read it. Upstream's `NormalizedBaseUrl`, exported so an engine resolves a navigation against the app's `base`.
 
 **Parameters**
 

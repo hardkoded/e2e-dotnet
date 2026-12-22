@@ -131,6 +131,17 @@ public sealed class DialogRouterTests
     }
 
     [Fact]
+    public async Task Partial_Accepts_a_beforeunload_dialog_no_handler_takes()
+    {
+        var (router, reported) = Reporting();
+        var dialog = new FakeNativeDialog("unsaved", "beforeunload");
+        await router.DispatchAsync(dialog);
+        Assert.Equal(1, dialog.Accepts);
+        Assert.Equal(0, dialog.Dismisses);
+        Assert.Empty(reported);
+    }
+
+    [Fact]
     public async Task Reports_a_failing_handler_as_ENGINE_FAILURE()
     {
         var (router, reported) = Reporting();

@@ -92,14 +92,14 @@ npm run dev
 
 The dev server is at http://localhost:4321/e2e-dotnet/ . `npm run build` then `npm run preview` serves the production build, including search.
 
-The API reference is generated from the XML docs of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, and `E2E.TUnit`. After a public API change, regenerate it and commit the pages:
+The API reference is generated from the XML docs of `E2E`, `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit`, and the other projects listed in `docs-site/docfx.json`, `E2E.Mobile` among them. After a public API change, regenerate it and commit the pages:
 
 ```bash
 cd docs-site
 npm run api
 ```
 
-That needs the .NET 11 SDK. It runs DocFX metadata, then writes Markdown into `docs-site/src/content/docs/api/`.
+That needs the .NET 11 SDK. It runs DocFX metadata, then writes Markdown into `docs-site/src/content/docs/api/`. With only the .NET 10 SDK, `npm run api` fails with `NETSDK1045`, because DocFX restores every target framework. For the run, set `TargetFrameworks` to `net10.0` in `src/Directory.Build.props`, and do not commit that change.
 
 `.github/workflows/docs.yml` builds and checks the site on pull requests and on pushes to `main`. It does not deploy. GitHub Pages is retired. Vercel hosts https://www.hardkoded.com/e2e-dotnet/ and publishes it on push to `main`.
 
