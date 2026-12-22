@@ -83,7 +83,9 @@ internal sealed partial class MobileSurface
         }
         finally
         {
-            _appOperations.Release();
+            // Hold the gate until the device commands this operation dispatched have settled, so a later
+            // operation cannot overtake a launch the operation started but the caller already left.
+            _inflight.WhenSettled(() => _appOperations.Release());
         }
     }
 
