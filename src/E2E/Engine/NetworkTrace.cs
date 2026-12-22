@@ -516,6 +516,7 @@ internal static partial class NetworkTrace
     public static string DecodeBody(byte[] bytes, string? charset)
     {
         var encoding = Encoding.UTF8;
+        charset = WebLabel(charset);
         if (charset is not null)
         {
             try
@@ -533,6 +534,25 @@ internal static partial class NetworkTrace
         var start = preamble.Length > 0 && bytes.AsSpan().StartsWith(preamble) ? preamble.Length : 0;
         return encoding.GetString(bytes, start, bytes.Length - start);
     }
+
+    // The labels TextDecoder reads as another encoding than .NET does by that name (the WHATWG Encoding standard).
+    private static string? WebLabel(string? charset) =>
+        charset?.Trim().ToLowerInvariant() switch
+        {
+            "iso-8859-1"
+            or "iso8859-1"
+            or "iso_8859-1"
+            or "latin1"
+            or "l1"
+            or "us-ascii"
+            or "ascii"
+            or "cp1252"
+            or "x-cp1252" => "windows-1252",
+            "iso-8859-9" or "iso8859-9" or "latin5" => "windows-1254",
+            "iso-8859-11" or "iso8859-11" or "tis-620" => "windows-874",
+            "gb2312" or "gbk" => "gb18030",
+            var other => other,
+        };
 
     public static bool IsTextLikeMediaType(string? mediaType) =>
         mediaType is "application/json" or "application/xml" or "application/x-www-form-urlencoded"

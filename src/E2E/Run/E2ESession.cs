@@ -1935,7 +1935,7 @@ public sealed class E2ESession : IAsyncDisposable
         // A response body is kept only with the member's own trace (upstream drops it in each member's attempt).
         if (!(_trace is { Keep: { } memberKeep } && RecordingModes.Keeps(memberKeep, status)))
         {
-            AttemptReport.DropDiscardedResponseBodies(steps);
+            _scope.Steps.DropDiscardedResponseBodies(steps);
         }
 
         var log = _scope.Steps.AppLog().Skip(_memberLogFrom).ToList();
@@ -2853,7 +2853,7 @@ public sealed class E2ESession : IAsyncDisposable
             // A response body is kept only with the attempt's trace.
             if (!kept)
             {
-                AttemptReport.DropDiscardedResponseBodies(_scope.Steps.All());
+                _scope.Steps.DropDiscardedResponseBodies(_scope.Steps.All());
             }
 
             // Every attempt joins its test's report, and the run's report.json tells them all.

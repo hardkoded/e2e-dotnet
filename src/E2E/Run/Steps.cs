@@ -364,6 +364,9 @@ internal sealed class StepRecord
 
     /// <summary>How the last screen the step saw differs from the step before's; null when it saw none.</summary>
     public StepScreen? Screen { get; set; }
+
+    /// <summary>Set once the attempt's trace is discarded: no network event of the step keeps a response body after that.</summary>
+    public bool DiscardsResponseBodies { get; set; }
 }
 
 /// <summary>Whether a step ran on the test's own session, not on one the test drives beside it. Upstream's <c>isOwnStep</c>.</summary>

@@ -249,4 +249,120 @@ public sealed class TheSessionAppLogRouteTests
         Assert.Equal(50, heard.Count(appEvent => appEvent is AppEvent.Navigation));
         Assert.Equal(new AppEvent.Log(Error), heard[^1]);
     }
+
+    [Fact]
+    public async Task Attributes_delayed_network_events_to_the_step_active_when_the_request_started()
+    {
+        var steps = new StepRecorder("attempt");
+        var requestStartedAt = default(DateTimeOffset);
+        await steps.RunAsync(StepKind.Locator, "locator.tap", "Login", async () =>
+        {
+            await Task.Delay(20);
+            requestStartedAt = DateTimeOffset.UtcNow;
+            await Task.Delay(20);
+        });
+        await steps.RunAsync(StepKind.Assertion, "expect.toBeVisible", "Dashboard", async () =>
+        {
+            await Task.Delay(20);
+            steps.RecordAppEvent(
+                Net(
+                    new AppNetworkEvent(
+                        "POST",
+                        "https://app.test/api/login",
+                        503,
+                        "Service Unavailable",
+                        StartedAt: requestStartedAt,
+                        DurationMs: 25
+                    )
+                )
+            );
+        });
+
+        var (tapStep, expectStep) = (steps.All()[0], steps.All()[1]);
+        Assert.Single(tapStep.Events, item => item.Kind == StepEventKind.Network);
+        Assert.DoesNotContain(expectStep.Events, item => item.Kind == StepEventKind.Network);
+        var line = Assert.Single(steps.AppLog());
+        Assert.Equal(
+            (AppLogSource.Network, (int?)tapStep.Index, "POST https://app.test/api/login 503 Service Unavailable"),
+            (line.Source, line.Step, line.Text)
+        );
+    }
+
+    [Fact]
+    public async Task Prefers_the_enclosing_active_non_group_step_over_an_already_finished_sibling_step_or_test_step_group()
+    {
+        var steps = new StepRecorder("attempt");
+        await steps.GroupAsync("Checkout", async () =>
+        {
+            var outerDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var outer = steps.RunAsync(StepKind.Locator, "locator.tap", "Pay", () => outerDone.Task);
+            await Task.Delay(20);
+            await steps.RunAsync(StepKind.Screen, "screen.evaluate", "read", () => Task.Delay(20));
+            await Task.Delay(30);
+            steps.RecordAppEvent(
+                Net(
+                    new AppNetworkEvent(
+                        "POST",
+                        "https://app.test/api/pay",
+                        502,
+                        StartedAt: DateTimeOffset.UtcNow,
+                        DurationMs: 5
+                    )
+                )
+            );
+            outerDone.SetResult();
+            await outer;
+        });
+
+        var all = steps.All();
+        var (groupStep, outerStep, shortStep) = (all[0], all[1], all[2]);
+        Assert.DoesNotContain(groupStep.Events, item => item.Kind == StepEventKind.Network);
+        Assert.Single(outerStep.Events, item => item.Kind == StepEventKind.Network);
+        Assert.DoesNotContain(shortStep.Events, item => item.Kind == StepEventKind.Network);
+        var line = Assert.Single(steps.AppLog());
+        Assert.Equal((AppLogSource.Network, (int?)outerStep.Index), (line.Source, line.Step));
+    }
+
+    [Fact]
+    public async Task Refunds_info_count_quota_when_an_error_evicts_an_info_event_on_a_full_step()
+    {
+        var steps = new StepRecorder("attempt");
+        await steps.RunAsync(StepKind.App, "app.open", "/fill", () =>
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                steps.RecordAppEvent(Net(new AppNetworkEvent("GET", $"https://app.test/api/fill/{i}", 200)));
+            }
+
+            for (var i = 0; i < 30; i++)
+            {
+                steps.RecordAppEvent(Net(new AppNetworkEvent("GET", $"https://app.test/api/err/{i}", 500)));
+            }
+
+            return Task.CompletedTask;
+        });
+        for (var stepIdx = 0; stepIdx < 5; stepIdx++)
+        {
+            var step = stepIdx;
+            await steps.RunAsync(StepKind.App, "app.open", $"/more/{step}", () =>
+            {
+                for (var i = 0; i < 30; i++)
+                {
+                    steps.RecordAppEvent(
+                        Net(new AppNetworkEvent("GET", $"https://app.test/api/after/{step}/{i}", 200))
+                    );
+                }
+
+                return Task.CompletedTask;
+            });
+        }
+
+        var keptInfo = steps
+            .All()
+            .SelectMany(step => step.Events)
+            .Count(item => item.Kind == StepEventKind.Network && item.Network?.Status == 200);
+        Assert.Equal(150, keptInfo);
+    }
+
+    private static AppEvent Net(AppNetworkEvent network) => new AppEvent.Network(network);
 }

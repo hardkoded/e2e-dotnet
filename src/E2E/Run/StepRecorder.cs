@@ -2349,9 +2349,9 @@ internal sealed partial class StepRecorder : IStepReport
                     return;
                 }
 
-                var stored = redacted;
+                var stored = target.DiscardsResponseBodies ? redacted with { ResponseBody = null } : redacted;
                 var bodyChars = 0;
-                if (redacted.ResponseBody is { } body)
+                if (stored.ResponseBody is { } body)
                 {
                     if (root._networkBodyChars + body.Length <= NetworkLogLimits.ErrorBodyBudgetChars)
                     {
@@ -2474,6 +2474,30 @@ internal sealed partial class StepRecorder : IStepReport
                 Event = stepEvent,
             }
         );
+
+    /// <summary>
+    /// Takes the response bodies off the network events of an attempt whose trace is discarded, and keeps any later one off them (upstream's
+    /// <c>dropDiscardedResponseBodies</c>). .NET-only: taken under the lock that redacts again, so a read on another thread cannot put a body back.
+    /// </summary>
+    public void DropDiscardedResponseBodies(IReadOnlyList<StepRecord> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        var root = Root;
+        lock (root._networkGate)
+        {
+            foreach (var step in steps)
+            {
+                step.DiscardsResponseBodies = true;
+                foreach (var stepEvent in step.Events)
+                {
+                    if (stepEvent.Network is { ResponseBody: not null } network)
+                    {
+                        stepEvent.Network = network with { ResponseBody = null };
+                    }
+                }
+            }
+        }
+    }
 
     private void RedactNetworkAgain()
     {

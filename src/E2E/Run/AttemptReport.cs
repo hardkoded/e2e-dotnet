@@ -93,19 +93,6 @@ internal static class AttemptReport
     private static string AttemptFile(string directory, string attemptSegment, string file) =>
         attemptSegment.Length == 0 ? directory + "/" + file : directory + "/" + attemptSegment + "/" + file;
 
-    /// <summary>Takes the response bodies off the network events of an attempt whose trace is discarded (upstream's <c>dropDiscardedResponseBodies</c>).</summary>
-    public static void DropDiscardedResponseBodies(IReadOnlyList<StepRecord> steps)
-    {
-        ArgumentNullException.ThrowIfNull(steps);
-        foreach (var stepEvent in steps.SelectMany(step => step.Events))
-        {
-            if (stepEvent.Network is { ResponseBody: not null } network)
-            {
-                stepEvent.Network = network with { ResponseBody = null };
-            }
-        }
-    }
-
     /// <summary>The report of the attempt that ended <paramref name="status"/> with <paramref name="error"/>.</summary>
     public static (Report1Document Report, string ResultId) Build(
         AttemptScope scope,
