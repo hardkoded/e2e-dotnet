@@ -1759,8 +1759,8 @@ internal sealed partial class StepRecorder : IStepReport
         if (network.IsErrorOrWarning)
         {
             var level = network.Error is not null || network.Status >= 500 ? AppLogLevel.Error : AppLogLevel.Warning;
-            var line = LineOf(network);
-            PushAppLog(new AppLogEntry(AppLogSource.Network, level, TextOf(line)), at, target, line);
+            var line = NetworkLineOf(network);
+            PushAppLog(new AppLogEntry(AppLogSource.Network, level, NetworkLineText(line)), at, target, line);
         }
 
         if (target is null)
@@ -1854,7 +1854,7 @@ internal sealed partial class StepRecorder : IStepReport
                 record with
                 {
                     Text = Root._networkLines.TryGetValue(record, out var line)
-                        ? TextOf(line)
+                        ? NetworkLineText(line)
                         : TextRules.Bound(RedactText(record.Text), MaxEventDetailChars),
                 }
             ),
@@ -2234,7 +2234,7 @@ internal sealed partial class StepRecorder : IStepReport
         }
     }
 
-    private NetworkLine LineOf(AppNetworkEvent network)
+    private NetworkLine NetworkLineOf(AppNetworkEvent network)
     {
         var reason = string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText;
         var status = network.Status is { } code ? code.ToString(CultureInfo.InvariantCulture) + reason : null;
@@ -2249,7 +2249,7 @@ internal sealed partial class StepRecorder : IStepReport
         };
     }
 
-    private string TextOf(NetworkLine line)
+    private string NetworkLineText(NetworkLine line)
     {
         lock (line)
         {
@@ -2274,7 +2274,11 @@ internal sealed partial class StepRecorder : IStepReport
             }
 
             count++;
-            if (oldestInfo < 0 && existing.Network is { } kept && !IsErrorOrWarning(kept))
+            if (
+                oldestInfo < 0
+                && existing.Network is { } kept
+                && !AppLogRoute.IsNetworkErrorOrWarning(kept.Status, kept.Error)
+            )
             {
                 oldestInfo = index;
             }
@@ -2282,9 +2286,6 @@ internal sealed partial class StepRecorder : IStepReport
 
         return count;
     }
-
-    private static bool IsErrorOrWarning(StepEventNetwork network) =>
-        network.Error is not null || network.Status >= 400;
 
     // Files a request on a step, within the per-step and per-attempt limits; an error takes the place of the oldest success. A request
     // that repeats the one before it is counted on that event.
@@ -2328,8 +2329,8 @@ internal sealed partial class StepRecorder : IStepReport
                     ),
                     raw.UrlCut
                 );
-                var line = LineOf(raw);
-                var detail = TextOf(line);
+                var line = NetworkLineOf(raw);
+                var detail = NetworkLineText(line);
                 var durationMs = raw.DurationMs ?? 0;
 
                 bool Folds(StepEventNetwork network)
@@ -2569,7 +2570,7 @@ internal sealed partial class StepRecorder : IStepReport
             ResponseBody = Again(NetworkField.ResponseBody, network.ResponseBody, NetworkLogLimits.ErrorBodyChars),
         };
         var detail = root._networkLines.TryGetValue(stepEvent, out var line)
-            ? TextOf(line)
+            ? NetworkLineText(line)
             : Again(NetworkField.Detail, stepEvent.Detail, MaxEventDetailChars);
         if (detail is not null)
         {

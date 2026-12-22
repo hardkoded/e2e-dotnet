@@ -43,7 +43,7 @@ internal sealed record AppNetworkEvent(
 )
 {
     /// <summary>Whether the request failed or got an error status (upstream's <c>isNetworkErrorOrWarning</c>).</summary>
-    public bool IsErrorOrWarning => Error is not null || Status >= 400;
+    public bool IsErrorOrWarning => AppLogRoute.IsNetworkErrorOrWarning(Status, Error);
 }
 
 /// <summary>What one attempt keeps of the app's requests (upstream's <c>NETWORK_LOG_LIMITS</c>).</summary>
@@ -412,6 +412,9 @@ internal sealed partial class AppLogRoute
             Pass(new AppEvent.Log(CutEntry(entry)), hear: false);
         }
     }
+
+    /// <summary>Whether a request failed or got an error status (upstream's <c>isNetworkErrorOrWarning</c>).</summary>
+    internal static bool IsNetworkErrorOrWarning(int? status, string? error) => error is not null || status >= 400;
 
     /// <summary>Takes one structured request for the step recorder; one with a blank method or URL is dropped (upstream's <c>network</c>).</summary>
     public void Network(AppNetworkEvent network)
