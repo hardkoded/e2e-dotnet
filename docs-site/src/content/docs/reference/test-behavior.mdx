@@ -588,10 +588,11 @@ script added after the page opened runs from the next navigation or reload.
 
 ### Handle a dialog
 
-An unhandled `alert`, `confirm`, `prompt`, or `beforeunload` dialog fails the
-next step, and is dismissed. Register a handler first. It covers every tab for
-the rest of the test, and the newest one answers. The call returns a function
-that removes it:
+An unhandled `alert`, `confirm`, or `prompt` dialog fails the next step,
+and is dismissed. An unhandled `beforeunload` dialog is accepted, so the
+page leaves; use a handler that dismisses to stay on the page. Register a
+handler first. It covers every tab for the rest of the test, and the newest
+one answers. The call returns a function that removes it:
 
 ```csharp
 var off = await WebContext.OnDialogAsync(DialogHandler.Accept);
