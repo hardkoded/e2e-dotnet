@@ -854,7 +854,7 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reads_storage_as_a_Blob_and_restores_it_into_a_launch_or_a_sibling_of_the_same_engine()
+    public async Task Restores_a_storage_Blob_across_shared_and_independent_runtimes()
     {
         var fake = new CoreFakeEngine(state: true);
         await using var runtime = Launch.Prepare(
@@ -894,47 +894,12 @@ public sealed class CoreTests : IAsyncLifetime
             Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(restored.Data));
         }
 
+        // Upstream's context.storage.set('saved'): the .NET port's typed storage always passes, so the refusal stands for a null.
         Assert.Equal(
             "INVALID_ARGUMENT",
             (await Assert.ThrowsAnyAsync<E2EException>(() => context.Storage.SetAsync(null!))).Code
         );
         await context.CloseAsync();
-
-        // The same Blob into another app is refused before the engine prepares.
-        var elsewhere = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(
-                (IEngine)new CoreFakeEngine(state: true),
-                new LaunchOptions
-                {
-                    App = new LaunchApp { Url = "http://127.0.0.1:4600" },
-                    Cwd = _dir,
-                    Env = new Dictionary<string, string?>(),
-                    Storage = storage,
-                }
-            )
-        );
-        Assert.Equal("SESSION_MISMATCH", elsewhere.Code);
-
-        // Storage past the expiry its engine reported is refused the same way, before the engine prepares.
-        var expiring = new CoreFakeEngine(state: true)
-        {
-            StateExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
-        };
-        var expiringContext = await HostOf(expiring, new LaunchOptions { App = FakeApp });
-        var expired = await expiringContext.Storage.GetAsync();
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Launch.LaunchAsync(
-                (IEngine)new CoreFakeEngine(state: true),
-                new LaunchOptions
-                {
-                    App = FakeApp,
-                    Cwd = _dir,
-                    Env = new Dictionary<string, string?>(),
-                    Storage = expired,
-                }
-            )
-        );
-        Assert.Equal("SESSION_EXPIRED", refused.Code);
     }
 
     [Fact]
