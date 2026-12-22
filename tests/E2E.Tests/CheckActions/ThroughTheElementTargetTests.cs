@@ -285,4 +285,33 @@ public sealed class ThroughTheElementTargetTests
             Assert.Equal("NOT_ACTIONABLE", error.Code);
         });
     }
+
+    [Fact]
+    public async Task Checks_a_native_option_by_its_aria_checked()
+    {
+        await RunAsync(
+            """
+            <select multiple onchange="this.options[0].ariaChecked = String(this.options[0].selected)">
+              <option id="blue" aria-checked="false">Blue</option><option>Red</option></select>
+            """,
+            async session =>
+            {
+                var blue = Assert.Single(
+                    await session.LocateAsync(
+                        WebLocators.SelectorNode("#blue"),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                await session.PerformAsync(blue, new LocatorAction.Check(), CancellationToken.None);
+                Assert.Equal(
+                    "true,true",
+                    await EvaluateAsync<string>(
+                        session,
+                        "() => [document.getElementById('blue').selected, document.getElementById('blue').ariaChecked].join()"
+                    )
+                );
+            }
+        );
+    }
 }

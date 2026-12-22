@@ -3497,7 +3497,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
-                    var (element, pin) = await FindElementAsync(node.Ref, action, budget).ConfigureAwait(false);
+                    var (element, pin, locator) = await FindElementAsync(node.Ref, action, budget)
+                        .ConfigureAwait(false);
 
                     // The lists behind both nodes stay alive until the action ends, whatever observation publishes meanwhile.
                     using var keepElement = pin;
@@ -3508,7 +3509,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         {
                             // The drop target is a node of the same observation, found like the source. As upstream's locator drag resolves its
                             // target after the press, the twin check of a located target runs after it, in DragAsync.
-                            var (drop, dropPin) = await FindElementAsync(drag.Target, action, budget)
+                            var (drop, dropPin, dropLocator) = await FindElementAsync(drag.Target, action, budget)
                                 .ConfigureAwait(false);
                             using var keepDrop = dropPin;
                             if (_options.Touchscreen == true)
@@ -3529,7 +3530,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             }
 
                             await budget
-                                .WithinAsync(DragAsync(element, drop, drag.Target, budget))
+                                .WithinAsync(
+                                    DragAsync(element, drop, locator is null ? null : dropLocator, drag.Target, budget)
+                                )
                                 .ConfigureAwait(false);
                             return;
                         }
@@ -3594,7 +3597,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// observed one owns the handle: it stays valid until the next observation replaces the generation. A located node's locator is
         /// resolved now (upstream's <c>dispatchLocatorAction</c> acts through it), and its handle is released with the pin.
         /// </summary>
-        private async Task<(IElementHandle Element, IDisposable Pin)> FindElementAsync(
+        private async Task<(IElementHandle Element, IDisposable Pin, ILocator? Locator)> FindElementAsync(
             NodeRef node,
             LocatorAction action,
             OperationBudget budget
@@ -3612,7 +3615,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     try
                     {
                         var handle = await budget.WithinAsync(resolving).ConfigureAwait(false);
-                        return (handle, new HandlePin(handle));
+                        return (handle, new HandlePin(handle), located.Locator);
                     }
                     catch (Exception ex)
                         when (WebErrors.IsPlaywright(ex)
@@ -3629,7 +3632,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                return (((ElementTarget)target).Element, pin);
+                return (((ElementTarget)target).Element, pin, null);
             }
             catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
             {
@@ -3652,10 +3655,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             public void Dispose() => WebSupport.DisposeQuietly(handle);
         }
 
-        /// <summary>A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release.</summary>
+        /// <summary>
+        /// A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release. A
+        /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
+        /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
+        /// </summary>
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
+            ILocator? targetLocator,
             NodeRef dropNode,
             OperationBudget budget
         )
@@ -3682,9 +3690,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                await target
-                    .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                await (
+                    targetLocator is null
+                        ? target.HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                        : targetLocator.HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
+                ).ConfigureAwait(false);
             }
             catch
             {
@@ -4090,7 +4100,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             {
                                 var checkpoint = Checkpoint(budget, cancellationToken);
                                 var page = Page;
-                                await RequireEditableFocusAsync().ConfigureAwait(false);
+                                await RequireEditableFocusAsync(replace).ConfigureAwait(false);
                                 checkpoint();
                                 if (replace)
                                 {
@@ -4211,17 +4221,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Refuses focused typing when nothing that takes keystrokes has focus, in any frame of the page. Text fields and contenteditable
         /// hosts take them; so does any other focusable element the app made focusable (a canvas, a widget with a tabindex and its own key
-        /// handling), because focusing it is how the app opted into keys. Focus on the body, a button, a link, a select, or a non-text
-        /// input means the keystrokes would be discarded. Upstream's <c>requireEditableFocus</c>.
+        /// handling), because focusing it is how the app opted into keys. A button, a link, a select, and a non-text input take keys too,
+        /// but hold no text to replace. Focus on the body, a frame, or a read-only field is refused. Upstream's <c>requireEditableFocus</c>.
         /// </summary>
-        private async Task RequireEditableFocusAsync()
+        private async Task RequireEditableFocusAsync(bool replacing)
         {
             foreach (var frame in Page.Frames)
             {
                 bool editable;
                 try
                 {
-                    editable = await frame.EvaluateAsync<bool>(PageScript.HasEditableFocus).ConfigureAwait(false);
+                    editable = await frame
+                        .EvaluateAsync<bool>(PageScript.HasEditableFocus, replacing)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {

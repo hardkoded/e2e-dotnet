@@ -1025,6 +1025,50 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
+    public Task Reads_the_loading_title_while_a_route_handler_holds_a_link_navigation() =>
+        WithRoutesAsync(async routes =>
+        {
+            var origin = routes.Site.Origin;
+            await routes.Browser.RouteAsync("**/checkout", route =>
+                route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        ContentType = "text/html",
+                        Body =
+                            $"<!doctype html><title>Order checkout</title><a href=\"{origin}/report\">Open sales report</a>",
+                    }
+                )
+            );
+            await routes.Browser.GotoAsync("/checkout");
+            string? pending = null;
+            await routes.Browser.RouteAsync("**/report", async route =>
+            {
+                pending = await routes.Browser.TitleAsync();
+                await route.FulfillAsync(
+                    new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Sales report</title>" }
+                );
+            });
+            var link = Assert.Single(
+                await routes.Engine.LocateAsync(
+                    new LocatorExpression { Kind = "role", Role = "link" },
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            await routes.Engine.PerformAsync(
+                link,
+                new LocatorAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(5),
+                },
+                CancellationToken.None
+            );
+            Assert.Equal($"Loading {origin}/report", pending);
+            Assert.Equal("Sales report", await routes.Browser.TitleAsync());
+        });
+
+    [Fact]
     public Task Accepts_a_beforeunload_dialog_no_handler_takes_so_navigate_leaves_the_page_without_failing_the_step() =>
         WithRoutesAsync(async routes =>
         {
