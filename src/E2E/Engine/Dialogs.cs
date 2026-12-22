@@ -145,6 +145,10 @@ internal sealed class DialogRouter(BackgroundHandlers handlers)
         }
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "The unhandled beforeunload accept's rejection is swallowed, as upstream's dialog.accept().catch(() => undefined) does"
+    )]
     private async Task RouteAsync(IDialog dialog)
     {
         DialogHandler? handler;
@@ -155,6 +159,20 @@ internal sealed class DialogRouter(BackgroundHandlers handlers)
 
         if (handler is null)
         {
+            // An unhandled beforeunload dialog is accepted, so the page leaves, as in Playwright.
+            if (dialog.Type == "beforeunload")
+            {
+                try
+                {
+                    await dialog.AcceptAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The dialog is already answered or its page is gone.
+                }
+                return;
+            }
+
             handlers.Fail(
                 new EngineException(
                     EngineErrorCodes.InvalidState,
