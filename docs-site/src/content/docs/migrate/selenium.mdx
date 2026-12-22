@@ -112,7 +112,7 @@ Planned means on the roadmap, and Not yet means no date. Not planned means e2e l
 | `ChromeOptions.AddArguments`, `BinaryLocation`, `Proxy`, `AcceptInsecureCerts` | Start Chrome or Edge with the flags, then attach with `WebEngineOptions.Connect` |
 | `[OneTimeSetUp]` and `[OneTimeTearDown]` for the whole run, xUnit collection fixtures | Once for the run: the script `app.command` starts, or a wrapper around `dotnet test`. Once for a class: `[OneTimeSetUp]` (NUnit), or `IClassFixture<T>` with `IAsyncLifetime` on the fixture (xUnit). Sign-in: an `[E2ESetup]` that saves a session |
 | BrowserStack or Sauce Labs for web | Your own [browser provider](/reference/web/#hosted-browsers), if the vendor has a CDP endpoint |
-| Request listeners, geolocation | Record requests in `WebContext.RouteAsync`, stub geolocation in `WebContext.AddInitScriptAsync` |
+| Request listeners, geolocation | Record requests with [`WebContext.TrackRequestsAsync`](/reference/web#trackrequestsasync), stub geolocation in `WebContext.AddInitScriptAsync` |
 | `NetworkConditions` | For offline, [`WebContext.SetNetworkAsync(WebNetworkState.Offline)`](/reference/web#setnetworkasync). No throttling or latency, keep those tests in Selenium |
 
 ### Not yet

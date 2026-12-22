@@ -544,6 +544,9 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   argument to answer only the first `n` matching requests: later ones go to the
   routes registered before it, or the network, and the route removes itself once
   its handlers finish. A `Times` below 1 is `INVALID_ARGUMENT`.
+  `WebContext.TrackRequestsAsync(pattern?)` records matching requests from the
+  call on: act, then `await tracker.WaitForAsync()` or read `tracker.Count`
+  (see [`TrackRequestsAsync`](/reference/web/#trackrequestsasync)).
 - **State:** `CookiesAsync(urls?)`, `SetCookiesAsync([...])` (refuses a
   non-http(s) URL with `POLICY_DENIED`), `ClearCookiesAsync(new CookieFilter { ... })`
   (a `Regex` runs as JavaScript, so write `$` not `\z`; no options removes every

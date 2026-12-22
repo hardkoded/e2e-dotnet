@@ -17,6 +17,12 @@ public sealed class DeviceProviderStorageSeamTests
     /// <summary>A started worker, and what starts another over the same resource. .NET-only: the port's runtime keeps one in-flight set per slot, so a worker started again waits for the commands the disposed one abandoned; upstream's new worker is a new surface with none. The replacement runs on a runtime of its own.</summary>
     private sealed record Rig(StateHarness H, MobilePrepareResult Prepared, Func<StateHarness> Replacement);
 
+    /// <summary>A lease a provider returns that carries a field upstream's lease shape allows but the port's typed <see cref="DeviceLease"/> does not.</summary>
+    private sealed class SecretTokenLease : DeviceLease
+    {
+        public string? SecretToken { get; init; }
+    }
+
     private static async Task<Rig> StartAsync(
         IDeviceProvider provider,
         MobilePlatform platform,
@@ -112,7 +118,15 @@ public sealed class DeviceProviderStorageSeamTests
                     events.Add($"clear:{lease.Id}");
                     return Task.CompletedTask;
                 },
-            }
+            },
+            () =>
+                new SecretTokenLease
+                {
+                    Id = "lease-42",
+                    Device = "Pixel Cloud",
+                    Daemon = new DeviceDaemon("https://farm.example.test"),
+                    SecretToken = "runner-only",
+                }
         );
         var rig = await StartAsync(
             provider,
@@ -133,6 +147,8 @@ public sealed class DeviceProviderStorageSeamTests
         Assert.Null(seenLease.Client);
         Assert.Null(seenLease.InstalledApp);
         Assert.Equal("k", seenContext!.Env["CLOUD_KEY"]);
+        // .NET-only: the provider's lease carries a secretToken the port's typed DeviceLease does not, so the seen lease (the travelled one) has none.
+        Assert.IsType<DeviceLease>(seenLease);
         await h.EndAttemptAsync();
 
         await h.OpenAsync();
@@ -223,11 +239,13 @@ public sealed class DeviceProviderStorageSeamTests
     [Fact]
     public async Task Partial_Validates_provider_storage_preserves_INVALID_STATE_and_clears_rejected_operations_once()
     {
+        // .NET-only: upstream's badShape (a storage with only get) is not expressible, because IDeviceProviderStorage has get, set, and clear by type.
         var stateless = new StorageTestProvider("stateless");
         var statelessRig = await StartAsync(stateless, MobilePlatform.Ios, "run-stateless", deviceId: "r-0");
         Assert.False(statelessRig.H.DeclaresStorage);
 
         var clearCalls = 0;
+        // .NET-only: upstream's {} and { data: 'not-a-blob' } capture cases are collapsed into the null-Data case, because EngineStorageData.Data is a byte[] (the port's Blob equivalent) and a string data cannot be represented.
         var badCaptures = new (EngineStorageData? Value, string ExpectedDetail)[]
         {
             (null, "must return { data, expiresAt? }"),

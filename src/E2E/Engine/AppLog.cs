@@ -333,7 +333,7 @@ internal sealed class PageLogTracker(Func<IPage, bool> unclaimed)
 
 /// <summary>
 /// What the page did on its own during an attempt, for the harness's app log (upstream's <c>installAppLog</c>, <c>web/src/app-log.ts</c>):
-/// console output, exceptions nothing caught, requests (see <see cref="NetworkHooks"/>); apart from it, where the
+/// console output, exceptions nothing caught, requests (see <see cref="Network"/>); apart from it, where the
 /// page went (a navigation, a new tab, a frame loading). These are the first things to read when a step fails because the app
 /// broke rather than the test.
 /// </summary>
@@ -788,7 +788,7 @@ internal static class AppLog
                     .ContinueWith(_ => Release(page, held, null), TaskScheduler.Default);
             }
         };
-        var networkTrace = NetworkHooks.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
+        var networkTrace = Network.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
 
         // The URL each tab the app opened was told at, which its first navigation commits and need not tell again.
         var announced = new System.Runtime.CompilerServices.ConditionalWeakTable<IPage, string>();

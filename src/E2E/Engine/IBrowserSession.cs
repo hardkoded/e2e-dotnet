@@ -405,7 +405,7 @@ public interface IBrowserRoute
 }
 
 /// <summary>A request the page made: what a route handler reads as <see cref="IBrowserRoute.Request"/> and <c>WaitForRequestAsync</c> returns.</summary>
-public sealed record WebRequest
+public record WebRequest
 {
     public required string Url { get; init; }
 

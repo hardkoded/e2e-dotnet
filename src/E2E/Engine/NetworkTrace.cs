@@ -81,18 +81,18 @@ internal sealed partial class NetworkTrace<TRequest>
 
         var traced = _traced();
         var isError = status >= 400;
-        if (isError && NetworkTraceRules.IsMissingFavicon(status, url))
+        if (isError && NetworkTrace.IsMissingFavicon(status, url))
         {
             return;
         }
 
-        if (!isError && (!traced || !NetworkTraceRules.TracedResourceTypes.Contains(resourceType)))
+        if (!isError && (!traced || !NetworkTrace.TracedResourceTypes.Contains(resourceType)))
         {
             return;
         }
 
-        var contentType = NetworkTraceRules.MediaTypeOf(Header(facts, "content-type"));
-        var declaredBytes = NetworkTraceRules.DeclaredContentLength(Header(facts, "content-length"));
+        var contentType = NetworkTrace.MediaTypeOf(Header(facts, "content-type"));
+        var declaredBytes = NetworkTrace.DeclaredContentLength(Header(facts, "content-length"));
         var encoding = Header(facts, "content-encoding")?.Trim().ToLowerInvariant();
         var isCompressed = encoding is not (null or "" or "identity");
         var isAttachment =
@@ -105,13 +105,13 @@ internal sealed partial class NetworkTrace<TRequest>
                 && !_flushing
                 && isError
                 && !isCompressed
-                && NetworkTraceRules.IsHttpUrl(url)
+                && NetworkTrace.IsHttpUrl(url)
                 && facts.Method != "HEAD"
-                && !NetworkTraceRules.NoBodyStatuses.Contains(status)
+                && !NetworkTrace.NoBodyStatuses.Contains(status)
                 && !isAttachment
                 && !isStream
-                && (declaredBytes is null || declaredBytes <= NetworkTraceRules.MaxErrorRawBodyBytes)
-                && (contentType is null || NetworkTraceRules.IsTextLikeMediaType(contentType));
+                && (declaredBytes is null || declaredBytes <= NetworkTrace.MaxErrorRawBodyBytes)
+                && (contentType is null || NetworkTrace.IsTextLikeMediaType(contentType));
 
             var entry = new PendingResponse(
                 facts.Method,
@@ -121,7 +121,7 @@ internal sealed partial class NetworkTrace<TRequest>
                 isError,
                 resourceType,
                 contentType,
-                NetworkTraceRules.CharsetOf(Header(facts, "content-type")),
+                NetworkTrace.CharsetOf(Header(facts, "content-type")),
                 declaredBytes,
                 bodyEligible,
                 _timing(request),
@@ -141,7 +141,7 @@ internal sealed partial class NetworkTrace<TRequest>
                 _openErrorTimers[request] = _clock.CreateTimer(
                     _ => ReportHeld(request),
                     null,
-                    NetworkTraceRules.OpenErrorResponse,
+                    NetworkTrace.OpenErrorResponse,
                     Timeout.InfiniteTimeSpan
                 );
             }
@@ -182,7 +182,7 @@ internal sealed partial class NetworkTrace<TRequest>
             }
 
             var durationMs = SettledDuration(request, entry);
-            if (!entry.BodyEligible || _flushing || _activeBodyReads >= NetworkTraceRules.MaxConcurrentBodyReads)
+            if (!entry.BodyEligible || _flushing || _activeBodyReads >= NetworkTrace.MaxConcurrentBodyReads)
             {
                 RunInOrder(() => EmitResponse(request, entry, entry.DeclaredBytes, null, durationMs, Terminal));
                 return;
@@ -192,7 +192,7 @@ internal sealed partial class NetworkTrace<TRequest>
             BodyRead reading;
             try
             {
-                reading = entry.ReadBody(NetworkTraceRules.MaxErrorRawBodyBytes, entry.DeclaredBytes);
+                reading = entry.ReadBody(NetworkTrace.MaxErrorRawBodyBytes, entry.DeclaredBytes);
             }
 #pragma warning disable CA1031 // A read that cannot start is a response with no body.
             catch (Exception)
@@ -219,7 +219,7 @@ internal sealed partial class NetworkTrace<TRequest>
                 string? body = null;
                 if (read.Bytes is { } bytes && !(entry.ContentType is null && bytes.AsSpan().Contains((byte)0)))
                 {
-                    body = NetworkTraceRules.DecodeBody(bytes, read.Charset ?? entry.Charset);
+                    body = NetworkTrace.DecodeBody(bytes, read.Charset ?? entry.Charset);
                 }
 
                 lock (_gate)
@@ -255,7 +255,7 @@ internal sealed partial class NetworkTrace<TRequest>
                 return;
             }
 
-            if (NetworkTraceRules.IsCancelled(failure))
+            if (NetworkTrace.IsCancelled(failure))
             {
                 if (entry is { IsError: true })
                 {
@@ -296,7 +296,7 @@ internal sealed partial class NetworkTrace<TRequest>
     }
 
     /// <summary>
-    /// Waits, at most <see cref="NetworkTraceRules.FlushTimeout"/> or until <paramref name="cancellationToken"/> is cancelled, for the body
+    /// Waits, at most <see cref="NetworkTrace.FlushTimeout"/> or until <paramref name="cancellationToken"/> is cancelled, for the body
     /// reads in flight, then tells every response still open. No new body read starts while it drains. Never throws.
     /// </summary>
     public async Task FlushAsync(CancellationToken cancellationToken)
@@ -313,7 +313,7 @@ internal sealed partial class NetworkTrace<TRequest>
             if (!order.IsCompleted && !cancellationToken.IsCancellationRequested)
             {
                 await order
-                    .WaitAsync(NetworkTraceRules.FlushTimeout, _clock, cancellationToken)
+                    .WaitAsync(NetworkTrace.FlushTimeout, _clock, cancellationToken)
                     .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
 
@@ -465,7 +465,7 @@ internal sealed partial class NetworkTrace<TRequest>
 }
 
 /// <summary>The constants and checks of upstream's <c>web/src/network-trace.ts</c>.</summary>
-internal static partial class NetworkTraceRules
+internal static partial class NetworkTrace
 {
     public static readonly TimeSpan BodyReadTimeout = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan OpenErrorResponse = TimeSpan.FromMilliseconds(500);
@@ -483,7 +483,8 @@ internal static partial class NetworkTraceRules
         "beacon",
     };
 
-    public static readonly HashSet<int> NoBodyStatuses = [204, 205, 304];
+    public static readonly System.Collections.Frozen.FrozenSet<int> NoBodyStatuses =
+        System.Collections.Frozen.FrozenSet.Create(204, 205, 304);
 
     /// <summary>
     /// Whether a failed request is one the browser cancelled because the page moved on, not the app failing: Chromium's and
@@ -533,40 +534,36 @@ internal static partial class NetworkTraceRules
         return encoding.GetString(bytes, start, bytes.Length - start);
     }
 
-    public static bool IsTextLikeMediaType(string mediaType) =>
+    public static bool IsTextLikeMediaType(string? mediaType) =>
         mediaType is "application/json" or "application/xml" or "application/x-www-form-urlencoded"
-        || mediaType.EndsWith("+json", StringComparison.Ordinal)
-        || mediaType.EndsWith("+xml", StringComparison.Ordinal)
-        || mediaType.StartsWith("text/", StringComparison.Ordinal);
+        || mediaType?.EndsWith("+json", StringComparison.Ordinal) == true
+        || mediaType?.EndsWith("+xml", StringComparison.Ordinal) == true
+        || mediaType?.StartsWith("text/", StringComparison.Ordinal) == true;
 
     public static long? DeclaredContentLength(string? header) =>
         long.TryParse(header?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
 
-    /// <summary>The result of <paramref name="task"/>, or null when it fails or does not end within <paramref name="left"/>.</summary>
-    public static async Task<T?> RaceTimeoutAsync<T>(Task<T> task, TimeSpan left, TimeProvider clock)
+    /// <summary>What <paramref name="work"/> yields by <paramref name="deadline"/>; null when it fails or is still running then. The abandoned work's failure is observed.</summary>
+    public static async Task<T?> RaceTimeoutAsync<T>(Task<T> work, DateTimeOffset deadline, TimeProvider? clock = null)
         where T : class
     {
-        if (left <= TimeSpan.Zero)
+        _ = work.ContinueWith(
+            static done => _ = done.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        var time = clock ?? TimeProvider.System;
+        var remaining = deadline - time.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
         {
-            _ = task.ContinueWith(
-                static faulted => _ = faulted.Exception,
-                CancellationToken.None,
-                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                TaskScheduler.Default
-            );
             return null;
         }
 
-        try
-        {
-            return await task.WaitAsync(left, clock).ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // A read that fails or runs late is a response with no body.
-        catch (Exception)
-#pragma warning restore CA1031
-        {
-            return null;
-        }
+        using var timer = new CancellationTokenSource();
+        var first = await Task.WhenAny(work, Task.Delay(remaining, time, timer.Token)).ConfigureAwait(false);
+        await timer.CancelAsync().ConfigureAwait(false);
+        return first == work && work.IsCompletedSuccessfully ? await work.ConfigureAwait(false) : null;
     }
 
     [GeneratedRegex(

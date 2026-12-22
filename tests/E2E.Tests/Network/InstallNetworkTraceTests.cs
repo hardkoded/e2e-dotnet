@@ -490,7 +490,13 @@ public sealed class InstallNetworkTraceTests
     {
         var emitter = FakeContext.Of();
         var events = new ConcurrentQueue<EngineEvent.Network>();
-        var handle = NetworkHooks.InstallNetworkTrace(emitter.Context, events.Enqueue, () => true, browserName, clock);
+        var handle = global::E2E.Engine.Network.InstallNetworkTrace(
+            emitter.Context,
+            events.Enqueue,
+            () => true,
+            browserName,
+            clock
+        );
         return (emitter, events, handle);
     }
 

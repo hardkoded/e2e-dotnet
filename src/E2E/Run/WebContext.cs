@@ -227,6 +227,40 @@ public sealed class WebContext : WindowContext
     public Task UnrouteAllAsync(CancellationToken cancellationToken = default) =>
         _browser.UnrouteAllAsync(cancellationToken);
 
+    /// <inheritdoc cref="E2E.Browser.TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)" />
+    public Task<RequestTracker> TrackRequestsAsync(
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.TrackRequestsAsync(options, cancellationToken);
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)" />
+    public Task<RequestTracker> TrackRequestsAsync(
+        string pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.TrackRequestsAsync(pattern, options, cancellationToken);
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)" />
+    public Task<RequestTracker> TrackRequestsAsync(
+        Regex pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.TrackRequestsAsync(pattern, options, cancellationToken);
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)" />
+    public Task<RequestTracker> TrackRequestsAsync(
+        RouteMatcher pattern,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.TrackRequestsAsync(pattern, options, cancellationToken);
+
+    /// <inheritdoc cref="TrackRequestsAsync(TrackRequestsOptions?, CancellationToken)" />
+    public Task<RequestTracker> TrackRequestsAsync(
+        Func<WebRequest, bool> filter,
+        TrackRequestsOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) => _browser.TrackRequestsAsync(filter, options, cancellationToken);
+
     /// <inheritdoc cref="E2E.Browser.AddInitScriptAsync(string, CancellationToken)" />
     public Task AddInitScriptAsync(string script, CancellationToken cancellationToken = default) =>
         _browser.AddInitScriptAsync(script, cancellationToken);
