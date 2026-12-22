@@ -8847,7 +8847,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Reads protocol identity, independent of URL, document contents, and tab order.</summary>
-        private static async Task<TargetIdentity> TargetIdentityAsync(IPage page)
+        /// <param name="page">The page whose target's identity is read.</param>
+        /// <param name="awaitDetach">Whether to await the detach of the page's session. False is required when the page
+        /// holds a paused request, because that detach does not answer.</param>
+        private static async Task<TargetIdentity> TargetIdentityAsync(IPage page, bool awaitDetach = true)
         {
             var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
             try
@@ -8863,7 +8866,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             finally
             {
-                await DetachQuietlyAsync(session).ConfigureAwait(false);
+                if (awaitDetach)
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+                else
+                {
+                    _ = DetachQuietlyAsync(session);
+                }
             }
         }
 

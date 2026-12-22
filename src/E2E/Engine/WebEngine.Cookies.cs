@@ -81,20 +81,23 @@ public sealed partial class WebEngine
         /// The CDP id of <paramref name="context"/>'s browser context: a target of the context names it, or a temporary page of
         /// the context is opened for the read.
         /// </summary>
+        /// <remarks>The read does not await the target page's session detach, which does not answer while the page holds a
+        /// paused request, and a route handler that sets a cookie runs inside one.
+        /// </remarks>
         private async Task<string?> FindContextIdAsync(IBrowserContext context)
         {
             // A target of the context names its id.
             var open = context.Pages.FirstOrDefault(page => !page.IsClosed);
             if (open is not null)
             {
-                return (await TargetIdentityAsync(open).ConfigureAwait(false)).BrowserContextId;
+                return (await TargetIdentityAsync(open, awaitDetach: false).ConfigureAwait(false)).BrowserContextId;
             }
 
             // The context has no open page: one is opened for this read, then closed.
             var probe = await CreatePageAsync(context).ConfigureAwait(false);
             try
             {
-                return (await TargetIdentityAsync(probe).ConfigureAwait(false)).BrowserContextId;
+                return (await TargetIdentityAsync(probe, awaitDetach: false).ConfigureAwait(false)).BrowserContextId;
             }
             finally
             {
