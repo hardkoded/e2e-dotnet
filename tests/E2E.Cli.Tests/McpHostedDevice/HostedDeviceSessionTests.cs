@@ -113,13 +113,14 @@ public sealed class HostedDeviceSessionTests : IDisposable
                 await grant.Task;
             },
         };
-        var host = Host(cloud);
+        var host = Host(cloud, cleanupTimeout: TimeSpan.FromMilliseconds(100));
         using var request = new CancellationTokenSource();
         var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions(), request.Token);
         await leasing.Task.WaitAsync(Patience);
         await request.CancelAsync();
 
-        // The provider ignores its token and has not answered: the open ends with a cancel, and nothing was granted to give back yet.
+        // The provider ignores its token and has not answered: the open ends with a cancel once the cleanup budget is spent, and
+        // nothing was granted to give back yet.
         var cancelled = await Assert.ThrowsAnyAsync<E2EException>(() => opening.WaitAsync(Patience));
         Assert.Equal("CANCELLED", cancelled.Code);
         Assert.False(host.IsOpen);
@@ -284,14 +285,25 @@ public sealed class HostedDeviceSessionTests : IDisposable
         }
     }
 
+    private static string ConfigWith(TimeSpan? cleanupTimeout) =>
+        cleanupTimeout is { } budget
+            ? $$"""{ "cleanupTimeout": {{(int)budget.TotalMilliseconds}}, {{Config[1..]}}"""
+            : Config;
+
     /// <summary>A host whose every session builds a device engine over <paramref name="cloud"/>, as the tool builds one from E2E_MOBILE_PROVIDER.</summary>
-    private SessionHost Host(FakeCloud cloud, TimeSpan? idle = null, TimeSpan? lifetime = null, int maxSessions = 4)
+    private SessionHost Host(
+        FakeCloud cloud,
+        TimeSpan? idle = null,
+        TimeSpan? lifetime = null,
+        int maxSessions = 4,
+        TimeSpan? cleanupTimeout = null
+    )
     {
         var host = new SessionHost(
             new SessionHostOptions
             {
                 LocateConfig = requested => Path.Combine(_dir, requested ?? "e2e.config.json"),
-                LoadConfig = path => Task.FromResult(E2EConfig.Parse(Config, _dir)),
+                LoadConfig = path => Task.FromResult(E2EConfig.Parse(ConfigWith(cleanupTimeout), _dir)),
                 CreateEngine = (target, _) => cloud.Engine(target),
                 Credentials = () => [Secret.Create("LIMRUN_API_KEY", "limrun-key-12345")],
                 MaxSessions = maxSessions,
