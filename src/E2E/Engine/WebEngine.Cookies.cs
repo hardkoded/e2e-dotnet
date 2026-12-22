@@ -3,13 +3,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using E2E.Internal;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
 
-// Cookies on Chromium (upstream's chromium/cookies.ts). They go over CDP, because Playwright for .NET holds an expiry in a float,
+// Cookies on Chromium (upstream's chromium/cookies.ts). They are read and set over CDP, because Playwright for .NET holds an expiry in a float,
 // which rounds a present-day timestamp by up to 64 seconds, and it replaces the Secure flag of a URL cookie.
 public sealed partial class WebEngine
 {
@@ -21,29 +22,39 @@ public sealed partial class WebEngine
             || _options.Browser is not null;
 
         /// <summary>
-        /// Runs <paramref name="work"/> on a CDP session of the context's cookie jar. CDP reaches it through a page, so with none
-        /// open (the app is closed after a storage reset or restore) one of the attempt's own is opened for the call.
+        /// Runs <paramref name="work"/> on a CDP session of the context's cookie jar. CDP reaches it through a page: the current tab,
+        /// or with none open (the app is closed after a storage reset or restore) one opened for this call alone.
         /// </summary>
-        private async Task<T> WithCookieSessionAsync<T>(Func<ICDPSession, Task<T>> work)
+        private async Task<T> WithCookieSessionAsync<T>(
+            Func<ICDPSession, Task<T>> work,
+            CancellationToken cancellationToken
+        )
         {
             var context = RequireContext();
-            var open = context.Pages.FirstOrDefault(page => !page.IsClosed);
-            var page = open ?? await CreatePageAsync(context).ConfigureAwait(false);
+            IPage? tab;
+            lock (_pageLock)
+            {
+                tab = _page is { IsClosed: false } current ? current : null;
+            }
+
+            var page = tab ?? await CreatePageAsync(context).ConfigureAwait(false);
             try
             {
                 var cdp = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 try
                 {
+                    // Opening the page or the session may outlast the caller: nothing is sent once they cancelled.
+                    cancellationToken.ThrowIfCancellationRequested();
                     return await work(cdp).ConfigureAwait(false);
                 }
                 finally
                 {
-                    await cdp.DetachAsync().ConfigureAwait(false);
+                    await DetachQuietlyAsync(cdp).ConfigureAwait(false);
                 }
             }
             finally
             {
-                if (open is null)
+                if (tab is null)
                 {
                     await page.CloseAsync().ConfigureAwait(false);
                 }
@@ -51,10 +62,13 @@ public sealed partial class WebEngine
         }
 
         /// <summary>Upstream's <c>setCookies</c>. The list is already validated and every URL resolved.</summary>
-        private Task SetCookiesOverCdpAsync(IReadOnlyList<BrowserCookie> cookies)
+        private Task SetCookiesOverCdpAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken)
         {
             var batch = cookies.Select(CookieParam).ToArray();
-            return WithCookieSessionAsync(cdp => cdp.SendAsync("Network.setCookies", new() { ["cookies"] = batch }));
+            return WithCookieSessionAsync(
+                cdp => cdp.SendAsync("Network.setCookies", new() { ["cookies"] = batch }),
+                cancellationToken
+            );
         }
 
         /// <summary>The CDP parameters of one cookie, refusing <c>sameSite: 'None'</c> on a cookie that ends up not <c>Secure</c>.</summary>
@@ -115,25 +129,80 @@ public sealed partial class WebEngine
             return param;
         }
 
-        /// <summary>The expiry of every persistent cookie of the context as Chromium holds it, by name, domain and path.</summary>
-        private Task<Dictionary<(string Name, string Domain, string Path), long>> CookieExpiriesAsync() =>
-            WithCookieSessionAsync(async cdp =>
+        /// <summary>
+        /// Upstream's <c>getCookies</c>: every cookie of the context, or those a request to <paramref name="urls"/> would carry,
+        /// from one CDP read.
+        /// </summary>
+        private async Task<IReadOnlyList<BrowserCookie>> GetCookiesOverCdpAsync(
+            IReadOnlyList<string>? urls,
+            CancellationToken cancellationToken
+        )
+        {
+            if (urls is { Count: 0 })
             {
-                var result = await cdp.SendAsync("Network.getAllCookies").ConfigureAwait(false);
-                var expiries = new Dictionary<(string, string, string), long>();
-                foreach (var cookie in result!.Value.GetProperty("cookies").EnumerateArray())
-                {
-                    var expires = cookie.GetProperty("expires").GetDouble();
-                    if (expires >= 0)
-                    {
-                        expiries[(Text(cookie, "name"), Text(cookie, "domain"), Text(cookie, "path"))] = (long)
-                            Math.Floor(expires);
-                    }
-                }
+                return [];
+            }
 
-                return expiries;
-            });
+            var targets = urls?.Select(url => WhatwgUrl.Parse(url)!).ToArray();
+            var result = await WithCookieSessionAsync(cdp => cdp.SendAsync("Network.getAllCookies"), cancellationToken)
+                .ConfigureAwait(false);
+            return result!
+                .Value.GetProperty("cookies")
+                .EnumerateArray()
+                .Select(ReadCookie)
+                .Where(cookie => targets is null || targets.Any(url => Matches(cookie, url)))
+                .ToList();
+        }
 
-        private static string Text(JsonElement cookie, string name) => cookie.GetProperty(name).GetString() ?? "";
+        private static BrowserCookie ReadCookie(JsonElement cookie)
+        {
+            var expires = cookie.GetProperty("expires").GetDouble();
+            return new BrowserCookie
+            {
+                Name = cookie.GetProperty("name").GetString()!,
+                Value = cookie.GetProperty("value").GetString()!,
+                Domain = cookie.GetProperty("domain").GetString()!,
+                Path = cookie.GetProperty("path").GetString()!,
+                Expires = expires >= 0 ? (long)Math.Floor(expires) : null,
+                HttpOnly = cookie.GetProperty("httpOnly").GetBoolean(),
+                Secure = cookie.GetProperty("secure").GetBoolean(),
+                SameSite = cookie.TryGetProperty("sameSite", out var sameSite) ? sameSite.GetString() : "Lax",
+            };
+        }
+
+        /// <summary>Upstream's <c>matches</c>: whether a request to <paramref name="url"/> would carry the cookie.</summary>
+        private static bool Matches(BrowserCookie cookie, WhatwgUrl url)
+        {
+            var (hostname, pathname, protocol) = (url.Hostname, url.Pathname, url.Protocol);
+            if (protocol is not ("https:" or "http:"))
+            {
+                return false;
+            }
+
+            var local =
+                hostname is "localhost" or "[::1]"
+                || hostname.EndsWith(".localhost", StringComparison.Ordinal)
+                || (hostname.StartsWith("127.", StringComparison.Ordinal) && IPAddress.TryParse(hostname, out _));
+            if (cookie.Secure == true && protocol != "https:" && !local)
+            {
+                return false;
+            }
+
+            var domain = cookie.Domain!;
+            if (
+                hostname != domain
+                && !(domain.StartsWith('.') && ("." + hostname).EndsWith(domain, StringComparison.Ordinal))
+            )
+            {
+                return false;
+            }
+
+            var path = cookie.Path!;
+            return pathname == path
+                || (
+                    pathname.StartsWith(path, StringComparison.Ordinal)
+                    && (path.EndsWith('/') || pathname[path.Length] == '/')
+                );
+        }
     }
 }

@@ -5806,14 +5806,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) => GuardAsync<IReadOnlyList<BrowserCookie>>("cookies", cancellationToken, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (IsChromium)
+                {
+                    return await GetCookiesOverCdpAsync(urls, cancellationToken).ConfigureAwait(false);
+                }
+
                 // The driver reads an empty list as no filter; a list that came out empty must not widen to every site's cookies.
                 var cookies = urls is { Count: 0 }
                     ? []
                     : await RequireContext().CookiesAsync(urls ?? []).ConfigureAwait(false);
-                var expiries =
-                    IsChromium && cookies.Any(cookie => cookie.Expires >= 0)
-                        ? await CookieExpiriesAsync().ConfigureAwait(false)
-                        : null;
                 return cookies
                     .Select(cookie => new BrowserCookie
                     {
@@ -5821,11 +5822,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Value = cookie.Value,
                         Domain = cookie.Domain,
                         Path = cookie.Path,
-                        Expires =
-                            cookie.Expires < 0 ? null
-                            : expiries?.TryGetValue((cookie.Name, cookie.Domain, cookie.Path), out var expires) == true
-                                ? expires
-                            : (long)Math.Floor(cookie.Expires),
+                        Expires = cookie.Expires >= 0 ? (long)Math.Floor(cookie.Expires) : null,
                         HttpOnly = cookie.HttpOnly,
                         Secure = cookie.Secure,
                         SameSite = cookie.SameSite.ToString(),
@@ -5840,7 +5837,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 ArgumentNullException.ThrowIfNull(cookies);
                 if (IsChromium)
                 {
-                    return SetCookiesOverCdpAsync(cookies);
+                    return SetCookiesOverCdpAsync(cookies, cancellationToken);
                 }
 
                 return RequireContext()

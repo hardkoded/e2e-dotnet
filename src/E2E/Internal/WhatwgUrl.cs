@@ -480,7 +480,8 @@ internal sealed partial class WhatwgUrl
     {
         if (input.StartsWith('['))
         {
-            if (!input.EndsWith(']'))
+            // A zone ID ("%12") is not part of a URL host, though IPAddress reads one.
+            if (!input.EndsWith(']') || input.Contains('%'))
             {
                 return null;
             }
