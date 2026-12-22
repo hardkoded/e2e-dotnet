@@ -77,9 +77,15 @@ internal static partial class Runner
                         Notice = (target, line) =>
                             Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                         OnFailure = failure =>
-                            finishCodes.Add(
-                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                            ),
+                        {
+                            // The targets finish concurrently.
+                            lock (finishCodes)
+                            {
+                                finishCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                );
+                            }
+                        },
                     }
                 )
                 .ConfigureAwait(false);
