@@ -661,6 +661,164 @@ public sealed class NestedFrameLocatorsTests
         Assert.Single(withoutText);
     }
 
+    [Fact]
+    public async Task Taps_and_fills_controls_in_a_sandboxed_iframe_that_runs_no_script_even_one_a_periodic_animation_holds_still_and_refuses_one_that_keeps_moving()
+    {
+        var sliding = Attribute(
+            "<style>@keyframes slide{to{transform:translateX(200px)}}</style><input id=sliding type=checkbox style=\"animation:slide 400ms linear infinite alternate\">"
+        );
+        var held = Attribute(
+            "<style>@keyframes nudge{0%,99%,100%{transform:none}99.5%{transform:translateX(12px)}}</style><input id=held type=checkbox style=\"animation:nudge 600s ease-in-out infinite\">"
+        );
+        await using var host = await HostAsync("<p></p>");
+        await host.Page.SetContentAsync(
+            $"<iframe id=\"static\" sandbox srcdoc=\"<label><input type=checkbox>Paid</label><input id=note>{held}{sliding}\"></iframe>"
+        );
+        await host.Page.FrameLocator("#static").Locator("#sliding").WaitForAsync();
+        LocatorExpression Custom(string selector) => WithinFrames(["#static"], WebLocators.SelectorNode(selector));
+        async Task<SemanticNode> OnlyAsync(string selector) =>
+            Assert.Single(await host.Session.LocateAsync(Custom(selector), Timeout, CancellationToken.None));
+
+        await host.Session.PerformAsync(
+            await OnlyAsync("label input"),
+            new LocatorAction.Tap(),
+            CancellationToken.None
+        );
+        Assert.True((await OnlyAsync("label input")).States?.Checked == true);
+        await host.Session.PerformAsync(
+            await OnlyAsync("#note"),
+            new LocatorAction.Fill("Net 30"),
+            CancellationToken.None
+        );
+        Assert.Equal("Net 30", (await OnlyAsync("#note")).Value);
+        await host.Session.PerformAsync(await OnlyAsync("#held"), new LocatorAction.Tap(), CancellationToken.None);
+        Assert.True((await OnlyAsync("#held")).States?.Checked == true);
+        var slider = await OnlyAsync("#sliding");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            host.Session.PerformAsync(
+                slider,
+                new LocatorAction.Tap(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(1),
+                },
+                CancellationToken.None
+            )
+        );
+        // Upstream's CDP engine says "still moving"; Playwright, which the port drives, says "not stable".
+        Assert.Matches("still moving|not stable", failure.Message);
+        Assert.False((await OnlyAsync("#sliding")).States?.Checked == true);
+    }
+
+    [Fact]
+    public async Task Clicks_inside_an_ancestor_iframe_that_never_stops_moving_as_Playwright_does()
+    {
+        var inner = Attribute(
+            "<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" onclick=\"this.textContent = 'Clicked'\">Go</button></body>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <style>@keyframes float { to { transform: translateX(72px) } }</style>
+            <iframe
+              id="moving"
+              title="moving"
+              style="width:320px;height:180px;border:0;animation:float 800ms linear infinite alternate"
+              srcdoc="{{inner}}"
+            ></iframe>
+            """
+        );
+        var button = Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["#moving"], ButtonNamed("Go")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        await host.Session.PerformAsync(
+            button,
+            new LocatorAction.Tap(),
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromSeconds(3),
+            },
+            CancellationToken.None
+        );
+        Assert.Equal("Clicked", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
+    }
+
+    [Fact]
+    public async Task Scrolls_inside_an_iframe_to_move_the_target_out_from_under_a_fixed_header_of_the_host_page_before_tapping_it()
+    {
+        var shop = Attribute(
+            "<body style=\"height:1200px\"><button style=\"margin-top:500px\" onclick=\"this.textContent = 'Ordered'\">Buy</button><script>scrollTo(0, 500)</script></body>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <body style="margin:0">
+              <header style="position:fixed;inset:0 0 auto;height:80px;background:silver">Shop</header>
+              <iframe id="shop" title="shop" style="margin-top:20px;height:400px" srcdoc="{{shop}}"></iframe>
+            </body>
+            """
+        );
+        await host.Page.WaitForFunctionAsync("() => document.querySelector('#shop').contentWindow.scrollY === 500");
+        var button = Assert.Single(
+            await host.Session.LocateAsync(WithinFrames(["#shop"], ButtonNamed("Buy")), Timeout, CancellationToken.None)
+        );
+        await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Equal("Ordered", await host.Page.FrameLocator("#shop").Locator("button").InnerTextAsync());
+    }
+
+    [Fact]
+    public async Task Scrolls_an_offscreen_ancestor_iframe_into_view_before_it_waits_for_the_target_inside_to_turn_enabled()
+    {
+        var below = Attribute(
+            "<body style=\"margin:0\"><button id=\"far\" disabled style=\"width:120px;height:40px\" onclick=\"this.textContent = 'Reached'\">Far</button><script>new IntersectionObserver(([entry]) => { if (entry.isIntersecting) entry.target.disabled = false; }).observe(document.querySelector('#far'))</script></body>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <body style="margin:0">
+              <div style="height:2000px">spacer</div>
+              <iframe id="below" title="below" style="width:240px;height:100px;border:0" srcdoc="{{below}}"></iframe>
+            </body>
+            """
+        );
+        var button = Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["#below"], ButtonNamed("Far")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Equal("Reached", await host.Page.FrameLocator("#below").Locator("#far").InnerTextAsync());
+    }
+
+    [Fact]
+    public async Task Taps_the_shown_part_of_a_button_in_a_fixed_iframe_that_sticks_out_past_the_viewport_edge()
+    {
+        var launcher = Attribute(
+            "<body style=\"margin:0\"><button style=\"height:80px;width:100%\" onclick=\"this.textContent = 'Chat open'\">Chat</button></body>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <iframe id="below" title="below" style="position:fixed;right:20px;bottom:-90px;width:300px;height:120px;border:0" srcdoc="{{launcher}}"></iframe>
+            <iframe id="left" title="left" style="position:fixed;left:-250px;top:20px;width:300px;height:120px;border:0" srcdoc="{{launcher}}"></iframe>
+            """
+        );
+        foreach (var frame in new[] { "#below", "#left" })
+        {
+            var button = Assert.Single(
+                await host.Session.LocateAsync(
+                    WithinFrames([frame], ButtonNamed("Chat")),
+                    Timeout,
+                    CancellationToken.None
+                )
+            );
+            await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+            Assert.Equal("Chat open", await host.Page.FrameLocator(frame).Locator("button").InnerTextAsync());
+        }
+    }
+
     private sealed class Host(IEngineSession session, IPage page) : IAsyncDisposable
     {
         public IEngineSession Session { get; } = session;

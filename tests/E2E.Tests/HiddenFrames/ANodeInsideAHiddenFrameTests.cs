@@ -23,6 +23,8 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
           <iframe id="override" style="visibility: visible" srcdoc="<button>Override</button>"></iframe>
         </div>
         <iframe id="outer" style="visibility: hidden" srcdoc="<iframe id='inner' srcdoc='<button>Nested</button>'></iframe>"></iframe>
+        <iframe id="aria-hidden" aria-hidden="true" srcdoc="<button>Zoom in</button>"></iframe>
+        <div aria-hidden="true"><iframe id="aria-hidden-parent" srcdoc="<button>Send</button>"></iframe></div>
         """;
 
     private static readonly LocatorExpression Button = WebLocators.SelectorNode("button");
@@ -99,6 +101,15 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         {
             Assert.Empty(await _session.LocateAsync(expression("#hidden"), Timeout, CancellationToken.None));
             Assert.Single(await _session.LocateAsync(expression("#override"), Timeout, CancellationToken.None));
+        }
+    }
+
+    [Fact]
+    public async Task Is_a_match_of_a_role_query_in_a_frame_that_only_aria_hidden_hides_from_its_parent_document()
+    {
+        foreach (var frames in new[] { new[] { "#aria-hidden" }, ["#aria-hidden-parent"] })
+        {
+            Assert.Single(await LocateAsync(frames, RoleButton));
         }
     }
 

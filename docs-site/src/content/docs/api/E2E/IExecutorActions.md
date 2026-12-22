@@ -742,7 +742,7 @@ Task TypeTextAsync(string value, TypeTextOptions? options = null, CancellationTo
 
 
 Keyboard input to whatever holds focus. No node is resolved, so none is recorded: the trace keeps the value and replays it as given
-after the actions that gave the field focus. An engine that finds nothing that takes text focused refuses with
+after the actions that gave the field focus. An engine that finds nothing that accepts the keys focused refuses with
 `NOT_ACTIONABLE`, which reaches the executor as an ordinary failed action to read and work around. Needs
 [TypeText](/api/E2E/ExecutorVerb/#E2E_ExecutorVerb_TypeText) in [Verbs](/api/E2E/ExecutorTargetInfo/#E2E_ExecutorTargetInfo_Verbs). Upstream's `typeText`.
 

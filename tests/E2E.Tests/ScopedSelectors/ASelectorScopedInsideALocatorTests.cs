@@ -34,7 +34,15 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
         <iframe id="frame" srcdoc="<ul aria-label='Framed'><li class='x' data-testid='f1'>fig</li></ul>"></iframe>
         <iframe id="hidden" style="visibility: hidden" srcdoc="<ul aria-label='Hidden'><li class='x' data-testid='h1'>hidden</li></ul>"></iframe>
         <article data-testid="outer"><article data-testid="inner"><p class="direct" data-testid="early">early</p></article><p class="direct" data-testid="late">late</p></article>
+        <ol id="plans" aria-label="Plans"><li data-testid="basic">Basic</li><style>li { margin: 0 }</style><li data-testid="pro">Pro</li><li data-testid="team">Team</li></ol>
         <div id="host" data-testid="host"></div>
+        <section class="pair" data-testid="pair-1"><div class="wrapper"><div class="inner"><button>One</button></div></div></section>
+        <section class="pair" data-testid="pair-2"><div class="wrapper"><div class="inner"><button>Two</button></div></div></section>
+        <section data-testid="deck"><div><button data-testid="d1">D1</button></div></section>
+        <seat-map data-testid="seats"></seat-map><button class="seat" data-testid="9a">9A</button>
+        <script>
+          document.querySelector('seat-map').attachShadow({ mode: 'open' }).innerHTML = '<div id="row" data-testid="row"><button class="seat" data-testid="3a">3A</button></div>';
+        </script>
         <script>
           const root = document.getElementById('host').attachShadow({ mode: 'closed' });
           root.innerHTML = '<ul aria-label="Shadow"><li class="x" data-testid="s1">shade</li></ul>';
@@ -70,6 +78,13 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
                 ["late", "early"]
             },
             { "a position, which picks from the matches of every scope match together", "ul", "li >> nth=0", ["a1"] },
+            {
+                "children the page does not render, such as a <style>",
+                "#plans",
+                ":scope > *",
+                ["basic", null!, "pro", "team"]
+            },
+            { "a light-tree selector, from a scope inside an open shadow root", "#row", "css:light=button", ["3a"] },
         };
 
     private static TextMatch Exact(string value) => TextMatch.FromString(value);
@@ -231,6 +246,68 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
             await LocatedAsync(withGrouped)
         );
         Assert.Equal(["grouped"], await LocatedAsync(withGrouped));
+        LocatorExpression Filter(
+            LocatorExpression source,
+            LocatorExpression? has = null,
+            LocatorExpression? hasNot = null
+        ) =>
+            new()
+            {
+                Kind = "filter",
+                Source = source,
+                Has = has,
+                HasNot = hasNot,
+            };
+        var withLight = Filter(Css("#row"), Css("css:light=button"));
+        Assert.Equal(
+            await PlaywrightAsync(_page.Locator("#row").Filter(new() { Has = _page.Locator("css:light=button") })),
+            await LocatedAsync(withLight)
+        );
+        Assert.Equal(["row"], await LocatedAsync(withLight));
+        var lightUnderFirst = Css(
+            "css:light=button",
+            new LocatorExpression
+            {
+                Kind = "index",
+                Source = Css("#row"),
+                Index = 0,
+            }
+        );
+        Assert.Equal(
+            await PlaywrightAsync(_page.Locator("#row").First.Locator("css:light=button")),
+            await LocatedAsync(lightUnderFirst)
+        );
+        Assert.Equal(["3a"], await LocatedAsync(lightUnderFirst));
+        Assert.Equal(["row"], await LocatedAsync(Filter(Css("#row"), Css("*css:light=button"))));
+        var decks = "[data-testid=\"deck\"], seat-map";
+        var firstLightInDiv = Filter(Css(decks), Css("css:light=button >> nth=0", Css("div")));
+        Assert.Equal(
+            await PlaywrightAsync(
+                _page.Locator(decks).Filter(new() { Has = _page.Locator("div").Locator("css:light=button >> nth=0") })
+            ),
+            await LocatedAsync(firstLightInDiv)
+        );
+        Assert.Equal(["deck", "seats"], await LocatedAsync(firstLightInDiv));
+        var buttonInFirstInner = ByRole("button") with { Parent = Css("css:light=.inner >> nth=0", Css(".wrapper")) };
+        var withButton = Filter(Css("section.pair"), buttonInFirstInner);
+        Assert.Equal(
+            await PlaywrightAsync(
+                _page
+                    .Locator("section.pair")
+                    .Filter(
+                        new()
+                        {
+                            Has = _page
+                                .Locator(".wrapper")
+                                .Locator("css:light=.inner >> nth=0")
+                                .GetByRole(AriaRole.Button),
+                        }
+                    )
+            ),
+            await LocatedAsync(withButton)
+        );
+        Assert.Equal(["pair-1", "pair-2"], await LocatedAsync(withButton));
+        Assert.Empty(await LocatedAsync(Filter(Css("section.pair"), hasNot: buttonInFirstInner)));
     }
 
     [Fact]

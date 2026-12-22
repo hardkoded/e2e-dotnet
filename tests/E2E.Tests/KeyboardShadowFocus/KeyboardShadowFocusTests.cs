@@ -11,7 +11,7 @@ namespace E2E.Tests.KeyboardShadowFocus;
 public sealed class KeyboardShadowFocusTests
 {
     [Fact]
-    public async Task Does_not_mistake_the_iframe_host_for_an_editable_control_when_its_button_has_focus()
+    public async Task Does_not_mistake_the_iframe_host_for_an_editable_control_when_its_read_only_field_has_focus()
     {
         var (session, page) = await ShadowFocusPage.OpenAsync();
         await using (session)
@@ -21,7 +21,7 @@ public sealed class KeyboardShadowFocusTests
                 async () => {
                   const frame = document.createElement('iframe');
                   const loaded = new Promise((resolve) => { frame.addEventListener('load', () => resolve(), { once: true }); });
-                  frame.srcdoc = '<button id="stop">Stop</button>';
+                  frame.srcdoc = '<input id="stop" readonly>';
                   document.body.append(frame);
                   await loaded;
                   frame.contentDocument.getElementById('stop').focus();
@@ -34,6 +34,47 @@ public sealed class KeyboardShadowFocusTests
             );
 
             Assert.Equal("NOT_ACTIONABLE", error.Code);
+        }
+    }
+
+    [Theory]
+    [InlineData("focus")]
+    [InlineData("press")]
+    public async Task Leaves_focus_and_the_key_on_the_focused_field_when_it_targets_an_SVG_button_that_cannot_take_focus_as_Playwright_does(
+        string kind
+    )
+    {
+        var (session, page) = await ShadowFocusPage.OpenAsync();
+        await using (session)
+        {
+            await page.EvaluateAsync(
+                """
+                () => {
+                  document.body.innerHTML = '<input id="note"><svg width="200" height="50"><g id="zoom" role="button" aria-label="Zoom in"><rect width="60" height="30"></rect></g></svg>';
+                  const note = document.getElementById('note');
+                  const log = (entry) => { document.body.dataset.log = `${document.body.dataset.log ?? ''}${entry};`; };
+                  note.addEventListener('keydown', (event) => log(`note got ${event.key}`));
+                  note.addEventListener('blur', () => log('note blurred'));
+                  document.getElementById('zoom').addEventListener('keydown', (event) => log(`zoom got ${event.key}`));
+                  note.focus();
+                }
+                """
+            );
+            var zoom = Assert.Single(
+                await session.LocateAsync(
+                    WebLocators.SelectorNode("#zoom"),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            LocatorAction action = kind == "press" ? new LocatorAction.Press("Enter") : new LocatorAction.Focus();
+            await session.PerformAsync(zoom, action, CancellationToken.None);
+            Assert.Equal(
+                ["note", kind == "press" ? "note got Enter;" : ""],
+                await page.EvaluateAsync<string[]>(
+                    "() => [document.activeElement?.id, document.body.dataset.log ?? '']"
+                )
+            );
         }
     }
 }

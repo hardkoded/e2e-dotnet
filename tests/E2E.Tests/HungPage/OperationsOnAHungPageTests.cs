@@ -44,6 +44,19 @@ public sealed class OperationsOnAHungPageTests
     }
 
     [Fact]
+    public async Task Ends_page_title_reads_on_a_stuck_page_at_the_call_budget_not_before()
+    {
+        using var site = await TinySite.StartAsync(BusyPage);
+        await using var session = await StartAsync();
+        await FreezeAsync(session, site);
+        var browser = (IBrowserSession)E2E.Engine.EngineSession.Unwrap(session);
+
+        var title = await BoundedAsync(() => browser.GetTitleAsync(CancellationToken.None), AtBudget);
+
+        Assert.Equal("OPERATION_TIMEOUT", title.Code);
+    }
+
+    [Fact]
     public async Task Times_out_a_navigation_to_a_server_that_never_answers()
     {
         using var site = await TinySite.StartAsync(_ => Task.Delay(Timeout.Infinite));
@@ -62,7 +75,7 @@ public sealed class OperationsOnAHungPageTests
         await FreezeAsync(session, site);
 
         // The port locates through an observation.
-        var locate = await BoundedAsync(() => session.ObserveAsync(CancellationToken.None));
+        var locate = await BoundedAsync(() => session.ObserveAsync(CancellationToken.None), AtBudget);
         Assert.Equal("OPERATION_TIMEOUT", locate.Code);
         var tap = await BoundedAsync(() =>
             session.PerformAtAsync(new Point(10, 10), new PointerAction.Tap(), CancellationToken.None)
