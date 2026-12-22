@@ -2162,7 +2162,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             .ConfigureAwait(false);
     }
 
-    private sealed partial class WebSession : IBrowserSession, IRequestTrackingSession, ITabHost, IPageMembers
+    private sealed partial class WebSession : IBrowserSession, ITabHost, IPageMembers
     {
         private readonly IPlaywright _playwright;
         private readonly TimeSpan _actionTimeout;
@@ -2203,9 +2203,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // which core throws from the next step that enters the session.
         private readonly BackgroundHandlers _handlers;
         private readonly DialogRouter _dialogs;
-
-        /// <summary>The attempt's <c>trackRequests</c> trackers, fed by every context it opens.</summary>
-        public RequestTrackerHub RequestTrackers { get; }
 
         private int _artifactCounter;
         private readonly object _downloadGate = new();

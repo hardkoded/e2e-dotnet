@@ -708,14 +708,15 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             var survived = 0;
             foreach (var entry in burst.Requests())
             {
-                try
+                var lost = await Record.ExceptionAsync(() => entry.Response!.BodyAsync());
+                if (lost is null)
                 {
-                    await entry.Response!.BodyAsync();
                     survived++;
                 }
-                catch (TestException)
+                else
                 {
                     // Past the budget, and the tab that held the body is gone.
+                    Assert.IsType<TestException>(lost);
                 }
             }
 
