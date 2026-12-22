@@ -154,6 +154,14 @@ internal sealed class BodySite : IDisposable
                 case "/sw.js":
                     await EndAsync(client, "200 OK", "content-type: text/javascript\r\n", PassthroughWorker);
                     return;
+                case "/api/statement.csv":
+                    await EndAsync(
+                        client,
+                        "200 OK",
+                        "content-type: application/octet-stream\r\n",
+                        "\ufeffDate,Amount\r\n"
+                    );
+                    return;
                 case "/api/full":
                     await EndAsync(client, "200 OK", "content-type: application/json\r\n", "{\"ok\":true}");
                     return;

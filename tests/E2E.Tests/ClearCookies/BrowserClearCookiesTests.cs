@@ -70,6 +70,25 @@ public sealed class BrowserClearCookiesTests
             );
         });
 
+    [Fact]
+    public Task Clears_a_nameless_cookie_a_filter_matches_along_with_the_named_ones() =>
+        WithCookiesAsync(async browser =>
+        {
+            await browser.SetCookiesAsync([
+                new BrowserCookie
+                {
+                    Name = "",
+                    Value = "legacy-session",
+                    Domain = "127.0.0.1",
+                    Path = "/",
+                    HttpOnly = true,
+                },
+            ]);
+            Assert.Contains("=legacy-session", await RemainingAsync(browser));
+            await browser.ClearCookiesAsync(new CookieFilter { Name = new Regex("^(?:|session)$") });
+            Assert.Equal(["language=en", "session-id=x"], await RemainingAsync(browser));
+        });
+
     /// <summary>The remaining cookies as sorted <c>name=value</c> pairs.</summary>
     private static async Task<string[]> RemainingAsync(Browser browser) =>
         (await browser.CookiesAsync())

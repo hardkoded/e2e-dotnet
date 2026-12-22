@@ -118,6 +118,16 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
     }
 
     [Fact]
+    public async Task Keeps_a_leading_byte_order_mark_in_text()
+    {
+        await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
+        {
+            var response = await ObserveAsync(session, site, "/api/statement.csv");
+            Assert.Equal("\ufeffDate,Amount\r\n", await response.TextAsync());
+        });
+    }
+
+    [Fact]
     public async Task Returns_the_response_a_predicate_accepts_the_same_object_it_saw_with_its_request()
     {
         await RunAsync(TimeSpan.FromSeconds(2), async (session, _) =>
