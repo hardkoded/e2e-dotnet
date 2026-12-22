@@ -824,13 +824,15 @@ internal sealed class StorageTestProvider : IDeviceProvider
         string name,
         string leaseId = "leased",
         string? device = null,
-        StorageHooks? storage = null
+        StorageHooks? storage = null,
+        Func<DeviceLease>? leaseFactory = null
     )
     {
         Name = name;
         LeaseId = leaseId;
         LeaseDevice = device;
         Storage = storage;
+        LeaseFactory = leaseFactory;
     }
 
     public string Name { get; }
@@ -841,14 +843,18 @@ internal sealed class StorageTestProvider : IDeviceProvider
 
     public IDeviceProviderStorage? Storage { get; }
 
+    private Func<DeviceLease>? LeaseFactory { get; }
+
     public Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(
-            new DeviceLease
-            {
-                Id = LeaseId,
-                Device = LeaseDevice,
-                Daemon = new DeviceDaemon("https://farm.example.test"),
-            }
+            LeaseFactory is not null
+                ? LeaseFactory()
+                : new DeviceLease
+                {
+                    Id = LeaseId,
+                    Device = LeaseDevice,
+                    Daemon = new DeviceDaemon("https://farm.example.test"),
+                }
         );
 
     public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
