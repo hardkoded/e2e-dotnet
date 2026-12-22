@@ -42,7 +42,18 @@ public sealed class ARoleQueryTests(ChromiumPage chromium) : IClassFixture<Chrom
                 .Select(pair => pair.Item2)
         );
         var root = ProjectTree.AssembleTree(nodes, ids, null);
-        return (root, new ResolveExpressionOptions { OffTree = node => offTree.Contains(node.Ref.Id) }, nodes);
+        var roleHidden = new HashSet<string>(
+            nodes
+                .Select((node, index) => (node, ids[index]))
+                .Where(pair => pair.node.RoleHidden)
+                .Select(pair => pair.Item2)
+        );
+        var options = new ResolveExpressionOptions
+        {
+            OffTree = node => offTree.Contains(node.Ref.Id),
+            RoleHidden = node => roleHidden.Contains(node.Ref.Id),
+        };
+        return (root, options, nodes);
     }
 
     private static IReadOnlyList<SemanticNode> Locate(
@@ -66,9 +77,9 @@ public sealed class ARoleQueryTests(ChromiumPage chromium) : IClassFixture<Chrom
         Assert.Empty(Locate(root, options, Role("button", "Inner")));
         Assert.Equal(2, Locate(root, options, Text("Save")).Count);
         // It paints, so it is visible: only the accessibility tree leaves it out. The flat read lists it, shown and off-tree.
-        var copy = Assert.Single(nodes, node => node.AriaHidden && node.Name == "Save");
+        var copy = Assert.Single(nodes, node => node.AriaHidden && node.Attributes?.GetValueOrDefault("id") == "copy");
         Assert.False(copy.Hidden);
-        Assert.True(Assert.Single(nodes, node => node.AriaHidden && node.Name == "Inner").AriaHidden);
+        Assert.True(Assert.Single(nodes, node => node.Role == "button" && node.Text == "Inner").AriaHidden);
     }
 
     [Fact]
@@ -113,7 +124,7 @@ public sealed class ARoleQueryTests(ChromiumPage chromium) : IClassFixture<Chrom
         );
         Assert.Null(nodes.Single(node => node.Name == "Bare").Level);
         Assert.Equal(2, nodes.Single(node => node.Name == "TagWins").Level);
-        Assert.Equal(["Item"], Locate(root, options, Role("listitem", level: 3)).Select(node => node.Name));
+        Assert.Equal(["Item"], Locate(root, options, Role("listitem", level: 3)).Select(node => node.Text));
     }
 
     [Fact]
@@ -130,9 +141,10 @@ public sealed class ARoleQueryTests(ChromiumPage chromium) : IClassFixture<Chrom
         var (root, options, nodes) = await ReadAllAsync();
 
         Assert.Equal(["Drawn"], Locate(root, options, Role("checkbox")).Select(node => node.Name));
-        Assert.False(nodes.Single(node => node.Name == "Drawn").Hidden);
-        Assert.True(nodes.Single(node => node.Name == "Gone").Hidden);
-        Assert.True(nodes.Single(node => node.Name == "Unlisted").Hidden);
+        // The reader calls it hidden (it has no box), and the role query above still finds it (roleHidden).
+        Assert.True(nodes.Single(node => node.Name == "Drawn").Hidden);
+        Assert.True(nodes.Single(node => node.Attributes?.GetValueOrDefault("id") == "gone").Hidden);
+        Assert.True(nodes.Single(node => node.Attributes?.GetValueOrDefault("id") == "unlisted").Hidden);
     }
 
     // .NET-only: no upstream it reads the shared reader's tree mode and assembles it on the host; the web engine's observation

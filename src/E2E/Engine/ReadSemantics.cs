@@ -425,7 +425,7 @@ internal static class ReadSemantics
             if (isOutOfAriaTree(el)) return true;
             if (isSlot || (tag === "option" && elClosest(el, "select") !== null)) return false;
             if (style.visibility !== "visible") return true;
-            return !checksVisible(el) || isInClosedDetails(el);
+            return typeof rawCheckVisibility === "function" ? !checksVisible(el) : isSkippedContent(el) || isInClosedDetails(el);
           });
           // What stops the element and everything under it from rendering:
           // display: none, which no descendant can undo, and content-visibility:
@@ -779,12 +779,46 @@ internal static class ReadSemantics
           const styles = new Map();
           const styleOf = (el) => {
             let style = styles.get(el);
-            if (!style) styles.set(el, style = getComputedStyle(el));
+            if (!style) {
+              styles.set(el, style = getComputedStyle(el));
+              noteSkippedContent(el, style);
+            }
             return style;
           };
           // Upstream's rectOf: the bounding client rect of any element, read once for the life of the reader. (The port's rectOf
           // below answers the node's rect, built on this.)
-          const boundingRectOf = memoized((el) => rawGetBoundingClientRect.call(el));
+          const boundingRectOf = memoized((el) => {
+            layOutSkippedContent();
+            return rawGetBoundingClientRect.call(el);
+          });
+          // Upstream's noteSkippedContent and layOutSkippedContent: a tree with content-visibility: auto content the page has not drawn
+          // is laid out once, with one range over it, before the first box is read; each box read would lay it out again otherwise.
+          const unlaidTrees = new Set();
+          const laidOutTrees = new Set();
+          const noteSkippedContent = (el, style) => {
+            if (style.display === "none" || style.display === "contents") return;
+            const tree = rootNodeOf(el);
+            if (laidOutTrees.has(tree) || unlaidTrees.has(tree) || rawCheckVisibility === undefined) return;
+            try {
+              if (rawCheckVisibility.call(el, { contentVisibilityAuto: true })) return;
+            } catch {
+              return;
+            }
+            const above = flatParentOf(el);
+            if (above === null || !isUndisplayed(above)) unlaidTrees.add(tree);
+          };
+          const layOutSkippedContent = () => {
+            if (unlaidTrees.size === 0) return;
+            for (const tree of unlaidTrees) {
+              laidOutTrees.add(tree);
+              try {
+                const range = document.createRange();
+                range.selectNodeContents(tree === document ? document.documentElement : tree);
+                range.getBoundingClientRect();
+              } catch {}
+            }
+            unlaidTrees.clear();
+          };
           // True when a box is laid out in its parent's line, or for display: contents, which lays out none of its own.
           const isInlineLevel = (style) =>
             style.display.startsWith("inline") || style.display.startsWith("ruby") || style.display === "contents";
@@ -880,6 +914,7 @@ internal static class ReadSemantics
             if (!(el instanceof HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
             const skipped = isInSkippedAutoContent(el) || holdsSkippedAutoContent(el);
             if (!skipped && !holdsOpenShadow(el)) return { text: textOf(el), shadow: false };
+            layOutSkippedContent();
             let text = "";
             let shadow = false;
             const read = (node) => {
@@ -976,6 +1011,8 @@ internal static class ReadSemantics
           };
           // Upstream's labelledByTargetsOf: the elements aria-labelledby names, else null.
           const labelledByTargetsOf = (el) => {
+            const reflected = el.ariaLabelledByElements;
+            if (reflected !== undefined && reflected !== null && reflected.length > 0) return Array.from(reflected);
             const ids = (getAttr(el, "aria-labelledby") || "").trim();
             if (ids === "") return null;
             const targets = ids.split(/\s+/).map((id) => referencedElementOf(el, id)).filter((target) => target !== null);
@@ -1596,7 +1633,7 @@ internal static class ReadSemantics
             if (tagOf(el) === "DETAILS" && isHtml(el) && ARIA_EXPANDED_ROLES.indexOf(role ?? "") !== -1) {
               return { expandedAbsent: false, expanded: hasAttribute.call(el, "open") };
             }
-            const value = getAttr(el, "aria-expanded") || "";
+            const value = (getAttr(el, "aria-expanded") || "").toLowerCase();
             return { expandedAbsent: value !== "true" && value !== "false", expanded: value === "true" };
           };
           // A checkbox or radio with no size is no box on screen, as upstream's isHidden reads it.
@@ -1667,7 +1704,7 @@ internal static class ReadSemantics
               empty: !secure && ((localOf(el) === "input" || localOf(el) === "textarea") && isHtml(el) ? valueOf(el) === "" : (textContentOf(el) ?? "").trim() === ""),
               ...expandedStateOf(el, role),
               selected: control === "option" ? !!selectedOf(el) : (getAttr(el, "aria-selected") || "").toLowerCase() === "true",
-              pressed: getAttr(el, "aria-pressed") === "true",
+              pressed: (getAttr(el, "aria-pressed") || "").toLowerCase() === "true",
               focused: el === focused,
               hidden: isHidden,
               secure,

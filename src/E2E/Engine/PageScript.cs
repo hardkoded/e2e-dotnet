@@ -677,7 +677,7 @@ internal static class PageScript
     /// the node is enabled and shown, scrolls it into view as the browser does, waits for its box to hold still, hit-tests its clipped centre,
     /// and for a swipe answers its box and the part of it its overflow-clipping ancestors and the viewport leave in view.
     /// </summary>
-    public const string TouchProbe = """
+    public const string TouchProbe = $$"""
         async (element, args) => {
           const op = args.op;
           const doc = element.ownerDocument;
@@ -709,11 +709,19 @@ internal static class PageScript
             return null;
           };
           const boxOf = (el) => firstArea(el.getClientRects());
+          // The shared reader's disabled state, built only for an element under aria-disabled.
+          const readsDisabled = (subject) => (() => {
+        {{ReadSemantics.PlainAttributeKey}}
+        {{ReadSemantics.Prelude}}
+        {{ReadSemantics.NodeMode}}
+            return disabledOf(subject);
+          })();
           const isDisabled = (target) => {
             const control = closest(target, "button, input, select, textarea, option, optgroup");
             if (control !== null && matches(control, ":disabled")) return true;
+            // Upstream's isAriaDisabled: aria-disabled above the element counts only where the reader reads its role as disabled.
             for (let at = target; at !== null; at = parentOf(at)) {
-              if (at.hasAttribute?.("aria-disabled")) return (at.getAttribute("aria-disabled") ?? "").toLowerCase() === "true";
+              if ((at.getAttribute?.("aria-disabled") ?? "").toLowerCase() === "true") return readsDisabled(target);
             }
             return false;
           };

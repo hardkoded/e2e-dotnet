@@ -99,6 +99,22 @@ Whether a node is out of the accessibility tree though it may render, as one und
 
 **Value:** [Func&lt;SemanticNode, bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_ResolveExpressionOptions_RoleHidden_"></a>
+<a id="E2E_Engine_ResolveExpressionOptions_RoleHidden"></a>
+
+### RoleHidden
+
+
+```csharp
+public Func<SemanticNode, bool>? RoleHidden { get; init; }
+```
+
+
+Whether a role query leaves a node out as hidden; when given, a `role` query reads it in place of
+[Hidden](/api/E2E.Engine/SemanticNodeStates/#E2E_Engine_SemanticNodeStates_Hidden). Upstream's `ResolveExpressionOptions.roleHidden`.
+
+**Value:** [Func&lt;SemanticNode, bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
 <a id="E2E_Engine_ResolveExpressionOptions_TextQuery_"></a>
 <a id="E2E_Engine_ResolveExpressionOptions_TextQuery"></a>
 
