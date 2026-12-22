@@ -144,6 +144,44 @@ public sealed class ReportV1SchemaTests
     }
 
     [Fact]
+    public void Validates_network_step_events_and_bounds_responseBody_and_url()
+    {
+        var report = Valid();
+        var networkEvent = Attempt(report)["steps"]![0]!["events"]!
+            .AsArray()
+            .Select(each => each!.AsObject())
+            .First(each => (string?)each["kind"] == "network");
+        var net = networkEvent["network"]!.AsObject();
+        Assert.True(ReportSchema.IsValid(report));
+
+        Check(
+            report,
+            (() => net["method"] = "", () => net["method"] = "POST"),
+            (() => net["url"] = new string('x', 1025), () => net["url"] = "https://example.test/api/orders"),
+            (() => net["status"] = -1, () => net["status"] = 422),
+            (() => net["status"] = 200, () => net["status"] = 422),
+            (() => net.Remove("status"), () => net["status"] = 422),
+            (() => net["responseBytes"] = -1, () => net["responseBytes"] = 18),
+            (() => net["responseBody"] = new string('x', 2049), () => net["responseBody"] = new string('x', 2048)),
+            (() => net["extra"] = true, () => net.Remove("extra"))
+        );
+    }
+
+    [Fact]
+    public void Requires_a_network_payload_on_a_network_event_and_refuses_one_on_any_other_kind()
+    {
+        var failed = ReportSchema.FailedSubschemas(ReportSchema.ReadJson("fixtures", "report-v1.invalid.json"));
+        const string events = "/run/results/0/attempts/0/steps/1/events";
+
+        Assert.Contains(failed, each =>
+            each.Location == events + "/1" && each.SchemaPath.EndsWith("/then", StringComparison.Ordinal)
+        );
+        Assert.Contains(failed, each =>
+            each.Location == events + "/2" && each.SchemaPath.EndsWith("/else", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public void Constrains_result_tags_to_distinct_names_tag_can_spell_back()
     {
         var report = Valid();
