@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseAllDocuments } from "yaml";
 import { redirectHtml } from "./redirect.mjs";
-import { decode, plainText } from "./text.mjs";
+import { decode, htmlBlocksToMarkdown, plainText } from "./text.mjs";
 
 let sourceFiles;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -355,7 +355,8 @@ function linkToUid(fromId, uid, text) {
         return `[${label}](${href})`;
     }
     const ref = refs.get(id);
-    if (ref?.href && /^https?:\/\//.test(ref.href)) return `[${label}](${ref.href})`;
+    // DocFX gives a member of an internal E2E type the address of its last parameter's type, so it gets no link.
+    if (ref?.href && /^https?:\/\//.test(ref.href) && !id.startsWith("E2E.")) return `[${label}](${ref.href})`;
     // A code span shows its text as written, so the angle brackets of a generic name stay as they are.
     return `\`${String(rawLabel).replace(/`/g, "")}\``;
 }
@@ -528,6 +529,7 @@ function renderComment(value, fromId) {
     text = text.replace(/<(strong|b)>([\s\S]*?)<\/\1>/gi, "**$2**");
     text = text.replace(/<(em|i)>([\s\S]*?)<\/\1>/gi, "*$2*");
     text = text.replace(/<list(?:\s+type="(bullet|number)")?>([\s\S]*?)<\/list>/gi, (_, type, inner) => listToMarkdown(inner, type === "number"));
+    text = htmlBlocksToMarkdown(text);
     text = escapeAnglesOutsideCode(text).replace(/[ \t]+\n/g, "\n").trim();
     return text;
 }

@@ -198,7 +198,7 @@ public static Task PollConditionAsync(PollConditionOptions options)
 Polls a condition until a read sees it hold (or, when negated, until a read sees it not hold), throwing the
 caller's error at the deadline. No sleep runs past the deadline, so the last read starts at it and never sees
 a state that arrived later.
-A read the deadline cut off (see [CutOff(Exception)](https://learn.microsoft.com/dotnet/api/system.exception)) after an earlier one completed saw nothing:
+A read the deadline cut off (see `CutOff(Exception)`) after an earlier one completed saw nothing:
 the poll ends there with the caller's error.
 
 **Parameters**

@@ -23,7 +23,7 @@ Options for one locator action.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Derived:** [ClickOptions](/api/E2E/ClickOptions/), [WebNavigateOptions](/api/E2E.Engine/WebNavigateOptions/), [WebTypeOptions](/api/E2E.Engine/WebTypeOptions/), [LongPressOptions](/api/E2E/LongPressOptions/), [PressSequentiallyOptions](/api/E2E/PressSequentiallyOptions/), [SwipeOptions](/api/E2E/SwipeOptions/)
+**Derived:** [ClickOptions](/api/E2E/ClickOptions/), [WebNavigateOptions](/api/E2E.Engine/WebNavigateOptions/), [WebTypeOptions](/api/E2E.Engine/WebTypeOptions/), [LongPressOptions](/api/E2E/LongPressOptions/), [MobileNavigateOptions](/api/E2E.Mobile/MobileNavigateOptions/), [PressSequentiallyOptions](/api/E2E/PressSequentiallyOptions/), [SwipeOptions](/api/E2E/SwipeOptions/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Locator/Screen.cs)
 

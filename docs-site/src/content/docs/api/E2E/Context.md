@@ -27,7 +27,7 @@ built-in ones, which a test's own `App`, `Screen`, and `Agent` are too. Upstream
 
 **Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
-**Derived:** [WindowContext](/api/E2E/WindowContext/)
+**Derived:** [MobileContext](/api/E2E.Mobile/MobileContext/), [WindowContext](/api/E2E/WindowContext/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Context.cs)
 

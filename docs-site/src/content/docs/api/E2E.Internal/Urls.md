@@ -151,7 +151,7 @@ public static bool SameSite(string url, string site)
 ```
 
 
-True when a URL's host is on `site` as [SiteOf(string)](https://learn.microsoft.com/dotnet/api/system.string) reads it (upstream's `sameSite`): the rule for which
+True when a URL's host is on `site` as `SiteOf(string)` reads it (upstream's `sameSite`): the rule for which
 child frames an observation reads. An unparseable URL is off every site.
 
 **Parameters**

@@ -52,6 +52,14 @@
     "slug": "api/E2E.Internal"
   },
   {
+    "label": "E2E.Mobile",
+    "slug": "api/E2E.Mobile"
+  },
+  {
+    "label": "E2E.Mobile.Lease",
+    "slug": "api/E2E.Mobile.Lease"
+  },
+  {
     "label": "E2E.NUnit",
     "slug": "api/E2E.NUnit"
   },
