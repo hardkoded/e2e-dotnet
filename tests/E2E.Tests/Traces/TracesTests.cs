@@ -47,7 +47,13 @@ public sealed class TracesTests : IDisposable
             Assert.Equal(("screen.navigate", StepPhase.BeforeEach), (open.Api, open.Phase));
             Assert.Empty(open.Events);
             Assert.Null(tap.Phase);
-            var acted = Assert.Single(tap.Events);
+            Assert.Equal(2, tap.Events.Count);
+            var (request, acted) = (tap.Events[0], tap.Events[1]);
+            Assert.Equal(
+                (StepEventKind.Network, StepEventStatus.Failed, (int?)1),
+                (request.Kind, request.Status, request.Count)
+            );
+            Assert.Equal(new StepEventNetwork("POST", "http://127.0.0.1:4100/api/save", 500), request.Network);
             Assert.Equal(
                 (StepEventKind.Engine, "tap", StepEventStatus.Passed, "tap button \"Submit\""),
                 (acted.Kind, acted.Name, acted.Status, acted.Detail)
@@ -57,12 +63,7 @@ public sealed class TracesTests : IDisposable
             Assert.Equal(
                 [
                     (AppLogSource.Console, AppLogLevel.Warning, "booting", (int?)null),
-                    (
-                        AppLogSource.Network,
-                        AppLogLevel.Error,
-                        "POST http://127.0.0.1:4100/api/save 500 Internal Server Error",
-                        tap.Index
-                    ),
+                    (AppLogSource.Network, AppLogLevel.Error, "POST http://127.0.0.1:4100/api/save 500", tap.Index),
                 ],
                 session.AppLog.Select(entry => (entry.Source, entry.Level, entry.Text, entry.Step))
             );
@@ -79,11 +80,8 @@ public sealed class TracesTests : IDisposable
         var page = ReadTrace(results, title)!;
         Assert.Contains("1. ✓ `screen.navigate` `/` (", page, StringComparison.Ordinal);
         Assert.Contains("in beforeEach)", page, StringComparison.Ordinal);
-        Assert.Contains(
-            "   - ✗ network error: `POST /api/save 500 Internal Server Error`",
-            page,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("   - ✗ `POST /api/save` 500 (0ms)", page, StringComparison.Ordinal);
+        Assert.Contains("- step 2 · ✗ network error: `POST /api/save 500`", page, StringComparison.Ordinal);
         Assert.Contains("- before step 1 · ⚠ console warning: `booting`", page, StringComparison.Ordinal);
         Assert.Contains("   - tap button \"Submit\" (", page, StringComparison.Ordinal);
         Assert.Matches(@" {3}- expect gave up after \d+ reads in [\d.]+m?s: count 1 \(1 match\) x\d+", page);
@@ -134,7 +132,7 @@ public sealed class TracesTests : IDisposable
         );
 
         // An attempt that keeps no trace asks the engine for no screens, and takes none from what the test observes.
-        var untraced = new ReportingEngine();
+        var untraced = new ReportingEngine(requestUrl: "https://app.test/api/save");
         await using var off = await StartAsync(
             results,
             "traces > saves, untraced",
@@ -147,7 +145,163 @@ public sealed class TracesTests : IDisposable
         Assert.False(untraced.AskedForScreens);
         Assert.NotEmpty(off.StepRecords);
         Assert.All(off.StepRecords, step => Assert.Null(step.Screen));
+        Assert.DoesNotContain(off.StepRecords.SelectMany(step => step.Events), item =>
+            item.Kind == StepEventKind.Network
+        );
+        Assert.Contains(off.AppLog, line =>
+            line.Source == AppLogSource.Network && line.Text == "POST https://app.test/api/save 500"
+        );
     }
+
+    [Fact]
+    public async Task Renders_per_step_network_logs_with_2xx_metadata_folded_polls_failure_bodies_and_secret_redaction()
+    {
+        const string app = NetworkEmittingEngine.FakeAppUrl;
+        var engine = NetworkEmittingEngine.Create(emit =>
+        {
+            emit(
+                new EngineEvent.Network("GET", $"{app}/api/cart/super-secret-value?token=unregistered-query", 200)
+                {
+                    DurationMs = 14,
+                    ResourceType = "fetch",
+                    ContentType = "application/json",
+                    ResponseBody = "{\"items\":[],\"secret\":\"super-secret-value\"}",
+                }
+            );
+            for (var i = 0; i < 3; i++)
+            {
+                emit(new EngineEvent.Network("GET", $"{app}/api/poll", 200) { DurationMs = 9, ResourceType = "fetch" });
+            }
+
+            emit(
+                new EngineEvent.Network("POST", $"{app}/api/orders", 422, "Unprocessable Entity")
+                {
+                    DurationMs = 63,
+                    ResourceType = "fetch",
+                    ContentType = "application/json",
+                    ResponseBody = "{\"error\":\"coupon expired\",\"secret\":\"super-secret-value\"}",
+                }
+            );
+        });
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("saves, then expects two buttons", async session =>
+                        {
+                            session.Phase = StepPhase.BeforeEach;
+                            await session.Screen.NavigateAsync("/");
+                            session.Phase = null;
+                            await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
+                            await Expect
+                                .That(session.Screen.GetByRole("button"))
+                                .ToHaveCountAsync(2, TimeSpan.FromMilliseconds(300));
+                        })],
+                    EngineHandle = engine,
+                    BaseUrl = app,
+                    Config = """{ "secrets": { "apiKey": "super-secret-value" }, "actionTimeout": 300 }""",
+                }
+            );
+
+            ReportSchema.AssertValidReport(outcome.Document!);
+            var page = TraceOf(project);
+            Assert.DoesNotContain("super-secret-value", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("unregistered-query", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"items\":[]", page, StringComparison.Ordinal);
+            Assert.Contains("   - ⇄ `GET /api/cart/<secret:apiKey>` 200 (14ms)", page, StringComparison.Ordinal);
+            Assert.Contains("   - ⇄ `GET /api/poll` 200 ×3 (9ms)", page, StringComparison.Ordinal);
+            Assert.Contains("   - ⚠ `POST /api/orders` 422 (63ms)", page, StringComparison.Ordinal);
+            Assert.Contains(
+                "     - body: `{\"error\":\"coupon expired\",\"secret\":\"<secret:apiKey>\"}`",
+                page,
+                StringComparison.Ordinal
+            );
+            Assert.DoesNotContain("   - ⚠ network warning:", page, StringComparison.Ordinal);
+            var attempt = outcome.Report.Run.Results[0].Attempts[0];
+            Assert.Contains(attempt.AppLog!, line =>
+                line.Source == E2E.Reports.AppLogSource.Network
+                && line.Text == $"POST {app}/api/orders 422 Unprocessable Entity"
+            );
+            var orders = attempt
+                .Steps.SelectMany(step => step.Events)
+                .First(each => each.Network?.Url == $"{app}/api/orders");
+            Assert.Equal("{\"error\":\"coupon expired\",\"secret\":\"<secret:apiKey>\"}", orders.Network!.ResponseBody);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_a_4xx_body_in_a_passing_attempts_report_under_trace_on()
+    {
+        const string url = NetworkEmittingEngine.FakeAppUrl + "/api/orders";
+        var engine = NetworkEmittingEngine.Create(emit =>
+            emit(
+                new EngineEvent.Network("POST", url, 422)
+                {
+                    ResourceType = "fetch",
+                    ContentType = "application/json",
+                    DurationMs = 20,
+                    ResponseBody = "{\"error\":\"coupon expired\"}",
+                }
+            )
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("submits an order the app rejects as expected", async session =>
+                        {
+                            await session.App.OpenAsync();
+                            await session.Screen.GetByRole("button", new() { Name = "Submit" }).TapAsync();
+                        })],
+                    EngineHandle = engine,
+                    BaseUrl = NetworkEmittingEngine.FakeAppUrl,
+                    Config = """{ "trace": "on" }""",
+                }
+            );
+
+            ReportSchema.AssertValidReport(outcome.Document!);
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, outcome.Report.Run.Results[0].Status);
+            var orders = outcome.Document!["run"]!["results"]![0]!["attempts"]![0]!["steps"]!
+                .AsArray()
+                .SelectMany(step => step!["events"]!.AsArray())
+                .First(each => (string?)each!["kind"] == "network")!;
+            var expected = new System.Text.Json.Nodes.JsonObject
+            {
+                ["method"] = "POST",
+                ["url"] = url,
+                ["status"] = 422,
+                ["resourceType"] = "fetch",
+                ["contentType"] = "application/json",
+                ["responseBody"] = "{\"error\":\"coupon expired\"}",
+            };
+            Assert.True(
+                System.Text.Json.Nodes.JsonNode.DeepEquals(expected, orders["network"]),
+                orders["network"]!.ToJsonString()
+            );
+            Assert.Contains(
+                "     - body: `{\"error\":\"coupon expired\"}`",
+                TraceOf(project),
+                StringComparison.Ordinal
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    private static string TraceOf(FixtureProject project) =>
+        File.ReadAllText(Assert.Single(Directory.GetFiles(project.Dir, "trace.md", SearchOption.AllDirectories)));
 
     // Partial: upstream also reads the lead of the run's summary, which the port has no reporter for.
     [Fact]
@@ -405,8 +559,10 @@ public sealed class TracesTests : IDisposable
         return File.Exists(page) ? File.ReadAllText(page) : null;
     }
 
-    private sealed class ReportingEngine(bool logs = false)
+    private sealed class ReportingEngine(bool logs = false, string? requestUrl = null)
     {
+        private Action<EngineEvent>? _emit;
+        private readonly string? _requestUrl = requestUrl ?? (logs ? "http://127.0.0.1:4100/api/save" : null);
         private Action<EngineSnapshot>? _screen;
         private Action<AppLogEntry>? _appLog;
         private int _taps;
@@ -436,15 +592,9 @@ public sealed class TracesTests : IDisposable
                     Perform = (nodeRef, action, context) =>
                     {
                         _taps++;
-                        if (logs)
+                        if (_requestUrl is not null)
                         {
-                            _appLog?.Invoke(
-                                new AppLogEntry(
-                                    AppLogSource.Network,
-                                    AppLogLevel.Error,
-                                    "POST http://127.0.0.1:4100/api/save 500 Internal Server Error"
-                                )
-                            );
+                            _emit?.Invoke(new EngineEvent.Network("POST", _requestUrl, 500));
                         }
 
                         _screen?.Invoke(
@@ -466,6 +616,7 @@ public sealed class TracesTests : IDisposable
                         AskedForScreens = context.Screen is not null;
                         _screen = context.Screen;
                         _appLog = context.AppLog;
+                        _emit = context.OnEvent;
                         _taps = 0;
                         context.Environment(
                             new Dictionary<string, string> { ["device"] = "Pixel 9", ["os"] = "Android 16" }

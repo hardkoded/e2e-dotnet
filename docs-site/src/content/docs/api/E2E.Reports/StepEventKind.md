@@ -61,6 +61,18 @@ Navigation = 7
 
 **Value:** [StepEventKind](./)
 
+<a id="E2E_Reports_StepEventKind_Network"></a>
+
+### Network
+
+
+```csharp
+Network = 8
+```
+
+
+**Value:** [StepEventKind](./)
+
 <a id="E2E_Reports_StepEventKind_Observation"></a>
 
 ### Observation

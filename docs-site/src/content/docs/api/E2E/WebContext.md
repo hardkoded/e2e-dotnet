@@ -540,6 +540,27 @@ Reloads the current document.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_WebContext_RouteAsync_"></a>
+<a id="E2E_WebContext_RouteAsync_E2E_RouteMatcher_System_Func_E2E_WebRoute_System_Threading_Tasks_Task__E2E_RouteOptions_System_Threading_CancellationToken_"></a>
+
+### `RouteAsync(RouteMatcher, Func<WebRoute, Task>, RouteOptions?, CancellationToken)`
+
+
+```csharp
+public Task RouteAsync(RouteMatcher pattern, Func<WebRoute, Task> handler, RouteOptions? options, CancellationToken cancellationToken = default)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [RouteMatcher](/api/E2E/RouteMatcher/) |  |
+| `handler` | [Func&lt;WebRoute, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `options` | [RouteOptions](/api/E2E/RouteOptions/) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_WebContext_RouteAsync_E2E_RouteMatcher_System_Func_E2E_WebRoute_System_Threading_Tasks_Task__System_Threading_CancellationToken_"></a>
 
 ### `RouteAsync(RouteMatcher, Func<WebRoute, Task>, CancellationToken)`
@@ -550,21 +571,33 @@ public Task RouteAsync(RouteMatcher pattern, Func<WebRoute, Task> handler, Cance
 ```
 
 
-Adds a network route for the rest of the attempt, matching a complete URL with
-the glob `pattern` that `WaitForResponseAsync`
-takes. The route registered last runs first. `handler` must take
-exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
-takes two, or throws fails the next step with that error, and an undecided
-request is aborted. A step the handler made fail, such as the `GotoAsync` whose
-request it left aborted, fails with the handler's error. A `GotoAsync` whose
-request a handler aborted on purpose fails with `ACTION_FAILED`.
-
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `pattern` | [RouteMatcher](/api/E2E/RouteMatcher/) |  |
 | `handler` | [Func&lt;WebRoute, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_WebContext_RouteAsync_System_String_System_Func_E2E_WebRoute_System_Threading_Tasks_Task__E2E_RouteOptions_System_Threading_CancellationToken_"></a>
+
+### `RouteAsync(string, Func<WebRoute, Task>, RouteOptions?, CancellationToken)`
+
+
+```csharp
+public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, RouteOptions? options, CancellationToken cancellationToken = default)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `handler` | [Func&lt;WebRoute, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `options` | [RouteOptions](/api/E2E/RouteOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -579,14 +612,8 @@ public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, Cancellatio
 ```
 
 
-Adds a network route for the rest of the attempt, matching a complete URL with
-the glob `pattern` that `WaitForResponseAsync`
-takes. The route registered last runs first. `handler` must take
-exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
-takes two, or throws fails the next step with that error, and an undecided
-request is aborted. A step the handler made fail, such as the `GotoAsync` whose
-request it left aborted, fails with the handler's error. A `GotoAsync` whose
-request a handler aborted on purpose fails with `ACTION_FAILED`.
+Adds a network route limited by `options`: [Times](/api/E2E/RouteOptions/#E2E_RouteOptions_Times) answers only the first requests that
+match. See `RouteAsync`.
 
 **Parameters**
 
@@ -594,6 +621,27 @@ request a handler aborted on purpose fails with `ACTION_FAILED`.
 | --- | --- | --- |
 | `pattern` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 | `handler` | [Func&lt;WebRoute, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_WebContext_RouteAsync_System_Text_RegularExpressions_Regex_System_Func_E2E_WebRoute_System_Threading_Tasks_Task__E2E_RouteOptions_System_Threading_CancellationToken_"></a>
+
+### `RouteAsync(Regex, Func<WebRoute, Task>, RouteOptions?, CancellationToken)`
+
+
+```csharp
+public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, RouteOptions? options, CancellationToken cancellationToken = default)
+```
+
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `pattern` | [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) |  |
+| `handler` | [Func&lt;WebRoute, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
+| `options` | [RouteOptions](/api/E2E/RouteOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -607,15 +655,6 @@ request a handler aborted on purpose fails with `ACTION_FAILED`.
 public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken = default)
 ```
 
-
-Adds a network route for the rest of the attempt, matching a complete URL with
-the glob `pattern` that `WaitForResponseAsync`
-takes. The route registered last runs first. `handler` must take
-exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
-takes two, or throws fails the next step with that error, and an undecided
-request is aborted. A step the handler made fail, such as the `GotoAsync` whose
-request it left aborted, fails with the handler's error. A `GotoAsync` whose
-request a handler aborted on purpose fails with `ACTION_FAILED`.
 
 **Parameters**
 

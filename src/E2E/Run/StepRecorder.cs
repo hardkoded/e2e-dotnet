@@ -5,6 +5,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using System.Text.RegularExpressions;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -23,7 +25,7 @@ internal sealed record CapturedAttachment(string? StepId, Action<string> Attach)
 /// Work a step starts is attributed to it through an <see cref="AsyncLocal{T}"/>, so overlapping steps and nested ones keep their
 /// own events and artifacts. Not ported yet: the turns of an agent step.
 /// </summary>
-internal sealed class StepRecorder : IStepReport
+internal sealed partial class StepRecorder : IStepReport
 {
     /// <summary>Characters of a step label an error message quotes before clipping it.</summary>
     private const int MaxQuotedLabelChars = 80;
@@ -131,6 +133,27 @@ internal sealed class StepRecorder : IStepReport
 
     // Where the app went before the attempt's first step, told under it once it starts.
     private readonly List<(string Line, DateTimeOffset At)> _earlyNavigations = [];
+
+    /// <summary>Upstream's <c>MAX_NETWORK_URL_CHARS</c>.</summary>
+    internal const int MaxNetworkUrlChars = 1_024;
+
+    private const int MaxNetworkMetaChars = 128;
+
+    // What the recorder knows of each network event and app log line beyond what it shows: the fields it cut, and the line's parts.
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        StepEvent,
+        HashSet<NetworkField>
+    > _networkCuts = [];
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, NetworkLine> _networkLines = [];
+
+    // The requests made before the attempt's first step, told under it once it starts.
+    private readonly List<(AppNetworkEvent Network, DateTimeOffset At)> _earlyNetwork = [];
+
+    // What the attempt kept of its requests, on the recorder that is the report; guarded by its _networkGate, taken before _gate.
+    private readonly Lock _networkGate = new();
+    private int _networkErrorCount;
+    private int _networkInfoCount;
+    private int _networkBodyChars;
 
     // The last screen each running step saw, read only when the step ends.
     private readonly Dictionary<string, Func<ScreenText?>> _seenScreens = [];
@@ -278,9 +301,10 @@ internal sealed class StepRecorder : IStepReport
     /// <summary>Replaces secret values in text the way every record is redacted; the text as it is without a redactor.</summary>
     public string RedactText(string text) => _redact?.Invoke(text) ?? text;
 
-    /// <summary>Every step so far, in timeline order.</summary>
+    /// <summary>Every step so far, in timeline order, each network event redacted again with what the attempt has learned since.</summary>
     public IReadOnlyList<StepRecord> All()
     {
+        RedactNetworkAgain();
         lock (_gate)
         {
             return [.. _steps];
@@ -1068,7 +1092,6 @@ internal sealed class StepRecorder : IStepReport
             );
         }
 
-        FileEarlyNavigations(record);
         Publish(
             record,
             new StepProgress
@@ -1079,6 +1102,8 @@ internal sealed class StepRecorder : IStepReport
                 Label = label,
             }
         );
+        FileEarlyNavigations(record);
+        FileEarlyNetwork(record);
         return record;
     }
 
@@ -1648,17 +1673,35 @@ internal sealed class StepRecorder : IStepReport
     /// <summary>Records one child event of the running step.</summary>
     public void RecordEvent(StepEvent stepEvent)
     {
-        if (Current() is { } current)
+        if (Current() is not { } current)
         {
-            Push(current, stepEvent);
+            return;
         }
+
+        if (stepEvent.Network is { } network)
+        {
+            var safeUrl = AppLogRoute.NetworkUrlLabel(RedactText(network.Url)).Trim();
+            if (safeUrl.Length == 0)
+            {
+                return;
+            }
+
+            Push(
+                current,
+                safeUrl == network.Url ? stepEvent : stepEvent with { Network = network with { Url = safeUrl } }
+            );
+            return;
+        }
+
+        Push(current, stepEvent);
     }
 
     /// <summary>
     /// Keeps one thing the app did on its own, with the step running in this async context, else the step that started last: an
     /// engine reports from its own event callbacks, outside any step's context, so a request that fails after a tap resolved lands
     /// with the tap. A log line goes to the attempt's app log (<see cref="AppLog"/>), within <see cref="AppLogLimits"/>; where the
-    /// app went is an event of the step, and one before the first step waits for it.
+    /// app went and each request it made are events of a step, and one before the first step waits for it. A request goes with the
+    /// step running when it started.
     /// </summary>
     public void RecordAppEvent(AppEvent appEvent, DateTimeOffset? at = null)
     {
@@ -1685,45 +1728,110 @@ internal sealed class StepRecorder : IStepReport
             case AppEvent.Navigation went:
                 FileNavigation(target!, went.Line, when);
                 break;
-            case AppEvent.Log { Entry: var entry }:
-                AppLogs.Push(entry, when);
-                // The report's app log has no debug level: debug entries are for app.Logs alone.
-                if (entry.Level == AppLogLevel.Debug)
-                {
-                    return;
-                }
-
-                // Redacted now, while a session beside this one still shares its secrets, and cut only to KeptAppLogChars until read.
-                var line = TextRules.Normalize(entry.Text);
-                var raw = entry is { Source: AppLogSource.Console, Location: { Url.Length: > 0 } place }
-                    ? $"{line} (at {place.Url}{(place.Line is { } number ? ":" + number.ToString(CultureInfo.InvariantCulture) : "")})"
-                    : line;
-                Secrecy.RegisterProviderKeys();
-                var text = TextRules.Bound(RedactText(raw), KeptAppLogChars);
-                var info = entry.Level == AppLogLevel.Info;
-                lock (_gate)
-                {
-                    if (
-                        (info ? _loggedInfo : _loggedErrorsAndWarnings)
-                        >= (info ? AppLogLimits.Info : AppLogLimits.ErrorsAndWarnings)
-                    )
-                    {
-                        return;
-                    }
-
-                    if (info)
-                    {
-                        _loggedInfo++;
-                    }
-                    else
-                    {
-                        _loggedErrorsAndWarnings++;
-                    }
-
-                    _logged.Add(new AppLogRecord(entry.Source, entry.Level, text, when, target?.Index));
-                }
-
+            case AppEvent.Network { Request: var request }:
+                RecordNetwork(request, target, when);
                 break;
+            case AppEvent.Log { Entry: var entry }:
+                PushAppLog(entry, when, target);
+                break;
+        }
+    }
+
+    private void RecordNetwork(AppNetworkEvent request, StepRecord? current, DateTimeOffset at)
+    {
+        var redactedUrl = RedactText(request.Url).Trim();
+        var safeUrl = AppLogRoute.NetworkUrlLabel(redactedUrl).Trim();
+        if (safeUrl.Length == 0)
+        {
+            return;
+        }
+
+        var urlCut = request.UrlCut || safeUrl != redactedUrl;
+        var network =
+            safeUrl == request.Url && urlCut == request.UrlCut
+                ? request
+                : request with
+                {
+                    Url = safeUrl,
+                    UrlCut = urlCut,
+                };
+        var target = StepForTime(network.StartedAt) ?? current;
+        if (network.IsErrorOrWarning)
+        {
+            var level = network.Error is not null || network.Status >= 500 ? AppLogLevel.Error : AppLogLevel.Warning;
+            var line = NetworkLineOf(network);
+            PushAppLog(new AppLogEntry(AppLogSource.Network, level, NetworkLineText(line)), at, target, line);
+        }
+
+        if (target is null)
+        {
+            lock (_gate)
+            {
+                if (_earlyNetwork.Count < NetworkLogLimits.PerStep * 2)
+                {
+                    _earlyNetwork.Add((network, at));
+                }
+                else if (network.IsErrorOrWarning)
+                {
+                    var oldestInfo = _earlyNetwork.FindIndex(held => !held.Network.IsErrorOrWarning);
+                    if (oldestInfo >= 0)
+                    {
+                        _earlyNetwork.RemoveAt(oldestInfo);
+                        _earlyNetwork.Add((network, at));
+                    }
+                }
+            }
+
+            return;
+        }
+
+        FileNetwork(target, network, at);
+    }
+
+    // Keeps one line of the app's own in app.Logs and in the trace's app log. Upstream's pushAppLog.
+    private void PushAppLog(AppLogEntry entry, DateTimeOffset at, StepRecord? target, NetworkLine? networkLine = null)
+    {
+        AppLogs.Push(entry, at);
+        // The report's app log has no debug level: debug entries are for app.Logs alone.
+        if (entry.Level == AppLogLevel.Debug)
+        {
+            return;
+        }
+
+        // Redacted now, while a session beside this one still shares its secrets, and cut only to KeptAppLogChars until read.
+        var line = TextRules.Normalize(entry.Text);
+        var raw = entry is { Source: AppLogSource.Console, Location: { Url.Length: > 0 } place }
+            ? $"{line} (at {place.Url}{(place.Line is { } number ? ":" + number.ToString(CultureInfo.InvariantCulture) : "")})"
+            : line;
+        Secrecy.RegisterProviderKeys();
+        var text = TextRules.Bound(RedactText(raw), KeptAppLogChars);
+        var info = entry.Level == AppLogLevel.Info;
+        lock (_gate)
+        {
+            if (
+                (info ? _loggedInfo : _loggedErrorsAndWarnings)
+                >= (info ? AppLogLimits.Info : AppLogLimits.ErrorsAndWarnings)
+            )
+            {
+                return;
+            }
+
+            if (info)
+            {
+                _loggedInfo++;
+            }
+            else
+            {
+                _loggedErrorsAndWarnings++;
+            }
+
+            var record = new AppLogRecord(entry.Source, entry.Level, text, at, target?.Index);
+            if (networkLine is not null)
+            {
+                Root._networkLines.AddOrUpdate(record, networkLine);
+            }
+
+            _logged.Add(record);
         }
     }
 
@@ -1745,7 +1853,9 @@ internal sealed class StepRecorder : IStepReport
             .. logged.Select(record =>
                 record with
                 {
-                    Text = TextRules.Bound(RedactText(record.Text), MaxEventDetailChars),
+                    Text = Root._networkLines.TryGetValue(record, out var line)
+                        ? NetworkLineText(line)
+                        : TextRules.Bound(RedactText(record.Text), MaxEventDetailChars),
                 }
             ),
         ];
@@ -1763,6 +1873,21 @@ internal sealed class StepRecorder : IStepReport
         foreach (var (line, at) in waiting)
         {
             FileNavigation(record, line, at);
+        }
+    }
+
+    private void FileEarlyNetwork(StepRecord record)
+    {
+        List<(AppNetworkEvent Network, DateTimeOffset At)> waiting;
+        lock (_gate)
+        {
+            waiting = [.. _earlyNetwork];
+            _earlyNetwork.Clear();
+        }
+
+        foreach (var (network, at) in waiting)
+        {
+            FileNetwork(record, network, at);
         }
     }
 
@@ -1973,16 +2098,359 @@ internal sealed class StepRecorder : IStepReport
         }
     }
 
+    // The recorder that is the report, which counts and remembers the requests of every recorder that reports to it. Upstream's this.report.
+    private StepRecorder Root => _report as StepRecorder ?? this;
+
+    private string RedactMethod(string raw)
+    {
+        var trimmed = TextRules.Normalize(raw);
+        var redacted = RedactText(trimmed);
+        return TextRules.Bound(
+            redacted == trimmed && redacted.Length > 0 && redacted.All(char.IsAsciiLetter)
+                ? redacted.ToUpperInvariant()
+                : redacted,
+            MaxNetworkMetaChars
+        );
+    }
+
+    private static (string Text, bool Cut) CutTo(string text, int maxChars)
+    {
+        var kept = TextRules.Bound(text, maxChars);
+        return (kept, kept != text);
+    }
+
+    // `text`, which was cut and ends in the marker's ellipsis, cut again: a `<secret:...>` marker at its end stays whole.
+    private static string CutAgain(string text, int maxChars)
+    {
+        if (text.Length + 1 <= maxChars)
+        {
+            return text + "…";
+        }
+
+        var marker = SecretMarkerAtEnd().Match(text);
+        if (!marker.Success || maxChars - marker.Length - 1 < 0)
+        {
+            return TextRules.Bound(text + "…", maxChars);
+        }
+
+        var before = text[..marker.Index];
+        var end = Math.Min(before.Length, maxChars - marker.Length - 1);
+        if (end > 0 && end < before.Length && char.IsHighSurrogate(before[end - 1]))
+        {
+            end--;
+        }
+
+        return string.Concat(before.AsSpan(0, end), marker.Value, "…");
+    }
+
+    [GeneratedRegex(@"<secret:[^<>]*>\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex SecretMarkerAtEnd();
+
+    private (StepEventNetwork Network, HashSet<NetworkField> Cuts) Redacted(StepEventNetwork network, bool urlCut)
+    {
+        var cuts = new HashSet<NetworkField>();
+        if (urlCut)
+        {
+            cuts.Add(NetworkField.Url);
+        }
+
+        string? Clean(NetworkField field, string? text, int max, bool normalize = true)
+        {
+            if (text is null)
+            {
+                return null;
+            }
+
+            var (kept, cut) = CutTo(RedactText(normalize ? TextRules.Normalize(text) : text).Trim(), max);
+            if (cut)
+            {
+                cuts.Add(field);
+            }
+
+            return kept;
+        }
+
+        var method = RedactMethod(network.Method);
+        if (method.EndsWith('…'))
+        {
+            cuts.Add(NetworkField.Method);
+        }
+
+        var body =
+            network.Status >= 400
+                ? Clean(
+                    NetworkField.ResponseBody,
+                    network.ResponseBody,
+                    NetworkLogLimits.ErrorBodyChars,
+                    normalize: false
+                )
+                : null;
+        return (
+            new StepEventNetwork(
+                method,
+                Clean(NetworkField.Url, network.Url, MaxNetworkUrlChars) ?? "",
+                network.Status,
+                Clean(NetworkField.Error, network.Error, MaxEventDetailChars),
+                Clean(NetworkField.ResourceType, network.ResourceType, MaxNetworkMetaChars),
+                Clean(NetworkField.ContentType, network.ContentType, MaxNetworkMetaChars),
+                network.ResponseBytes,
+                string.IsNullOrEmpty(body) ? null : body
+            ),
+            cuts
+        );
+    }
+
+    // The step running when a request that started at `startedAt` went out, else the last one before it.
+    private StepRecord? StepForTime(DateTimeOffset? startedAt)
+    {
+        if (startedAt is not { } started)
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
+            StepRecord? fallback = null;
+            for (var index = _steps.Count - 1; index >= 0; index--)
+            {
+                var candidate = _steps[index];
+                if (!OwnSteps.IsOwnStep(candidate) || candidate.Kind == StepKind.Step || candidate.StartedAt > started)
+                {
+                    continue;
+                }
+
+                if (
+                    _running.Contains(candidate.Id)
+                    || started <= candidate.StartedAt.AddMilliseconds(candidate.DurationMs)
+                )
+                {
+                    return candidate;
+                }
+
+                fallback ??= candidate;
+            }
+
+            return fallback;
+        }
+    }
+
+    private NetworkLine NetworkLineOf(AppNetworkEvent network)
+    {
+        var reason = string.IsNullOrEmpty(network.StatusText) ? "" : " " + network.StatusText;
+        var status = network.Status is { } code ? code.ToString(CultureInfo.InvariantCulture) + reason : null;
+        var outcome = string.Join(' ', new[] { status, network.Error }.Where(part => !string.IsNullOrEmpty(part)));
+        var (url, cut) = CutTo(RedactText(TextRules.Normalize(network.Url)), MaxNetworkUrlChars);
+        return new NetworkLine
+        {
+            Method = RedactMethod(network.Method),
+            Url = url,
+            UrlCut = network.UrlCut || cut,
+            Outcome = outcome.Length == 0 ? "" : " " + TextRules.Bound(RedactText(outcome), KeptAppLogChars),
+        };
+    }
+
+    private string NetworkLineText(NetworkLine line)
+    {
+        lock (line)
+        {
+            (line.Url, line.UrlCut) = RedactKept(line.Url, MaxNetworkUrlChars, line.UrlCut);
+            return TextRules.Bound(
+                RedactText(TextRules.Normalize($"{line.Method} {line.Url}{line.Outcome}")),
+                MaxEventDetailChars
+            );
+        }
+    }
+
+    private static int CountOf(StepRecord step, out int oldestInfo)
+    {
+        var count = 0;
+        oldestInfo = -1;
+        for (var index = 0; index < step.Events.Count; index++)
+        {
+            var existing = step.Events[index];
+            if (existing.Kind != StepEventKind.Network)
+            {
+                continue;
+            }
+
+            count++;
+            if (
+                oldestInfo < 0
+                && existing.Network is { } kept
+                && !AppLogRoute.IsNetworkErrorOrWarning(kept.Status, kept.Error)
+            )
+            {
+                oldestInfo = index;
+            }
+        }
+
+        return count;
+    }
+
+    // Files a request on a step, within the per-step and per-attempt limits; an error takes the place of the oldest success. A request
+    // that repeats the one before it is counted on that event.
+    private void FileNetwork(StepRecord target, AppNetworkEvent raw, DateTimeOffset at)
+    {
+        var root = Root;
+        var isError = raw.IsErrorOrWarning;
+        StepEvent added;
+        lock (root._networkGate)
+        {
+            lock (_gate)
+            {
+                var last =
+                    target.Events.Count > 0 && target.Events[^1].Kind == StepEventKind.Network
+                        ? target.Events[^1]
+                        : null;
+                var stepNetworkCount = CountOf(target, out var oldestInfo);
+                var mightFold =
+                    last?.Network is { } previous
+                    && previous.Status == raw.Status
+                    && (previous.Error is null) == (raw.Error is null);
+                var full = stepNetworkCount >= NetworkLogLimits.PerStep || target.Events.Count >= _maxEventsPerStep;
+                var quotaSpent = isError
+                    ? root._networkErrorCount >= NetworkLogLimits.Errors
+                    : root._networkInfoCount >= NetworkLogLimits.Info;
+                if (!mightFold && (quotaSpent || (full && (!isError || oldestInfo < 0))))
+                {
+                    return;
+                }
+
+                var (redacted, cuts) = Redacted(
+                    new StepEventNetwork(
+                        raw.Method,
+                        raw.Url,
+                        raw.Status,
+                        raw.Error,
+                        raw.ResourceType,
+                        raw.ContentType,
+                        raw.ResponseBytes,
+                        raw.ResponseBody
+                    ),
+                    raw.UrlCut
+                );
+                var line = NetworkLineOf(raw);
+                var detail = NetworkLineText(line);
+                var durationMs = raw.DurationMs ?? 0;
+
+                bool Folds(StepEventNetwork network)
+                {
+                    if (last?.Network != network || last.Detail != detail)
+                    {
+                        return false;
+                    }
+
+                    last.Count = (last.Count ?? 1) + 1;
+                    last.DurationMs = durationMs;
+                    return true;
+                }
+
+                if (Folds(redacted))
+                {
+                    return;
+                }
+
+                var stored = target.DiscardsResponseBodies ? redacted with { ResponseBody = null } : redacted;
+                var bodyChars = 0;
+                if (stored.ResponseBody is { } body)
+                {
+                    if (root._networkBodyChars + body.Length <= NetworkLogLimits.ErrorBodyBudgetChars)
+                    {
+                        bodyChars = body.Length;
+                    }
+                    else
+                    {
+                        stored = redacted with { ResponseBody = null };
+                    }
+                }
+
+                if ((!ReferenceEquals(stored, redacted) && Folds(stored)) || quotaSpent)
+                {
+                    return;
+                }
+
+                if (full)
+                {
+                    if (!isError || oldestInfo < 0)
+                    {
+                        return;
+                    }
+
+                    target.Events.RemoveAt(oldestInfo);
+                    root._networkInfoCount = Math.Max(0, root._networkInfoCount - 1);
+                }
+
+                if (target.Events.Count >= _maxEventsPerStep)
+                {
+                    return;
+                }
+
+                root._networkBodyChars += bodyChars;
+                if (isError)
+                {
+                    root._networkErrorCount++;
+                }
+                else
+                {
+                    root._networkInfoCount++;
+                }
+
+                added = new StepEvent
+                {
+                    Kind = StepEventKind.Network,
+                    StartedAt = raw.StartedAt ?? at,
+                    DurationMs = durationMs,
+                    Status =
+                        redacted.Error is not null || redacted.Status >= 500
+                            ? StepEventStatus.Failed
+                            : StepEventStatus.Passed,
+                    Count = 1,
+                    Detail = detail,
+                    Network = stored,
+                };
+                root._networkLines.AddOrUpdate(added, line);
+                if (cuts.Count > 0)
+                {
+                    root._networkCuts.AddOrUpdate(added, cuts);
+                }
+
+                target.Events.Add(added);
+            }
+        }
+
+        Tell(target, added);
+    }
+
     // Appends an event to a step, its prose redacted, within the per-step cap.
     private void Push(StepRecord step, StepEvent stepEvent)
     {
         // Redacted before it is cut, so no cut leaves the head of a secret behind.
-        var redacted = stepEvent.Detail is null
-            ? stepEvent
-            : stepEvent with
+        (string Text, bool Cut)? detail = stepEvent.Detail is { } prose
+            ? CutTo(RedactText(prose), MaxEventDetailChars)
+            : null;
+        var redactedNetwork = stepEvent.Network is { } network ? Redacted(network, urlCut: false) : default;
+        var redacted =
+            detail is null && stepEvent.Network is null
+                ? stepEvent
+                : stepEvent with
+                {
+                    Detail = detail?.Text,
+                    Network = redactedNetwork.Network,
+                };
+        var root = Root;
+        if (redactedNetwork.Cuts is { } cuts)
+        {
+            if (detail?.Cut == true)
             {
-                Detail = TextRules.Bound(RedactText(stepEvent.Detail), MaxEventDetailChars),
-            };
+                cuts.Add(NetworkField.Detail);
+            }
+
+            if (cuts.Count > 0)
+            {
+                root._networkCuts.AddOrUpdate(redacted, cuts);
+            }
+        }
+
         lock (_gate)
         {
             if (step.Events.Count >= _maxEventsPerStep)
@@ -1993,15 +2461,166 @@ internal sealed class StepRecorder : IStepReport
             step.Events.Add(redacted);
         }
 
+        Tell(step, redacted);
+    }
+
+    // Tells reporters of an event, without the response body: a report keeps it only when the attempt keeps its trace.
+    private void Tell(StepRecord step, StepEvent stepEvent) =>
         Publish(
             step,
             new StepProgress
             {
                 Phase = StepProgressPhase.Event,
                 Api = step.Api,
-                Event = redacted,
+                Event = stepEvent,
             }
         );
+
+    /// <summary>
+    /// Takes the response bodies off the network events of an attempt whose trace is discarded, and keeps any later one off them (upstream's
+    /// <c>dropDiscardedResponseBodies</c>). .NET-only: taken under the lock that redacts again, so a read on another thread cannot put a body back.
+    /// </summary>
+    public void DropDiscardedResponseBodies(IReadOnlyList<StepRecord> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        var root = Root;
+        lock (root._networkGate)
+        {
+            foreach (var step in steps)
+            {
+                step.DiscardsResponseBodies = true;
+                foreach (var stepEvent in step.Events)
+                {
+                    if (stepEvent.Network is { ResponseBody: not null } network)
+                    {
+                        stepEvent.Network = network with { ResponseBody = null };
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the next member of a serial group its own network quotas, as upstream's member does with a recorder of its own. .NET-only: the
+    /// members of an adapter's group share one recorder.
+    /// </summary>
+    public void ResetNetworkQuotas()
+    {
+        var root = Root;
+        lock (root._networkGate)
+        {
+            root._networkErrorCount = 0;
+            root._networkInfoCount = 0;
+            root._networkBodyChars = 0;
+        }
+    }
+
+    private void RedactNetworkAgain()
+    {
+        var root = Root;
+        Secrecy.RegisterProviderKeys();
+        lock (root._networkGate)
+        {
+            StepRecord[] steps;
+            lock (_gate)
+            {
+                steps = [.. _steps];
+            }
+
+            foreach (var step in steps)
+            {
+                foreach (var stepEvent in step.Events)
+                {
+                    if (stepEvent is { Kind: StepEventKind.Network, Network: { } network })
+                    {
+                        RedactAgain(root, stepEvent, network);
+                    }
+                }
+            }
+        }
+    }
+
+    private void RedactAgain(StepRecorder root, StepEvent stepEvent, StepEventNetwork network)
+    {
+        var cuts = root._networkCuts.TryGetValue(stepEvent, out var known) ? known : [];
+
+        string? Again(NetworkField field, string? text, int maxChars)
+        {
+            if (text is null)
+            {
+                return null;
+            }
+
+            var (kept, cut) = RedactKept(text, maxChars, cuts.Contains(field));
+            if (cut)
+            {
+                cuts.Add(field);
+            }
+
+            return kept;
+        }
+
+        stepEvent.Network = network with
+        {
+            Method = Again(NetworkField.Method, network.Method, MaxNetworkMetaChars)!,
+            Url = Again(NetworkField.Url, network.Url, MaxNetworkUrlChars)!,
+            Error = Again(NetworkField.Error, network.Error, MaxEventDetailChars),
+            ResourceType = Again(NetworkField.ResourceType, network.ResourceType, MaxNetworkMetaChars),
+            ContentType = Again(NetworkField.ContentType, network.ContentType, MaxNetworkMetaChars),
+            ResponseBody = Again(NetworkField.ResponseBody, network.ResponseBody, NetworkLogLimits.ErrorBodyChars),
+        };
+        var detail = root._networkLines.TryGetValue(stepEvent, out var line)
+            ? NetworkLineText(line)
+            : Again(NetworkField.Detail, stepEvent.Detail, MaxEventDetailChars);
+        if (detail is not null)
+        {
+            stepEvent.Detail = detail;
+        }
+
+        if (cuts.Count > 0)
+        {
+            root._networkCuts.AddOrUpdate(stepEvent, cuts);
+        }
+    }
+
+    private (string Text, bool Cut) RedactKept(string text, int maxChars, bool cut)
+    {
+        if (!cut)
+        {
+            return CutTo(RedactText(text), maxChars);
+        }
+
+        if (!text.EndsWith('…'))
+        {
+            return (TextRules.Bound(_redactCut?.Invoke(text) ?? text, maxChars), true);
+        }
+
+        var head = text[..^1];
+        return (CutAgain(_redactCut?.Invoke(head) ?? head, maxChars), true);
+    }
+
+    /// <summary>The fields of a network event the recorder cut.</summary>
+    private enum NetworkField
+    {
+        Detail,
+        Method,
+        Url,
+        Error,
+        ResourceType,
+        ContentType,
+        ResponseBody,
+    }
+
+    /// <summary>The parts of a request's app log line, redacted again when the line is read.</summary>
+    private sealed class NetworkLine
+    {
+        public required string Method { get; init; }
+
+        public required string Url { get; set; }
+
+        public required bool UrlCut { get; set; }
+
+        public required string Outcome { get; init; }
     }
 
     private StepRecord? Current()
@@ -2092,7 +2711,14 @@ internal sealed class StepRecorder : IStepReport
                 record.Parent is { } parent ? _attemptId + ":" + parent.ToString(CultureInfo.InvariantCulture) : null
             ),
         };
-        _onProgress?.Invoke(progress);
+        _onProgress?.Invoke(
+            progress.Event?.Network is { ResponseBody: not null } network
+                ? progress with
+                {
+                    Event = progress.Event with { Network = network with { ResponseBody = null } },
+                }
+                : progress
+        );
         _mirror?.Invoke(progress, record);
     }
 
