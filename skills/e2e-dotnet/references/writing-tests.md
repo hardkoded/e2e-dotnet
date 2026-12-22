@@ -397,7 +397,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   content roles (button, link, cell, heading, tab, option, and the like) are
   named by their text, so `GetByRole("group", "More")` misses a `<details>`; a
   table is named by its `<caption>`, a fieldset by its `<legend>`, a figure by
-  its `<figcaption>`. A descendant with a role of its own adds only its label:
+  its `<figcaption>`, and a table with no caption by its `summary`. An
+  image-map `<area href>` is a `link`, and a `<datalist>` a `listbox`. A
+  `status`, `alert`, or `listitem` with no label has an empty name to a
+  locator, though the tree shows it by its text, and so does an element out
+  of the accessibility tree. A descendant with a role of its own adds only its label:
   a tab holding `Inbox <span role="status">3</span>` is `Inbox`. A node with no
   name reports `Name` null.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
@@ -429,7 +433,8 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   `visible`, `content-visibility: hidden`, a closed `details` body, and
   everything inside a hidden `<iframe>`. A `display: contents` element around a
   `<slot>` is visible when an element assigned to the slot is, where Playwright
-  calls it hidden. An `aria-hidden` node that paints is
+  calls it hidden. A checkbox or radio with no size is hidden, though a role
+  query still finds one its label draws. An `aria-hidden` node that paints is
   visible, as upstream, but the tree leaves it out, so role queries and the
   agent never see it. On the web, inert content, such as the page behind a
   modal `<dialog>`, still matches a role query, as in Playwright, though
@@ -437,14 +442,14 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   docs/reference/web.mdx). On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see
   Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still
-  match it. Unlike upstream, a box with no size reads as visible.
+  match it. Unlike upstream, any other box with no size reads as visible.
 - On the web a `contenteditable` editing host, the root a TipTap, ProseMirror,
   Lexical, or Slate editor renders into, is a `textbox` for the agent. Its
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
   `FillAsync` work on it; an empty editor reads `""`. In observations, it is
-  named by its `aria-label`, `aria-placeholder`, or the `data-placeholder` its
-  editor paints. Strict `GetByRole()` queries ignore `aria-placeholder` and
-  `data-placeholder` (matching Playwright), so they read only `aria-label`,
+  named by its `aria-label`, `placeholder`, `aria-placeholder`, or the
+  `data-placeholder` its editor paints. Strict `GetByRole()` queries ignore
+  `placeholder`, `aria-placeholder`, and `data-placeholder` (matching Playwright), so they read only `aria-label`,
   `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
   only with `role="textbox"` on it, as upstream's does; reach a bare host
   with `GetByLabel` or `GetByTestId`, since a name taken from
@@ -521,7 +526,9 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeInViewportAsync`, `ToBeAttachedAsync`,
 `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeEmptyAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
-`ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `.Not` inverts a
+`ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `aria-disabled` counts
+only on a role that supports it, such as `button`, `link`, `textbox`, or
+`option`, so a `<div>`, a `<li>`, or an `<a>` without `href` stays enabled. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the
 negation, and fails when none does before the timeout. A negative
 `ToHaveCountAsync` count (and a negative `ToHaveLength`) is

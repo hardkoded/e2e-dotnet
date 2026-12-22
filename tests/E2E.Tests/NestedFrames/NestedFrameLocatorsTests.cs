@@ -158,7 +158,7 @@ public sealed class NestedFrameLocatorsTests
         async Task<string[]> NamesAsync(LocatorExpression expression) =>
             [
                 .. (await host.Session.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node =>
-                    node.Name!
+                    node.Text!
                 ),
             ];
         Assert.Equal(

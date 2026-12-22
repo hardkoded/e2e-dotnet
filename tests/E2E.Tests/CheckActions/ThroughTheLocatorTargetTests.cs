@@ -266,4 +266,30 @@ public sealed class ThroughTheLocatorTargetTests
             Assert.Equal("NOT_ACTIONABLE", error.Code);
         });
     }
+
+    [Fact]
+    public async Task Reads_the_native_checked_state_not_a_checked_getter_the_page_defines_on_the_box()
+    {
+        await RunWithScreenAsync(
+            """
+            <label><input type="checkbox" id="all">Select all</label><script>
+              const all = document.getElementById('all');
+              all.indeterminate = true;
+              const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
+              Object.defineProperty(all, 'checked', { set, get() { return this.indeterminate || get.call(this); } });
+            </script>
+            """,
+            async session =>
+            {
+                await session.Screen.GetByRole("checkbox", "Select all").CheckAsync();
+                Assert.True(
+                    await session
+                        .Web()
+                        .EvaluateAsync<bool>(
+                            "() => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.getElementById('all'))"
+                        )
+                );
+            }
+        );
+    }
 }

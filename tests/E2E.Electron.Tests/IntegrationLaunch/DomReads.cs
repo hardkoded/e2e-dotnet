@@ -18,14 +18,14 @@ internal static class DomReads
     public static string LoadingPage(string page) =>
         $"app.whenReady().then(() => new BrowserWindow({{ show: false }}).loadURL('data:text/html,' + {JsonSerializer.Serialize(Uri.EscapeDataString(page))}));";
 
-    /// <summary>The nodes of a window's read of every element, as a locator reads them, in document order. Upstream's <c>walk</c> over <c>readWindow(..., 'all', ...)</c>.</summary>
-    public static async Task<List<SemanticNode>> NodesAsync(AppWindow window)
+    /// <summary>The nodes of a window's read, of every element as a locator reads them by default, or of the observation's tree, in document order. Upstream's <c>walk</c> over <c>readWindow(..., 'all', ...)</c>.</summary>
+    public static async Task<List<SemanticNode>> NodesAsync(AppWindow window, ReadMode mode = ReadMode.All)
     {
         var nodes = new List<SemanticNode>();
         Walk(
             (
                 await ElectronLocate
-                    .ReadWindowAsync(new DevTools(), window, ReadMode.All, new ReadContext("data-testid", [window]))
+                    .ReadWindowAsync(new DevTools(), window, mode, new ReadContext("data-testid", [window]))
                     .ConfigureAwait(false)
             ).Root,
             nodes

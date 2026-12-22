@@ -185,6 +185,13 @@ public sealed class ChromiumPage : IAsyncLifetime
         return read is { ValueKind: JsonValueKind.Object } raw ? ToReadNode(raw, "") : null;
     }
 
+    /// <summary><see cref="ReadAsync"/> with every field the reader answers, the read-only and reported-checked states included.</summary>
+    internal async Task<RawObservedNode> ReadRawAsync(ILocator locator) =>
+        JsonSerializer.Deserialize<RawObservedNode>(
+            (await locator.EvaluateAsync<JsonElement>(NodeRead, "data-testid")).GetRawText(),
+            JsonDefaults.Options
+        )!;
+
     private static readonly string NodeRead = $$"""
         (el, testIdAttribute) => {
         {{ReadSemantics.PlainAttributeKey}}

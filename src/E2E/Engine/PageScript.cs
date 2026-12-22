@@ -1216,7 +1216,7 @@ internal static class PageScript
         (control) => {
           if (!control.isConnected) return "detached";
           if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) {
-            return { checked: control.checked, radio: control.type === "radio" ? "native" : null };
+            return { checked: Reflect.get(HTMLInputElement.prototype, "checked", control) === true, radio: control.type === "radio" ? "native" : null };
           }
           const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
           const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
@@ -1275,7 +1275,7 @@ internal static class PageScript
             resolve(state);
           };
           const changed = (event) => {
-            if (event.isTrusted && event.target === input) done(input.checked);
+            if (event.isTrusted && event.target === input) done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
           };
           scope.addEventListener("change", changed);
           const timer = timers.setTimeout(() => done(null), ms);

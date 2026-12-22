@@ -227,6 +227,11 @@ public static class NodeOps
           const TYPED_PICKER_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week']);
           const INTERACTIVE = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
           const FOLLOW_LABEL_STOPS = 'a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=switch], [role=radio]';
+          const rawChecked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.get;
+          const rawOptionValue = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, 'value')?.get;
+          const rawSetSelectedIndex = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex')?.set;
+          const checkedOf = (input) => (rawChecked !== undefined ? rawChecked.call(input) : input.checked);
+          const optionValueOf = (option) => (rawOptionValue !== undefined ? rawOptionValue.call(option) : option.value);
           const live = () => {
             if (owner?.isConnected !== true) throw new Error('Node is detached: it is no longer in the document');
             return owner;
@@ -298,11 +303,11 @@ public static class NodeOps
             const byLabel = options.findIndex((option) => option.label === wanted.label);
             let index;
             if (wanted.index !== undefined) index = wanted.index >= 0 && wanted.index < options.length ? wanted.index : -1;
-            else if (wanted.value !== undefined) index = options.findIndex((option) => option.value === wanted.value);
+            else if (wanted.value !== undefined) index = options.findIndex((option) => optionValueOf(option) === wanted.value);
             else index = byLabel >= 0 ? byLabel : options.findIndex((option) => !option.hasAttribute('label') && option.text.trim() === wanted.label);
             const option = options[index];
             if (option === undefined) {
-              const byValue = wanted.label !== undefined && options.some((each) => each.value === wanted.label) ? `; an option has the value ${JSON.stringify(wanted.label)}: pass { value: ${JSON.stringify(wanted.label)} }` : '';
+              const byValue = wanted.label !== undefined && options.some((each) => optionValueOf(each) === wanted.label) ? `; an option has the value ${JSON.stringify(wanted.label)}: pass { value: ${JSON.stringify(wanted.label)} }` : '';
               return { ok: false, reason: `no option matches ${JSON.stringify(wanted)}; the options are ${options.map((each) => JSON.stringify(each.label)).join(', ')}${byValue}` };
             }
             if (option.matches(':disabled')) return { ok: false, reason: `option ${JSON.stringify(option.label)} is disabled` };
@@ -452,13 +457,13 @@ public static class NodeOps
             },
             readChecked() {
               const target = live();
-              if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) return target.checked;
+              if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) return checkedOf(target);
               if (!CHECKED_ROLES.has(target.getAttribute('role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '')) return null;
               const aria = target.getAttribute('aria-checked')?.toLowerCase();
               return aria === 'true' ? true : aria === 'false' || aria === 'mixed' ? false : null;
             },
             readCheckedAsLeft() {
-              return owner instanceof HTMLInputElement && (owner.type === 'checkbox' || owner.type === 'radio') ? owner.checked : null;
+              return owner instanceof HTMLInputElement && (owner.type === 'checkbox' || owner.type === 'radio') ? checkedOf(owner) : null;
             },
             watchChecked(binding, watches, id, want, ms) {
               const target = live();
@@ -488,7 +493,7 @@ public static class NodeOps
               // it sets, which bubbles past this listener before the box's own change does: the listener stays until the box's
               // own change reports.
               const changed = (event) => {
-                if (!landedOpen || !event.isTrusted || event.target !== target || target.checked !== want) return;
+                if (!landedOpen || !event.isTrusted || event.target !== target || checkedOf(target) !== want) return;
                 report(id);
                 stop();
               };
@@ -532,7 +537,8 @@ public static class NodeOps
               live();
               const found = findOption(element, wanted);
               if (!('index' in found)) return found;
-              element.selectedIndex = found.index;
+              if (rawSetSelectedIndex !== undefined) rawSetSelectedIndex.call(element, found.index);
+              else element.selectedIndex = found.index;
               fire(element);
               return { ok: true };
             },

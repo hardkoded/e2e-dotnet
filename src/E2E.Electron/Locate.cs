@@ -30,12 +30,14 @@ internal record WindowRead(
 /// <param name="Labels">The labels the reader found for each labelled node, by node id, for label queries to match.</param>
 /// <param name="AriaReads">The strict ARIA role, name, and level a role query reads a node by when they differ from the observation's, by node id.</param>
 /// <param name="AriaHidden">The ids of the nodes under <c>aria-hidden</c>.</param>
+/// <param name="RoleHidden">The ids of the nodes a role query leaves out as hidden.</param>
 /// <param name="Mixed">The ids of the nodes whose <c>checked</c> or <c>pressed</c> state is mixed.</param>
 /// <param name="Screen">The observation of the same document, read in the same call, when the read asked for one.</param>
 internal sealed record LocateRead(
     WindowRead Read,
     IReadOnlyDictionary<string, IReadOnlySet<string>> Selected,
     IReadOnlySet<string> AriaHidden,
+    IReadOnlySet<string> RoleHidden,
     IReadOnlySet<string> Mixed,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Labels,
     IReadOnlyDictionary<string, RawAriaRead> AriaReads,
@@ -186,6 +188,10 @@ internal static class Locate
             ),
             answer
                 .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].AriaHidden)
+                .Select(IdOf)
+                .ToHashSet(StringComparer.Ordinal),
+            answer
+                .Ids.Where((_, index) => index < answer.Nodes.Count && answer.Nodes[index].RoleHidden)
                 .Select(IdOf)
                 .ToHashSet(StringComparer.Ordinal),
             answer
@@ -414,6 +420,7 @@ internal static class Locate
             TextQuery = TextQuery.Text,
             OffTree = node => located.AriaHidden.Contains(node.Ref.Id),
             Mixed = node => located.Mixed.Contains(node.Ref.Id),
+            RoleHidden = node => located.RoleHidden.Contains(node.Ref.Id),
             Labels = node => located.Labels.GetValueOrDefault(node.Ref.Id),
             // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
             Custom = (node, candidates, _) =>

@@ -51,6 +51,12 @@ public sealed record ResolveExpressionOptions
     public Func<SemanticNode, bool>? OffTree { get; init; }
 
     /// <summary>
+    /// Whether a role query leaves a node out as hidden; when given, a <c>role</c> query reads it in place of
+    /// <see cref="SemanticNodeStates.Hidden"/>. Upstream's <c>ResolveExpressionOptions.roleHidden</c>.
+    /// </summary>
+    public Func<SemanticNode, bool>? RoleHidden { get; init; }
+
+    /// <summary>
     /// The labels the reader found for a node (an <c>aria-label</c>, an <c>aria-labelledby</c> target, a <c>&lt;label&gt;</c>), which a
     /// <c>label</c> query matches instead of the node's name; null for a node nothing labels. Without it a label query reads the name, and
     /// answers the innermost matches. Upstream's <c>ResolveExpressionOptions.labels</c>.
@@ -93,7 +99,8 @@ public static class ExpressionResolution
             options?.TextQuery == TextQuery.Text,
             options?.OffTree,
             options?.Labels,
-            options?.Mixed
+            options?.Mixed,
+            options?.RoleHidden
         );
     }
 

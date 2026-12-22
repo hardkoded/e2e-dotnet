@@ -39,7 +39,7 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
     {
         await WithRowsAsync(async screen =>
         {
-            Assert.Equal(["Name", "Name"], await NamesAsync(screen.GetByLabel("Name")));
+            Assert.Equal(["Name", ""], await NamesAsync(screen.GetByLabel("Name")));
             Assert.Equal(
                 ["row-name", "row-name-hidden"],
                 await TestIdsAsync(RowsWith(screen, screen.GetByLabel("Name")))

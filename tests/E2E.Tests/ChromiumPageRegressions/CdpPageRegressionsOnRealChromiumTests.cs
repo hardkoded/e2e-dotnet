@@ -220,4 +220,55 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await body(session);
         session.Complete(null);
     }
+
+    [Fact]
+    public async Task Checks_and_selects_through_native_accessors_not_ones_the_page_defines_on_the_control()
+    {
+        await using var engine = await WebSemanticsTests.OpenAsync(
+            "about:blank",
+            new WebEngineOptions { Headless = true }
+        );
+        var page = WebEngine.SurfaceOf(engine)!.Page();
+        await page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<input type="checkbox" id="all"><select id="plan"><option>Basic</option><option id="pro" value="pro">Pro</option></select>';
+              const all = document.querySelector('#all');
+              all.indeterminate = true;
+              const checked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
+              Object.defineProperty(all, 'checked', { configurable: true, set: checked.set, get() { return this.indeterminate || checked.get.call(this); } });
+              const index = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex');
+              window.indexWrites = 0;
+              Object.defineProperty(document.querySelector('#plan'), 'selectedIndex', { configurable: true, get: index.get, set(i) { window.indexWrites++; index.set.call(this, i); } });
+              Object.defineProperty(document.querySelector('#pro'), 'value', { configurable: true, get() { return { code: this.getAttribute('value') }; } });
+            }
+            """
+        );
+        async Task<SemanticNode> OnlyNodeAsync(string selector) =>
+            Assert.Single(
+                await engine.LocateAsync(
+                    WebLocators.SelectorNode(selector),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+        await engine.PerformAsync(await OnlyNodeAsync("#all"), new LocatorAction.Check(), CancellationToken.None);
+        await engine.PerformAsync(
+            await OnlyNodeAsync("#plan"),
+            new LocatorAction.Select(new SelectOption { Value = "pro" }),
+            CancellationToken.None
+        );
+        Assert.Equal(
+            "[true,1,0]",
+            await page.EvaluateAsync<string>(
+                """
+                () => JSON.stringify([
+                  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.querySelector('#all')),
+                  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex').get.call(document.querySelector('#plan')),
+                  window.indexWrites,
+                ])
+                """
+            )
+        );
+    }
 }
