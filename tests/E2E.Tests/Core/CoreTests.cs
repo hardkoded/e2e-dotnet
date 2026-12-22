@@ -411,19 +411,20 @@ public sealed class CoreTests : IAsyncLifetime
     {
         var fake = new FakeScreensEngine();
         var artifactsDir = Path.Combine(_dir, "kept");
-        var context = await Launch.LaunchAsync(
+        await using var runtime = Launch.Prepare(
             fake.Handle,
-            new LaunchOptions
+            new PrepareOptions
             {
                 App = FakeApp,
                 Cwd = _dir,
                 Env = new Dictionary<string, string?>(),
                 ArtifactsDir = artifactsDir,
+                Secrets = new Dictionary<string, string?> { ["KEY"] = "private-download-token" },
             }
         );
-        _hosts.Add(context);
-        var sibling = await context.CreateAsync(new ContextOptions());
-        await fake.EmitDownloadAsync(1, "before.txt", "before.txt");
+        var context = await Launch.LaunchAsync(runtime);
+        var sibling = await Launch.LaunchAsync(runtime);
+        await fake.EmitDownloadAsync(1, "before: private-download-token", "before.txt");
         await sibling.CloseAsync();
         await fake.EmitDownloadAsync(1, "after.txt", "after.txt");
         await context.CloseAsync();
@@ -433,7 +434,7 @@ public sealed class CoreTests : IAsyncLifetime
             .Where(entry => Regex.IsMatch(entry, @"[\\/]downloads[\\/]"))
             .Select(File.ReadAllText)
             .ToList();
-        Assert.Equal(["before.txt"], kept);
+        Assert.Equal(["before: <secret:KEY>"], kept);
     }
 
     [Fact]
@@ -790,8 +791,17 @@ public sealed class CoreTests : IAsyncLifetime
         {
             OnNavigateTask = url => url.EndsWith("/slow", StringComparison.Ordinal) ? slow.Task : null,
         };
-        var root = await HostOf(fake, new LaunchOptions { App = FakeApp });
-        var sibling = await root.CreateAsync(new ContextOptions());
+        await using var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                Cwd = _dir,
+                App = FakeApp,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        var root = await Launch.LaunchAsync(runtime);
+        var sibling = await Launch.LaunchAsync(runtime);
         await sibling.Screen.NavigateAsync("/");
         var missing = sibling.Screen.GetByRole("button", "Missing");
         static async Task<Exception?> Failed(Task call)
@@ -826,7 +836,7 @@ public sealed class CoreTests : IAsyncLifetime
             Assert.Contains(nameof(CoreTests), cut.StackTrace, StringComparison.Ordinal);
         }
 
-        var next = await root.CreateAsync(new ContextOptions());
+        var next = await Launch.LaunchAsync(runtime);
         var open = Failed(next.Screen.NavigateAsync("/slow"));
         var own = Failed(root.Screen.NavigateAsync("/slow"));
         await root.CloseAsync();
@@ -987,14 +997,17 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Contains(phoneSecret, await browser.Screen.TreeAsync(), StringComparison.Ordinal);
 
         // A context opened before the other launch redacts its values from the moment it declares them; one opened after does too.
-        var phone = await HostOf(
-            Showing($"the browser sent {browserSecret}"),
-            new LaunchOptions
+        await using var runtime = Launch.Prepare(
+            (IEngine)Showing($"the browser sent {browserSecret}"),
+            new PrepareOptions
             {
+                Cwd = _dir,
                 App = FakeApp,
+                Env = new Dictionary<string, string?>(),
                 Secrets = new Dictionary<string, string?> { ["PHONE"] = phoneSecret },
             }
         );
+        var phone = await Launch.LaunchAsync(runtime);
         Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
         await phone.Screen.NavigateAsync("/");
         Assert.Contains("the browser sent <secret:BROWSER>", await phone.Screen.TreeAsync(), StringComparison.Ordinal);
@@ -1009,10 +1022,11 @@ public sealed class CoreTests : IAsyncLifetime
             StringComparison.Ordinal
         );
 
-        var sibling = await phone.CreateAsync(new ContextOptions());
+        var sibling = await Launch.LaunchAsync(runtime);
         await phone.CloseAsync();
         Assert.Contains("the phone sent <secret:PHONE>", await browser.Screen.TreeAsync(), StringComparison.Ordinal);
         await sibling.CloseAsync();
+        await runtime.DisposeAsync();
         Assert.Contains(phoneSecret, await browser.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
