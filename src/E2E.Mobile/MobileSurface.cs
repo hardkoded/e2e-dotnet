@@ -1255,6 +1255,8 @@ internal sealed partial class MobileSurface
     /// </summary>
     internal async Task EndAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
+        // The attempt is over: reject queued app operations before the cleanup below starts, while the worker stays.
+        EndNow();
         try
         {
             await CleanupBudget
