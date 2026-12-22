@@ -511,6 +511,9 @@ internal sealed class PreparedEngines
     // The handles or v2 engines whose worker init ran or is running, so an engine serves one worker per target (upstream's startWorkerOnce).
     private readonly Dictionary<TargetKey, EngineSessions> _workers = [];
 
+    // What stops each worker's start while it is still pending: the target's own shutdown, or the run's end.
+    private readonly Dictionary<TargetKey, CancellationTokenSource> _workerStops = [];
+
     // The targets whose worker DisposeWorkersAsync already ended, so FinishAsync only finishes them.
     private readonly HashSet<TargetKey> _disposedWorkers = [];
 
@@ -701,6 +704,8 @@ internal sealed class PreparedEngines
             if (!_workers.TryGetValue(key, out worker!))
             {
                 _disposedWorkers.Remove(key);
+                var stop = CancellationTokenSource.CreateLinkedTokenSource(_runEnd.Token);
+                _workerStops[key] = stop;
                 worker = new EngineSessions(
                     new EngineSessionsOptions
                     {
@@ -714,7 +719,7 @@ internal sealed class PreparedEngines
                         Env = env,
                         App = app,
                         ProjectRoot = scope.ProjectRoot,
-                        InterruptSignal = _runEnd.Token,
+                        InterruptSignal = stop.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
                         Overrides = scope.Overrides,
@@ -763,6 +768,8 @@ internal sealed class PreparedEngines
                 Register(key);
                 _disposedWorkers.Remove(key);
 
+                var stop = CancellationTokenSource.CreateLinkedTokenSource(_runEnd.Token);
+                _workerStops[key] = stop;
                 worker = new EngineSessions(
                     new EngineSessionsOptions
                     {
@@ -777,7 +784,7 @@ internal sealed class PreparedEngines
                         Env = env,
                         App = app,
                         ProjectRoot = scope.ProjectRoot,
-                        InterruptSignal = _runEnd.Token,
+                        InterruptSignal = stop.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
                         OnNotice = line => scope.Notice(targetName, line),
                         Overrides = scope.Overrides,
@@ -1043,6 +1050,7 @@ internal sealed class PreparedEngines
     {
         ArgumentNullException.ThrowIfNull(scope);
         var ending = new List<(TargetKey Key, EngineSessions? Worker)>();
+        var stops = new List<CancellationTokenSource>();
         lock (_targets)
         {
             foreach (var key in _targets)
@@ -1054,12 +1062,23 @@ internal sealed class PreparedEngines
 
                 _workers.Remove(key, out var worker);
                 ending.Add((key, worker));
+                if (_workerStops.Remove(key, out var stop))
+                {
+                    stops.Add(stop);
+                }
             }
+        }
+
+        // A start still pending (the run was cancelled during it) is cancelled first: the dispose below waits for it.
+        foreach (var stop in stops)
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
         }
 
         var clock = Stopwatch.StartNew();
         await Task.WhenAll(ending.Select(entry => DisposeWorkerAsync(entry.Key, scope, clock, entry.Worker)))
             .ConfigureAwait(false);
+        stops.ForEach(stop => stop.Dispose());
     }
 
     /// <summary>
@@ -1094,6 +1113,16 @@ internal sealed class PreparedEngines
         }
 
         _runEnd.Cancel();
+        lock (_targets)
+        {
+            // Cancelled by the run's end above, so only their registrations are left to drop.
+            foreach (var stop in _workerStops.Values)
+            {
+                stop.Dispose();
+            }
+
+            _workerStops.Clear();
+        }
         var clock = Stopwatch.StartNew();
         // An engine with no worker of its own is disposed once, however many targets share its object, and each of their finishes waits for it.
         var engineDisposals = new Dictionary<object, Task>(ReferenceEqualityComparer.Instance);

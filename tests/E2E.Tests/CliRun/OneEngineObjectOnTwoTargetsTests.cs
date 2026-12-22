@@ -91,4 +91,62 @@ public sealed class OneEngineObjectOnTwoTargetsTests
             project.Cleanup();
         }
     }
+
+    [Fact]
+    public async Task Cancels_a_worker_start_still_pending_when_its_target_ends()
+    {
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var engine = new Engine<object>
+        {
+            Name = "slow",
+            Version = "1",
+            Platform = "web",
+            Start = async options =>
+            {
+                starting.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, options.Signal);
+                throw new InvalidOperationException("the start was not cancelled");
+            },
+        };
+        var env = new Dictionary<string, string?>();
+        var prepared = new PreparedEngines();
+        using var caller = new CancellationTokenSource();
+        var start = prepared.StartWorkerOnceAsync(
+            engine,
+            "first",
+            new PrepareScope
+            {
+                RunId = "run",
+                ProjectRoot = Path.GetTempPath(),
+                Env = env,
+                Notice = (_, _) => { },
+            },
+            env,
+            app: null,
+            workerData: null,
+            launchTimeout: TimeSpan.FromMinutes(5),
+            cleanupTimeout: TimeSpan.FromSeconds(30),
+            caller.Token
+        );
+        await starting.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await caller.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+
+        var failures = new List<Exception>();
+        await prepared
+            .DisposeWorkersAsync(
+                "first",
+                new FinishScope
+                {
+                    RunId = "run",
+                    Env = env,
+                    CleanupTimeout = TimeSpan.FromSeconds(30),
+                    Notice = (_, _) => { },
+                    OnFailure = failures.Add,
+                }
+            )
+            .WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Empty(failures);
+    }
 }
