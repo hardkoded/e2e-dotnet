@@ -134,7 +134,7 @@ public void Dispose()
 ```
 
 
-Disposes the signal; when a cancel is in flight, cleanup is deferred to that cancel's finally.
+Disposes the signal; while any cancel is in flight, cleanup is deferred to the last cancel's finally.
 
 <a id="E2E_CancellationSignal_Timeout_"></a>
 <a id="E2E_CancellationSignal_Timeout_System_TimeSpan_"></a>

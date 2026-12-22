@@ -452,6 +452,7 @@ public sealed class Connection
     private readonly ITransport _transport;
     private readonly Dictionary<long, Pending> _pending = [];
     private readonly Dictionary<string, Session> _sessions = [];
+    private readonly List<Action> _closeHandlers = [];
     private readonly object _gate = new();
     private long _nextId = 1;
     private bool _closed;
@@ -552,6 +553,38 @@ public sealed class Connection
         }
 
         return source.Task;
+    }
+
+    /// <summary>Runs <paramref name="handler"/> when the connection closes, once. Upstream's <c>onClose</c>.</summary>
+    /// <param name="handler">What to run on the close.</param>
+    /// <returns>A remover: it removes the handler from the close handlers (upstream's <c>Set</c> semantics). A connection that already
+    /// closed runs the handler now and returns a no-op remover.</returns>
+    public Action OnClose(Action handler)
+    {
+        Action? runNow = null;
+        lock (_gate)
+        {
+            if (_closed)
+            {
+                // The close already ran; run the handler now, once.
+                runNow = handler;
+            }
+            else
+            {
+                _closeHandlers.Add(handler);
+                Action remover = () =>
+                {
+                    lock (_gate)
+                    {
+                        _closeHandlers.Remove(handler);
+                    }
+                };
+                return remover;
+            }
+        }
+
+        runNow?.Invoke();
+        return () => { };
     }
 
     /// <summary>Closes the transport; every pending command fails.</summary>
@@ -727,6 +760,18 @@ public sealed class Connection
         {
             pending.Source.TrySetException(new ProtocolError(pending.Method, "connection closed"));
         }
+
+        List<Action> registrations;
+        lock (_gate)
+        {
+            registrations = [.. _closeHandlers];
+            _closeHandlers.Clear();
+        }
+
+        foreach (var handler in registrations)
+        {
+            handler();
+        }
     }
 
     private sealed record ErrorBody(int? Code, string Message);
@@ -758,6 +803,15 @@ public sealed class Session
     }
 
     internal bool IsDetached => _detached;
+
+    /// <summary>Runs <paramref name="handler"/> when the connection closes, once. Upstream's <c>onConnectionClose</c>.</summary>
+    /// <param name="handler">What to run on the close.</param>
+    /// <returns>A disposable: dispose it to remove the handler.</returns>
+    internal IDisposable OnConnectionClose(Action handler)
+    {
+        Action remover = _connection.OnClose(handler);
+        return new Subscription(remover);
+    }
 
     /// <summary>
     /// How many listeners are subscribed to <paramref name="eventName"/>. .NET-only: lets a test assert that a listener was removed, where

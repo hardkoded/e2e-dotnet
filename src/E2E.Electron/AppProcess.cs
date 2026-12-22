@@ -590,6 +590,14 @@ internal sealed partial class AppProcess
                 await QuitAsync(TimeSpan.Zero, TimeSpan.Zero, FailureAnswerTime).ConfigureAwait(false);
             }
 
+            // Exit can precede the last line on stderr. Leave time to report the known exit even if a helper holds the pipe open.
+            if (exited is not null && !budget.Waits.Expired(budget.Clock.GetUtcNow()))
+            {
+                await Budgets
+                    .AnswerWithinAsync(app.Process.Exited, budget.Waits.Remaining(budget.Clock.GetUtcNow()))
+                    .ConfigureAwait(false);
+            }
+
             if (cause is EngineException)
             {
                 throw;
@@ -899,7 +907,28 @@ internal sealed partial class AppProcess
         var address = value[1].GetString();
         if (address == "about:blank" && page.Url() != address && page.Url() != "")
         {
-            return false;
+            // A window held from its start attached with no address, and hears of its page only once that commits. The browser
+            // already names the page it is loading.
+            var info = await Budgets
+                .AnswerWithinAsync(
+                    page.Session.SendAsync("Target.getTargetInfo", new { targetId = page.TargetId }),
+                    within
+                )
+                .ConfigureAwait(false);
+            if (info.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            var targetInfo = info.GetProperty("targetInfo");
+            string? url =
+                targetInfo.TryGetProperty("url", out var urlProperty) && urlProperty.ValueKind == JsonValueKind.String
+                    ? urlProperty.GetString()
+                    : null;
+            if (url != address)
+            {
+                return false;
+            }
         }
 
         return state is "interactive" or "complete";

@@ -79,6 +79,28 @@ public void Close()
 
 Closes the transport; every pending command fails.
 
+<a id="E2E_Electron_Cdp_Connection_OnClose_"></a>
+<a id="E2E_Electron_Cdp_Connection_OnClose_System_Action_"></a>
+
+### OnClose(Action)
+
+
+```csharp
+public Action OnClose(Action handler)
+```
+
+
+Runs `handler` when the connection closes, once. Upstream's `onClose`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handler` | [Action](https://learn.microsoft.com/dotnet/api/system.action) | What to run on the close. |
+
+**Returns:** [Action](https://learn.microsoft.com/dotnet/api/system.action) — A remover: it removes the handler from the close handlers (upstream's `Set` semantics). A connection that already
+    closed runs the handler now and returns a no-op remover.
+
 <a id="E2E_Electron_Cdp_Connection_SendAsync_"></a>
 <a id="E2E_Electron_Cdp_Connection_SendAsync_System_String_System_Object_E2E_Electron_Cdp_Session_"></a>
 

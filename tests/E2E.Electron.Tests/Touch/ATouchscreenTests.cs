@@ -522,8 +522,9 @@ public sealed class ATouchscreenTests
         var start = touches[0];
         var last = touches[^2];
         Assert.Equal([new Point(100, 150)], TouchSupport.TouchPoints(start));
-        // The finger travels 0.4 of the window's 300px height and the 15px slop, upward.
-        Assert.Equal([new Point(100, 15)], TouchSupport.TouchPoints(last));
+        Assert.Equal([new Point(100, 134)], TouchSupport.TouchPoints(touches[1]));
+        // The finger travels 0.4 of the window's 300px height and the 16px pan start, upward.
+        Assert.Equal([new Point(100, 14)], TouchSupport.TouchPoints(last));
         Assert.Equal("touchEnd", touches[^1]["type"]?.GetValue<string>());
     }
 
@@ -537,7 +538,7 @@ public sealed class ATouchscreenTests
         );
         var touches = TouchSupport.TouchEvents(window.Sent);
         Assert.Equal("touchEnd", touches[^1]["type"]?.GetValue<string>());
-        Assert.Equal([new Point(315, 150)], TouchSupport.TouchPoints(touches[^2]));
+        Assert.Equal([new Point(316, 150)], TouchSupport.TouchPoints(touches[^2]));
         Assert.NotEqual(TouchSupport.TouchPoints(touches[^3]), TouchSupport.TouchPoints(touches[^2]));
         // Lifting right after the last move without resting TOUCH_REST_MS (60 ms) lets Chromium coast.
         Assert.True(window.TimeOf(touches[^1]) - window.TimeOf(touches[^2]) < 50);
@@ -646,7 +647,7 @@ public sealed class ATouchscreenTests
         Assert.Equal([(200d, 158d), (200d, 258d)], tested);
         var touches = TouchSupport.TouchesOf(window.Sent);
         Assert.Equal([new Point(200, 258)], TouchSupport.TouchPoints(touches[0]));
-        Assert.Equal([new Point(200, 143)], TouchSupport.TouchPoints(touches[^2]));
+        Assert.Equal([new Point(200, 142)], TouchSupport.TouchPoints(touches[^2]));
     }
 
     [Fact]
@@ -670,7 +671,7 @@ public sealed class ATouchscreenTests
         await TouchSupport.SwipeOnAsync(window.Window, devtools);
         var touches = TouchSupport.TouchesOf(window.Sent);
         Assert.Equal([new Point(200, 208)], TouchSupport.TouchPoints(touches[0]));
-        Assert.Equal([new Point(200, 93)], TouchSupport.TouchPoints(touches[^2]));
+        Assert.Equal([new Point(200, 92)], TouchSupport.TouchPoints(touches[^2]));
     }
 
     [Fact]
@@ -689,17 +690,17 @@ public sealed class ATouchscreenTests
             .TouchesOf(window.Sent)
             .Where(each =>
                 each["type"]?.GetValue<string>() != "touchMove"
-                || TouchSupport.TouchPoints(each).FirstOrDefault() == new Point(200, 34)
+                || TouchSupport.TouchPoints(each).FirstOrDefault() == new Point(200, 33)
             )
             .Select(each => (each["type"]?.GetValue<string>(), TouchSupport.TouchPoints(each).FirstOrDefault().Y))
             .ToList();
         Assert.Equal(
             [
                 ("touchStart", 199d),
-                ("touchMove", 34d),
+                ("touchMove", 33d),
                 ("touchEnd", 0d),
                 ("touchStart", 199d),
-                ("touchMove", 34d),
+                ("touchMove", 33d),
                 ("touchEnd", 0d),
             ],
             drags
@@ -768,9 +769,9 @@ public sealed class ATouchscreenTests
             )
         );
         var touches = TouchSupport.TouchesOf(window.Sent);
-        // The page picks the window's centre here; the finger moves left 160px and the 15px slop.
+        // The page picks the window's centre here; the finger moves left 160px and the 16px pan start.
         Assert.Equal([new Point(200, 150)], TouchSupport.TouchPoints(touches[0]));
-        Assert.Equal([new Point(25, 150)], TouchSupport.TouchPoints(touches[^2]));
+        Assert.Equal([new Point(24, 150)], TouchSupport.TouchPoints(touches[^2]));
     }
 
     [Theory]

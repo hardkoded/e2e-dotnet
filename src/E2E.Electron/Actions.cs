@@ -1578,12 +1578,13 @@ internal static class Actions
             return false;
         }
 
-        if (!page.IsClosed() && page.DocumentNavigations == navigations)
+        if (!page.IsClosed() && (page.DocumentNavigations == navigations || page.Session.IsDetached))
         {
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             using var close = page.On(PageEvent.Close, () => done.TrySetResult());
             using var navigate = page.On(PageEvent.Navigate, () => done.TrySetResult());
             using var abort = signal.Register(() => done.TrySetResult());
+            using var connectionClose = page.Session.OnConnectionClose(() => done.TrySetResult());
             var wait = Min(CloseConfirm, budget.Deadline.Remaining(budget.Clock.GetUtcNow()));
             await AnswerWithinAsync(done.Task, wait, budget.Clock).ConfigureAwait(false);
         }
@@ -2005,7 +2006,8 @@ internal static class Actions
         TimeSpan? durationMs = null,
         bool waitFrame = true,
         int? generation = null,
-        Func<Task<Point>>? target = null
+        Func<Task<Point>>? target = null,
+        double? pan = null
     )
     {
         var touchscreen = window.Page.Touchscreen;
@@ -2054,17 +2056,45 @@ internal static class Actions
                         }
 
                         var to = target is null ? route.To : Actionability.Whole(await target().ConfigureAwait(false));
-                        var moves = Enumerable
-                            .Range(0, steps - 1)
-                            .Select(index =>
-                                Actionability.Whole(
+                        // A swipe's first move goes just past the touch slop Chromium reads as a pan, then spreads the rest evenly.
+                        var length = Hypot(to.X - from.X, to.Y - from.Y);
+                        Point? panned =
+                            pan is { } panValue && panValue < length
+                                ? Actionability.Whole(
                                     new Point(
-                                        from.X + ((to.X - from.X) * (index + 1)) / steps,
-                                        from.Y + ((to.Y - from.Y) * (index + 1)) / steps
+                                        from.X + ((to.X - from.X) * panValue) / length,
+                                        from.Y + ((to.Y - from.Y) * panValue) / length
                                     )
                                 )
-                            )
-                            .ToList();
+                                : null;
+                        var moves = panned is null
+                            ? Enumerable
+                                .Range(0, steps - 1)
+                                .Select(index =>
+                                    Actionability.Whole(
+                                        new Point(
+                                            from.X + ((to.X - from.X) * (index + 1)) / steps,
+                                            from.Y + ((to.Y - from.Y) * (index + 1)) / steps
+                                        )
+                                    )
+                                )
+                                .ToList()
+                            : new List<Point> { panned.Value }
+                                .Concat(
+                                    Enumerable
+                                        .Range(0, Math.Max(0, steps - 2))
+                                        .Select(index =>
+                                            Actionability.Whole(
+                                                new Point(
+                                                    panned.Value.X
+                                                        + ((to.X - panned.Value.X) * (index + 1)) / (steps - 1),
+                                                    panned.Value.Y
+                                                        + ((to.Y - panned.Value.Y) * (index + 1)) / (steps - 1)
+                                                )
+                                            )
+                                        )
+                                )
+                                .ToList();
                         if (durationMs is null)
                         {
                             // FIXME: Chromium reads moves sent together as a jump, and a fling from a jump can run backwards, so the finger then
@@ -2135,6 +2165,11 @@ internal static class Actions
             : 1;
     }
 
+    /// <summary>How far a swipe's first move goes past the touch slop Chromium reads as a pan: the slop, rounded up, plus one, in window
+    /// pixels. Upstream's <c>panStart</c>.
+    /// </summary>
+    private static double PanStart(double zoom) => Math.Ceiling(TouchSlopPx / zoom) + 1;
+
     /// <summary>
     /// The path of one finger that drags the content under it <paramref name="scroll"/> pixels in <paramref name="direction"/>: the finger moves
     /// the other way, that far and the slop Chromium takes before it scrolls, at the page's <paramref name="zoom"/>. From <paramref name="at"/>
@@ -2150,7 +2185,7 @@ internal static class Actions
         Point? at = null
     )
     {
-        var travel = Math.Max(1, Round(scroll)) + (TouchSlopPx / zoom);
+        var travel = Math.Max(1, Round(scroll)) + PanStart(zoom);
         // Content scrolls down as the finger moves up.
         var vertical = direction is ScrollDirection.Up or ScrollDirection.Down;
         double sign = direction is ScrollDirection.Down or ScrollDirection.Right ? -1 : 1;
@@ -2188,7 +2223,7 @@ internal static class Actions
         Func<double, SwipePath?> pathOf
     )
     {
-        var reach = Hypot(planned.To.X - planned.From.X, planned.To.Y - planned.From.Y) - (TouchSlopPx / zoom);
+        var reach = Hypot(planned.To.X - planned.From.X, planned.To.Y - planned.From.Y) - PanStart(zoom);
         // A path in whole pixels can fall a pixel short of its share with no edge in the way.
         if (reach >= Round(total / drags) - 1)
         {
@@ -2234,7 +2269,7 @@ internal static class Actions
             ScrollDirection.Left => "left",
             _ => "right",
         };
-        var startArg = at is null ? (object)new { share = distance / planned, slop = TouchSlopPx / zoom } : null!;
+        var startArg = at is null ? (object)new { share = distance / planned, slop = PanStart(zoom) } : null!;
         var target = (
             await page.EvaluateAsync<ScrollTargetResult>(
                     NodeOps.ScrollTarget,
@@ -2260,7 +2295,7 @@ internal static class Actions
 
         var drags = split.Value.Drags;
         var pageOnly = !target.HasContainer && !target.InFrame;
-        await TouchSwipeAsync(budget, window, split.Value.Route, drags, duration, async last =>
+        await TouchSwipeAsync(budget, window, split.Value.Route, drags, duration, PanStart(zoom), async last =>
             {
                 if (at is not null)
                 {
@@ -2420,7 +2455,7 @@ internal static class Actions
 
         var drags = split.Value.Drags;
         // A drag can close the drawer the node is in, scroll it away, or open an overlay over it: the next drag would land on what is there now.
-        await TouchSwipeAsync(step.Budget, window, split.Value.Route, drags, action.Duration, async _ =>
+        await TouchSwipeAsync(step.Budget, window, split.Value.Route, drags, action.Duration, PanStart(zoom), async _ =>
             {
                 try
                 {
@@ -2617,6 +2652,7 @@ internal static class Actions
         SwipePath route,
         int drags,
         TimeSpan durationMs,
+        double pan,
         Func<SwipePath, Task<SwipePath?>> next
     )
     {
@@ -2743,7 +2779,8 @@ internal static class Actions
                         current,
                         durationMs: durationMs,
                         waitFrame: false,
-                        generation: sent > 0 ? generation : null
+                        generation: sent > 0 ? generation : null,
+                        pan: pan
                     )
                     .ConfigureAwait(false)
             )

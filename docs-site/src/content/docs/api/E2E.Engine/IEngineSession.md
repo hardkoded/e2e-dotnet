@@ -586,6 +586,30 @@ as [ObserveAsync(CancellationToken)](#E2E_Engine_IEngineSession_ObserveAsync_Sys
 **Returns:** [Task&lt;Observation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_Engine_IEngineSession_OpenAsync_"></a>
+<a id="E2E_Engine_IEngineSession_OpenAsync_System_String_E2E_Engine_OperationContext_System_Nullable_E2E_GotoWaitUntil__System_Threading_CancellationToken_"></a>
+
+### OpenAsync(string, OperationContext, GotoWaitUntil?, CancellationToken)
+
+
+```csharp
+Task OpenAsync(string url, OperationContext context, GotoWaitUntil? waitUntil, CancellationToken cancellationToken)
+```
+
+
+`OpenAsync` waiting for `waitUntil` ([WaitUntil](/api/E2E.Engine/WebNavigateOptions/#E2E_Engine_WebNavigateOptions_WaitUntil)).
+.NET-only seam for upstream's `navigate` options: the default drops it, as an engine with no load events does.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `context` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+| `waitUntil` | `GotoWaitUntil?` |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_Engine_IEngineSession_OpenAsync_System_String_E2E_Engine_OperationContext_System_Threading_CancellationToken_"></a>
 
 ### OpenAsync(string, OperationContext, CancellationToken)
