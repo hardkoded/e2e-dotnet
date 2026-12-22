@@ -540,7 +540,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   step with `ACTION_FAILED`). `UnrouteAllAsync()` removes every route. A pattern
   is a glob string (`*` within one path segment, `**` across `/`) or a `Regex`
   matched against the full URL, or a `RouteMatcher { Method, Url | UrlRegex }`
-  for one HTTP method.
+  for one HTTP method. Pass `new RouteOptions { Times = n }` as the third
+  argument to answer only the first `n` matching requests: later ones go to the
+  routes registered before it, or the network, and the route removes itself once
+  its handlers finish. A `Times` below 1 is `INVALID_ARGUMENT`.
 - **State:** `CookiesAsync(urls?)`, `SetCookiesAsync([...])` (refuses a
   non-http(s) URL with `POLICY_DENIED`), `ClearCookiesAsync(new CookieFilter { ... })`
   (a `Regex` runs as JavaScript, so write `$` not `\z`; no options removes every
