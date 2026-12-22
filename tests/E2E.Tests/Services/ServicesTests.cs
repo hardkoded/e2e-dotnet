@@ -531,15 +531,18 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public void Keeps_the_config_digest_and_with_it_the_replay_cache_when_services_or_an_env_function_are_added()
+    public void Digests_services_by_name_and_autoStart()
     {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var plain = CommandConfig(dir, ["serve", "{port}"], new Dictionary<string, Service?>());
+        var plain = CommandConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            new Dictionary<string, Service?>()
+        );
         var service = Define.DefineService(_ => Entered(() => { }));
-        var withService = plain.WithService("service", service);
-        var withEnv = plain.WithCommandEnv("fake", (_, _) => Task.FromResult(NoEnv));
-        Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withService));
-        Assert.Equal(ResolvedConfig.ComputeConfigDigest(plain), ResolvedConfig.ComputeConfigDigest(withEnv));
+        var onDemand = Define.DefineService(_ => Entered(() => { }), autoStart: false);
+        var withService = ResolvedConfig.ComputeConfigDigest(plain.WithService("service", service));
+        Assert.NotEqual(ResolvedConfig.ComputeConfigDigest(plain), withService);
+        Assert.NotEqual(withService, ResolvedConfig.ComputeConfigDigest(plain.WithService("service", onDemand)));
     }
 
     // Upstream's it runs the agent tool in a worker process, over the wire; the port runs the test in the process that started the

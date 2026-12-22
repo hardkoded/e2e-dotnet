@@ -85,7 +85,7 @@ When a server exits on its own after it is ready, `e2e mcp` logs a warning and t
 var config = E2EConfig.Load("e2e.config.json").WithService("mail", Services.Mail());
 ```
 
-Services start in the order you add them and stop in reverse order. A name set twice keeps its place and takes the later service. A `null` service starts nothing. A service is not part of the config digest, so adding one keeps the replay cache.
+Services start in the order you add them and stop in reverse order. A name set twice keeps its place and takes the later service. A `null` service starts nothing. The config digest holds each service's name, `autoStart`, and `needs`, so adding, removing, or renaming a service, or changing those two, changes the digest.
 
 ## Start a service for some targets
 

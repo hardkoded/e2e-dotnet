@@ -140,7 +140,7 @@ internal sealed record ResolvedConfig
     /// <summary>
     /// Upstream's <c>computeConfigDigest</c>. Only plain data enters: a live value is reduced to its identity first. <c>agents</c> digest
     /// their tools by name, an executor by its name, version, cache, and models, and a model anywhere by its identity; <c>cache.store</c> digests as
-    /// whether it is writable; targets digest by declaration; credentials and secrets keep their names and lose their values; a
+    /// whether it is writable; targets digest by declaration; services digest by name, <c>autoStart</c>, and <c>needs</c>; credentials and secrets keep their names and lose their values; a
     /// matcher default under <c>expect</c> digests as its top-level spelling. An <c>artifacts</c> store,
     /// <c>output</c>, <c>trace</c> and <c>video</c> (at the top or on a target), and the reporters that are no type name never enter, so
     /// adding one leaves the replays valid. Differences: the config is the one <see cref="E2EConfig.RawConfig"/> holds, and
@@ -262,8 +262,32 @@ internal sealed record ResolvedConfig
 
         // Targets enter as resolved: see DigestTargets.
         sanitized["targets"] = DigestTargets(config.Targets);
+        if (config.ServiceEntries.Count > 0)
+        {
+            sanitized["services"] = DigestServices(config.ServiceEntries);
+        }
+
         return Ids.CanonicalDigest(sanitized);
     }
+
+    // A service enters by its name, whether it starts on its own, and the names it needs (upstream's `digestServices`).
+    private static JsonArray DigestServices(IReadOnlyList<(string Name, Service Service)> services) =>
+        new([
+            .. services.Select(entry =>
+            {
+                var digest = new JsonObject { ["autoStart"] = entry.Service.StartsOnItsOwn };
+                if (entry.Service.Needs.Count > 0)
+                {
+                    digest["needs"] = new JsonArray([
+                        .. entry
+                            .Service.Needs.Keys.Order(StringComparer.Ordinal)
+                            .Select(name => (JsonNode?)JsonValue.Create(name)),
+                    ]);
+                }
+
+                return (JsonNode?)new JsonArray(JsonValue.Create(entry.Name), digest);
+            }),
+        ]);
 
     // A credential keeps its username as written and loses its password for the name of the secret.
     private static JsonObject DigestCredential(JsonProperty credential)
