@@ -42,6 +42,17 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
     private static string Tag(string path, int start, int length) =>
         Encoding.UTF8.GetString(File.ReadAllBytes(path), start, length);
 
+    private static bool WalContainsWalOnly(string dbPath)
+    {
+        var walPath = $"{dbPath}-wal";
+        if (!File.Exists(walPath))
+        {
+            return false;
+        }
+
+        return Encoding.Latin1.GetString(File.ReadAllBytes(walPath)).Contains("wal-only", StringComparison.Ordinal);
+    }
+
     private static MobileStateContext Context(string udid, string? kind = null) =>
         new()
         {
@@ -588,12 +599,12 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             );
             await writer.StandardInput.FlushAsync();
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (
-                !(File.Exists($"{srcDb}-wal") && new FileInfo($"{srcDb}-wal").Length > 0) && DateTime.UtcNow < deadline
-            )
+            while (!WalContainsWalOnly(srcDb) && DateTime.UtcNow < deadline)
             {
                 await Task.Delay(20);
             }
+
+            Assert.True(WalContainsWalOnly(srcDb), "the WAL never contained the wal-only data");
 
             Assert.False(
                 Encoding.Latin1.GetString(File.ReadAllBytes(srcDb)).Contains("wal-only", StringComparison.Ordinal)
@@ -620,7 +631,14 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         {
             File.SetUnixFileMode(srcDir, (UnixFileMode)0x1c0);
             writer.StandardInput.Close();
-            await writer.WaitForExitAsync();
+            var exitTask = writer.WaitForExitAsync();
+            if ((await Task.WhenAny(exitTask, Task.Delay(TimeSpan.FromSeconds(5)))) != exitTask)
+            {
+                if (!writer.HasExited)
+                {
+                    writer.Kill();
+                }
+            }
         }
 
         Assert.NotNull(backup);
