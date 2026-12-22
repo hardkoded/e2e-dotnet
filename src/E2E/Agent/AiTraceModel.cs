@@ -121,6 +121,7 @@ internal static class AiTraceModel
             response.FinishReason ?? (response.ToolCalls.Count > 0 ? "tool-calls" : "stop"),
             response.Usage is null ? null : Usage(response.Usage),
             new AiTraceResponse(
+                Id: response.ResponseId,
                 ModelId: model.Name,
                 Timestamp: DateTimeOffset.UtcNow,
                 Messages: [Obj(null, ("role", "assistant"), ("content", messageContent))]

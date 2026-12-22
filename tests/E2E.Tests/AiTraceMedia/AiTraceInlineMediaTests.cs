@@ -12,7 +12,7 @@ namespace E2E.Tests.AiTraceMedia;
 // Not ported, because each needs the AI SDK: the decision file tests ("distinguishes decision file bytes from text even with the same MIME
 // type" and "omits percent-encoded file bytes even when the SDK rejects the decision input"), "keeps citations separate from the model text
 // and omits inline source bytes" (the port's models return no citations), and "omits tool history bytes and serializes transformed object
-// results" (the port has no object generation). Tracked in #4225.
+// results" (the port has no schema that transforms its answer). The decision and citation tests are tracked in #4249.
 /// <summary>Upstream's <c>AI trace inline media</c> describe.</summary>
 public sealed class AiTraceInlineMediaTests
 {

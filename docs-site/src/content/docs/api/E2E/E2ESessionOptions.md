@@ -159,8 +159,8 @@ public bool AiTrace { get; init; }
 ```
 
 
-`E2E_AI_TRACE=1`, the port's counterpart of `--ai-trace`: every model call of the test is recorded in the AI SDK devtools
-shape and added to `ai-trace-<process id>.json` next to the results directory (`.e2e` by default) when the session is released.
+`E2E_AI_TRACE=1`, the port's counterpart of `--ai-trace`: every model call of the test is recorded as OpenTelemetry
+spans and added to `ai-trace-<process id>.json` next to the results directory (`.e2e` by default) when the session is released.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 

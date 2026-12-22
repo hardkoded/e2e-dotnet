@@ -341,6 +341,7 @@ public sealed class AnthropicModel : IAgentModel, IDisposable
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
             FinishReason = ModelHttp.FinishReason(stop, "refusal"),
             RawFinishReason = stop,
+            ResponseId = ModelHttp.OptionalString(root, "id"),
         };
     }
 }
