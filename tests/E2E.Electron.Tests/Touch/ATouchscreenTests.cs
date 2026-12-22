@@ -523,7 +523,7 @@ public sealed class ATouchscreenTests
         var last = touches[^2];
         Assert.Equal([new Point(100, 150)], TouchSupport.TouchPoints(start));
         Assert.Equal([new Point(100, 134)], TouchSupport.TouchPoints(touches[1]));
-        // The finger travels 0.4 of the window's 300px height and the 15px slop, upward.
+        // The finger travels 0.4 of the window's 300px height and the 16px pan start, upward.
         Assert.Equal([new Point(100, 14)], TouchSupport.TouchPoints(last));
         Assert.Equal("touchEnd", touches[^1]["type"]?.GetValue<string>());
     }

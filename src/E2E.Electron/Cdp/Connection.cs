@@ -571,7 +571,7 @@ public sealed class Connection
             }
             else
             {
-                var registration = new CloseRegistration(_closeHandlers, handler);
+                var registration = new CloseRegistration(_closeHandlers, handler, _gate);
                 _closeHandlers.Add(registration);
                 Action remover = registration.Remove;
                 return remover;
@@ -763,9 +763,23 @@ public sealed class Connection
             _closeHandlers.Clear();
         }
 
+        List<Exception>? handlerErrors = null;
         foreach (var registration in registrations)
         {
-            registration.Handler();
+            try
+            {
+                registration.Handler();
+            }
+            catch (Exception error)
+            {
+                handlerErrors ??= [];
+                handlerErrors.Add(error);
+            }
+        }
+
+        if (handlerErrors is not null)
+        {
+            throw new AggregateException(handlerErrors);
         }
     }
 
@@ -775,18 +789,20 @@ public sealed class Connection
     {
         private readonly List<CloseRegistration> _registrations;
         private readonly Action _handler;
+        private readonly object _gate;
 
-        public CloseRegistration(List<CloseRegistration> registrations, Action handler)
+        public CloseRegistration(List<CloseRegistration> registrations, Action handler, object gate)
         {
             _registrations = registrations;
             _handler = handler;
+            _gate = gate;
         }
 
         public Action Handler => _handler;
 
         public void Remove()
         {
-            lock (_registrations)
+            lock (_gate)
             {
                 _registrations.Remove(this);
             }
