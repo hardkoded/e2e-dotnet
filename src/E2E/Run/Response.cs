@@ -204,7 +204,9 @@ internal static class MultipartForm
 /// response's body is not read yet: read it once, with <see cref="TextAsync"/>, <see cref="JsonAsync{T}"/>, <see cref="BytesAsync"/>,
 /// <see cref="FormDataAsync"/>, <see cref="BlobAsync"/>, or in chunks from <see cref="Body"/>, or <see cref="Clone"/> the response first.
 /// Reads fail with <see cref="OperationCanceledException"/> when the call's signal aborts or the attempt ends while the body is still
-/// unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes.
+/// unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes. When the signal is a
+/// <see cref="CancellationSignal"/> with a reason, that reason is the exception's <see cref="Exception.InnerException"/> (upstream's
+/// <c>AbortError</c> cause).
 /// </summary>
 public sealed class Response
 {
@@ -535,6 +537,7 @@ internal sealed class BodyTee
     private readonly Lock _gate = new();
     private readonly List<Branch> _branches = [];
     private readonly CancellationToken _token;
+    private readonly CancellationToken _caller;
     private readonly CancellationTokenRegistration _registration;
     private Stream? _source;
     private Task? _pulling;
@@ -542,8 +545,14 @@ internal sealed class BodyTee
     private int _closed;
     private Exception? _failure;
 
-    internal BodyTee(HttpResponseMessage message, CancellationToken token, IDisposable scope)
+    internal BodyTee(
+        HttpResponseMessage message,
+        CancellationToken token,
+        IDisposable scope,
+        CancellationToken caller = default
+    )
     {
+        _caller = caller;
         _message = message;
         _scope = scope;
         _token = token;
@@ -579,12 +588,24 @@ internal sealed class BodyTee
         {
             if (!_done)
             {
-                _failure ??= new OperationCanceledException(_token);
+                _failure ??= Aborted();
             }
         }
 
         Close();
     }
+
+    /// <summary>
+    /// The failure of a read cut short by the caller's signal or the end of the attempt (upstream's body signal aborts with an
+    /// <c>AbortError</c> whose cause is the caller's reason). The caller's reason stays the cause and out of reports.
+    /// </summary>
+    private OperationCanceledException Aborted() =>
+        _caller.IsCancellationRequested && CancelReasons.For(_caller) is { } reason
+            ? ErrorSerializer.WithCallerCause(
+                new OperationCanceledException(new OperationCanceledException().Message, reason, _token),
+                reason
+            )
+            : new OperationCanceledException(_token);
 
     private void Close()
     {
@@ -672,7 +693,7 @@ internal sealed class BodyTee
         }
         catch (Exception cause)
         {
-            failure = _token.IsCancellationRequested ? new OperationCanceledException(_token) : cause;
+            failure = _token.IsCancellationRequested ? Aborted() : cause;
         }
 
         var finished = false;

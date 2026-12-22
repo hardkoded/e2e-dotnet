@@ -1556,7 +1556,7 @@ public sealed class RequestFixtureTests : IAsyncLifetime
             }),
             new InMemoryTest("a signal aborted while the body arrives", async session =>
             {
-                using var controller = new CancellationTokenSource();
+                using var controller = new CancellationSignal();
                 var response = await session.Request.GetAsync(
                     "/api/stall-body?who=caller-body",
                     null,
@@ -1564,23 +1564,24 @@ public sealed class RequestFixtureTests : IAsyncLifetime
                 );
                 var clone = response.Clone();
                 var reads = new[] { response.TextAsync(), clone.TextAsync() };
-                controller.Cancel();
+                controller.Cancel(new InvalidOperationException(reasonMarker));
                 foreach (var read in reads)
                 {
                     var aborted = await Record.ExceptionAsync(() => read);
                     Expect.That(aborted is OperationCanceledException).ToBe(true);
+                    Expect.That(ReferenceEquals(aborted?.InnerException, controller.Reason)).ToBe(true);
                 }
             }),
             new InMemoryTest("an uncaught abort on a cloned body", async session =>
             {
-                using var controller = new CancellationTokenSource();
+                using var controller = new CancellationSignal();
                 var response = await session.Request.GetAsync(
                     "/api/stall-body?who=caller-clone",
                     null,
                     controller.Token
                 );
                 var reading = response.Clone().TextAsync();
-                controller.Cancel();
+                controller.Cancel(new InvalidOperationException(reasonMarker));
                 await reading;
             }),
             new InMemoryTest("a signal that never aborts", async session =>
