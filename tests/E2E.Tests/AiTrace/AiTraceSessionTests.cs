@@ -27,6 +27,44 @@ public sealed class AiTraceSessionTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    // .NET-only: the port holds a write back for its flush interval, so it can fail after the session's report was written.
+    [Fact]
+    public async Task Reports_a_held_back_trace_write_that_fails_when_the_run_ends()
+    {
+        var project = RunProject.CreateProject();
+        _dirs.Add(project.Dir);
+        var output = Path.Combine(project.Dir, ".e2e");
+        var trace = Internal.AiTrace.PathFor(output);
+        async Task Act(E2ESession session)
+        {
+            await session.Screen.NavigateAsync("/");
+            await session.Agent.ActAsync("sign in");
+        }
+
+        var outcome = await RunProject.RunExistingAsync(
+            project,
+            new RunProjectOptions
+            {
+                Tests = [new("writes", Act), new("blocks", async session =>
+                    {
+                        File.Delete(trace);
+                        Directory.CreateDirectory(trace);
+                        await Act(session);
+                    })],
+                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Agents = new Dictionary<string, AgentOptions>
+                {
+                    ["default"] = new() { Model = new ScriptedModel(_ => ModelResponses.Done("passed", "done")) },
+                },
+                Env = new Dictionary<string, string?> { ["CI"] = "", ["E2E_AI_TRACE"] = "1" },
+            }
+        );
+
+        Assert.Equal(["REPORT_WRITE_FAILED"], outcome.Report.Run.Errors.Select(error => error.Code));
+        var report = await File.ReadAllTextAsync(Path.Combine(output, "report.json"));
+        Assert.Contains("REPORT_WRITE_FAILED", report, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Marks_the_attempt_span_with_the_settled_attempt_verdict_when_the_test_fails()
     {

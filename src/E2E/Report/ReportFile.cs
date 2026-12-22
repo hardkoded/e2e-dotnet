@@ -292,6 +292,49 @@ internal static class ReportFile
         }
     }
 
+    /// <summary>
+    /// Writes what the trace file's flush interval still holds back, and, when the file could not be written, writes the document of the
+    /// run again with that error. Upstream's <c>writeAiTrace</c> (<c>run/runner.ts</c>), which runs before the report is written; here
+    /// each session has written the report already.
+    /// </summary>
+    public static async Task<ReportError?> WriteAiTraceAsync(
+        string resultsRoot,
+        CancellationToken cancellationToken = default
+    )
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        var output = Path.GetDirectoryName(resultsRoot)!;
+        _ = AiTrace.WrittenPath(output);
+        var failure = AiTrace.WriteFailure(output);
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        if (failure is null || state is null)
+        {
+            return failure;
+        }
+
+        await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await WriteStateAsync(state, resultsRoot, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The disk that refused the trace may refuse the report as well.
+            Console.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
+        }
+        finally
+        {
+            state.Write.Release();
+        }
+
+        return failure;
+    }
+
     // When the report's first attempt started: a member of a serial group lists none, so its group's attempt tells.
     private static DateTimeOffset StartOf(Report1Document report) =>
         report
@@ -417,6 +460,17 @@ internal static class ReportFile
         // Read from the results the run holds: a rerun that replaces an interrupted result clears the flag, while the retries of a test stay in its result.
         state.Interrupted = state.Results.Values.Any(entry => WasInterrupted(entry.Result));
         var (status, exitCode) = StatusOf(state.Results.Values.Select(entry => entry.Result), state.Interrupted);
+        // Upstream writes the trace as the run finishes and records its failure on the run; here each session has added its records by now.
+        var traceFailure = AiTrace.WriteFailure(Path.GetDirectoryName(resultsRoot)!);
+        if (traceFailure is not null)
+        {
+            exitCode = ErrorSerializer.CombineExitCodes([
+                exitCode,
+                ErrorSerializer.ExitCodeForCategory(traceFailure.Category),
+            ]);
+            status = exitCode is 1 or 130 ? status : ReportRunStatus.Error;
+        }
+
         var document = BuildReport.Build(
             new BuildReportOptions
             {
@@ -427,6 +481,7 @@ internal static class ReportFile
                 StartedAt = state.StartedAt,
                 Status = status,
                 ExitCode = exitCode,
+                RunErrors = traceFailure is null ? [] : [traceFailure],
                 Results = [.. state.Results.Values.Select(entry => entry.Result)],
                 SerialGroups = [.. state.SerialGroups.Values.Select(held => held.Group)],
                 Explore = state.Explore,
@@ -531,6 +586,7 @@ internal static class ReportFile
             var path = PathFor(resultsRoot);
             try
             {
+                await WriteAiTraceAsync(resultsRoot, cancellationToken).ConfigureAwait(false);
                 var report = ReportSerializer.Read(
                     JsonNode
                         .Parse(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false))!

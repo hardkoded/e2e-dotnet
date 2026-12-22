@@ -53,6 +53,36 @@ A request that failed, or was answered with an error status. Upstream's `{ type:
 
 ## Properties
 
+<a id="E2E_SessionEvent_Network_ContentType_"></a>
+<a id="E2E_SessionEvent_Network_ContentType"></a>
+
+### ContentType
+
+
+```csharp
+public string? ContentType { get; init; }
+```
+
+
+The response's MIME type without parameters, when known.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_SessionEvent_Network_DurationMs_"></a>
+<a id="E2E_SessionEvent_Network_DurationMs"></a>
+
+### DurationMs
+
+
+```csharp
+public long? DurationMs { get; init; }
+```
+
+
+Elapsed milliseconds from request start to response or failure, when known.
+
+**Value:** [long?](https://learn.microsoft.com/dotnet/api/system.int64)
+
 <a id="E2E_SessionEvent_Network_Error_"></a>
 <a id="E2E_SessionEvent_Network_Error"></a>
 
@@ -83,6 +113,66 @@ The request's method; empty when the engine reported the line alone.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_SessionEvent_Network_ResourceType_"></a>
+<a id="E2E_SessionEvent_Network_ResourceType"></a>
+
+### ResourceType
+
+
+```csharp
+public string? ResourceType { get; init; }
+```
+
+
+The browser's resource classification (`fetch`, `xhr`, `document`, ...), when the engine knows it.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_SessionEvent_Network_ResponseBody_"></a>
+<a id="E2E_SessionEvent_Network_ResponseBody"></a>
+
+### ResponseBody
+
+
+```csharp
+public string? ResponseBody { get; init; }
+```
+
+
+The body of a 4xx or 5xx response of a traced attempt, with the host's secrets redacted.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_SessionEvent_Network_ResponseBytes_"></a>
+<a id="E2E_SessionEvent_Network_ResponseBytes"></a>
+
+### ResponseBytes
+
+
+```csharp
+public long? ResponseBytes { get; init; }
+```
+
+
+The response's payload size in bytes, when known.
+
+**Value:** [long?](https://learn.microsoft.com/dotnet/api/system.int64)
+
+<a id="E2E_SessionEvent_Network_StartedAt_"></a>
+<a id="E2E_SessionEvent_Network_StartedAt"></a>
+
+### StartedAt
+
+
+```csharp
+public DateTimeOffset? StartedAt { get; init; }
+```
+
+
+When the request started, when known.
+
+**Value:** [DateTimeOffset?](https://learn.microsoft.com/dotnet/api/system.datetimeoffset)
+
 <a id="E2E_SessionEvent_Network_Status_"></a>
 <a id="E2E_SessionEvent_Network_Status"></a>
 
@@ -97,6 +187,21 @@ public int? Status { get; init; }
 The status the response carried; unset when none arrived.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
+
+<a id="E2E_SessionEvent_Network_StatusText_"></a>
+<a id="E2E_SessionEvent_Network_StatusText"></a>
+
+### StatusText
+
+
+```csharp
+public string? StatusText { get; init; }
+```
+
+
+The status line's text.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_SessionEvent_Network_Url_"></a>
 <a id="E2E_SessionEvent_Network_Url"></a>

@@ -919,9 +919,13 @@ internal sealed partial class ListReporter
                     break;
                 }
 
-                // The event ends whatever was announced; until the next announcement the model has the turn.
-                var announced = current.Activity is not null;
-                current.Activity = null;
+                // The event ends whatever was announced; until the next announcement the model has the turn. A request the app
+                // makes of its own accord ends nothing.
+                var announced = progress.Event?.Kind != Reports.StepEventKind.Network && current.Activity is not null;
+                if (announced)
+                {
+                    current.Activity = null;
+                }
                 var shown = progress.Event is { } stepEvent && ListModel.IsShownEvent(stepEvent);
                 if (shown)
                 {

@@ -243,7 +243,22 @@ internal static partial class ReportWire
             ("decision", step.Decision?.ToString().ToLowerInvariant()),
             ("code", ClipOrNull(step.Code, 128)),
             ("detail", ClipOrNull(step.Detail, 300)),
-            ("reasoning", ClipOrNull(step.Reasoning, ModelUsage.MaxReasoningChars))
+            ("reasoning", ClipOrNull(step.Reasoning, ModelUsage.MaxReasoningChars)),
+            (
+                "network",
+                step.Network is { } network
+                    ? Compose(
+                        ("method", ClipOrNull(network.Method, 128)),
+                        ("url", ClipOrNull(network.Url, 1_024)),
+                        ("status", network.Status),
+                        ("error", ClipOrNull(network.Error, 300)),
+                        ("resourceType", ClipOrNull(network.ResourceType, 128)),
+                        ("contentType", ClipOrNull(network.ContentType, 128)),
+                        ("responseBytes", network.ResponseBytes),
+                        ("responseBody", ClipOrNull(network.ResponseBody, 2_048))
+                    )
+                    : null
+            )
         );
 
     private static JsonObject Compose(params (string Name, object? Value)[] fields)

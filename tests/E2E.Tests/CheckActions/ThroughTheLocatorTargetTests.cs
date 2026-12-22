@@ -292,4 +292,27 @@ public sealed class ThroughTheLocatorTargetTests
             }
         );
     }
+
+    [Fact]
+    public async Task Checks_a_native_option_by_its_aria_checked()
+    {
+        await RunWithScreenAsync(
+            """
+            <select multiple onchange="this.options[0].ariaChecked = String(this.options[0].selected)">
+              <option id="blue" aria-checked="false">Blue</option><option>Red</option></select>
+            """,
+            async session =>
+            {
+                await session.Web().Locator("#blue").CheckAsync();
+                Assert.Equal(
+                    "true,true",
+                    await session
+                        .Web()
+                        .EvaluateAsync<string>(
+                            "() => [document.getElementById('blue').selected, document.getElementById('blue').ariaChecked].join()"
+                        )
+                );
+            }
+        );
+    }
 }

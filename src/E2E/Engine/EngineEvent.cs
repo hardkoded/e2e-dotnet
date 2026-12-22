@@ -53,7 +53,7 @@ public abstract record EngineEvent
         bool TraceOnly = false
     ) : EngineEvent;
 
-    /// <summary>A request: failed, or answered with an error status. Upstream's <c>{ type: 'network' }</c>.</summary>
+    /// <summary>A network request observed on the handle: a failure, an error status, or, when the attempt is traced, a completed API or document request.</summary>
     /// <param name="Method">The request's method.</param>
     /// <param name="Url">The request's URL.</param>
     /// <param name="Status">The status the response carried; unset when none arrived.</param>
@@ -65,7 +65,29 @@ public abstract record EngineEvent
         int? Status = null,
         string? StatusText = null,
         string? Error = null
-    ) : EngineEvent;
+    ) : EngineEvent
+    {
+        /// <summary>The browser's resource classification (<c>fetch</c>, <c>xhr</c>, <c>document</c>, ...), when the engine knows it.</summary>
+        public string? ResourceType { get; init; }
+
+        /// <summary>Elapsed milliseconds from request start to response or failure, when known.</summary>
+        public long? DurationMs { get; init; }
+
+        /// <summary>When the request started, for ordering and step attribution.</summary>
+        public DateTimeOffset? StartedAt { get; init; }
+
+        /// <summary>The response's MIME type without parameters, such as <c>application/json</c>, when known.</summary>
+        public string? ContentType { get; init; }
+
+        /// <summary>The response's payload size in bytes, when known.</summary>
+        public long? ResponseBytes { get; init; }
+
+        /// <summary>
+        /// The raw body text of a 4xx or 5xx response, only set when the attempt is traced. The harness keeps it only when
+        /// <see cref="Status"/> is 400 or more, and redacts it before it cuts it.
+        /// </summary>
+        public string? ResponseBody { get; init; }
+    }
 
     /// <summary>The system the app runs on: a crash, an OS log. Upstream's <c>{ type: 'system' }</c>.</summary>
     /// <param name="Level">How bad the line was.</param>

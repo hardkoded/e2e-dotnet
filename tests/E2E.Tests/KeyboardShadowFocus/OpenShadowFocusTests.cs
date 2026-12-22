@@ -13,7 +13,6 @@ public sealed class OpenShadowFocusTests
     private const string Mode = "open";
 
     [Theory]
-    [InlineData("<button>Stop</button>")]
     [InlineData("<input readonly value=\"kept\">")]
     [InlineData("<input role=\"combobox\" readonly value=\"kept\">")]
     public async Task Refuses_a_noneditable_focused_leaf(string html)
@@ -42,6 +41,22 @@ public sealed class OpenShadowFocusTests
             await ShadowFocusPage.FocusShadowAsync(page, Mode, "<input value=\"before\">");
             await session.TypeTextAsync("after", replace: true, CancellationToken.None);
             Assert.Equal("after", await ShadowFocusPage.AttributeAsync(page, "data-value"));
+        }
+    }
+
+    [Theory]
+    [InlineData("<button role=\"combobox button\">Seat</button>")]
+    [InlineData("<button role=\"menuitemradio\">Quote</button>")]
+    [InlineData("<button>Stop</button>")]
+    [InlineData("<input type=\"range\">")]
+    public async Task Lets_keystrokes_reach_a_focused_control_that_is_no_text_field(string html)
+    {
+        var (session, page) = await ShadowFocusPage.OpenAsync();
+        await using (session)
+        {
+            await ShadowFocusPage.FocusShadowAsync(page, Mode, html);
+            await session.TypeTextAsync("w", replace: false, CancellationToken.None);
+            Assert.Equal("1", await ShadowFocusPage.AttributeAsync(page, "data-keys"));
         }
     }
 

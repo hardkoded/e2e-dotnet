@@ -1246,7 +1246,8 @@ internal static class PageScript
           }
           const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
           const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
-            ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ?? "";
+            ["checkbox", "menuitemcheckbox", "menuitemradio", "option", "radio", "switch", "treeitem"].includes(token)) ??
+            (control instanceof HTMLOptionElement ? "option" : "");
           if (role === "") return "uncheckable";
           return { checked: (attr(control, "aria-checked") ?? "").toLowerCase() === "true", radio: role === "radio" ? "aria" : null };
         }
@@ -1385,9 +1386,10 @@ internal static class PageScript
 
     // Whether the focused element of this document, followed into shadow roots, takes keystrokes (upstream's requireEditableFocus): a text
     // field, a contenteditable host, or any other focusable element the app made focusable. The body (unless it is editable, as an iframe
-    // editor's is), a button, a link, a select, a frame, and a non-text input discard them.
+    // editor's is), a frame, and a disabled or read-only field discard them. A button, a link, a select, and a non-text input take keys
+    // but hold no text, so typing that replaces the text (`replacing`) refuses them too.
     public const string HasEditableFocus = """
-        () => {
+        (replacing) => {
           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
           let active = document.activeElement;
           while (active !== null) {
@@ -1402,13 +1404,11 @@ internal static class PageScript
           // the frame's document holds focus.
           if (active === document.body || active === document.documentElement) return active instanceof HTMLElement && active.isContentEditable && document.hasFocus();
           if (active instanceof HTMLInputElement) {
-            return !active.disabled && !active.readOnly && !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(active.type);
+            return !active.disabled && !active.readOnly && (!replacing || !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(active.type));
           }
           if (active instanceof HTMLTextAreaElement) return !active.disabled && !active.readOnly;
-          if (active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement ||
-              active instanceof HTMLIFrameElement || active instanceof HTMLFrameElement) {
-            return false;
-          }
+          if (active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement) return !replacing;
+          if (active instanceof HTMLIFrameElement || active instanceof HTMLFrameElement) return false;
           return true;
         }
         """;

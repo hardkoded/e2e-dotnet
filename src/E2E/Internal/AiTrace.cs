@@ -376,8 +376,21 @@ internal static class AiTrace
         }
 
         file.FlushQuietly();
-        return !file.Withheld && File.Exists(path) ? path : null;
+        return file.Failure is null && File.Exists(path) ? path : null;
     }
+
+    /// <summary>
+    /// The run error of a trace file under <paramref name="outputDirectory"/> that could not be written, else null. It reads the failure
+    /// known so far and writes nothing, so a report written after each session does not defeat <see cref="FlushInterval"/>. The failure
+    /// of upstream's <c>writeAiTrace</c> (<c>run/runner.ts</c>).
+    /// </summary>
+    public static ReportError? WriteFailure(string outputDirectory) =>
+        Files.TryGetValue(PathFor(outputDirectory), out var file) && file.Failure is { } reason
+            ? new ReportError("REPORT_WRITE_FAILED", "the AI trace could not be written: " + reason, "report")
+            {
+                Category = "infrastructure",
+            }
+            : null;
 
     /// <summary>Takes everything the recorder holds and adds it to the process's document for <paramref name="path"/>, which is written soon after.</summary>
     public static void Collect(AiTraceRecorder recorder, string path)
@@ -395,7 +408,7 @@ internal static class AiTrace
         }
 
         var file = Files.GetOrAdd(path, static key => new TraceFile(key));
-        file.Collector.Merge(snapshot);
+        file.Merge(snapshot);
         file.Flush(force: false);
     }
 
@@ -445,8 +458,23 @@ internal static class AiTrace
 
         public string Path { get; } = path;
 
-        /// <summary>True once a snapshot could not be serialized: no file is reported for it.</summary>
-        public bool Withheld { get; private set; }
+        // A snapshot that could not be serialized fails the file for good; a write that failed, until a later one succeeds.
+        private volatile string? _serializationFailure;
+        private volatile string? _writeFailure;
+
+        /// <summary>Why the file is not what was collected, else null: no file is reported for it while this is set.</summary>
+        public string? Failure => _serializationFailure ?? _writeFailure;
+
+        public void Merge(AiTraceDocument snapshot)
+        {
+            // Known before the write, which may be held back: the report written after this session says so.
+            if (snapshot.Failed)
+            {
+                _serializationFailure = "could not serialize the AI trace";
+            }
+
+            Collector.Merge(snapshot);
+        }
 
         public void FlushQuietly()
         {
@@ -486,26 +514,32 @@ internal static class AiTrace
                 _pending?.Dispose();
                 _pending = null;
 
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
                 try
                 {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
                     // One line: an OTLP JSON file holds one `TracesData` per line.
                     var document = new JsonObject
                     {
                         ["resourceSpans"] = new JsonArray([.. Collector.Document().ResourceSpans]),
                     };
                     AtomicWrite.WriteFileAtomic(Path, document.ToJsonString(Options) + "\n");
+                    _writeFailure = null;
                     _dirty = false;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _writeFailure = ex.Message;
+                    throw;
                 }
                 catch (InvalidOperationException ex)
                 {
                     // A trace that could not be serialized is withheld whole: the earlier file would omit the failed session, so
                     // it goes too, and it must not fail the run that asked for it.
                     Console.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
+                    _serializationFailure = ex.Message;
                     _dirty = false;
                     _pending?.Dispose();
                     _pending = null;
-                    Withheld = true;
                     File.Delete(Path);
                 }
                 finally

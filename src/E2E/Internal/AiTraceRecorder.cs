@@ -92,6 +92,9 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
     private readonly List<AiTraceSpan> _ended = [];
     private readonly List<Generation> _deferred = [];
 
+    /// <summary>.NET-only test seam, run as a drain starts to serialize, in place of upstream's mock of <c>JsonTraceSerializer.serializeRequest</c>.</summary>
+    internal static readonly AsyncLocal<Action?> BeforeSerialize = new();
+
     // The tool a generation is being made from, carried by async context so tools that execute in parallel each see only their own ancestry.
     private readonly AsyncLocal<AiTraceSpan?> _tool = new();
     private bool _disposed;
@@ -151,6 +154,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
                     _decides.Clear();
                 }
 
+                BeforeSerialize.Value?.Invoke();
                 var spans = _ended.Select(Redacted).ToList();
                 if (spans.Count == 0)
                 {

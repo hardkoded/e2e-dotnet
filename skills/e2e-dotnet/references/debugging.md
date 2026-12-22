@@ -98,7 +98,8 @@ there is no viewer. It holds the title and status, the error code and message,
 whether every attempt failed alike (a bug, not a flake), then `## Steps`: one
 line per step with what it did, what an assertion read while it waited (one
 value throughout means a wrong expectation or a broken app; changing values
-mean a race), what the app logged, where the page went, the cache's decision
+mean a race), what the app logged, where the page went, the requests it made
+(method, URL without query, status, time, and the start of a 4xx or 5xx body), the cache's decision
 for an agent step, and how the screen changed (`unchanged` after an action
 means no visible effect). Then `## App log`, `## Agent turns of step N`, and
 `## Screen at failure` (also `attempt-<n>/screen-at-failure.txt`). Text from the
@@ -226,7 +227,8 @@ and `error.type` as the error code; a provider failure sets `error.type` to the
 reply's HTTP status and `http.response.status_code`. Post it to an OTLP/HTTP
 receiver such as Jaeger
 (`http://localhost:4318/v1/traces`) to browse it. Add `.e2e/ai-trace-*.json` to
-`.gitignore`.
+`.gitignore`. A trace that cannot be written is a `REPORT_WRITE_FAILED` run
+error in `report.json`.
 
 Full reference: docs/features/debugging.md.
 

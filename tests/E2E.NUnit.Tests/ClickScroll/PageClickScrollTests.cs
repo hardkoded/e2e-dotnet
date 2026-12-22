@@ -141,4 +141,38 @@ public sealed class PageClickScrollTests : PlaywrightTest
         var scrolls = await WebContext.EvaluateAsync<double[]>("() => window['scrolls']");
         Assert.That(scrolls!.Length, Is.LessThanOrEqualTo(2));
     }
+
+    [TestCase("horizontal-tb")]
+    [TestCase("vertical-rl")]
+    public async Task A_click_below_a_scroll_pane_scrolls_it_only_down_when_the_target_already_fits_across(
+        string writingMode
+    )
+    {
+        var rows = string.Concat(
+            Enumerable
+                .Range(1, 12)
+                .Select(index =>
+                    $"<div class=row><span>Order {index}</span><button onclick=\"window.clicked = this.textContent\">Inspect {index}</button><span>Address</span></div>"
+                )
+        );
+        await WebContext.GotoAsync(
+            Content(
+                $$"""
+                <style>
+                  #pane { width: 320px; height: 160px; overflow: auto; }
+                  .row { display: grid; grid-template-columns: 160px 140px 240px; width: 540px; height: 40px; align-items: center; }
+                  .row button { justify-self: start; writing-mode: {{writingMode}}; }
+                </style>
+                <div id=pane>{{rows}}</div>
+                """
+            )
+        );
+        await Screen.GetByRole("button", "Inspect 12").TapAsync();
+        Assert.That(await WebContext.EvaluateAsync<string>("window.clicked"), Is.EqualTo("Inspect 12"));
+        Assert.That(
+            await WebContext.EvaluateAsync<double>("document.querySelector('#pane').scrollLeft"),
+            Is.EqualTo(0)
+        );
+        Assert.That(await WebContext.EvaluateAsync<bool>("document.querySelector('#pane').scrollTop > 0"), Is.True);
+    }
 }

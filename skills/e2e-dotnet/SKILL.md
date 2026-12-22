@@ -130,7 +130,8 @@ targets run on one engine object, and its worker shuts down after its tests.
    model and its authentication. Take `[Retry]` off while you iterate.
 6. On failure, fix from the exception's `Code` and `Details` and
    `.e2e/results/<result>/trace.md` (`## Screen at failure`) first (topic
-   `debugging`); fix every line that evidence covers, not only the failed one.
+   `debugging`). On the web engine the page also lists each step's requests,
+   with the start of a 4xx or 5xx body (kept only with a kept trace); fix every line that evidence covers, not only the failed one.
    Look live over `e2e mcp` only for a screen the evidence leaves out; never
    re-walk the flow from the start. If the app command exits on its own while
    sessions are open, `e2e mcp` logs a warning and starts it again for the next

@@ -986,6 +986,7 @@ public enum StepEventKind
     Engine,
     Schema,
     Navigation,
+    Network,
 }
 
 /// <summary>How a step event ended.</summary>
@@ -1031,6 +1032,30 @@ public sealed record StepEvent
     public string? Detail { get; init; }
 
     public string? Reasoning { get; init; }
+
+    /// <summary>The HTTP details of a <see cref="StepEventKind.Network"/> event.</summary>
+    public StepEventNetwork? Network { get; init; }
+}
+
+/// <summary>A request the app made during a step (upstream's <c>StepEventNetwork</c>).</summary>
+public sealed record StepEventNetwork
+{
+    public string Method { get; init; } = "";
+
+    public string Url { get; init; } = "";
+
+    public int? Status { get; init; }
+
+    public string? Error { get; init; }
+
+    public string? ResourceType { get; init; }
+
+    public string? ContentType { get; init; }
+
+    public long? ResponseBytes { get; init; }
+
+    /// <summary>The redacted, clipped body of a 4xx or 5xx response, in an attempt that keeps its trace; never kept for any other status.</summary>
+    public string? ResponseBody { get; init; }
 }
 
 /// <summary>Whose fault an error is.</summary>

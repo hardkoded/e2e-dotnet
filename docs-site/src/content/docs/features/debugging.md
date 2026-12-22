@@ -18,11 +18,14 @@ The page holds, in order:
 3. `## Steps`: one line per step, such as `2. ✗ \`locator.tap\` \`getByRole("button", "Save")\` (108ms) — **TIMEOUT** — \`Tests/CheckoutTests.cs:42\``, with the model calls of an agent step, the hook it ran in (`in beforeEach`, `in afterEach`), and `, video 0:12` when a video is recorded. Under a step:
    - the node a locator action landed on, and `appeared after 340ms` when it was not there at once;
    - for an assertion or `WaitForAsync`, what it read while it waited (`expect gave up after 16 reads in 1.6s: text "0 remaining" (1 match) x16`). One value throughout means a wrong expectation, a broken app, or one slower than the timeout; changing values mean a race;
-   - what the app logged meanwhile (`✗ network error: POST /api/save 500`, `✗ uncaught error`, `⚠ console warning`);
+   - what the app logged meanwhile (`✗ uncaught error`, `⚠ console warning`);
+   - on the web engine, the requests the app made while it ran, with their status and time (`✗ \`POST /api/save\` 500 (42ms)`), and under an error response the start of its body (`body: ...`). Consecutive identical requests fold into one line with `×N`;
    - where the page went (`↪ navigated to /login`, a new tab, a loaded frame). A navigation the test asked for is the step itself and is not listed;
    - for an agent step, the cache's decision (`cache: replayed 1 of 3 recorded actions, then the agent took over: ...`), the model the recording was made with, and the entry file;
    - how the screen changed since the step before (`screen: 2 changes since step 3`); `unchanged` after an action means it had no visible effect.
-4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when recorded. `App log` lists up to 50 lines, errors and warnings first. The web engine collects console output, uncaught exceptions, failed requests, and 4xx and 5xx responses; the mobile and document engines report none. `Screen at failure` gives the URL, viewport, node count, a screenshot (`attempt-<n>/screenshots/failure.png`), the nodes closest to what a failed locator asked for, and the screen as the agent reads it (also in `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test body fails, before teardown. A crashed page leaves the section out. A kept attempt also writes every console entry and uncaught error it kept (up to the [stream limits](/reference/context/#app-logs-and-errors)) as `attempt-<n>/logs/default.jsonl`, and `logs/<name>.jsonl` for each context the test made, linked under `## App log` ([App log files](/reference/config/#app-log-files)).
+4. `## App log`, `## Agent turns of step N`, and `## Screen at failure`, when recorded. `App log` lists up to 50 lines, errors and warnings first. The web engine collects console output, uncaught exceptions, failed requests, and 4xx and 5xx responses; the mobile and document engines report none.
+
+   A kept attempt also records, in `report.json` and on the step, each `fetch`, `xhr`, `document`, `eventsource`, `ping`, and `beacon` request with its timing, and the uncompressed body of a 4xx or 5xx response (text types, up to 64 KiB read, 1 KiB kept, 32 KiB per attempt). A 2xx or 3xx body is never captured. An attempt whose trace is not kept keeps the requests without their bodies. See [Network traces](/reference/security/#network-traces). `Screen at failure` gives the URL, viewport, node count, a screenshot (`attempt-<n>/screenshots/failure.png`), the nodes closest to what a failed locator asked for, and the screen as the agent reads it (also in `attempt-<n>/screen-at-failure.txt`). The look is taken the moment the test body fails, before teardown. A crashed page leaves the section out. A kept attempt also writes every console entry and uncaught error it kept (up to the [stream limits](/reference/context/#app-logs-and-errors)) as `attempt-<n>/logs/default.jsonl`, and `logs/<name>.jsonl` for each context the test made, linked under `## App log` ([App log files](/reference/config/#app-log-files)).
 5. `## Also failed` (another error, such as from cleanup) and `## Evidence` (the video).
 
 `Agent turns of step N` shows the last 12 turns of the step that ended the attempt, oldest first: tool calls, results, and the loop's `[loop]` notes. The built-in agent and any `ToolLoop.CreateToolLoopExecutor` executor record them; an executor of your own uses `AttachTurns`. Text from the app is shown as code or escaped, and secrets are redacted.
@@ -47,7 +50,7 @@ jq '.run.results[] | select(.status != "passed") | .attempts[-1]
 The last attempt of each failed result holds `error` (code, message, source
 line, assertion details), `failure` (screen and screenshot artifact ids, `url`,
 locator candidates), `steps` (the calls that led to it: `events` for what a step
-did, polled, and where the app went; agent steps add `cache`, recent turns,
+did, polled, where the app went, and the requests it made (`network`); agent steps add `cache`, recent turns,
 an `observation` event per look, an `engine` event per action, and `model`
 events; `observationTruncated: true` means a semantic observation was
 incomplete), `appLog` (each line's `step` is the step's `index`), and
@@ -147,7 +150,8 @@ property overrides it. Each test records every model round trip, and the test
 process writes them to `ai-trace-<process id>.json` next to the results
 directory every few seconds and on exit. Each test project runs in its own
 process, so several projects write several files; delete old ones, a new
-process does not clear them.
+process does not clear them. When the trace cannot be written, `report.json`
+holds a `REPORT_WRITE_FAILED` run error and the run's status is `error`.
 
 Each `chat` span carries `gen_ai.response.id`, the provider's id for that response,
 so you can find the same call in the provider's logs. OpenAI-compatible, OpenAI

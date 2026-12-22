@@ -224,6 +224,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             """
         );
         await ExpectSameAsPlaywrightAsync("button:text-matches(\"^Save\")", ["outer"]);
+        await ExpectSameAsPlaywrightAsync("#shadow-text:text-is(\"Hello\")", []);
         await ExpectSameAsPlaywrightAsync("text=/^Save/", ["outer", "deep"]);
         Assert.Empty(await RawIdsAsync("text:light=/^Hello/"));
     }
@@ -286,11 +287,76 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Leaves_out_raw_role_cells_of_a_presentational_row_or_row_group_but_not_of_a_table_nested_in_one()
+    {
+        await SetContentAsync(
+            """
+            <table>
+              <tr><th scope="col">Item</th><th scope="col">Available</th></tr>
+              <tr><td data-testid="coffee">Coffee</td><td data-testid="stock">14</td></tr>
+              <tr role="presentation"><td colspan="2">Last synced 09:30</td></tr>
+              <tbody role="none"><tr><td>Archived</td></tr></tbody>
+              <tr role="presentation"><td><table><tr><td data-testid="nested">Tea</td></tr></table></td></tr>
+            </table>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("role=cell", ["coffee", "stock", "nested"]);
+    }
+
+    [Fact]
+    public async Task Aligns_raw_role_row_names_that_hold_a_custom_listbox_a_hidden_placeholder_a_file_input_a_labelled_button_and_a_hidden_labelledby_target()
+    {
+        await SetContentAsync(
+            """
+            <table>
+              <tr data-testid="cy"><td>Cy</td><td><div role="listbox" aria-label="Plan"><div role="option" aria-selected="true">Pro</div><div role="option">Free</div></div></td></tr>
+              <tr data-testid="ben"><td>Ben</td><td><select><option hidden selected>Select plan</option><option>Pro</option></select></td></tr>
+              <tr data-testid="ada"><td>Ada</td><td><input type="file" accept=".csv"></td></tr>
+              <tr data-testid="dan"><td>Dan</td><td><button id="mail">Send</button></td></tr>
+              <tr data-testid="eva"><td>Eva</td><td><span hidden id="hint">Manage</span><button aria-labelledby="hint">Edit</button></td></tr>
+            </table>
+            <label for="mail">Notify</label>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Cy Pro\"s]", ["cy"]);
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Ben\"s]", ["ben"]);
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Ada Choose File\"s]", ["ada"]);
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Dan Notify\"s]", ["dan"]);
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Eva Edit\"s]", ["eva"]);
+    }
+
+    [Fact]
+    public async Task Aligns_raw_role_descriptions_for_an_empty_error_region_a_repeated_id_a_progressbar_and_a_closed_details()
+    {
+        await SetContentAsync(
+            """
+            <p><input aria-label="Code" title="Three capitals" aria-describedby="code-error" data-testid="code"><span id="code-error" role="alert"></span></p>
+            <p><input aria-label="Email" aria-describedby="email-error email-error" data-testid="email"><span id="email-error" role="alert">Email required</span></p>
+            <p><input aria-label="Password" aria-describedby="strength" data-testid="password"><span id="strength">Strength <span role="progressbar" aria-valuenow="20">Weak</span></span></p>
+            <div><input aria-label="Coupon" aria-describedby="rules" data-testid="coupon"><div id="rules"><details><summary>Format</summary>Code <p>Three capitals</p></details></div></div>
+            <div><input aria-label="Voucher" aria-describedby="voucher-rules" data-testid="voucher"><div id="voucher-rules" hidden><details><summary>Format</summary>Code <p>Three capitals</p></details></div></div>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("role=textbox[name=\"Code\"s][description=\"\"s]", ["code"]);
+        await ExpectSameAsPlaywrightAsync("role=textbox[name=\"Email\"s][description=\"Email required\"s]", ["email"]);
+        await ExpectSameAsPlaywrightAsync(
+            "role=textbox[name=\"Password\"s][description=\"Strength Weak\"s]",
+            ["password"]
+        );
+        await ExpectSameAsPlaywrightAsync("role=textbox[name=\"Coupon\"s][description=\"Format\"s]", ["coupon"]);
+        await ExpectSameAsPlaywrightAsync(
+            "role=textbox[name=\"Voucher\"s][description=\"Format Code Three capitals\"s]",
+            ["voucher"]
+        );
+    }
+
+    [Fact]
     public async Task Validates_CSS_syntax_up_front_while_matching_Playwright_on_empty_prefix_non_CSS_chains_shorthand_quotes_and_uppercase_pseudo_classes()
     {
         await SetContentAsync(
             """
             <article data-testid="art">First</article>
+            <time data-testid="date">2026-12-03</time>
             <div id="box" data-testid="box"><span data-testid="box-span">Hi</span></div>
             <section data-testid="sec-a"><button>A</button></section>
             <section data-testid="sec-b"><button>B</button></section>
@@ -316,6 +382,9 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         await ExpectSameAsPlaywrightAsync("id=ok", ["plain"]);
         await ExpectSameAsPlaywrightAsync("article:VISIBLE", ["art"]);
         await ExpectSameAsPlaywrightAsync("article:HAS-TEXT(\"First\")", ["art"]);
+        await ExpectSameAsPlaywrightAsync("time:text-is(\"\\32 026-12-03\")", ["date"]);
+        await ExpectSameAsPlaywrightAsync("time:has-text(\"\\32 026\")", ["date"]);
+        await ExpectSameAsPlaywrightAsync("text=\"\\32 026-12-03\"", []);
         await ExpectSameAsPlaywrightAsync("#box >> :SCOPE", ["box"]);
         await ExpectSameAsPlaywrightAsync("#box >> :SCOPE > span", ["box-span"]);
         await ExpectSameAsPlaywrightAsync(":is(:nth-match(span, 1), :nth-match(article, 1))", ["art", "box-span"]);

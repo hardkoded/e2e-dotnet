@@ -44,7 +44,7 @@ public sealed class AnIframeEditorTests
         var (session, page) = await ShadowFocusPage.OpenAsync();
         await using (session)
         {
-            await page.SetContentAsync("""<button id="stop">Stop</button>""" + Editor);
+            await page.SetContentAsync("""<input id="stop" readonly>""" + Editor);
             var stop = Assert.Single(
                 await session.LocateAsync(WebLocators.SelectorNode("#stop"), Timeout, CancellationToken.None)
             );

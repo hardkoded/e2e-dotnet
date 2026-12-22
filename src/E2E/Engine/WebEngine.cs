@@ -3544,7 +3544,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
-                    var (element, pin) = await FindElementAsync(node.Ref, action, budget).ConfigureAwait(false);
+                    var (element, pin, locator) = await FindElementAsync(node.Ref, action, budget)
+                        .ConfigureAwait(false);
 
                     // The lists behind both nodes stay alive until the action ends, whatever observation publishes meanwhile.
                     using var keepElement = pin;
@@ -3555,7 +3556,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         {
                             // The drop target is a node of the same observation, found like the source. As upstream's locator drag resolves its
                             // target after the press, the twin check of a located target runs after it, in DragAsync.
-                            var (drop, dropPin) = await FindElementAsync(drag.Target, action, budget)
+                            var (drop, dropPin, dropLocator) = await FindElementAsync(drag.Target, action, budget)
                                 .ConfigureAwait(false);
                             using var keepDrop = dropPin;
                             if (_options.Touchscreen == true)
@@ -3576,7 +3577,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             }
 
                             await budget
-                                .WithinAsync(DragAsync(element, drop, drag.Target, budget))
+                                .WithinAsync(
+                                    DragAsync(element, drop, locator is null ? null : dropLocator, drag.Target, budget)
+                                )
                                 .ConfigureAwait(false);
                             return;
                         }
@@ -3641,7 +3644,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// observed one owns the handle: it stays valid until the next observation replaces the generation. A located node's locator is
         /// resolved now (upstream's <c>dispatchLocatorAction</c> acts through it), and its handle is released with the pin.
         /// </summary>
-        private async Task<(IElementHandle Element, IDisposable Pin)> FindElementAsync(
+        private async Task<(IElementHandle Element, IDisposable Pin, ILocator? Locator)> FindElementAsync(
             NodeRef node,
             LocatorAction action,
             OperationBudget budget
@@ -3659,7 +3662,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     try
                     {
                         var handle = await budget.WithinAsync(resolving).ConfigureAwait(false);
-                        return (handle, new HandlePin(handle));
+                        return (handle, new HandlePin(handle), located.Locator);
                     }
                     catch (Exception ex)
                         when (WebErrors.IsPlaywright(ex)
@@ -3676,7 +3679,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     }
                 }
 
-                return (((ElementTarget)target).Element, pin);
+                return (((ElementTarget)target).Element, pin, null);
             }
             catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout)
             {
@@ -3699,10 +3702,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             public void Dispose() => WebSupport.DisposeQuietly(handle);
         }
 
-        /// <summary>A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release.</summary>
+        /// <summary>
+        /// A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release. A
+        /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
+        /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
+        /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A release after a failed drag is best effort: the drag's own failure stays the error"
+        )]
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
+            ILocator? targetLocator,
             NodeRef dropNode,
             OperationBudget budget
         )
@@ -3729,9 +3741,31 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                await target
-                    .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                if (targetLocator is null)
+                {
+                    await target
+                        .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    try
+                    {
+                        await targetLocator
+                            .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
+                    {
+                        // The press went out, so a retry could drag twice (upstream's one `dragTo` call reports it so).
+                        throw new EngineException(
+                            EngineErrorCodes.ActionMayHaveCommitted,
+                            "dragTo failed after its input was dispatched: " + ex.Message,
+                            retryable: false,
+                            ex
+                        );
+                    }
+                }
             }
             catch
             {
@@ -4137,7 +4171,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             {
                                 var checkpoint = Checkpoint(budget, cancellationToken);
                                 var page = Page;
-                                await RequireEditableFocusAsync().ConfigureAwait(false);
+                                await RequireEditableFocusAsync(replace).ConfigureAwait(false);
                                 checkpoint();
                                 if (replace)
                                 {
@@ -4258,17 +4292,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Refuses focused typing when nothing that takes keystrokes has focus, in any frame of the page. Text fields and contenteditable
         /// hosts take them; so does any other focusable element the app made focusable (a canvas, a widget with a tabindex and its own key
-        /// handling), because focusing it is how the app opted into keys. Focus on the body, a button, a link, a select, or a non-text
-        /// input means the keystrokes would be discarded. Upstream's <c>requireEditableFocus</c>.
+        /// handling), because focusing it is how the app opted into keys. A button, a link, a select, and a non-text input take keys too,
+        /// but hold no text to replace. Focus on the body, a frame, or a read-only field is refused. Upstream's <c>requireEditableFocus</c>.
         /// </summary>
-        private async Task RequireEditableFocusAsync()
+        private async Task RequireEditableFocusAsync(bool replacing)
         {
             foreach (var frame in Page.Frames)
             {
                 bool editable;
                 try
                 {
-                    editable = await frame.EvaluateAsync<bool>(PageScript.HasEditableFocus).ConfigureAwait(false);
+                    editable = await frame
+                        .EvaluateAsync<bool>(PageScript.HasEditableFocus, replacing)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -5823,23 +5859,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     return await GetCookiesOverCdpAsync(urls, cancellationToken).ConfigureAwait(false);
                 }
 
-                // The driver reads an empty list as no filter; a list that came out empty must not widen to every site's cookies.
-                var cookies = urls is { Count: 0 }
-                    ? []
-                    : await RequireContext().CookiesAsync(urls ?? []).ConfigureAwait(false);
-                return cookies
-                    .Select(cookie => new BrowserCookie
-                    {
-                        Name = cookie.Name,
-                        Value = cookie.Value,
-                        Domain = cookie.Domain,
-                        Path = cookie.Path,
-                        Expires = cookie.Expires >= 0 ? (long)Math.Floor(cookie.Expires) : null,
-                        HttpOnly = cookie.HttpOnly,
-                        Secure = cookie.Secure,
-                        SameSite = cookie.SameSite.ToString(),
-                    })
-                    .ToList();
+                return await GetCookiesOverProtocolAsync(urls, cancellationToken).ConfigureAwait(false);
             });
 
         public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken) =>
@@ -5852,27 +5872,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     return SetCookiesOverCdpAsync(cookies, cancellationToken);
                 }
 
-                return RequireContext()
-                    .AddCookiesAsync(
-                        cookies.Select(cookie => new Cookie
-                        {
-                            Name = cookie.Name,
-                            Value = cookie.Value,
-                            Url = cookie.Url,
-                            Domain = cookie.Url is null ? cookie.Domain : null,
-                            Path = cookie.Url is null ? cookie.Path ?? "/" : null,
-                            Expires = cookie.Expires,
-                            HttpOnly = cookie.HttpOnly,
-                            Secure = cookie.Secure,
-                            SameSite = cookie.SameSite switch
-                            {
-                                null => null,
-                                "Strict" => SameSiteAttribute.Strict,
-                                "Lax" => SameSiteAttribute.Lax,
-                                _ => SameSiteAttribute.None,
-                            },
-                        })
-                    );
+                return SetCookiesOverProtocolAsync(cookies);
             });
 
         public Task ClearCookiesAsync(CookieFilter? options, CancellationToken cancellationToken) =>
@@ -6892,8 +6892,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             });
 
         /// <summary>Waits for the route and dialog handlers still running, whose failures go out as <c>error</c> events; never throws. Upstream's <c>flush</c>.</summary>
-        public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-            _handlers.FlushAsync(timeout, cancellationToken);
+        public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            await _handlers.FlushAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(_networkTraces.Values.Select(trace => trace.FlushAsync(cancellationToken)))
+                .ConfigureAwait(false);
+        }
 
         /// <inheritdoc />
         public Func<(BrowserName Name, string Version)> BrowserIdentity(Func<CancellationToken> ended)
@@ -8014,7 +8018,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
             // Every dialog of every page, the app's own tabs included, goes to the router: one nobody handles fails the next step.
             context.Dialog += (_, dialog) => _ = _dialogs.DispatchAsync(dialog);
-            AppLog.Install(
+            var networkTrace = AppLog.Install(
                 context,
                 entry => _appLog?.Invoke(entry),
                 new NavigationLog(
@@ -8023,8 +8027,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     OpenPage,
                     _pageLogs.IsLeftOut,
                     (page, kind, chars, deliver) => _pageLogs.WithScreen(page, kind, chars, deliver)
-                )
+                ),
+                ReportNetwork,
+                () => _traced,
+                _options.BrowserName
             );
+            _networkTraces[context] = networkTrace;
+            context.Close += (_, _) =>
+            {
+                if (_networkTraces.TryRemove(context, out var closed))
+                {
+                    _ = closed.FlushAsync(new CancellationToken(canceled: true));
+                }
+            };
             var untracked = RequestTrackers.AddSource(() =>
                 Network.FeedTrackedRequests(context, RequestTrackers, _pageLogs.IsLeftOut)
             );
