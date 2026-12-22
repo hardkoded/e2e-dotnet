@@ -121,4 +121,19 @@ public sealed class ConnectionTests
         connection.OnClose(() => ran = true);
         Assert.True(ran);
     }
+
+    [Fact]
+    public void Removes_only_the_registration_its_own_remover_removes_when_the_connection_closes()
+    {
+        var transport = new FakeTransport();
+        var connection = new CdpConnection(transport);
+        var ran = 0;
+        var handler = (Action)(() => ran += 1);
+        var first = connection.OnClose(handler);
+        var second = connection.OnClose(handler);
+        first();
+        first();
+        connection.Close();
+        Assert.Equal(1, ran);
+    }
 }

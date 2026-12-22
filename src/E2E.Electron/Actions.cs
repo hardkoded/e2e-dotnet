@@ -2082,7 +2082,7 @@ internal static class Actions
                             : new List<Point> { panned.Value }
                                 .Concat(
                                     Enumerable
-                                        .Range(0, steps - 2)
+                                        .Range(0, Math.Max(0, steps - 2))
                                         .Select(index =>
                                             Actionability.Whole(
                                                 new Point(
