@@ -164,6 +164,11 @@ own target's run.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
+- **Sharing a runtime:** `await using var prepared = Launch.Prepare(engine, new PrepareOptions { App = ... })`, then
+  `Launch.LaunchAsync(prepared, new ContextOptions { Name, Storage, Signal, Overrides })` per client. Nothing starts
+  before the first launch, closing a context leaves the runtime up, and disposing `prepared` closes everything.
+- **Live Playwright:** `WebEngine.SurfaceOf(context)` gives `Page()` and `Context()` of a Firefox or WebKit context, and
+  `null` on Chromium. It bypasses action authorization and replay.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device the next
   `App.OpenAsync()` applies the configured permissions again. On a supported mobile device (a local iOS simulator on macOS, a local Android

@@ -158,7 +158,7 @@ public Secrets Secrets { get; }
 ```
 
 
-The secrets [Secrets](/api/E2E/LaunchOptions/#E2E_LaunchOptions_Secrets) and [SecretProviders](/api/E2E/LaunchOptions/#E2E_LaunchOptions_SecretProviders) gave `launch()`, by name, for
+The secrets [Secrets](/api/E2E/PrepareOptions/#E2E_PrepareOptions_Secrets) and [SecretProviders](/api/E2E/PrepareOptions/#E2E_PrepareOptions_SecretProviders) gave `launch()`, by name, for
 `Locator.FillAsync` and the agent. A name `launch()` lacks fails with
 `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. Upstream's global `secrets.get`, which finds the launch's secrets
 itself. .NET-only: tests run side by side in one process, so a launched context holds its own. Only a context `launch()` opened has

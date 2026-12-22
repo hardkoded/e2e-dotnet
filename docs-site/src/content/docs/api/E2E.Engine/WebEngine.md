@@ -372,3 +372,32 @@ public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationT
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;IEngineSession&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_WebEngine_SurfaceOf_"></a>
+<a id="E2E_Engine_WebEngine_SurfaceOf_System_Object_"></a>
+
+### SurfaceOf(object?)
+
+
+```csharp
+public static PlaywrightLiveSurface? SurfaceOf(object? context)
+```
+
+
+The live Playwright surface bound to a Firefox or WebKit web context, a test's own or one `launch` opened. Null for a Chromium
+context, whose upstream counterpart drives the browser without Playwright, and for every other value. Passing the engine itself
+is an error. Upstream's `surfaceOf` (`web/engine.ts`).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `context` | [object](https://learn.microsoft.com/dotnet/api/system.object) |  |
+
+**Returns:** [PlaywrightLiveSurface](/api/E2E.Engine/PlaywrightLiveSurface/)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [ConfigurationException](/api/E2E/ConfigurationException/) | `INVALID_CONFIG`: `context` is a web engine. |

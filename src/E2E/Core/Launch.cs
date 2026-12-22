@@ -52,8 +52,11 @@ public sealed record LaunchApp
     public bool AllPermissions { get; init; }
 }
 
-/// <summary>What <see cref="Launch.LaunchAsync(E2E.Engine.IEngine, E2E.LaunchOptions, System.Threading.CancellationToken)"/> is given. Upstream's <c>LaunchOptions</c> (<c>core/launch.ts</c>).</summary>
-public sealed record LaunchOptions
+/// <summary>
+/// Settings shared by every client of a runtime: what <see cref="Launch.Prepare(E2E.Engine.IEngine, PrepareOptions)"/> is given once. Upstream's
+/// <c>PrepareOptions</c> (<c>core/launch.ts</c>).
+/// </summary>
+public record PrepareOptions
 {
     /// <summary>The app: <see cref="LaunchApp.Url"/> on a browser; <see cref="LaunchApp.BundleId"/> or <see cref="LaunchApp.AppPath"/> on a device.</summary>
     public LaunchApp? App { get; init; }
@@ -72,9 +75,6 @@ public sealed record LaunchOptions
     /// <c>SecretProviders</c> do. A value given in <see cref="Secrets"/> under the same name is refused.
     /// </summary>
     public IReadOnlyDictionary<string, SecretProvider>? SecretProviders { get; init; }
-
-    /// <summary>Storage <c>context.storage.get()</c> read on a context of the same engine and app, restored into the first context.</summary>
-    public Blob? Storage { get; init; }
 
     /// <summary>Shows the browser window; default false. Devices ignore it. Upstream's <c>headed</c>.</summary>
     public bool Headed { get; init; }
@@ -107,17 +107,8 @@ public sealed record LaunchOptions
     /// </summary>
     public CacheConfig? Cache { get; init; }
 
-    /// <summary>Cancels opening and operations on every context. Close each open context even after cancelling. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
-    public CancellationToken Signal { get; init; }
-
     /// <summary>The environment the config and its secrets resolve against; default the process environment. An engine reads the process environment itself.</summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
-
-    /// <summary>
-    /// Engine-specific settings for this client alone, as upstream's <c>overrides</c>: on a device target,
-    /// <c>MobileLaunchOptions.Device</c> selects one local device for it. Null uses the engine defaults.
-    /// </summary>
-    public object? Overrides { get; init; }
 
     /// <summary>
     /// What happened outside operations, on any context:
@@ -132,6 +123,22 @@ public sealed record LaunchOptions
 
     /// <summary>.NET-only: the wall clock every launched context's deadline and storage expiry reads, so a test can let a deadline pass without its timer running. Upstream reads <c>Date.now</c>. It governs no step budget: those keep the system clock.</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
+}
+
+/// <summary>What <see cref="Launch.LaunchAsync(E2E.Engine.IEngine, E2E.LaunchOptions, System.Threading.CancellationToken)"/> is given. Upstream's <c>LaunchOptions</c> (<c>core/launch.ts</c>).</summary>
+public sealed record LaunchOptions : PrepareOptions
+{
+    /// <summary>Storage <c>context.storage.get()</c> read on a context of the same engine and app, restored into the first context.</summary>
+    public Blob? Storage { get; init; }
+
+    /// <summary>Cancels opening and operations on every context. Close each open context even after cancelling. Upstream's <c>signal</c>, whose <c>AbortSignal</c> a <see cref="CancellationToken"/> stands for.</summary>
+    public CancellationToken Signal { get; init; }
+
+    /// <summary>
+    /// Engine-specific settings for this client alone, as upstream's <c>overrides</c>: on a device target,
+    /// <c>MobileLaunchOptions.Device</c> selects one local device for it. Null uses the engine defaults.
+    /// </summary>
+    public object? Overrides { get; init; }
 }
 
 /// <summary>
@@ -217,6 +224,80 @@ public static class Launch
             engine.CreateFixtures(session, controls)
         );
 
+    /// <summary>
+    /// Shares one runtime across independent clients until the returned owner is disposed. Nothing starts before the first
+    /// <see cref="LaunchAsync(PreparedEngine, ContextOptions, CancellationToken)"/>, which resolves <paramref name="options"/> for every client. Upstream's <c>prepare</c>.
+    /// </summary>
+    public static PreparedEngine Prepare(IEngine engine, PrepareOptions? options = null) =>
+        PrepareFamily(engine, null, null, options, null);
+
+    /// <summary>Prepares an engine handle (<see cref="EngineManifest.DefineEngine"/>): see <see cref="Prepare(IEngine, PrepareOptions)"/>.</summary>
+    public static PreparedEngine Prepare(EngineHandle engine, PrepareOptions? options = null) =>
+        PrepareFamily(null, engine, null, options, null);
+
+    /// <summary>Prepares a v2 engine (<see cref="Engine{TWorkerData}"/>): see <see cref="Prepare(IEngine, PrepareOptions)"/>.</summary>
+    public static PreparedEngine Prepare<TWorkerData>(Engine<TWorkerData> engine, PrepareOptions? options = null) =>
+        PrepareFamily(null, null, engine is null ? null : EngineDefinitions.Of(engine), options, null);
+
+    /// <summary>
+    /// Prepares an engine that contributes fixtures, so each context launched on it holds them as <see cref="Context.Members{TFixtures}"/>:
+    /// see <see cref="Prepare(IEngine, PrepareOptions)"/>.
+    /// </summary>
+    public static PreparedEngine Prepare<TFixtures>(IEngine<TFixtures> engine, PrepareOptions? options = null)
+        where TFixtures : class =>
+        PrepareFamily(engine, null, null, options, (session, controls) => engine.CreateFixtures(session, controls));
+
+    /// <summary>
+    /// Opens one isolated context on <paramref name="engine"/>'s shared runtime, starting it if this is the first. Of <paramref name="options"/>,
+    /// a client gives <see cref="ContextOptions.Name"/>, <see cref="ContextOptions.Storage"/>, <see cref="ContextOptions.Signal"/> and
+    /// <see cref="ContextOptions.Overrides"/>; every other setting belongs to <see cref="Prepare(IEngine, PrepareOptions)"/>. Closing the context
+    /// leaves the runtime running. Upstream's <c>launch(prepared, options)</c>.
+    /// </summary>
+    public static Task<Context> LaunchAsync(
+        PreparedEngine engine,
+        ContextOptions? options = null,
+        CancellationToken cancellationToken = default
+    ) =>
+        engine is null
+            ? Task.FromException<Context>(
+                new TestException(
+                    "INVALID_ARGUMENT",
+                    "launch takes an engine as its first argument and got null: pass what Launch.Prepare returns"
+                )
+            )
+            : engine.OpenAsync(options ?? new ContextOptions(), cancellationToken);
+
+    private static PreparedEngine PrepareFamily(
+        IEngine? engine,
+        EngineHandle? handle,
+        Engine<object>? definition,
+        PrepareOptions? options,
+        Func<IEngineSession, Context, object?>? fixtures
+    )
+    {
+        if (engine is null && handle is null && definition is null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "prepare takes an engine as its first argument and got null: pass an engine such as new WebEngine()"
+            );
+        }
+
+        // A LaunchOptions is a PrepareOptions, and what it names for one client would be dropped unsaid (upstream's `rejectUnknownOptions`).
+        if (
+            options is LaunchOptions { Storage: not null } or LaunchOptions { Overrides: not null }
+            || options is LaunchOptions { Signal.CanBeCanceled: true }
+        )
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "prepare takes no Storage, Signal or Overrides: pass them to each launch"
+            );
+        }
+
+        return new PreparedEngine(engine, handle, definition, options ?? new PrepareOptions(), fixtures);
+    }
+
     /// <summary>Opens the worker <c>launch</c> checked and its first context. Upstream's <c>launchFamily</c>.</summary>
     private static async Task<Context> LaunchFamilyAsync(
         IEngine? engine,
@@ -236,6 +317,44 @@ public static class Launch
         }
 
         options ??= new LaunchOptions();
+        CheckTimeout(options);
+        ContextOptionChecks.CheckOverrides("launch", options.Overrides);
+
+        var linkedSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.Signal);
+        var signal = linkedSignal.Token;
+
+        LaunchFamily family;
+        try
+        {
+            // Before anything is prepared: a cancelled launch downloads no browser and leases no device.
+            if (signal.IsCancellationRequested)
+            {
+                throw new InfrastructureException("CANCELLED", "launch was cancelled before it started");
+            }
+
+            var config = ResolveLaunchConfig(
+                engine,
+                handle,
+                definition,
+                options,
+                options.Storage,
+                options.Overrides,
+                fixtures
+            );
+            family = await StartFamilyAsync(config, signal, linkedSignal, options.Overrides, shared: false)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            linkedSignal.Dispose();
+            throw;
+        }
+
+        return await family.OpenFirstAsync(options.Storage, options.Overrides).ConfigureAwait(false);
+    }
+
+    private static void CheckTimeout(PrepareOptions options)
+    {
         if (
             options.Timeout is { } timeout
             && (timeout <= TimeSpan.Zero || timeout == System.Threading.Timeout.InfiniteTimeSpan)
@@ -243,19 +362,23 @@ public static class Launch
         {
             throw new TestException("INVALID_ARGUMENT", "launch timeout must be a positive, finite time span");
         }
+    }
 
-        ContextOptionChecks.CheckOverrides("launch", options.Overrides);
-
-        var linkedSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.Signal);
-        var signal = linkedSignal.Token;
-
-        // Before anything is prepared: a cancelled launch downloads no browser and leases no device.
-        if (signal.IsCancellationRequested)
-        {
-            linkedSignal.Dispose();
-            throw new InfrastructureException("CANCELLED", "launch was cancelled before it started");
-        }
-
+    /// <summary>
+    /// Checks and resolves what the engine starts with, before anything is started: the app, secrets, agents, cache, and the first client's
+    /// storage and overrides. Upstream's <c>resolveLaunchConfig</c>.
+    /// </summary>
+    internal static LaunchConfig ResolveLaunchConfig(
+        IEngine? engine,
+        EngineHandle? handle,
+        Engine<object>? definition,
+        PrepareOptions options,
+        Blob? storage,
+        object? overrides,
+        Func<IEngineSession, Context, object?>? fixtures
+    )
+    {
+        CheckTimeout(options);
         var agents = options.Agents;
         foreach (var (name, agent) in agents ?? new Dictionary<string, AgentOptions>())
         {
@@ -268,7 +391,106 @@ public static class Launch
         var secrets = ResolveSecrets(options);
         var projectRoot = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var cacheConfig = LaunchFamily.ResolveCacheConfig(options.Cache, projectRoot, options);
-        var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, projectRoot);
+
+        // Before the engine prepares with it: a failure there can quote a key only this environment holds.
+        Secrecy.RegisterProviderKeys(options.Env);
+        // Shared before the engine checks the app and the overrides, so an error that echoes a secret is redacted (upstream's `shareLaunchSecrets` runs before `checkTargetApp`).
+        // Values any context learns stay shared until the last context closes and the worker ends.
+        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
+        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
+        try
+        {
+            var target = definition?.Platform ?? engine?.Platform ?? handle!.Platform;
+            var app = options.App;
+            if (engine is not null)
+            {
+                TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, engine, "target \"" + target + "\" app");
+            }
+            else if (definition is not null)
+            {
+                TargetApps.CheckAllPermissions(
+                    app?.AllPermissions ?? false,
+                    definition.Name,
+                    false,
+                    "target \"" + target + "\" app"
+                );
+            }
+            else
+            {
+                TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle!, "target \"" + target + "\" app");
+            }
+            TargetApps.CheckEnvironment(target, app?.Environment);
+            var declaredApp = new AppConfig
+            {
+                Url = app?.Url,
+                BasicAuth = app?.BasicAuth,
+                BundleId = app?.BundleId,
+                AppPath = app?.AppPath,
+                LinkBase = app?.LinkBase,
+                Identity = app?.Identity,
+                Environment = app?.Environment,
+                LaunchArguments = app?.LaunchArguments,
+                LaunchArgumentValues = app?.LaunchArgumentValues,
+                Permissions = app?.Permissions,
+                AllPermissions = app?.AllPermissions ?? false,
+            };
+            var appIdentity =
+                engine is not null ? TargetApps.Validate(target, engine, declaredApp, overrides)
+                : definition is not null ? TargetApps.Validate(target, definition, declaredApp, overrides)
+                : TargetApps.Validate(target, handle!, declaredApp, overrides);
+            var resolved = TargetApps.ResolveTargetApp(target, declaredApp, projectRoot, appIdentity: appIdentity);
+            var targetIdentity =
+                engine is not null ? Sessions.TargetIdentity(target, target, engine, resolved)
+                : definition is not null ? Sessions.TargetIdentity(target, target, definition, resolved)
+                : Sessions.TargetIdentity(target, target, handle!, resolved);
+            var storageIdentity = Sessions.StorageIdentity(targetIdentity);
+            // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
+            if (storage is not null)
+            {
+                StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target, options.Clock);
+            }
+            return new LaunchConfig(
+                engine,
+                handle,
+                definition,
+                options,
+                target,
+                projectRoot,
+                secrets,
+                cacheConfig,
+                resolved,
+                targetIdentity.AppIdentity,
+                client =>
+                    engine is not null ? Sessions.ReplayIdentity(target, target, engine, resolved, client).AppIdentity
+                    : definition is not null
+                        ? Sessions.ReplayIdentity(target, target, definition, resolved, client).AppIdentity
+                    : Sessions.ReplayIdentity(target, target, handle!, resolved, client).AppIdentity,
+                storageIdentity,
+                withdrawSecrets,
+                launchSharing,
+                fixtures
+            );
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            var redacted = OpeningRedaction.Sanitize(cause);
+            withdrawSecrets();
+            throw redacted;
+        }
+    }
+
+    /// <summary>Prepares the engine and starts one worker scope for the contexts. Upstream's <c>startFamily</c>.</summary>
+    internal static async Task<LaunchFamily> StartFamilyAsync(
+        LaunchConfig config,
+        CancellationToken signal,
+        IDisposable? ownedSignal,
+        object? overrides,
+        bool shared,
+        Action<Exception>? onStartupCleanup = null
+    )
+    {
+        var options = config.Options;
+        var given = options.ArtifactsDir is null ? null : Path.GetFullPath(options.ArtifactsDir, config.ProjectRoot);
 
         // One event at a time whichever path it came by (a notice of prepare, an app event of a session, a cleanup warning).
         var hearing = new Lock();
@@ -294,197 +516,78 @@ public static class Launch
             }
         }
 
-        LaunchFamily? family = null;
-        Action withdrawSecrets = static () => { };
         try
         {
-            var (opened, _) = await HostLifecycle
+            var (family, _) = await HostLifecycle
                 .OpenWithOutputAsync(given, "e2e-core-", Warn, output => OpeningRedaction.RedactOpening(async () =>
                     {
-                        var worker = await OpenWorkerAsync(
-                                engine,
-                                handle,
-                                definition,
-                                options,
-                                projectRoot,
-                                secrets,
-                                signal,
-                                onEvent,
-                                shared => withdrawSecrets = shared,
-                                concurrent: true
+                        // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
+                        // Random, so hosts in other processes or copies of this library differ too.
+                        var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
+                        var worker = await Standalone
+                            .OpenWorkerAsync(
+                                new StandaloneHostOptions
+                                {
+                                    Engine = config.Engine,
+                                    EngineHandle = config.Handle,
+                                    Definition = config.Definition,
+                                    App =
+                                        config.Handle is null && config.Definition is null
+                                            ? null
+                                            : TargetApps.EngineAppInfoOf(config.App),
+                                    TargetName = config.Target,
+                                    HostId = hostId,
+                                    ProjectRoot = config.ProjectRoot,
+                                    Env = options.Env,
+                                    CancellationToken = signal,
+                                    LaunchTimeout = options.Timeout ?? E2EDefaults.LaunchTimeout,
+                                    Concurrent = true,
+                                    Headed = options.Headed,
+                                    Overrides = overrides,
+                                    OnStartupCleanup = onStartupCleanup,
+                                    Notice = onEvent is null
+                                        ? null
+                                        : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
+                                }
                             )
                             .ConfigureAwait(false);
-                        return family = new LaunchFamily(
-                            worker.Worker,
-                            engine,
-                            handle,
-                            definition,
-                            worker.Target,
-                            projectRoot,
-                            output,
-                            secrets,
-                            worker.AppIdentity,
-                            worker.ReplayAppIdentity,
-                            worker.StorageIdentity,
-                            options,
-                            agents is not null && agents.TryGetValue("default", out var configured)
-                                ? configured
-                                : new AgentOptions(),
-                            signal,
-                            worker.HostId,
-                            worker.OnEvent,
-                            worker.WithdrawSecrets,
-                            worker.LaunchSharing,
-                            linkedSignal,
-                            fixtures,
-                            cacheConfig
-                        );
+                        return new LaunchFamily(worker, config, output, signal, hostId, onEvent, ownedSignal, shared);
                     }))
                 .ConfigureAwait(false);
-            return await opened.OpenFirstAsync().ConfigureAwait(false);
+            return family;
         }
-        catch (Exception) when (family is null)
+        catch
         {
-            linkedSignal.Dispose();
-            withdrawSecrets();
+            config.WithdrawSecrets();
             throw;
         }
     }
 
-    /// <summary>What <see cref="OpenWorkerAsync"/> opened: the worker and what the contexts on it share.</summary>
-    private sealed record OpenedWorker(
-        StandaloneHost Worker,
-        Action<SessionEvent>? OnEvent,
-        string AppIdentity,
-        string ReplayAppIdentity,
-        string StorageIdentity,
+    /// <summary>What <see cref="ResolveLaunchConfig"/> resolved. Upstream's <c>LaunchConfig</c>.</summary>
+    internal sealed record LaunchConfig(
+        IEngine? Engine,
+        EngineHandle? Handle,
+        Engine<object>? Definition,
+        PrepareOptions Options,
         string Target,
-        string HostId,
+        string ProjectRoot,
+        IReadOnlyDictionary<string, Secret> Secrets,
+        CacheConfig Cache,
+        ResolvedApp App,
+        string AppIdentity,
+        Func<object?, string> ReplayAppIdentity,
+        string StorageIdentity,
         Action WithdrawSecrets,
-        Secrecy.Sharing LaunchSharing
+        Secrecy.Sharing LaunchSharing,
+        Func<IEngineSession, Context, object?>? Fixtures
     );
-
-    /// <summary>Prepares the engine and starts one worker scope for <see cref="LaunchFamilyAsync"/>. Upstream's <c>openCoreHost</c> call and what leads to it.</summary>
-    private static async Task<OpenedWorker> OpenWorkerAsync(
-        IEngine? engine,
-        EngineHandle? handle,
-        Engine<object>? definition,
-        LaunchOptions options,
-        string projectRoot,
-        IReadOnlyDictionary<string, Secret> secrets,
-        CancellationToken cancellation,
-        Action<SessionEvent>? onEvent,
-        Action<Action> shared,
-        bool concurrent = false
-    )
-    {
-        // Before the engine prepares with it: a failure there can quote a key only this environment holds.
-        Secrecy.RegisterProviderKeys(options.Env);
-        var target = definition?.Platform ?? engine?.Platform ?? handle!.Platform;
-        var app = options.App;
-        if (engine is not null)
-        {
-            TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, engine, "target \"" + target + "\" app");
-        }
-        else if (definition is not null)
-        {
-            TargetApps.CheckAllPermissions(
-                app?.AllPermissions ?? false,
-                definition.Name,
-                false,
-                "target \"" + target + "\" app"
-            );
-        }
-        else
-        {
-            TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle!, "target \"" + target + "\" app");
-        }
-        TargetApps.CheckEnvironment(target, app?.Environment);
-        var declaredApp = new AppConfig
-        {
-            Url = app?.Url,
-            BasicAuth = app?.BasicAuth,
-            BundleId = app?.BundleId,
-            AppPath = app?.AppPath,
-            LinkBase = app?.LinkBase,
-            Identity = app?.Identity,
-            Environment = app?.Environment,
-            LaunchArguments = app?.LaunchArguments,
-            LaunchArgumentValues = app?.LaunchArgumentValues,
-            Permissions = app?.Permissions,
-            AllPermissions = app?.AllPermissions ?? false,
-        };
-        // Shared before the engine checks the app and the overrides, so an error that echoes a secret is redacted (upstream's `shareLaunchSecrets` runs before `checkTargetApp`).
-        // Values any context learns stay shared until the last context closes and the worker ends.
-        IReadOnlyList<Secret> launchSecrets = [.. secrets.Values];
-        var withdrawSecrets = Secrecy.ShareLaunchSecrets(launchSecrets, out var launchSharing);
-        shared(withdrawSecrets);
-        var appIdentity =
-            engine is not null ? TargetApps.Validate(target, engine, declaredApp, options.Overrides)
-            : definition is not null ? TargetApps.Validate(target, definition, declaredApp, options.Overrides)
-            : TargetApps.Validate(target, handle!, declaredApp, options.Overrides);
-        var resolved = TargetApps.ResolveTargetApp(target, declaredApp, projectRoot, appIdentity: appIdentity);
-        var targetIdentity =
-            engine is not null ? Sessions.TargetIdentity(target, target, engine, resolved)
-            : definition is not null ? Sessions.TargetIdentity(target, target, definition, resolved)
-            : Sessions.TargetIdentity(target, target, handle!, resolved);
-        var storageIdentity = Sessions.StorageIdentity(targetIdentity);
-        // The replay cache keys on the identity with the engine's replay profile folded in (upstream's `replayIdentity(target, options.overrides)`);
-        // saved storage keeps the bare target identity.
-        var replayIdentity =
-            engine is not null ? Sessions.ReplayIdentity(target, target, engine, resolved, options.Overrides)
-            : definition is not null ? Sessions.ReplayIdentity(target, target, definition, resolved, options.Overrides)
-            : Sessions.ReplayIdentity(target, target, handle!, resolved, options.Overrides);
-        // Checked before the engine prepares, and again as it restores: an expired or mismatched Blob downloads no browser and leases no device.
-        if (options.Storage is { } storage)
-        {
-            StorageBlob.RestorableStorage("launch()", storage, storageIdentity, target, options.Clock);
-        }
-        // Hosts name their targets alike, so the engine gets a token per host to keep what it holds apart: a device session.
-        // Random, so hosts in other processes or copies of this library differ too.
-        var hostId = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12));
-        var worker = await Standalone
-            .OpenWorkerAsync(
-                new StandaloneHostOptions
-                {
-                    Engine = engine,
-                    EngineHandle = handle,
-                    Definition = definition,
-                    App = handle is null && definition is null ? null : TargetApps.EngineAppInfoOf(resolved),
-                    TargetName = target,
-                    HostId = hostId,
-                    ProjectRoot = projectRoot,
-                    Env = options.Env,
-                    CancellationToken = cancellation,
-                    LaunchTimeout = options.Timeout ?? E2EDefaults.LaunchTimeout,
-                    Concurrent = concurrent,
-                    Headed = options.Headed,
-                    Overrides = options.Overrides,
-                    Notice = onEvent is null
-                        ? null
-                        : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
-                }
-            )
-            .ConfigureAwait(false);
-        return new OpenedWorker(
-            worker,
-            onEvent,
-            targetIdentity.AppIdentity,
-            replayIdentity.AppIdentity,
-            storageIdentity,
-            target,
-            hostId,
-            withdrawSecrets,
-            launchSharing
-        );
-    }
 
     /// <summary>
     /// The secrets a launch holds: a value given in code, a provider's function, or, for an entry left <see langword="null"/>, the
     /// <c>E2E_SECRET_&lt;NAME&gt;</c> variable. A given value or provider wins over the variable. Upstream's <c>resolveLaunchConfig</c> mapping of
     /// <c>options.secrets</c> and its <c>resolveSecrets</c> (<c>core/launch.ts</c>, <c>config/resolve.ts</c>).
     /// </summary>
-    private static Dictionary<string, Secret> ResolveSecrets(LaunchOptions options)
+    private static Dictionary<string, Secret> ResolveSecrets(PrepareOptions options)
     {
         var resolved = new Dictionary<string, Secret>(StringComparer.Ordinal);
         var names = new List<string>();
@@ -557,6 +660,176 @@ public static class Launch
 }
 
 /// <summary>
+/// A process-local owner of one engine runtime that independent clients share: <see cref="Launch.LaunchAsync(PreparedEngine, ContextOptions, CancellationToken)"/>
+/// opens each context on it. Nothing starts before the first launch, and the runtime stays open between launches, even after all its contexts
+/// close. If it fails to start, dispose of it and prepare another. Upstream's <c>PreparedEngine</c> (<c>core/launch.ts</c>).
+/// </summary>
+public sealed class PreparedEngine : IAsyncDisposable
+{
+    private readonly IEngine? _engine;
+    private readonly EngineHandle? _handle;
+    private readonly Engine<object>? _definition;
+    private readonly PrepareOptions _options;
+    private readonly Func<IEngineSession, Context, object?>? _fixtures;
+    private readonly Lock _gate = new();
+
+    /// <summary>Cancels a start still running when the owner is disposed of. Upstream's <c>startup</c>.</summary>
+    private readonly CancellationTokenSource _startup = new();
+    private Task<LaunchFamily>? _started;
+
+    /// <summary>What closing after a failed start found, which disposing the owner reports. Upstream's <c>startupCleanup</c>.</summary>
+    private readonly List<Exception> _startupCleanup = [];
+    private Task? _closing;
+
+    internal PreparedEngine(
+        IEngine? engine,
+        EngineHandle? handle,
+        Engine<object>? definition,
+        PrepareOptions options,
+        Func<IEngineSession, Context, object?>? fixtures
+    )
+    {
+        _engine = engine;
+        _handle = handle;
+        _definition = definition;
+        _options = options;
+        _fixtures = fixtures;
+    }
+
+    /// <summary>Closes the contexts still open, then the runtime. A second call returns the first one's outcome.</summary>
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            _closing ??= CloseAsync();
+            return new ValueTask(_closing);
+        }
+    }
+
+    /// <summary>Upstream's <c>open</c> (<c>prepare</c>, <c>core/launch.ts</c>).</summary>
+    internal async Task<Context> OpenAsync(ContextOptions client, CancellationToken cancellationToken)
+    {
+        if (client.Target is not null || client.Session is not null)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "launch on a prepared engine takes Name, Storage, Signal and Overrides: a target and a saved session belong to a test"
+            );
+        }
+
+        var name = client.Name is null ? null : ContextOptionChecks.CheckContextName(client.Name, "launch()");
+        // The context links both itself, so a cancel after this call returns still reaches it.
+        var signal = client.Signal ?? default;
+        if (signal.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+        {
+            throw new InfrastructureException("CANCELLED", "launch was cancelled before it started");
+        }
+
+        var (storage, _) = ContextOptionChecks.ContextState("launch()", client);
+        var overrides = ContextOptionChecks.CheckOverrides("launch", client.Overrides);
+
+        Task<LaunchFamily> started;
+        CancellationTokenSource waiting;
+        lock (_gate)
+        {
+            if (_closing is not null)
+            {
+                throw Cancelled();
+            }
+
+            // What fails to resolve starts nothing, so the next launch resolves again.
+            _started ??= StartAsync(
+                Launch.ResolveLaunchConfig(_engine, _handle, _definition, _options, storage, overrides, _fixtures)
+            );
+            started = _started;
+            waiting = CancellationTokenSource.CreateLinkedTokenSource(signal, cancellationToken, _startup.Token);
+        }
+
+        LaunchFamily family;
+        using (waiting)
+        {
+            try
+            {
+                family = await started.WaitAsync(waiting.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw Cancelled();
+            }
+        }
+
+        lock (_gate)
+        {
+            if (_closing is not null)
+            {
+                throw Cancelled();
+            }
+        }
+
+        if (name is not null && !string.Equals(OpenSession.Redact(name), name, StringComparison.Ordinal))
+        {
+            throw new TestException("INVALID_ARGUMENT", "launch() name must not contain a secret");
+        }
+
+        return await family.OpenClientAsync(name, storage, overrides, signal, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static InfrastructureException Cancelled() => new("CANCELLED", "launch was cancelled");
+
+    private async Task<LaunchFamily> StartAsync(Launch.LaunchConfig config)
+    {
+        // Yields first: the engine prepares outside the lock the caller holds.
+        await Task.Yield();
+        return await Launch
+            .StartFamilyAsync(config, _startup.Token, null, null, shared: true, onStartupCleanup: error =>
+                _startupCleanup.Add(OpeningRedaction.Sanitize(error))
+            )
+            .ConfigureAwait(false);
+    }
+
+    private async Task CloseAsync()
+    {
+        await Task.Yield();
+        var started = _started;
+        if (started is not { IsCompletedSuccessfully: true })
+        {
+            await _startup.CancelAsync().ConfigureAwait(false);
+        }
+
+        LaunchFamily? family = null;
+        if (started is not null)
+        {
+            try
+            {
+                family = await started.ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The launch that started the runtime met this failure, with what closing it found.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                _ = cause;
+            }
+        }
+
+        try
+        {
+            if (family is not null)
+            {
+                await family.DisposeAllAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                HostLifecycle.ThrowClosingErrors(_startupCleanup, "closing the prepared engine");
+            }
+        }
+        finally
+        {
+            _startup.Dispose();
+        }
+    }
+}
+
+/// <summary>
 /// The worker <see cref="Launch.LaunchAsync(IEngine, LaunchOptions, CancellationToken)"/> opened and what every context on it shares: it opens the first
 /// context, and each <see cref="Context.CreateAsync"/> opens a sibling beside it, on the same worker. Each context closes alone, and the worker ends when the
 /// last one has closed. Upstream's <c>Family</c> and its <c>openContext</c>, <c>closeContext</c> and <c>createSibling</c> (<c>core/launch.ts</c>).
@@ -564,26 +837,14 @@ public static class Launch
 internal sealed class LaunchFamily
 {
     private readonly StandaloneHost _host;
-    private readonly IEngine? _engine;
-    private readonly EngineHandle? _handle;
-    private readonly Engine<object>? _definition;
-    private readonly string _target;
-    private readonly string _projectRoot;
+    private readonly Launch.LaunchConfig _config;
     private readonly HostOutput _output;
-    private readonly IReadOnlyDictionary<string, Secret> _secrets;
-    private readonly string _appIdentity;
-    private readonly string _replayAppIdentity;
-    private readonly string _engineName;
-    private readonly CacheConfig _cacheConfig;
-    private readonly string _storageIdentity;
-    private readonly Func<IEngineSession, Context, object?>? _fixtures;
-    private readonly LaunchOptions _options;
-    private readonly AgentOptions _agent;
     private readonly CancellationToken _signal;
     private readonly string _hostId;
     private readonly Action<SessionEvent>? _onEvent;
-    private readonly Action _withdrawSecrets;
-    private readonly Secrecy.Sharing _launchSharing;
+
+    /// <summary>Whether a <see cref="PreparedEngine"/> owns the worker, which then stays when the last context closes (upstream's <c>dedicated</c>, inverted).</summary>
+    private readonly bool _shared;
     private readonly Lock _gate = new();
     private readonly HashSet<ContextLifetime> _open = [];
 
@@ -594,59 +855,34 @@ internal sealed class LaunchFamily
 
     /// <summary>Ends the worker, once, when the last open context closed; what that found. Upstream's <c>closeHost</c> call in <c>closeContext</c>.</summary>
     private Task<List<Exception>>? _hostClose;
-    private readonly IDisposable _ownedSignal;
+    private readonly IDisposable? _ownedSignal;
 
     public LaunchFamily(
         StandaloneHost host,
-        IEngine? engine,
-        EngineHandle? handle,
-        Engine<object>? definition,
-        string target,
-        string projectRoot,
+        Launch.LaunchConfig config,
         HostOutput output,
-        IReadOnlyDictionary<string, Secret> secrets,
-        string appIdentity,
-        string replayAppIdentity,
-        string storageIdentity,
-        LaunchOptions options,
-        AgentOptions agent,
         CancellationToken signal,
         string hostId,
         Action<SessionEvent>? onEvent,
-        Action withdrawSecrets,
-        Secrecy.Sharing launchSharing,
-        IDisposable ownedSignal,
-        Func<IEngineSession, Context, object?>? fixtures,
-        CacheConfig cacheConfig
+        IDisposable? ownedSignal,
+        bool shared
     )
     {
-        _ownedSignal = ownedSignal;
         _host = host;
-        _engine = engine;
-        _handle = handle;
-        _definition = definition;
-        _target = target;
-        _projectRoot = projectRoot;
+        _config = config;
         _output = output;
-        _secrets = secrets;
-        _appIdentity = appIdentity;
-        _replayAppIdentity = replayAppIdentity;
-        _engineName = definition?.Name ?? engine?.Name ?? handle!.Name;
-        _cacheConfig = cacheConfig;
-        _storageIdentity = storageIdentity;
-        _fixtures = fixtures;
-        _options = options;
-        _agent = agent;
         _signal = signal;
         _hostId = hostId;
         _onEvent = onEvent;
-        _withdrawSecrets = withdrawSecrets;
-        _launchSharing = launchSharing;
+        _ownedSignal = ownedSignal;
+        _shared = shared;
         _disposing = new Lazy<Task>(DisposeAllCoreAsync);
     }
 
     /// <summary>Set once the family is being closed as a whole (a test's end) or its worker is ending with the last context: no context opens after it.</summary>
     private bool Closing => _disposing.IsValueCreated || HostClosing;
+
+    private string EngineName => _config.Definition?.Name ?? _config.Engine?.Name ?? _config.Handle!.Name;
 
     private bool HostClosing
     {
@@ -665,7 +901,7 @@ internal sealed class LaunchFamily
     /// honored as written. The directory resolves against the project root, and a non-blank <c>E2E_CACHE_DIR</c> replaces it beside no
     /// custom store, as a config's does; off when none was given (<c>launch</c>'s <c>cache ?? 'off'</c>).
     /// </summary>
-    internal static CacheConfig ResolveCacheConfig(CacheConfig? cache, string projectRoot, LaunchOptions options)
+    internal static CacheConfig ResolveCacheConfig(CacheConfig? cache, string projectRoot, PrepareOptions options)
     {
         if (cache is null)
         {
@@ -723,13 +959,22 @@ internal sealed class LaunchFamily
     /// <summary>Closes every context the launch made, then the engine, then the output directory. Upstream's <c>disposeAll</c>.</summary>
     public Task DisposeAllAsync() => _disposing.Value;
 
+    /// <summary>Opens a context a <see cref="PreparedEngine"/> was asked for. Upstream's <c>openClient</c> on a shared family.</summary>
+    public Task<Context> OpenClientAsync(
+        string? name,
+        Blob? storage,
+        object? overrides,
+        CancellationToken signal,
+        CancellationToken caller
+    ) => OpenContextAsync(new ContextRequest("launch()", name, storage, signal, overrides, caller), first: false);
+
     /// <summary>Opens the first context.</summary>
-    public async Task<Context> OpenFirstAsync()
+    public async Task<Context> OpenFirstAsync(Blob? storage, object? overrides)
     {
         try
         {
             return await OpenContextAsync(
-                    new ContextRequest("launch()", null, _options.Storage, default, _options.Overrides),
+                    new ContextRequest("launch()", null, storage, default, overrides),
                     first: true
                 )
                 .ConfigureAwait(false);
@@ -788,7 +1033,13 @@ internal sealed class LaunchFamily
             signal = options.Signal ?? default;
             if (storage is not null)
             {
-                StorageBlob.RestorableStorage("context.create()", storage, _storageIdentity, _target, _options.Clock);
+                StorageBlob.RestorableStorage(
+                    "context.create()",
+                    storage,
+                    _config.StorageIdentity,
+                    _config.Target,
+                    _config.Options.Clock
+                );
             }
         }
 #pragma warning disable CA1031 // A create() refused before anything is awaited rejects as one nobody handled, whatever refused it.
@@ -805,7 +1056,12 @@ internal sealed class LaunchFamily
     private async Task<Context> OpenContextAsync(ContextRequest request, bool first)
     {
         var abandoned = new CancellationTokenSource();
-        var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Signal, abandoned.Token, _signal);
+        var linked = CancellationTokenSource.CreateLinkedTokenSource(
+            request.Signal,
+            request.Caller,
+            abandoned.Token,
+            _signal
+        );
         var own = new ContextLifetime(this, abandoned, linked, first);
         bool refused;
         lock (_gate)
@@ -830,19 +1086,31 @@ internal sealed class LaunchFamily
             // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
             var state = request.Storage is { } storage
                 ? await StorageBlob
-                    .RestoredStorageAsync(request.Api, storage, _storageIdentity, _target, linked.Token, _options.Clock)
+                    .RestoredStorageAsync(
+                        request.Api,
+                        storage,
+                        _config.StorageIdentity,
+                        _config.Target,
+                        linked.Token,
+                        _config.Options.Clock
+                    )
                     .ConfigureAwait(false)
                 : null;
             own.Cache =
-                _cacheConfig.Mode == CacheMode.Off
+                _config.Cache.Mode == CacheMode.Off
                     ? null
                     : CacheContexts.CreateAgentCacheContext(
-                        _cacheConfig,
-                        _projectRoot,
+                        _config.Cache,
+                        _config.ProjectRoot,
                         0,
                         "@e2e-dev/core",
                         $"core:{request.Name ?? "default"}",
-                        new CacheTargetIdentity(_target, _target, _engineName, _replayAppIdentity)
+                        new CacheTargetIdentity(
+                            _config.Target,
+                            _config.Target,
+                            EngineName,
+                            _config.ReplayAppIdentity(request.Overrides)
+                        )
                     );
             own.Opening = OpeningRedaction.RedactOpening(() =>
                 _host.OpenAttemptAsync(SessionOptions(own, request, state), linked.Token, hosted: true)
@@ -875,13 +1143,13 @@ internal sealed class LaunchFamily
         try
         {
             own.Failures.Watch(attempt.Session.Recorder);
-            if (_options.Timeout is { } timeout)
+            if (_config.Options.Timeout is { } timeout)
             {
                 attempt.Session.SetDefaultTimeouts(timeout);
             }
 
             // What a program configured is known to the session from the start: the agent fills it by name, and every output redacts it.
-            attempt.Session.Remember(_secrets.Values);
+            attempt.Session.Remember(_config.Secrets.Values);
             if (!ContextOwner.IsLaunchedContext(attempt.Session.Context.Context))
             {
                 throw new InfrastructureException(
@@ -891,13 +1159,13 @@ internal sealed class LaunchFamily
             }
 
             var built = attempt.Session.Context.Context!;
-            built.SetStorage(new ContextStorage(attempt.Session, _storageIdentity, _target, _engineName));
-            built.SetSecrets(_secrets);
-            if (_fixtures is not null)
+            built.SetStorage(new ContextStorage(attempt.Session, _config.StorageIdentity, _config.Target, EngineName));
+            built.SetSecrets(_config.Secrets);
+            if (_config.Fixtures is { } fixtures)
             {
                 // A factory's failure can quote a configured secret, as an engine open's can: sanitize it the same way.
                 built.FixturesSlot = await OpeningRedaction
-                    .RedactOpening(() => Task.FromResult(_fixtures(EngineSessionOf(attempt), built)))
+                    .RedactOpening(() => Task.FromResult(fixtures(EngineSessionOf(attempt), built)))
                     .ConfigureAwait(false);
             }
         }
@@ -1003,7 +1271,7 @@ internal sealed class LaunchFamily
         lock (_gate)
         {
             _open.Remove(own);
-            last = _open.Count == 0;
+            last = !_shared && _open.Count == 0;
             if (last)
             {
                 // The worker is ending from here on: a create() racing this close is refused, not opened on it.
@@ -1065,9 +1333,9 @@ internal sealed class LaunchFamily
         }
         finally
         {
-            _withdrawSecrets();
+            _config.WithdrawSecrets();
 
-            _ownedSignal.Dispose();
+            _ownedSignal?.Dispose();
         }
     }
 
@@ -1087,13 +1355,13 @@ internal sealed class LaunchFamily
             errors.AddRange(result);
         }
 
-        if (open.Length == 0)
+        if (_shared || open.Length == 0)
         {
             // Every context closed before, and the last of them ended the worker: its errors are reported again, as a joined close does.
             errors.AddRange(await CloseHostOnceAsync().ConfigureAwait(false));
         }
 
-        HostLifecycle.ThrowClosingErrors(errors, "disposing of the context");
+        HostLifecycle.ThrowClosingErrors(errors, _shared ? "closing the prepared engine" : "disposing of the context");
     }
 
     private static async Task<IReadOnlyList<Exception>> CloseSettledAsync(ContextLifetime own)
@@ -1114,46 +1382,49 @@ internal sealed class LaunchFamily
 
     private E2ESessionOptions SessionOptions(ContextLifetime own, ContextRequest request, SavedSession? restored)
     {
-        var agents = _options.Agents;
+        var agents = _config.Options.Agents;
+        var options = _config.Options;
+        var agent =
+            agents is not null && agents.TryGetValue("default", out var configured) ? configured : new AgentOptions();
         var maker = new SiblingMaker(this, own);
         Func<Task> close = () => own.Closing.Value;
         return new E2ESessionOptions
         {
-            Clock = _options.Clock,
-            Engine = _engine,
-            EngineHandle = _handle,
-            Definition = _definition,
+            Clock = options.Clock,
+            Engine = _config.Engine,
+            EngineHandle = _config.Handle,
+            Definition = _config.Definition,
             WorkerData = _host.WorkerData,
-            TargetName = _target,
-            ProjectRoot = _projectRoot,
+            TargetName = _config.Target,
+            ProjectRoot = _config.ProjectRoot,
             ResultsDirectory = _output.Dir,
-            AppIdentity = _appIdentity,
-            ReplayAppIdentity = _replayAppIdentity,
-            BaseUrl = _options.App?.Url,
-            BasicAuth = _options.App?.BasicAuth,
-            BundleId = _options.App?.BundleId,
-            AppPath = _options.App?.AppPath,
-            LaunchArguments = _options.App?.LaunchArguments,
-            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(_options.App?.LaunchArgumentValues),
-            Permissions = _options.App?.Permissions,
-            AllPermissions = _options.App?.AllPermissions ?? false,
+            AppIdentity = _config.AppIdentity,
+            ReplayAppIdentity = _config.ReplayAppIdentity(request.Overrides),
+            BaseUrl = options.App?.Url,
+            BasicAuth = options.App?.BasicAuth,
+            BundleId = options.App?.BundleId,
+            AppPath = options.App?.AppPath,
+            LaunchArguments = options.App?.LaunchArguments,
+            LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(options.App?.LaunchArgumentValues),
+            Permissions = options.App?.Permissions,
+            AllPermissions = options.App?.AllPermissions ?? false,
             TestTitle = $"core:{request.Name ?? Context.DefaultName}",
             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
             Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            Model = _agent.Model,
-            Judge = _agent.Judge,
-            AgentExecutor = _agent.Executor,
-            AgentSystem = _agent.System,
-            AgentContext = _agent.Context,
-            MaxSteps = _agent.MaxSteps ?? E2EDefaults.MaxSteps,
-            MaxModelCalls = _agent.MaxModelCalls ?? E2EDefaults.MaxModelCalls,
-            JudgmentTimeout = _agent.JudgmentTimeout,
-            MaxObservationBytes = _agent.MaxObservationBytes,
-            MaxInputTokens = _agent.MaxInputTokens,
-            MaxContextBytes = _agent.MaxContextBytes,
-            ProviderOptions = _agent.ProviderOptions,
-            AgentTools = _agent.Tools,
-            AgentToolFactories = _agent.ToolFactories,
+            Model = agent.Model,
+            Judge = agent.Judge,
+            AgentExecutor = agent.Executor,
+            AgentSystem = agent.System,
+            AgentContext = agent.Context,
+            MaxSteps = agent.MaxSteps ?? E2EDefaults.MaxSteps,
+            MaxModelCalls = agent.MaxModelCalls ?? E2EDefaults.MaxModelCalls,
+            JudgmentTimeout = agent.JudgmentTimeout,
+            MaxObservationBytes = agent.MaxObservationBytes,
+            MaxInputTokens = agent.MaxInputTokens,
+            MaxContextBytes = agent.MaxContextBytes,
+            ProviderOptions = agent.ProviderOptions,
+            AgentTools = agent.Tools,
+            AgentToolFactories = agent.ToolFactories,
             Agents = agents
                 ?.Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
@@ -1164,13 +1435,13 @@ internal sealed class LaunchFamily
             EmitRunEvents = false,
             // No session deadline: each operation keeps its own timeout.
             TestTimeout = Timeout.InfiniteTimeSpan,
-            ActionTimeout = _options.Timeout ?? E2EDefaults.ActionTimeout,
-            AssertionTimeout = _options.Timeout ?? E2EDefaults.AssertionTimeout,
-            LaunchTimeout = _options.Timeout ?? E2EDefaults.LaunchTimeout,
-            Headed = _options.Headed,
+            ActionTimeout = options.Timeout ?? E2EDefaults.ActionTimeout,
+            AssertionTimeout = options.Timeout ?? E2EDefaults.AssertionTimeout,
+            LaunchTimeout = options.Timeout ?? E2EDefaults.LaunchTimeout,
+            Headed = options.Headed,
             Overrides = request.Overrides,
             HostId = _hostId,
-            LaunchSharing = _launchSharing,
+            LaunchSharing = _config.LaunchSharing,
             OnEvent = _onEvent,
             // Named after the token, never the target, whose name is the platform an engine reports, and a platform can be a secret's value.
             ArtifactSegments = attemptId =>
@@ -1197,7 +1468,8 @@ internal sealed class LaunchFamily
         string? Name,
         Blob? Storage,
         CancellationToken Signal,
-        object? Overrides = null
+        object? Overrides = null,
+        CancellationToken Caller = default
     );
 
     /// <summary>What a context holds of its own, from the start of its opening until its close finished. Upstream's <c>ContextLifetime</c> (<c>closeOwn</c>'s closure).</summary>

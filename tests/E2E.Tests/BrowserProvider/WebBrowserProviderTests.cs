@@ -100,15 +100,13 @@ public sealed class WebBrowserProviderTests
         Assert.Contains("two browser sources", refused.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Leaves out upstream's launch through a prepared engine, which the port has no public API for: the same engine is prepared and started directly.</summary>
     [Fact]
-    public async Task Partial_requires_a_local_browser_for_a_dedicated_process()
+    public async Task Requires_a_local_browser_for_a_dedicated_process()
     {
         var cloud = new ToyCloud();
         var overrides = new WebLaunchOptions { DedicatedProcess = true };
-        var engine = new WebEngine(new WebEngineOptions { Browser = cloud });
-        var prepared = await Assert.ThrowsAsync<TestException>(() =>
-            engine.PrepareAsync(
+        var provisioned = await Assert.ThrowsAsync<TestException>(() =>
+            new WebEngine(new WebEngineOptions { Browser = cloud }).PrepareAsync(
                 new EnginePrepareInfo
                 {
                     RunId = "run",
@@ -121,14 +119,15 @@ public sealed class WebBrowserProviderTests
                 CancellationToken.None
             )
         );
-        Assert.Equal("INVALID_ARGUMENT", prepared.Code);
-        var started = await Assert.ThrowsAsync<TestException>(() =>
-            engine.StartAsync(
-                new EngineStartOptions { BaseUrl = "https://app.example", Overrides = overrides },
-                CancellationToken.None
-            )
+        Assert.Equal("INVALID_ARGUMENT", provisioned.Code);
+        await using var shared = Launch.Prepare(
+            new WebEngine(new WebEngineOptions { Browser = cloud }),
+            new PrepareOptions { App = new LaunchApp { Url = "https://app.example" } }
         );
-        Assert.Equal("INVALID_ARGUMENT", started.Code);
+        var launched = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(shared, new ContextOptions { Overrides = overrides })
+        );
+        Assert.Equal("INVALID_ARGUMENT", launched.Code);
         Assert.Empty(cloud.Acquired);
         Assert.Contains(
             "requires a local browser",
