@@ -197,7 +197,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
         string toolName,
         object? arguments,
         Func<Task<T>> execute,
-        Func<T, string?> result
+        Func<T, object?> result
     )
     {
         ArgumentNullException.ThrowIfNull(execute);
@@ -231,9 +231,9 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
             var value = await execute().ConfigureAwait(false);
             lock (_gate)
             {
-                if (result(value) is { } text)
+                if (result(value) is { } output)
                 {
-                    span.Set("gen_ai.tool.call.result", AiTrace.Stringify(text));
+                    span.Set("gen_ai.tool.call.result", AiTrace.Stringify(output));
                 }
             }
 

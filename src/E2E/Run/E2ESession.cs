@@ -3813,8 +3813,8 @@ public sealed record E2ESessionOptions
     public bool Debug { get; init; }
 
     /// <summary>
-    /// <c>E2E_AI_TRACE=1</c>, the port's counterpart of <c>--ai-trace</c>: every model call of the test is recorded in the AI SDK devtools
-    /// shape and added to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory (<c>.e2e</c> by default) when the session is released.
+    /// <c>E2E_AI_TRACE=1</c>, the port's counterpart of <c>--ai-trace</c>: every model call of the test is recorded as OpenTelemetry
+    /// spans and added to <c>ai-trace-&lt;process id&gt;.json</c> next to the results directory (<c>.e2e</c> by default) when the session is released.
     /// </summary>
     public bool AiTrace { get; init; }
 
