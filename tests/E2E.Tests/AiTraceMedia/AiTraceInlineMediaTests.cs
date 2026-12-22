@@ -502,7 +502,7 @@ public sealed class AiTraceInlineMediaTests
 
     // Drives a decide operation over the given state, as the upstream experimental_decide does with the trace recorder as its
     // telemetry integration: the operation span, then the span of its decision model call.
-    private static List<JsonObject> DecideSpans(List<object?> state, bool modelCall = true)
+    private static List<JsonObject> DecideSpans(List<object?> state, bool modelCall = true, bool operationEnd = true)
     {
         var recorder = new AiTraceRecorder(redact: text => text.Replace("test-secret", "[secret]"));
         recorder.OnDecideStart(new AiTraceDecideStartEvent("decide", "test", "judge", state, null));
@@ -516,7 +516,11 @@ public sealed class AiTraceInlineMediaTests
             );
         }
 
-        recorder.OnDecideEnd(new AiTraceDecideEndEvent("decide", null));
+        if (operationEnd)
+        {
+            recorder.OnDecideEnd(new AiTraceDecideEndEvent("decide", null));
+        }
+
         recorder.OnEnd(new AiTraceEndEvent("decide"));
         return SpansOf(recorder.Drain(all: true));
     }
@@ -569,7 +573,7 @@ public sealed class AiTraceInlineMediaTests
     }
 
     [Fact]
-    public void Omits_percent_encoded_file_bytes_even_when_the_sdk_rejects_the_decision_input()
+    public void Partial_Omits_percent_encoded_file_bytes_even_when_the_sdk_rejects_the_decision_input()
     {
         var state = new List<object?>
         {
@@ -582,8 +586,9 @@ public sealed class AiTraceInlineMediaTests
         };
 
         // The SDK rejects the decision input, so the model call never starts and the operation never ends.
-        var spans = DecideSpans(state, modelCall: false);
+        var spans = DecideSpans(state, modelCall: false, operationEnd: false);
         Assert.Single(spans);
+        // The operation was never ended: the drain aborts it.
         var items = JsonAttribute(spans[0]!, "ai.decision.state")!.AsArray()!;
         Assert.Single(items);
         Assert.Equal("[binary 4 bytes omitted]", (string?)items[0]!["data"]);
@@ -595,6 +600,8 @@ public sealed class AiTraceInlineMediaTests
         // The percent-encoding is absent from the whole trace.
         var json2 = string.Join("\n", spans.Select(span => span.ToJsonString()));
         Assert.DoesNotContain("%89PNG", json2, StringComparison.Ordinal);
+        Assert.Contains("error.type", json2);
+        Assert.Contains("aborted", json2);
     }
 
     [Fact]
@@ -647,5 +654,28 @@ public sealed class AiTraceInlineMediaTests
         Assert.Single(outputParts);
         Assert.Equal("text", (string?)outputParts[0]!["type"]);
         Assert.Equal("answer", (string?)outputParts[0]!["content"]);
+    }
+
+    [Fact]
+    public void A_failed_decide_call_ends_its_spans_with_the_error()
+    {
+        var recorder = new AiTraceRecorder();
+        var state = A(O(("type", "text"), ("text", "hi")));
+        recorder.OnDecideStart(new AiTraceDecideStartEvent("decide", "test", "judge", state, null));
+        recorder.OnDecisionModelCallStart(
+            new AiTraceDecisionModelCallStartEvent("decide", "test", "judge", state, null)
+        );
+        recorder.OnError(
+            new AiTraceErrorEvent("decide", new InvalidOperationException("boom"), null, "InvalidOperationException")
+        );
+        recorder.OnEnd(new AiTraceEndEvent("decide"));
+        var spans = SpansOf(recorder.Drain(all: true));
+        Assert.Equal(2, spans.Count);
+        foreach (var span in spans)
+        {
+            var json = span.ToJsonString();
+            Assert.Contains("error.type", json);
+            Assert.Contains("InvalidOperationException", json);
+        }
     }
 }

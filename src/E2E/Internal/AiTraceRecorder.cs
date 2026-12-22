@@ -489,6 +489,7 @@ internal sealed class AiTraceRecorder(Func<string, string>? redact = null)
             }
 
             End(child);
+            call.ChildSpan = null;
         }
     }
 
