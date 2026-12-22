@@ -291,6 +291,12 @@ internal static class RunApps
                     ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), view);
                 }
 
+                // A run that joins services already held hears of their failures too.
+                if (serviceFailed is not null && ServiceRunHolds.TryGetValue(key, out var joined))
+                {
+                    ((ServiceLease)joined).Observe(serviceFailed);
+                }
+
                 return running;
             }
 
@@ -475,6 +481,7 @@ internal static class RunApps
                     {
                         var needed = new List<PooledService>();
                         var died = new CancellationTokenSource();
+                        var failures = new FailureReports();
                         var watching = new List<CancellationTokenRegistration>();
                         Exception? diedOf = null;
                         var diedGate = new Lock();
@@ -526,7 +533,7 @@ internal static class RunApps
                                     [service],
                                     startSignal,
                                     force,
-                                    Watched(Exit),
+                                    Watched(Exit, failures),
                                     config.Secrets,
                                     neededValues,
                                     () =>
@@ -600,7 +607,8 @@ internal static class RunApps
                                 },
                                 run.CancelAll,
                                 died.Token,
-                                () => diedOf
+                                () => diedOf,
+                                failures
                             );
                             ServiceValuesByKey[key] = run.Values;
                             return raw;
@@ -627,7 +635,7 @@ internal static class RunApps
         string Shown(string text) => Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text));
 
         // The hooks of one service's start: a failure it reports later takes it, and what needs it, out of the pool.
-        ServiceHooks Watched(Action<Exception?> exit) =>
+        ServiceHooks Watched(Action<Exception?> exit, FailureReports failures) =>
             new()
             {
                 Starting = hooks.Starting,
@@ -648,7 +656,7 @@ internal static class RunApps
                     var shown = Shown(cause.Message);
                     (warning ?? say)(shown);
                     RunEvents.Emit(new NoticeEvent("service", shown));
-                    serviceFailed?.Invoke(cause);
+                    failures.Report(cause);
                 },
             };
 
@@ -678,12 +686,19 @@ internal static class RunApps
             }
 
             var values = MergeValues(held.OrderBy(part => part.Order).Select(part => part.Values));
-            return new ServiceLease(values, held, (name, signal) =>
+            var lease = new ServiceLease(values, held, (name, signal) =>
             {
                 var service = resolved.FirstOrDefault(entry => entry.Name == name)
                     ?? throw new InvalidOperationException("service \"" + name + "\" is not configured");
                 return HoldAsync(service, signal, false);
             });
+
+            if (serviceFailed is not null)
+            {
+                lease.Observe(serviceFailed);
+            }
+
+            return lease;
         }
         catch
         {
@@ -946,8 +961,21 @@ internal static class RunApps
     ) : IAppProcesses
     {
         private int _stopped;
+        private readonly Dictionary<Action<E2EException>, IDisposable[]> _observing = [];
 
         public ServiceValues Values { get; } = values;
+
+        /// <summary>Tells <paramref name="observer"/> of the failures of the held services until the lease stops.</summary>
+        public void Observe(Action<E2EException> observer)
+        {
+            lock (_observing)
+            {
+                if (!_observing.ContainsKey(observer))
+                {
+                    _observing[observer] = [.. held.Select(part => part.Failures.Observe(observer))];
+                }
+            }
+        }
 
         public bool Running => held.TrueForAll(part => part.Running);
 
@@ -961,6 +989,17 @@ internal static class RunApps
             }
 
             await ReleaseHeldAsync(held, onFailure, force).ConfigureAwait(false);
+
+            // After the stop, which reports an exit seen before it.
+            lock (_observing)
+            {
+                foreach (var observation in _observing.Values.SelectMany(each => each))
+                {
+                    observation.Dispose();
+                }
+
+                _observing.Clear();
+            }
         }
     }
 

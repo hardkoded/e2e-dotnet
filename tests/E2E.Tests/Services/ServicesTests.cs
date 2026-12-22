@@ -1519,6 +1519,34 @@ public sealed class ServicesTests
         }
     }
 
+    // .NET-only: upstream's run owns its services, where a session of the same process can hold them here.
+    [Fact]
+    public async Task Fails_a_run_when_a_service_it_joined_reports_a_failure()
+    {
+        Action? crash = null;
+        var queue = Define.DefineService(context =>
+        {
+            crash = () => context.Fail(new InvalidOperationException("the queue disconnected"));
+            return Once(new object());
+        });
+        var config = ServerConfig(("queue", queue));
+        var (_, processes) = await E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None);
+        try
+        {
+            var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ =>
+            {
+                crash!();
+                return Task.CompletedTask;
+            });
+
+            Assert.Equal([("APP_UNREACHABLE", "service \"queue\" failed: the queue disconnected")], RunErrors(outcome));
+        }
+        finally
+        {
+            await processes.StopAsync(_ => { });
+        }
+    }
+
     // .NET-only: upstream's start takes no enumerator token.
     [Fact]
     public async Task Ends_the_start_as_cancelled_when_the_enumerator_token_is_cancelled_while_the_host_resolves()

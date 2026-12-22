@@ -4,6 +4,58 @@
 
 namespace E2E;
 
+/// <summary>The failure one running service reported, told to every observer, those that join later too.</summary>
+internal sealed class FailureReports
+{
+    private readonly Lock _gate = new();
+    private readonly List<Action<E2EException>> _observers = [];
+    private E2EException? _failure;
+
+    public void Report(E2EException failure)
+    {
+        Action<E2EException>[] observers;
+        lock (_gate)
+        {
+            _failure = failure;
+            observers = [.. _observers];
+        }
+
+        foreach (var observer in observers)
+        {
+            observer(failure);
+        }
+    }
+
+    /// <summary>Observes until the returned value is disposed.</summary>
+    public IDisposable Observe(Action<E2EException> observer)
+    {
+        E2EException? known;
+        lock (_gate)
+        {
+            _observers.Add(observer);
+            known = _failure;
+        }
+
+        if (known is not null)
+        {
+            observer(known);
+        }
+
+        return new Observation(this, observer);
+    }
+
+    private sealed class Observation(FailureReports reports, Action<E2EException> observer) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (reports._gate)
+            {
+                reports._observers.Remove(observer);
+            }
+        }
+    }
+}
+
 /// <summary>
 /// A service in the pool, with <see cref="Order"/>, its place among the services that sessions started (upstream's <c>PooledService</c>,
 /// <c>session/service-pool.ts</c>). One handle joins a running service or starts it; stopping the handle releases the hold, and the
@@ -16,9 +68,13 @@ internal sealed class PooledService(
     Func<Action<Exception>, CancellationToken, Task> stop,
     Action? cancel = null,
     CancellationToken exited = default,
-    Func<Exception?>? exitCause = null
+    Func<Exception?>? exitCause = null,
+    FailureReports? failures = null
 ) : IAppProcesses
 {
+    /// <summary>The failures the service reports, for every holder to observe (upstream's <c>failed</c> hook of a run).</summary>
+    public FailureReports Failures { get; } = failures ?? new FailureReports();
+
     /// <summary>The failure that cancelled <see cref="Exited"/>, or null while the service is alive (upstream's <c>exited.reason</c>).</summary>
     public Exception? ExitCause => exitCause?.Invoke();
 
@@ -74,7 +130,8 @@ internal sealed class ServicePool
             (onFailure, force) => hold.StopAsync(onFailure, force),
             running.Cancel,
             running.Exited,
-            () => running.ExitCause
+            () => running.ExitCause,
+            running.Failures
         );
     }
 
