@@ -32,7 +32,7 @@ The API pages are generated. They are not edited by hand.
 npm run api
 ```
 
-That needs the .NET 10 SDK. It restores the local DocFX tool (`dotnet-tools.json`, DocFX 2.80.1), runs `docfx metadata` on `src/E2E`, `src/E2E.NUnit`, and `src/E2E.XUnit.V3`, and writes Markdown into `src/content/docs/api/`. Commit the generated pages and `src/generated/api-sidebar.json`.
+That needs the .NET 11 SDK. With only the .NET 10 SDK, `npm run api` fails with `NETSDK1045`, because DocFX restores every target framework. For the run, set `TargetFrameworks` to `net10.0` in `src/Directory.Build.props`, and do not commit that change. It restores the local DocFX tool (`dotnet-tools.json`, DocFX 2.80.1), runs `docfx metadata` on the projects listed in `docfx.json`, and writes Markdown into `src/content/docs/api/`. Commit the generated pages and `src/generated/api-sidebar.json`.
 
 `npm run api -- --skip-metadata` rebuilds the Markdown from `docs-site/.api-yaml` without running DocFX again.
 

@@ -24,7 +24,8 @@ What a `request` call returns once the response headers arrive (the Fetch `Respo
 response's body is not read yet: read it once, with [TextAsync(CancellationToken)](#E2E_Response_TextAsync_System_Threading_CancellationToken_), `JsonAsync<T>`, [BytesAsync(CancellationToken)](#E2E_Response_BytesAsync_System_Threading_CancellationToken_),
 [FormDataAsync(CancellationToken)](#E2E_Response_FormDataAsync_System_Threading_CancellationToken_), [BlobAsync(CancellationToken)](#E2E_Response_BlobAsync_System_Threading_CancellationToken_), or in chunks from [Body](#E2E_Response_Body), or [Clone()](#E2E_Response_Clone) the response first.
 Reads fail with [OperationCanceledException](https://learn.microsoft.com/dotnet/api/system.operationcanceledexception) when the call's signal aborts or the attempt ends while the body is still
-unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes. When the signal is a [CancellationSignal](CancellationSignal.md) with a reason, that reason is the exception's [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) (upstream's
+unfinished; a body that finished is not failed by a later abort, and another branch can still read its buffered bytes. When the signal is a
+[CancellationSignal](/api/E2E/CancellationSignal/) with a reason, that reason is the exception's [InnerException](https://learn.microsoft.com/dotnet/api/system.exception.innerexception) (upstream's
 `AbortError` cause).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
