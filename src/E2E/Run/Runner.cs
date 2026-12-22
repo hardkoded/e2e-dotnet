@@ -1234,6 +1234,15 @@ internal static partial class Runner
         var strayRunErrors = strayBetweenErrors.ToArray();
         exitCodes.AddRange(strayRunErrors.Select(each => each.ExitCode));
 
+        // Upstream writes the run's trace here; a multi-target run does it once, after its last target.
+        var traceFailure = options.SharedPrepared is null
+            ? await ReportFile.WriteAiTraceAsync(resultsRoot, CancellationToken.None).ConfigureAwait(false)
+            : null;
+        if (traceFailure is not null)
+        {
+            exitCodes.Add(ErrorSerializer.ExitCodeForCategory(traceFailure.Category));
+        }
+
         // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
         if (interrupted)
         {
@@ -1254,6 +1263,11 @@ internal static partial class Runner
             : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
             : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
             : E2E.ReportRunStatus.Failed;
+        if (traceFailure is not null && exitCode is not (1 or 130))
+        {
+            runStatus = E2E.ReportRunStatus.Error;
+        }
+
         foreach (var result in results.Where(result => !nodes.ContainsKey(result.Id)))
         {
             nodes[result.Id] = ReportWire.Result(
@@ -1282,6 +1296,7 @@ internal static partial class Runner
                     .. first?.Run.Errors ?? [],
                     .. realms.RunErrors,
                     .. strayRunErrors.Select(each => each.Error),
+                    .. traceFailure is null ? [] : new[] { traceFailure },
                 ],
                 Redact = Redactor.For(config.AllSecrets).Redact,
                 Ci = await CiDetection

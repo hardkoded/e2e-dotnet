@@ -97,6 +97,16 @@ internal static partial class Runner
         var serialGroups = models.SelectMany(model => model.Run.SerialGroups).ToList();
         var runErrors = models.SelectMany(model => model.Run.Errors).ToList();
         var first = models[0];
+        var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        if (
+            await ReportFile.WriteAiTraceAsync(resultsRoot, CancellationToken.None).ConfigureAwait(false) is
+            { } traceFailure
+        )
+        {
+            runErrors.Add(traceFailure);
+            finishCodes.Add(ErrorSerializer.ExitCodeForCategory(traceFailure.Category));
+        }
+
         var (reportStatus, exitCode) = ReportStatusOf(results, interrupted);
         var statuses = outcomes.Select(entry => entry.Outcome.Status).ToList();
         if (interrupted || statuses.Contains(RunStatus.Interrupted))
@@ -129,7 +139,6 @@ internal static partial class Runner
             : outcomes.Any(entry => entry.Outcome.Status == RunStatus.Blocked) ? RunStatus.Blocked
             : RunStatus.Passed;
 
-        var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
         var engines = new Dictionary<string, ReportEngine>(StringComparer.Ordinal);
         foreach (var entry in outcomes)
         {
