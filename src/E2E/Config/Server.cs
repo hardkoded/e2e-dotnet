@@ -270,7 +270,11 @@ public static partial class Define
         var bare = host.StartsWith('[') && host.EndsWith(']') ? host[1..^1] : host;
         if (bare.Contains(':', StringComparison.Ordinal))
         {
-            return IPAddress.TryParse(bare, out var six) && six.AddressFamily == AddressFamily.InterNetworkV6;
+            // IPAddress takes "[::1]:3000" too, so a bracket left after the pair is a port or junk.
+            return !bare.Contains('[', StringComparison.Ordinal)
+                && !bare.Contains(']', StringComparison.Ordinal)
+                && IPAddress.TryParse(bare, out var six)
+                && six.AddressFamily == AddressFamily.InterNetworkV6;
         }
 
         if (bare != host)
