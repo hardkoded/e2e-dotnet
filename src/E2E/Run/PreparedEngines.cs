@@ -581,7 +581,7 @@ internal sealed class PreparedEngines
 
     /// <summary>
     /// <see cref="PrepareAsync(IEngine, string, int, PrepareScope, CancellationToken, bool)"/> for an engine handle: its <c>prepare</c> hook, once per
-    /// handle, and the registration that owes it its <c>dispose</c> and <c>finish</c>. Null when the handle declares no hook. <paramref name="app"/> is
+    /// handle and target, and the registration that owes it its <c>dispose</c> and <c>finish</c>. Null when the handle declares no hook. <paramref name="app"/> is
     /// what the hook is told about the target's app. Upstream's <c>prepareEngine</c> (<c>run/provision.ts</c>).
     /// </summary>
     public Task<EnginePrepareResult<object>?> PrepareAsync(
@@ -632,7 +632,7 @@ internal sealed class PreparedEngines
 
     /// <summary>
     /// <see cref="PrepareAsync(EngineHandle, string, int, PrepareScope, EngineAppInfo?, CancellationToken, bool)"/> for a v2 engine: its
-    /// <see cref="Engine{TWorkerData}.Prepare"/> hook, once per engine, and the registration that owes the worker it starts its end. The engine is
+    /// <see cref="Engine{TWorkerData}.Prepare"/> hook, once per engine and target, and the registration that owes the worker it starts its end. The engine is
     /// registered even when it declares no hook, so the worker its <see cref="Engine{TWorkerData}.Start"/> started is disposed at the run's end.
     /// Upstream's <c>PreparedEngines.prepare</c> (<c>run/provision.ts</c>).
     /// </summary>
@@ -1097,6 +1097,12 @@ internal sealed class PreparedEngines
         var clock = Stopwatch.StartNew();
         // An engine with no worker of its own is disposed once, however many targets share its object, and each of their finishes waits for it.
         var engineDisposals = new Dictionary<object, Task>(ReferenceEqualityComparer.Instance);
+        // An engine DisposeWorkersAsync already shut down for one target is not shut down again for a target that never ran.
+        foreach (var target in targets.Where(target => target.Disposed))
+        {
+            engineDisposals[target.Key.Engine] = Task.CompletedTask;
+        }
+
         var disposals = targets.ConvertAll(target =>
         {
             if (target.Disposed)
