@@ -331,7 +331,7 @@ Members of `E2ETest` in every framework:
   scrollable page (web and Electron; every secure field on the page is masked) and
   `Clip = new ScreenshotClip(x, y, width, height)` one rectangle in CSS pixels
   from the viewport's corner, or the page's with `FullPage`; `Expect.That(Screen).ToHaveScreenshotAsync`
-  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`, `scale`) sets the tolerance and scale every call starts from; a call's `Threshold` and `Scale` replace them, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `Screen.StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
+  takes the same two on a `ScreenScreenshotOptions`, a locator takes neither. A locator's match is scrolled into view before every capture, and one larger than the viewport is compared whole on the web and Electron. A `Mask` there also covers a hidden match that keeps its box, unless it is inside a frame. The config key `expect.toHaveScreenshot` (`threshold`, `maxDiffPixels`, `maxDiffPixelRatio`, `scale`) sets the tolerance and scale every call starts from; a call's `Threshold` and `Scale` replace them, and a call that sets `MaxDiffPixels` or `MaxDiffPixelRatio` uses neither of the config's. A stored screenshot sits at `<test file>-snapshots/<name>-<target>-<os>.png`; `snapshotPathTemplate` in `e2e.config.json` moves it (tokens `{testFilePath}`, `{testFileDir}`, `{testFileName}`, `{arg}`, `{target}`, `{platform}`, `{ext}`; it needs `{arg}`, ends with `{ext}` or `.png`, stays inside the project). On a machine with no stored screenshots of its own, `ignoreSnapshots: true` in the config or `E2E_IGNORE_SNAPSHOTS=1` passes every `ToHaveScreenshotAsync` without comparing. `Screen.StartRecordingAsync(new RecordingOptions { Name = "dialog" })`
   records one span of the screen and `Screen.StopRecordingAsync()` returns its videos
   (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`), one per page on the
   web when the page was replaced meanwhile. One recording at a time (a second
@@ -342,6 +342,7 @@ Members of `E2ETest` in every framework:
   (topic `agent`).
 - `Screen`: the locators below.
 - `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
+  A soft locator matcher also keeps `LOCATOR_AMBIGUOUS` as a failure.
 - `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
   (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
 - `Secrets.Get(name)`: a `Secret` from the config. `Credentials.User(name)`:

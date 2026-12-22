@@ -199,6 +199,7 @@ public static class EngineHandleAdapter
             TapModifiers = capabilities.HasFlag(EngineCapabilities.TapModifiers) ? true : null,
             Logs = capabilities.HasFlag(EngineCapabilities.Logs) ? true : null,
             Errors = capabilities.HasFlag(EngineCapabilities.Errors) ? true : null,
+            DomClasses = capabilities.HasFlag(EngineCapabilities.DomClasses) ? true : null,
             ViewportIntersection = capabilities.HasFlag(EngineCapabilities.ViewportIntersection)
                 ? holder.ViewportIntersectionAsync
                 : null,

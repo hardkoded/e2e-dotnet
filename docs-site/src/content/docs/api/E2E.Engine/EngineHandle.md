@@ -97,6 +97,21 @@ public Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { 
 
 **Value:** [Func&lt;EngineDoctorInfo, Task&lt;IReadOnlyList&lt;EngineDoctorCheck&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineHandle_DomClasses_"></a>
+<a id="E2E_Engine_EngineHandle_DomClasses"></a>
+
+### DomClasses
+
+
+```csharp
+public bool? DomClasses { get; }
+```
+
+
+True when the engine declares its located nodes are DOM elements.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineHandle_EndAttempt_"></a>
 <a id="E2E_Engine_EngineHandle_EndAttempt"></a>
 

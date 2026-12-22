@@ -31,12 +31,14 @@ internal sealed class ScreenEngine
                 Name = "fake",
                 Version = "0",
                 Platform = "fake",
+                DomClasses = DomClasses,
                 Observe = async (context, options) =>
                     EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, context.Signal).ConfigureAwait(false)),
                 Locate = async (expression, context) =>
                 {
                     var observation = await ObserveCoreAsync(null, context.Signal).ConfigureAwait(false);
-                    return E2E.LocatorResolver.Resolve(observation, expression, expression.IncludeHidden);
+                    var located = Unwrap(expression);
+                    return E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
                 },
                 Perform = (nodeRef, action, context) => Task.CompletedTask,
                 Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
@@ -67,6 +69,15 @@ internal sealed class ScreenEngine
     public Func<Task>? BeforeCapture { get; set; }
 
     public bool WithSecureField { get; init; }
+
+    /// <summary>Upstream's <c>domClasses</c>: the located nodes are DOM elements.</summary>
+    public bool DomClasses { get; init; }
+
+    /// <summary>The box the tree gives the button.</summary>
+    public BoundingBox ButtonRect { get; init; } = Button;
+
+    /// <summary>The clock is hidden and keeps its box.</summary>
+    public bool ClockHidden { get; init; }
 
     /// <summary>Captures the whole page; without it a <c>fullPage</c> observation is <c>UNSUPPORTED_CAPABILITY</c>, as an engine that captures the viewport only throws.</summary>
     public bool FullPage { get; init; }
@@ -134,12 +145,13 @@ internal sealed class ScreenEngine
     {
         List<SemanticNode> children =
         [
-            new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: Button),
+            new SemanticNode(new NodeRef("button", ""), Role: "button", Name: "Submit", Rect: ButtonRect),
             new SemanticNode(
                 new NodeRef("clock", ""),
                 Role: "text",
                 Name: "Clock",
                 TestId: "clock",
+                States: ClockHidden ? new SemanticNodeStates(Hidden: true) : null,
                 Rect: new BoundingBox(300, 10, 50, 10)
             ),
         ];
@@ -190,11 +202,16 @@ internal sealed class ScreenEngine
         return new Observation
         {
             Route = "/",
+            Viewport = new TraceViewport(Width, Height),
             Pixels = pixels,
             MaskedRegionCount = maskedRegionCount,
             Roots = [new SemanticNode(new NodeRef("root", ""), Role: "document", Children: children)],
         };
     }
+
+    // A frame's query is a custom node around the query inside it (upstream's fake <c>gadget</c>).
+    private static LocatorExpression Unwrap(LocatorExpression expression) =>
+        expression is { Kind: "custom", Source: { } source } ? source : expression;
 
     private sealed class Session(ScreenEngine engine) : IEngineSession
     {
@@ -210,8 +227,8 @@ internal sealed class ScreenEngine
             [
                 .. E2E.LocatorResolver.Resolve(
                     await engine.ObserveCoreAsync(null, cancellationToken).ConfigureAwait(false),
-                    expression,
-                    expression.IncludeHidden
+                    Unwrap(expression),
+                    Unwrap(expression).IncludeHidden
                 ),
             ];
 

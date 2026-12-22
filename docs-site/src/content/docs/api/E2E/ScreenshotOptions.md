@@ -38,7 +38,8 @@ public IReadOnlyList<Locator>? Mask { get; init; }
 ```
 
 
-Locators painted over before comparing, for content that changes from run to run.
+Locators painted over before comparing, for content that changes from run to run. On the web and Electron, a hidden match that keeps
+its box is painted over too, unless it is inside a frame.
 
 **Value:** [IReadOnlyList&lt;Locator&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

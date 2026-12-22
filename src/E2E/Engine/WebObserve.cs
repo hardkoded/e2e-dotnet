@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -30,6 +31,13 @@ internal static class WebObserve
     // Budget for one masked screenshot, still capped by the operation timeout. A heavy page that cannot produce a frame promptly must
     // cost the observation a moment, not the whole step: the caller degrades to tree-only input rather than failing.
     private const float PixelCaptureTimeoutMs = 10_000;
+
+    // Upstream's TOO_LARGE: what Firefox answers for a full page past its screenshot size.
+    private static readonly Regex TooLarge = new(
+        @"Cannot take screenshot larger than (\d+)",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
 
     /// <summary>
     /// Two mask locators per frame Playwright can reach, covering every secure field: one through light DOM and open shadow roots, one
@@ -82,11 +90,26 @@ internal static class WebObserve
             options.MaskColor = "#000000";
         }
 
-        var png = await ScreenshotCaret
-            .WithHiddenCaretAsync(page, () =>
-                budget.WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options))
-            )
-            .ConfigureAwait(false);
+        byte[] png;
+        try
+        {
+            png = await ScreenshotCaret
+                .WithHiddenCaretAsync(page, () =>
+                    budget.WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options))
+                )
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (fullPage && TooLarge.Match(ex.Message) is { Success: true } limit)
+        {
+            throw new EngineException(
+                EngineErrorCodes.UnsupportedCapability,
+                "the page is past the "
+                    + limit.Groups[1].Value
+                    + " pixels on a side the browser paints in one full-page screenshot",
+                retryable: false,
+                ex
+            );
+        }
 
         // The bytes are the authority on their own size. `Scale = css` is asked for precisely so one image pixel is one CSS pixel, but the
         // ratio is measured rather than assumed: if a capture ever comes back at device scale, reporting the viewport instead would displace

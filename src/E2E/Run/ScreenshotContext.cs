@@ -57,6 +57,9 @@ internal sealed class ScreenshotContext
     /// <summary>Whether the engine can scroll a node into view before it is captured.</summary>
     public bool ScrollsIntoView { get; init; }
 
+    /// <summary>Whether located nodes are DOM elements (upstream's <c>session.domClasses</c>), so a mask covers a hidden match that keeps its box.</summary>
+    public bool DomClasses { get; init; }
+
     /// <summary>The test file a call was made from, project-relative with <c>/</c> separators (<c>{testFilePath}</c>); null when it is not known.</summary>
     public Func<string?, string?>? TestFileOf { get; init; }
 

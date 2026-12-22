@@ -34,8 +34,17 @@ public sealed class PageScreenshotMaskOptionTests : ScreenshotTest
     {
         await WebContext.SetViewportAsync(500, 500);
         await WebContext.GotoAsync("/grid.html");
-        await StoreMaskedReferenceAsync("mask-should-work-with-locator", [new MaskTarget("div", 5)]);
         var bodyLocator = WebContext.Locator("body");
+        var body = await bodyLocator.BoundingBoxAsync();
+        await StoreMaskedReferenceAsync(
+            "mask-should-work-with-locator",
+            [new MaskTarget("div", 5)],
+            region: new AppScreenshotOptions
+            {
+                FullPage = true,
+                Clip = new ScreenshotClip(body!.X, body.Y, body.Width, body.Height),
+            }
+        );
         await Expect
             .That(bodyLocator)
             .ToHaveScreenshotAsync(

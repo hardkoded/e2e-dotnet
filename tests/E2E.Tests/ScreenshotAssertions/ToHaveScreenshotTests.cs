@@ -1,4 +1,4 @@
-// Copyright 2026 TesterArmy.
+﻿// Copyright 2026 TesterArmy.
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -407,27 +407,102 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
-    public async Task Cuts_the_screen_to_a_clip_the_masks_painted_where_they_fall_inside_it()
+    public async Task Cuts_the_screen_to_a_clip_the_masks_painted_where_they_fall_inside_it_over_a_hidden_matchs_box_too_on_a_DOM_engine_only_and_never_over_one_inside_a_frame()
     {
-        using var project = new ScreenProject(
-            new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) }
-        );
-        await project.RunAsync("clip", "clipped", screen => Expect
+        static ScreenEngine Engine(bool domClasses) =>
+            new()
+            {
+                DomClasses = domClasses,
+                ClockHidden = true,
+                Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2),
+            };
+        static Task Capture(Screen screen, string name, Locator mask) =>
+            Expect
                 .That(screen)
                 .ToHaveScreenshotAsync(
-                    "top",
+                    name,
                     new ScreenScreenshotOptions
                     {
                         Clip = new ScreenshotClip(90, 0, 300, 100),
-                        Mask = [screen.GetByTestId("clock")],
+                        Mask = [mask],
                         MaskColor = "#00ff00",
                     }
-                ));
+                );
+
+        using var project = new ScreenProject(Engine(domClasses: true));
+        using var native = new ScreenProject(Engine(domClasses: false));
+        await project.RunAsync("clip", "clipped", screen => Capture(screen, "top", screen.GetByTestId("clock")));
+        await project.RunAsync("framed", "framed", screen => Capture(
+                screen,
+                "framed",
+                E2E.Engine.EngineExtend.CustomLocator(
+                    screen,
+                    new LocatorExpression
+                    {
+                        Kind = "custom",
+                        Type = "frame",
+                        CustomValue = "iframe",
+                        Source = screen.GetByTestId("clock").Query,
+                    }
+                )
+            ));
+        await native.RunAsync("clip", "clipped", screen => Capture(screen, "top", screen.GetByTestId("clock")));
+
         var top = ReadPng(Path.Combine(project.Snapshots("clip"), "top" + Suffix + ".png"));
         Assert.Equal((300, 100), (top.Width, top.Height));
         Assert.Equal(ScreenEngine.Blue, PixelAt(top, (int)ScreenEngine.Button.X - 90, (int)ScreenEngine.Button.Y));
         Assert.Equal((0, 255, 0), PixelAt(top, 310 - 90, 15));
         Assert.Equal(ScreenEngine.White, PixelAt(top, 0, 0));
+        var framed = ReadPng(Path.Combine(project.Snapshots("framed"), "framed" + Suffix + ".png"));
+        Assert.Equal(ScreenEngine.White, PixelAt(framed, 310 - 90, 15));
+        var nativeTop = ReadPng(Path.Combine(native.Snapshots("clip"), "top" + Suffix + ".png"));
+        Assert.Equal(ScreenEngine.White, PixelAt(nativeTop, 310 - 90, 15));
+    }
+
+    [Fact]
+    public async Task Compares_the_whole_box_of_a_locator_taller_than_the_viewport_on_an_engine_that_captures_the_page_and_its_part_on_screen_elsewhere()
+    {
+        var tall = new BoundingBox(50, -200, 200, 800);
+        var data = new byte[ScreenEngine.Width * 1200 * 4];
+        for (var y = 0; y < 1200; y++)
+        {
+            for (var x = 0; x < ScreenEngine.Width; x++)
+            {
+                var (r, g, b) = x is >= 50 and < 250 && y is >= 100 and < 900 ? ScreenEngine.Blue : ScreenEngine.White;
+                var at = ((y * ScreenEngine.Width) + x) * 4;
+                (data[at], data[at + 1], data[at + 2], data[at + 3]) = (r, g, b, 255);
+            }
+        }
+
+        var page = new EngineScreenshot(
+            ImageOps.EncodePng(new RgbaImage(ScreenEngine.Width, 1200, data)),
+            1,
+            0,
+            new Point(0, 300)
+        );
+        static Task Capture(Screen screen) => Expect.That(screen.GetByRole("button")).ToHaveScreenshotAsync("tall");
+
+        var whole = new ScreenEngine
+        {
+            ButtonRect = tall,
+            FullPage = true,
+            Current = () => page,
+        };
+        using var onPage = new ScreenProject(whole);
+        await onPage.RunAsync("tall", "tall", Capture);
+        var viewportOnly = new ScreenEngine { ButtonRect = tall };
+        using var onScreen = new ScreenProject(viewportOnly);
+        await onScreen.RunAsync("tall", "tall", Capture);
+
+        var stored = ReadPng(Path.Combine(onPage.Snapshots("tall"), "tall" + Suffix + ".png"));
+        Assert.Equal((200, 800), (stored.Width, stored.Height));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(stored, 0, 0));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(stored, 199, 799));
+        Assert.Contains(whole.Asked, options => options.FullPage);
+        var part = ReadPng(Path.Combine(onScreen.Snapshots("tall"), "tall" + Suffix + ".png"));
+        // The box starts 200 pixels above the viewport and ends 600 below its top.
+        Assert.Equal((200, 600), (part.Width, part.Height));
+        Assert.Equal(2, viewportOnly.Asked.Count);
     }
 
     [Fact]

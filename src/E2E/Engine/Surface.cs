@@ -32,6 +32,9 @@ public interface ITargetSession
     /// <summary>Whether the handle declared <c>Errors</c>, so <see cref="App.Errors"/> and <see cref="WindowScreen.Errors"/> read what it reports. Upstream's <c>reportsErrors</c>.</summary>
     bool ReportsErrors { get; }
 
+    /// <summary>Whether located nodes are DOM elements (upstream's <c>domClasses</c>).</summary>
+    bool DomClasses => false;
+
     /// <summary>Whether the engine implements <see cref="ViewportIntersectionAsync"/>, so <c>ToBeInViewportAsync</c> can refuse before it waits for a match. Upstream's <c>measuresViewport</c>.</summary>
     bool MeasuresViewport { get; }
 

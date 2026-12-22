@@ -1,4 +1,4 @@
-// Copyright 2026 TesterArmy.
+﻿// Copyright 2026 TesterArmy.
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
@@ -29,6 +29,7 @@ public abstract class ScreenshotTest : PlaywrightTest
         string name,
         IReadOnlyList<MaskTarget> targets,
         string color = "#ff00ff",
+        AppScreenshotOptions? region = null,
         [CallerFilePath] string callerFile = ""
     )
     {
@@ -66,7 +67,7 @@ public abstract class ScreenshotTest : PlaywrightTest
                 color,
             }
         );
-        await StoreReferenceAsync(name, callerFile);
+        await (region is null ? StoreReferenceAsync(name, callerFile) : StoreReferenceAsync(name, region, callerFile));
         await WebContext.EvaluateAsync<object>(
             "() => { for (const box of document.querySelectorAll('[data-test-mask]')) box.remove(); }"
         );
@@ -91,7 +92,7 @@ public abstract class ScreenshotTest : PlaywrightTest
         var file = StoredPath(name, callerFile);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         _stored.Add(file);
-        File.Copy(await Screen.ScreenshotAsync(options), file, overwrite: true);
+        File.Copy(await Screen.ScreenshotAsync(name, options), file, overwrite: true);
     }
 
     /// <summary>Appends an iframe with <paramref name="id"/> loading <paramref name="url"/>, Playwright's <c>attachFrame</c>, once it has loaded.</summary>

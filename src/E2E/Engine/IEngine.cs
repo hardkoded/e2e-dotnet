@@ -103,6 +103,12 @@ public enum EngineCapabilities
     /// the app and keeps the context. Upstream's optional <c>engine.closeApp</c>.
     /// </summary>
     CloseApp = 1048576,
+
+    /// <summary>
+    /// Located nodes are DOM elements: <c>toHaveScreenshot</c>'s <c>mask</c> covers a match that has a box, hidden ones too, as Playwright's
+    /// in-page overlays cover elements. Upstream's <c>domClasses</c> on the handle.
+    /// </summary>
+    DomClasses = 2097152,
 }
 
 /// <summary>
