@@ -119,6 +119,40 @@ internal sealed record AiTraceStepEndEvent(
     object? ProviderMetadata = null
 );
 
+/// <summary>
+/// What the decide operation's start reports (the port's shape of the AI SDK's <c>DecideStartEvent</c>): the call id, the
+/// decision model, the shared state, and the questions.
+/// </summary>
+internal sealed record AiTraceDecideStartEvent(
+    string CallId,
+    string Provider,
+    string ModelId,
+    IReadOnlyList<object?> State,
+    IReadOnlyDictionary<string, object?>? Questions
+);
+
+/// <summary>What the decision model call's start reports (the port's shape of the AI SDK's <c>DecisionModelCallStartEvent</c>).</summary>
+internal sealed record AiTraceDecisionModelCallStartEvent(
+    string CallId,
+    string Provider,
+    string ModelId,
+    IReadOnlyList<object?> State,
+    IReadOnlyDictionary<string, object?>? Questions
+);
+
+/// <summary>What the decision model call's end reports (the port's shape of the AI SDK's <c>DecisionModelCallEndEvent</c>).</summary>
+internal sealed record AiTraceDecisionModelCallEndEvent(
+    string CallId,
+    string? ResponseId,
+    string? ModelId,
+    object? Usage,
+    IReadOnlyDictionary<string, object?>? Answers,
+    object? ProviderMetadata
+);
+
+/// <summary>What the decide operation's end reports (the port's shape of the AI SDK's <c>DecideEndEvent</c>).</summary>
+internal sealed record AiTraceDecideEndEvent(string CallId, IReadOnlyDictionary<string, object?>? Answers);
+
 internal sealed record AiTraceEndEvent(string CallId);
 
 /// <param name="CallId">The generation that failed.</param>

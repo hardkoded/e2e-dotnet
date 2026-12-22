@@ -72,9 +72,10 @@ public sealed class ClockReplayScriptTests
         await InAttemptAsync(
             async (session, app, clock) =>
             {
-                await OpenAsync(session, app);
                 await clock.SetFixedTimeAsync(T0);
                 await clock.PauseAtAsync(T0 + Hour);
+                // The new document replays the two calls, as upstream's replay script does.
+                await OpenAsync(session, app);
                 Assert.Equal(T0 + Hour, await ReadNowAsync(session));
                 await clock.RunForAsync(250);
                 Assert.Equal(T0 + Hour + 250, await ReadNowAsync(session));

@@ -164,4 +164,17 @@ internal static class WebMcpPages
 
     /// <summary>How long the server takes to send the reloading page's copy, and the script that registers its tools.</summary>
     public const int SlowReloadMs = 300;
+
+    /// <summary>A page and a frame inside it that each register a tool.</summary>
+    public const string Framed = """
+        <!doctype html>
+        <title>framed</title>
+        <script>
+          (document.modelContext ?? navigator.modelContext)?.registerTool({
+            name: top === self ? 'cart' : 'gift', description: 'Shows the total', inputSchema: { type: 'object' },
+            execute: async () => ({ content: [{ type: 'text', text: '20' }] }),
+          });
+          if (top === self) document.write('<iframe src="/framed"></iframe>');
+        </script>
+        """;
 }

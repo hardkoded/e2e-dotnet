@@ -144,7 +144,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
   retries; `CountAsync` and `IsVisibleAsync` read at once. Never sleep.
   On a web page, or Electron, `GetByLabel` matches an `aria-label`, an
-  `aria-labelledby` target, or a `<label>`, not a button's own text.
+  `aria-labelledby` target, or a `<label>`, not a button's own text. An
+  exact label query also matches the label text with zero-width spaces
+  (U+200B) and soft hyphens (U+00AD) removed, as e2e-inc/e2e#3624 does.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
@@ -153,6 +155,10 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WebContext.WaitForResponseAsync`, `WaitForRequestAsync`, and
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
+- **Page functions, routes, and the clock:** a function given to `EvaluateAsync`
+  or an init script with no argument gets one `undefined` argument. A
+  `WaitForRequestAsync` result changes to the request a route's `ContinueAsync`
+  sent. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead
@@ -187,7 +193,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
-  `CancellationToken`) cancels the opening and every operation on the context;
+  `CancellationToken`) cancels the opening and every operation on the context
+  (a cancel while the engine prepares waits for the preparation to settle, up to
+  `cleanupTimeout`);
   without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
   it on another configured target (its engine, app, and permissions; that
   target may not declare `app.command`, and `Session` cannot be restored

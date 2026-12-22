@@ -544,7 +544,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
     [Theory]
     [MemberData(nameof(Browsers))]
-    public Task Partial_Shows_the_body_a_route_continue_sent_in_the_request_waitForRequest_returns(BrowserName name) =>
+    public Task Shows_the_body_a_route_continue_sent_in_the_request_waitForRequest_returns(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
@@ -558,9 +558,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             );
             var request = await waitingRequest;
             var response = await waitingResponse;
-            // Upstream also expects "final" on the request the wait returned: the port's view is taken before the route continues.
-            Assert.Contains("/api/orders", request.Url, StringComparison.Ordinal);
-            Assert.Equal("final", response.Request.PostData);
+            Assert.Equal(("final", "final"), (request.PostData, response.Request.PostData));
             Assert.Equal("final", (await response.JsonAsync<Order>())!.Received);
         });
 

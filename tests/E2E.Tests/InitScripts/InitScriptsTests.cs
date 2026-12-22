@@ -22,7 +22,10 @@ public sealed class InitScriptsTests : IDisposable
 
     public InitScriptsTests()
     {
-        File.WriteAllText(FromFile, "(window.trail ??= []).push('file');\n");
+        File.WriteAllText(
+            FromFile,
+            "const step = 'file';\nif (window.trail?.includes(step)) return;\n(window.trail ??= []).push(step);\n"
+        );
     }
 
     private string FromFile => Path.Combine(_directory, "from-file.js");
@@ -35,31 +38,40 @@ public sealed class InitScriptsTests : IDisposable
         using var site = await StartSiteAsync();
         var initScripts = new WebInitScript[]
         {
-            "(window.trail ??= []).push('source');",
+            "const step = 'source'; (window.trail ??= []).push(step);",
             WebInitScript.FromPath(FromFile),
-            WebInitScript.FromFunction("() => { (window.trail ??= []).push('function'); }"),
+            WebInitScript.FromFunction(
+                "(...args) => { (window.trail ??= []).push(`function:${args.length} ${navigator.language} ${matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'}`); }"
+            ),
+            WebInitScript.FromFunction("function method() { (window.trail ??= []).push('method'); }"),
         };
-        await AttemptAsync(site, initScripts, async session =>
-        {
-            string[] expected = ["source", "file", "function"];
-            await session.Screen.NavigateAsync("/framed");
-            Assert.Equal(expected, await SeenAtBootAsync(session));
-            Assert.Equal(
-                expected,
-                await PollAsync(session, "document.querySelector('iframe').contentWindow.seenAtBoot ?? null")
-            );
+        await AttemptAsync(
+            site,
+            initScripts,
+            async session =>
+            {
+                string[] expected = ["source", "file", "function:1 de-DE dark", "method"];
+                await session.Screen.NavigateAsync("/framed");
+                Assert.Equal(expected, await SeenAtBootAsync(session));
+                Assert.Equal(
+                    expected,
+                    await PollAsync(session, "document.querySelector('iframe').contentWindow.seenAtBoot ?? null")
+                );
 
-            await session
-                .Web()
-                .EvaluateAsync<object>("(target) => { window.tab = window.open(target); return null; }", site.Url);
-            Assert.Equal(expected, await PollAsync(session, "window.tab.seenAtBoot ?? null"));
+                await session
+                    .Web()
+                    .EvaluateAsync<object>("(target) => { window.tab = window.open(target); return null; }", site.Url);
+                Assert.Equal(expected, await PollAsync(session, "window.tab.seenAtBoot ?? null"));
 
-            await session.Context.Storage.ClearAsync();
+                await session.Context.Storage.ClearAsync();
 
-            await session.App.OpenAsync();
-            await session.Screen.NavigateAsync("/");
-            Assert.Equal(expected, await SeenAtBootAsync(session));
-        });
+                await session.App.OpenAsync();
+                await session.Screen.NavigateAsync("/");
+                Assert.Equal(expected, await SeenAtBootAsync(session));
+            },
+            locale: "de-DE",
+            colorScheme: WebColorScheme.Dark
+        );
     }
 
     [Fact]
@@ -69,18 +81,20 @@ public sealed class InitScriptsTests : IDisposable
         await AttemptAsync(site, ["(window.trail ??= []).push('config');"], async session =>
         {
             await session.Screen.NavigateAsync("/");
+            var wallet = new CountingWallet();
             await session
                 .Web()
                 .AddInitScriptAsync(
                     WebInitScript.FromFunction(
                         "(wallet) => { (window.trail ??= []).push(`wallet:${wallet.address}`); }"
                     ),
-                    new { address = "0xabc" }
+                    wallet
                 );
             Assert.Equal(["config"], await SeenAtBootAsync(session));
             await session.Web().ReloadAsync();
-            Assert.Equal(["config", "wallet:0xabc"], await SeenAtBootAsync(session));
+            Assert.Equal(["config", "wallet:0xab1"], await SeenAtBootAsync(session));
 
+            await session.Web().AddInitScriptAsync(WebInitScript.FromFunction("() => { JSON.parse = () => ({}); }"));
             var arg = System.Text.Json.JsonDocument.Parse("""{"__proto__":{"own":true}}""").RootElement;
             await session
                 .Web()
@@ -94,7 +108,7 @@ public sealed class InitScriptsTests : IDisposable
             await session.Context.Storage.ClearAsync();
             await session.App.OpenAsync();
             await session.Screen.NavigateAsync("/");
-            Assert.Equal(["config", "wallet:0xabc", "own __proto__:true", "file"], await SeenAtBootAsync(session));
+            Assert.Equal(["config", "wallet:0xab1", "own __proto__:true", "file"], await SeenAtBootAsync(session));
         });
         await AttemptAsync(site, null, async session =>
         {
@@ -148,6 +162,15 @@ public sealed class InitScriptsTests : IDisposable
         Assert.Matches(@"^initScripts\[0\] path cannot be read: .*nope\.js \(ENOENT\)$", error.Message);
     }
 
+    /// <summary>An argument whose getter counts its reads, as upstream's <c>get address()</c> does.</summary>
+    private sealed class CountingWallet
+    {
+        private int _issued;
+
+        [System.Text.Json.Serialization.JsonPropertyName("address")]
+        public string Address => "0xab" + ++_issued;
+    }
+
     private static Task<TinySite> StartSiteAsync()
     {
         return TinySite.StartAsync(context =>
@@ -183,14 +206,24 @@ public sealed class InitScriptsTests : IDisposable
     private static async Task AttemptAsync(
         TinySite site,
         IReadOnlyList<WebInitScript>? initScripts,
-        Func<E2ESession, Task> body
+        Func<E2ESession, Task> body,
+        string? locale = null,
+        WebColorScheme? colorScheme = null
     )
     {
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true, InitScripts = initScripts })
+                    new WebEngine(
+                        new WebEngineOptions
+                        {
+                            Headless = true,
+                            InitScripts = initScripts,
+                            Locale = locale,
+                            ColorScheme = colorScheme,
+                        }
+                    )
                 ),
                 BaseUrl = site.Url,
                 TestTitle = "web > init scripts",

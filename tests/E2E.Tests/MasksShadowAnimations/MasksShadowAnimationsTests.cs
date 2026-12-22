@@ -8,15 +8,20 @@ namespace E2E.Tests.MasksShadowAnimations;
 
 /// <summary>
 /// Ported from <c>packages/web/tests/integration/masks-shadow-animations.test.ts</c> upstream: mask placement stops animations inside
-/// shadow roots too, and restores endless ones afterwards.
+/// shadow roots too, holds endless ones before their start, and keeps the page's animation-play-state when resuming.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
 {
     private const string PlayState = "() => window.passwordAnimation.playState";
+    private const string InputTransform =
+        "() => getComputedStyle(document.getElementById('host').shadowRoot.querySelector('input')).transform";
+    private const string MarqueeTime =
+        "() => Number(document.getElementById('marquee').getAnimations()[0].currentTime)";
+    private const string MarqueePlayState = "() => document.getElementById('marquee').getAnimations()[0].playState";
 
     [Fact]
-    public async Task Cancels_an_endless_animation_inside_a_shadow_root_while_masks_are_placed_and_resumes_it_after()
+    public async Task Holds_an_endless_animation_inside_a_shadow_root_before_its_start_while_masks_are_placed_and_resumes_it_after()
     {
         var page = chromium.Page;
         await page.SetContentAsync("<div id=\"host\"></div>");
@@ -28,14 +33,79 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
               input.type = 'password';
               shadow.append(input);
               const animation = input.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(100px)' }], { duration: 1000, iterations: Infinity });
+              animation.currentTime = 500;
               Object.assign(window, { passwordAnimation: animation });
             }
             """
         );
         var state = await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
         Assert.Equal(1, state.Count);
-        Assert.Equal("idle", await page.EvaluateAsync<string>(PlayState));
-        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        Assert.Equal("none", await page.EvaluateAsync<string>(InputTransform));
+        var after = await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        Assert.Equal(state.Boxes, after.Boxes);
         Assert.Equal("running", await page.EvaluateAsync<string>(PlayState));
+    }
+
+    [Fact]
+    public async Task Resumes_an_endless_css_animation_where_it_was_once_masks_are_removed_still_under_the_pages_animation_play_state()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <style>
+              #marquee { display: inline-block; animation: scroll 100s linear infinite }
+              #ticker.paused #marquee { animation-play-state: paused }
+              @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
+            </style>
+            <div id="ticker"><span id="marquee">news</span></div>
+            <input type="password">
+            """
+        );
+        await chromium.Page.EvaluateAsync(
+            "() => { document.getElementById('marquee').getAnimations()[0].currentTime = 50000; }"
+        );
+        await chromium.Page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        await chromium.Page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        var time = await chromium.Page.EvaluateAsync<double>(MarqueeTime);
+        Assert.True(time >= 50000, $"time {time}");
+        Assert.Equal("running", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
+        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
+        Assert.Equal("paused", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
+    }
+
+    [Fact]
+    public async Task Leaves_a_scroll_driven_animation_at_the_progress_its_scroller_gives_it_while_masks_are_placed()
+    {
+        var page = chromium.Page;
+        await page.SetViewportSizeAsync(400, 300);
+        await page.SetContentAsync(
+            """
+            <style>
+              body { margin: 0 }
+              #bar { position: fixed; top: 0; left: 0; width: 100%; height: 8px; transform-origin: 0 50%; animation: grow linear both; animation-timeline: scroll(root block); }
+              @keyframes grow { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+            </style><div id="bar"></div><input type="password" style="position: absolute; top: 20px"><div style="height: 2300px"></div>
+            """
+        );
+        await page.EvaluateAsync("() => scrollTo(0, 1000)");
+        var transform = () =>
+            page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('bar')).transform");
+        async Task WaitForTransformAsync(string expected)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline)
+            {
+                if ((await transform()) == expected)
+                    return;
+                await Task.Delay(50);
+            }
+            throw new TimeoutException($"transform never became {expected}");
+        }
+        await WaitForTransformAsync("matrix(0.5, 0, 0, 1, 0, 0)");
+        var state = await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        Assert.Equal(1, state.Count);
+        Assert.Equal("matrix(0.5, 0, 0, 1, 0, 0)", await transform());
+        await page.EvaluateAsync(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync("() => scrollTo(0, 0)");
+        await WaitForTransformAsync("matrix(0, 0, 0, 1, 0, 0)");
     }
 }

@@ -188,6 +188,24 @@ public sealed class WebHeadersAndAppBasicAuthTests
     }
 
     [Fact]
+    public async Task Turns_the_HTTP_cache_off_under_basicAuth_so_a_fresh_entry_does_not_answer_a_later_fetch()
+    {
+        using var app = await StartAsync();
+        await using var session = await StartSessionAsync(
+            app,
+            new WebEngineOptions { Headless = true },
+            new EngineBasicAuth(Username, Password)
+        );
+        await session.OpenAsync(app.Url, CancellationToken.None);
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        Task<bool> AnsweredAsync() =>
+            page.EvaluateAsync<bool>("() => fetch('/fresh').then((response) => response.ok, () => false)");
+        Assert.True(await AnsweredAsync());
+        await ((IBrowserSession)session).SetOfflineAsync(true, CancellationToken.None);
+        Assert.False(await AnsweredAsync());
+    }
+
+    [Fact]
     public async Task Reports_the_configured_user_agent_to_the_page_after_a_context_reset_too()
     {
         using var app = await StartAsync();

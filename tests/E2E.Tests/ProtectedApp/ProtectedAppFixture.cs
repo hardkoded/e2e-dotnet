@@ -82,6 +82,10 @@ internal static class ProtectedAppFixture
                 context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"fixture\"");
                 await TinySite.RespondAsync(context, Page("Fixture Unauthorized", "Unauthorized"));
                 return;
+            case "/fresh":
+                context.Response.AddHeader("Cache-Control", "max-age=3600");
+                await TinySite.RespondAsync(context, Page("Fixture Fresh", "Fresh"));
+                return;
             default:
                 await TinySite.RespondAsync(context, Page("Fixture Home", "Home"));
                 return;
