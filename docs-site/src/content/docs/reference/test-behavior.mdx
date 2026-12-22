@@ -32,6 +32,11 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   every node the engine marks hidden, which can include one scrolled out of
   view (see Visibility in [mobile](/get-started/mobile/#visibility) and
   [desktop](/reference/desktop/#visibility)).
+- A locator read on the web names as Playwright does: an unlabelled `status`,
+  `alert`, or `listitem`, and an element out of the accessibility tree, has an
+  empty name. A checkbox or radio with no size is hidden. `aria-disabled` counts
+  only on a role that supports it, so a `<div>`, a `<li>`, or an `<a>` without
+  `href` stays enabled.
 - On the web the observation reads an empty painted rectangle (no children, no text, no role, a background, border, or
   outline, at least 12 CSS pixels on each side: a canvas node, a drop zone, a swatch) as role `box`. It is for the agent and
   for `GetByTestId`; `GetByRole` has no `box`.

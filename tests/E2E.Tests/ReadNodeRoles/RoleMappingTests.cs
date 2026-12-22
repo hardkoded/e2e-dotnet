@@ -439,6 +439,46 @@ public sealed class RoleMappingTests
     }
 
     [Fact]
+    public async Task Reads_role_expanded_pressed_and_disabled_without_case_sensitivity()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <div role="Button" tabindex="0" data-testid="role">Save</div>
+                <button role="unknown MenuItem" data-testid="token">File</button>
+                <button aria-expanded="True" data-testid="expanded">Menu</button>
+                <button aria-expanded="FALSE" data-testid="collapsed">Details</button>
+                <button aria-pressed="TrUe" data-testid="pressed">Bold</button>
+                <button aria-pressed="FALSE" data-testid="unpressed">Italic</button>
+                <div role="button" aria-disabled="TRUE" tabindex="0" data-testid="disabled">Delete</div>
+                <div role="Article"><header data-testid="article-header">Card</header></div>
+                <div role="feed region"><header data-testid="feed-header">Updates</header></div>
+                <header data-testid="page-header">Site</header>
+                """
+            )
+        );
+        var nodes = ByTestId(await CaptureAsync(site.Url));
+        Assert.Equal("button", nodes["role"].Role);
+        Assert.Equal("menuitem", nodes["token"].Role);
+        Assert.True(nodes["expanded"].States?.Expanded);
+        Assert.False(nodes["collapsed"].States?.Expanded);
+        Assert.True(nodes["pressed"].States?.Pressed);
+        Assert.False(nodes["unpressed"].States?.Pressed);
+        Assert.True(nodes["disabled"].States?.Disabled);
+        Assert.Null(nodes["article-header"].Role);
+        Assert.Equal("banner", nodes["feed-header"].Role);
+        Assert.Equal("banner", nodes["page-header"].Role);
+
+        var session = await WebSemanticsTests.StartSessionAsync(site.Url);
+        await WebSemanticsTests.RunAsync(session, async () =>
+        {
+            await session.Screen.NavigateAsync("/");
+            Assert.Equal(1, await session.Screen.GetByRole("button", "Save").CountAsync());
+            Assert.Equal(1, await session.Screen.GetByRole("menuitem", "File").CountAsync());
+        });
+    }
+
+    [Fact]
     public async Task Derives_the_vocabulary_roles_from_HTML_semantics_the_way_HTML_AAM_does()
     {
         using var site = await TinySite.StartAsync(

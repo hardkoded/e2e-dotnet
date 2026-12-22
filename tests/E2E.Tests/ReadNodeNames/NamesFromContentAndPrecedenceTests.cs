@@ -39,6 +39,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <table>
               <tr data-testid="labelled-checkbox"><td><input type="checkbox" id="done"></td><td>Audit</td></tr>
               <tr data-testid="file"><td>Report</td><td><input type="file"></td></tr>
+              <tr data-testid="image-submit"><td>Statement</td><td><input type="image" src="{{Pixel}}" width="20" height="20"></td></tr>
             </table>
             <label for="done">Done</label>
             """;
@@ -70,6 +71,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             // A control that adds no value adds its label, or a file input its button's text.
             ("labelled-checkbox", "row", "Done Audit"),
             ("file", "row", "Report Choose File"),
+            ("image-submit", "row", "Statement Submit"),
         };
         await AssertNamesAsync(html, cases);
     }
@@ -265,6 +267,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <h2 data-testid="note">Title <span role="note" title="Aside">Note text</span></h2>
             <a href="#" data-testid="structure"><p>Read <strong>more</strong></p><ul><li>about it</li></ul></a>
             <button aria-labelledby="reference" data-testid="reference">x</button><span id="reference">Sent <span role="status">4</span></span>
+            <table><tr><td data-testid="nested-table"><table><caption>Tracking events</caption><tr><td>Delivered</td></tr></table></td></tr></table>
             """,
             [
                 ("parent", "treeitem", "src"),
@@ -278,6 +281,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("note", "heading", "Title Aside"),
                 ("structure", "link", "Read more about it"),
                 ("reference", "button", "Sent 4"),
+                ("nested-table", "cell", "Tracking events"),
             ]
         );
     }

@@ -149,6 +149,68 @@ public sealed class DisabledStateTests(ChromiumPage chromium) : IClassFixture<Ch
         await AssertAgreesWithPlaywrightAsync(states);
     }
 
+    [Fact]
+    public async Task Inherits_aria_disabled_by_the_ARIA_role_of_the_descendant_so_an_editor_stays_enabled_and_an_image_map_link_and_a_datalist_do_not()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <section role="group" aria-disabled="true" aria-label="Locked settings">
+              <div contenteditable data-testid="editor">Draft</div>
+              <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" usemap="#regions" width="40" height="40" alt="map">
+              <map name="regions"><area href="#uk" alt="UK" coords="0,0,40,40" data-testid="area"></map>
+              <input list="cities"><datalist id="cities" data-testid="datalist"><option>London</option></datalist>
+            </section>
+            """
+        );
+        var states = new Dictionary<string, bool>();
+        foreach (var testId in new[] { "editor", "area", "datalist" })
+        {
+            states[testId] = (await chromium.ReadAsync(chromium.Page.GetByTestId(testId)))!.Disabled;
+        }
+
+        Assert.Equal(
+            new Dictionary<string, bool>
+            {
+                ["editor"] = false,
+                ["area"] = true,
+                ["datalist"] = true,
+            },
+            states
+        );
+        await AssertAgreesWithPlaywrightAsync(states);
+    }
+
+    [Fact]
+    public async Task Reads_aria_disabled_without_case_sensitivity_on_the_element_and_above_it_only_for_roles_that_take_it()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <button data-testid="own" aria-disabled="TRUE">Own</button>
+            <div aria-disabled="TrUe"><button data-testid="inherited">Inherited</button></div>
+            <div role="group" aria-disabled="FALSE"><button data-testid="cut">Cut</button></div>
+            <span aria-disabled="TRUE" data-testid="plain">Plain</span>
+            <a aria-disabled="true" data-testid="hrefless">Previous</a>
+            <div contenteditable aria-disabled="true" data-testid="editor">Draft</div>
+            """
+        );
+        var states = await DisabledByTestIdAsync();
+        var expected = new Dictionary<string, bool>
+        {
+            ["own"] = true,
+            ["inherited"] = true,
+            ["cut"] = false,
+            ["plain"] = false,
+            ["hrefless"] = false,
+            ["editor"] = false,
+        };
+        foreach (var (testId, disabled) in expected)
+        {
+            Assert.True(states[testId] == disabled, testId);
+        }
+
+        await AssertAgreesWithPlaywrightAsync(states);
+    }
+
     // The `disabled` state per test id, false when the node reports none.
     private async Task<Dictionary<string, bool>> DisabledByTestIdAsync() =>
         (await chromium.CaptureAsync())

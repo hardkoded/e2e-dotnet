@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.Tests.ReadNodeRoles;
 
 /// <summary>
@@ -87,6 +89,31 @@ public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
             Assert.Equal([], await LocateIds("textbox", "OnlyEditor"));
             Assert.Equal(["ta", "ed-both", "ed-only"], await LocateIds("textbox", ""));
         });
+    }
+
+    [Fact]
+    public async Task Reads_an_image_map_area_link_and_a_datalist_by_their_implicit_roles_on_the_located_node_which_toHaveRole_compares()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <img usemap="#plan" alt="Floor plan" width="20" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+                <map name="plan"><area shape="rect" coords="0,0,10,10" href="#room" alt="Room 1" data-testid="area"></map>
+                <input list="cities" aria-label="City"><datalist id="cities" data-testid="datalist"><option value="Paris"></option></datalist>
+                """
+            )
+        );
+        await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        async Task<string?> RoleOfAsync(string testId) =>
+            (
+                await engine.LocateAsync(
+                    new LocatorExpression { Kind = "testid", Value = testId },
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            )[0].Role;
+        Assert.Equal("link", await RoleOfAsync("area"));
+        Assert.Equal("listbox", await RoleOfAsync("datalist"));
     }
 
     private static string Page(string body) => $"<!DOCTYPE html><html><body>{body}</body></html>";

@@ -116,6 +116,9 @@ internal sealed class RawObservedNode
     /// <summary>Index of the nearest included ancestor in the flat list, or -1 for the root.</summary>
     public int Parent { get; set; } = -1;
 
+    /// <summary>Left out of a role query; differs from <see cref="Hidden"/> for a checkbox or radio with no box its label draws; set only in an <c>all</c> read.</summary>
+    public bool RoleHidden { get; set; }
+
     /// <summary>Under <c>aria-hidden</c>, so out of the accessibility tree though it may paint; set only in an <c>all</c> read.</summary>
     public bool AriaHidden { get; set; }
 

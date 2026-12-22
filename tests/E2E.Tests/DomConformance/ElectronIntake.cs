@@ -104,7 +104,7 @@ public sealed class ElectronIntake : IIntake
 
     /// <summary>
     /// A node in the field names of the web intake's raw nodes. .NET-only: upstream's readers answer one shape. The shared reader names the
-    /// iframe flag <c>isFrame</c> and keeps <c>frame</c> for the index of a registry read, and it answers <c>ariaHidden</c> for an <c>all</c> read; the web
+    /// iframe flag <c>isFrame</c> and keeps <c>frame</c> for the index of a registry read, and it answers <c>ariaHidden</c> and <c>roleHidden</c> for an <c>all</c> read; the web
     /// walk's <c>frame</c> is the flag. An iframe's window index and the selector and inset the reader gives it are fields the web walk does not have
     /// and stay on an iframe, where <c>expected/electron.txt</c> lists them.
     /// </summary>
@@ -114,6 +114,7 @@ public sealed class ElectronIntake : IIntake
         node["frame"] = node["isFrame"]?.GetValue<bool>() == true ? index ?? true : false;
         node.Remove("isFrame");
         node.Remove("ariaHidden");
+        node.Remove("roleHidden");
         foreach (var key in new[] { "frameSelector", "frameInset" })
         {
             if (node[key] is null)

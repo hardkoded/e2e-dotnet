@@ -677,7 +677,7 @@ internal static class PageScript
     /// the node is enabled and shown, scrolls it into view as the browser does, waits for its box to hold still, hit-tests its clipped centre,
     /// and for a swipe answers its box and the part of it its overflow-clipping ancestors and the viewport leave in view.
     /// </summary>
-    public const string TouchProbe = """
+    public const string TouchProbe = $$"""
         async (element, args) => {
           const op = args.op;
           const doc = element.ownerDocument;
@@ -709,11 +709,37 @@ internal static class PageScript
             return null;
           };
           const boxOf = (el) => firstArea(el.getClientRects());
-          const isDisabled = (target) => {
-            const control = closest(target, "button, input, select, textarea, option, optgroup");
-            if (control !== null && matches(control, ":disabled")) return true;
+          // The shared reader's disabled state, built only for an element under aria-disabled.
+          const readsDisabled = (subject) => (() => {
+        {{ReadSemantics.PlainAttributeKey}}
+        {{ReadSemantics.Prelude}}
+        {{ReadSemantics.NodeMode}}
+            return disabledOf(subject);
+          })();
+          const widgetRoleOf = (el) =>
+            (el.getAttribute?.("role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
+              ["button", "checkbox", "link", "radio", "switch"].includes(token)) ?? "";
+          // Upstream's widgetOf and labelled (node-ops.ts): the control a press on the target counts for.
+          const widgetOf = (target) => {
+            if (matches(target, "input, textarea, select") || target.isContentEditable === true) return target;
             for (let at = target; at !== null; at = parentOf(at)) {
-              if (at.hasAttribute?.("aria-disabled")) return (at.getAttribute("aria-disabled") ?? "").toLowerCase() === "true";
+              if (at.nodeType === 1 && (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(widgetRoleOf(at)))) return at;
+            }
+            return target;
+          };
+          const labelled = (target) => {
+            const element = widgetOf(target);
+            if (matches(element, "a, input, textarea, button, select, option, optgroup") || widgetRoleOf(element) !== "" || element.isContentEditable === true) return element;
+            const label = closest(element, "label");
+            return label instanceof HTMLLabelElement ? (label.control ?? element) : element;
+          };
+          const isDisabled = (target) => {
+            const widget = labelled(target);
+            const control = closest(widget, "button, input, select, textarea, option, optgroup");
+            if (control !== null && matches(control, ":disabled")) return true;
+            // Upstream's isAriaDisabled: aria-disabled above the widget counts only where the reader reads its role as disabled.
+            for (let at = widget; at !== null; at = parentOf(at)) {
+              if ((at.getAttribute?.("aria-disabled") ?? "").toLowerCase() === "true") return readsDisabled(widget);
             }
             return false;
           };
@@ -1216,7 +1242,7 @@ internal static class PageScript
         (control) => {
           if (!control.isConnected) return "detached";
           if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) {
-            return { checked: control.checked, radio: control.type === "radio" ? "native" : null };
+            return { checked: Reflect.get(HTMLInputElement.prototype, "checked", control) === true, radio: control.type === "radio" ? "native" : null };
           }
           const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
           const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
@@ -1276,7 +1302,7 @@ internal static class PageScript
             resolve(state);
           };
           const changed = (event) => {
-            if (event.isTrusted && event.target === input) done(input.checked);
+            if (event.isTrusted && event.target === input) done(Reflect.get(HTMLInputElement.prototype, "checked", input) === true);
           };
           scope.addEventListener("change", changed);
           const timer = timers.setTimeout(() => done(null), ms);

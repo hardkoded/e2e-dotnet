@@ -287,6 +287,35 @@ public sealed class ThroughTheElementTargetTests
     }
 
     [Fact]
+    public async Task Reads_the_native_checked_state_not_a_checked_getter_the_page_defines_on_the_box()
+    {
+        await RunAsync(
+            """
+            <label><input type="checkbox" id="all">Select all</label><script>
+              const all = document.getElementById('all');
+              all.indeterminate = true;
+              const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
+              Object.defineProperty(all, 'checked', { set, get() { return this.indeterminate || get.call(this); } });
+            </script>
+            """,
+            async session =>
+            {
+                await session.PerformAsync(
+                    await FindAsync(session, "checkbox", "Select all"),
+                    new LocatorAction.Check(),
+                    CancellationToken.None
+                );
+                Assert.True(
+                    await EvaluateAsync<bool>(
+                        session,
+                        "() => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.getElementById('all'))"
+                    )
+                );
+            }
+        );
+    }
+
+    [Fact]
     public async Task Checks_a_native_option_by_its_aria_checked()
     {
         await RunAsync(

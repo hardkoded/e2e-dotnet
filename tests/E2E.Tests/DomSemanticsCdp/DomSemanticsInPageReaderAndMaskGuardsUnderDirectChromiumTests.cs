@@ -259,4 +259,39 @@ public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTest
         var at = ((y * image.Width) + x) * 4;
         return image.Data[at..(at + 4)];
     }
+
+    [Fact]
+    public async Task Reads_control_values_and_checked_state_through_native_accessors_not_ones_the_page_defines_on_the_element()
+    {
+        await using var engine = await WebSemanticsTests.OpenAsync(
+            "about:blank",
+            new WebEngineOptions { Headless = true }
+        );
+        await WebEngine
+            .SurfaceOf(engine)!
+            .Page()
+            .EvaluateAsync(
+                """
+                () => {
+                  document.body.innerHTML = '<input data-testid="phone" value="(555) 123-4567"><select data-testid="plan"><option value="basic">Basic</option><option value="pro" selected>Pro</option></select><input type="checkbox" data-testid="all">';
+                  const phone = document.querySelector('[data-testid=phone]');
+                  const native = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+                  Object.defineProperty(phone, 'value', { configurable: true, get() { return native.get.call(this).replace(/\D/g, ''); } });
+                  Object.defineProperty(document.querySelector('[data-testid=plan]'), 'value', { configurable: true, get() { return 'page'; } });
+                  Object.defineProperty(document.querySelector('[data-testid=all]'), 'checked', { configurable: true, get() { return true; } });
+                }
+                """
+            );
+        async Task<SemanticNode> ReadAsync(string testId) =>
+            (
+                await engine.LocateAsync(
+                    new LocatorExpression { Kind = "testid", Value = testId },
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            )[0];
+        Assert.Equal("(555) 123-4567", (await ReadAsync("phone")).Value);
+        Assert.Equal("pro", (await ReadAsync("plan")).Value);
+        Assert.False((await ReadAsync("all")).States?.Checked == true);
+    }
 }

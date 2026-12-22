@@ -192,9 +192,9 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Checks_a_checkbox_its_label_draws_and_finds_text_by_text_alone_as_web_does()
     {
-        // The input has no box: it reads as shown because its label is, and the click goes to the label.
+        // The input has no box: it reads as hidden, as in Playwright, and the click goes to its label.
         var drawn = Screen.GetByRole("checkbox", "Drawn by its label");
-        await Expect.That(drawn).ToBeVisibleAsync();
+        await Expect.That(drawn).ToBeHiddenAsync();
         await drawn.CheckAsync();
         await Expect.That(drawn).ToBeCheckedAsync();
         // A tap on the label's text toggles the checkbox.

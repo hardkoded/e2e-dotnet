@@ -2782,15 +2782,16 @@ internal static class LocatorResolver
         bool textOnly = false,
         Func<SemanticNode, bool>? offTree = null,
         Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
-        Func<SemanticNode, bool>? mixed = null
+        Func<SemanticNode, bool>? mixed = null,
+        Func<SemanticNode, bool>? roleHidden = null
     )
     {
         if (IsSingleQuery(query))
         {
-            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels, mixed);
+            return QueryTree(query, nodes, query.IncludeHidden, textOnly, offTree, labels, mixed, roleHidden);
         }
 
-        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels, mixed);
+        var tree = new TreeIndex(nodes, custom, textOnly, offTree, labels, mixed, roleHidden);
         return Resolve(query, tree.Whole, tree, query.IncludeHidden);
     }
 
@@ -2809,10 +2810,11 @@ internal static class LocatorResolver
         bool textOnly,
         Func<SemanticNode, bool>? offTree,
         Func<SemanticNode, IReadOnlyList<string>?>? labels,
-        Func<SemanticNode, bool>? mixed = null
+        Func<SemanticNode, bool>? mixed = null,
+        Func<SemanticNode, bool>? roleHidden = null
     )
     {
-        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels, mixed);
+        var matchesQuery = CompileQueryMatcher(query, includeHidden, textOnly, offTree, labels, mixed, roleHidden);
         var matches = new List<SemanticNode>();
         void Collect(SemanticNode node)
         {
@@ -3019,7 +3021,8 @@ internal static class LocatorResolver
                     tree.TextOnly,
                     tree.OffTree,
                     tree.Labels,
-                    tree.Mixed
+                    tree.Mixed,
+                    tree.RoleHidden
                 );
                 foreach (var span in pool)
                 {
@@ -3085,15 +3088,23 @@ internal static class LocatorResolver
         bool textOnly,
         Func<SemanticNode, bool>? offTree = null,
         Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
-        Func<SemanticNode, bool>? mixed = null
+        Func<SemanticNode, bool>? mixed = null,
+        Func<SemanticNode, bool>? roleHidden = null
     )
     {
-        var matches = CompileKindMatcher(query, includeHidden, textOnly, labels, mixed);
+        // With roleHidden, it answers for a role query's hidden nodes in place of the node's own hidden state.
+        var matches = CompileKindMatcher(query, includeHidden || roleHidden is not null, textOnly, labels, mixed);
         // A role query leaves out an off-tree node, as it leaves out a hidden one; every other kind still answers with it.
         if (query.Kind == "role" && offTree is not null)
         {
             var kind = matches;
             matches = node => kind(node) && !offTree(node);
+        }
+
+        if (query.Kind == "role" && roleHidden is not null && !includeHidden)
+        {
+            var kind = matches;
+            matches = node => kind(node) && !roleHidden(node);
         }
 
         return query.Visible ? node => LocatorEngine.IsNodeVisible(node) && matches(node) : matches;
@@ -3251,11 +3262,13 @@ internal static class LocatorResolver
             bool textOnly = false,
             Func<SemanticNode, bool>? offTree = null,
             Func<SemanticNode, IReadOnlyList<string>?>? labels = null,
-            Func<SemanticNode, bool>? mixed = null
+            Func<SemanticNode, bool>? mixed = null,
+            Func<SemanticNode, bool>? roleHidden = null
         )
         {
             Custom = custom;
             Mixed = mixed;
+            RoleHidden = roleHidden;
             TextOnly = textOnly;
             OffTree = offTree;
             Labels = labels;
@@ -3270,6 +3283,9 @@ internal static class LocatorResolver
 
         /// <summary>Whether a node is out of the accessibility tree though it may render; null when no caller brought one.</summary>
         public Func<SemanticNode, bool>? OffTree { get; }
+
+        /// <summary>Whether a role query leaves a node out as hidden; null when the node's own state says.</summary>
+        public Func<SemanticNode, bool>? RoleHidden { get; }
 
         /// <summary>The labels the reader found for a node, which a <c>label</c> query matches; null when no caller brought them.</summary>
         public Func<SemanticNode, IReadOnlyList<string>?>? Labels { get; }

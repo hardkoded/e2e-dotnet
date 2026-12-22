@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Engine;
+using E2E.Internal;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.ChromiumSelectorParity;
@@ -63,6 +65,21 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         Assert.Equal(expected, await RawIdsAsync(selector));
     }
 
+    private async Task<string[]> LocatedIdsAsync(LocatorExpression expression) =>
+        [.. (await LocateNodesAsync(expression)).Select(node => node.TestId!)];
+
+    private Task<IReadOnlyList<SemanticNode>> LocateNodesAsync(LocatorExpression expression) =>
+        _engine.LocateAsync(expression, Timeout, CancellationToken.None);
+
+    private async Task<string> PlaywrightTestIdAsync(ILocator locator) =>
+        (await locator.GetAttributeAsync("data-testid"))!;
+
+    private async Task<string> TreeAsync() =>
+        JsonSerializer.Serialize(
+            (await _engine.ObserveAsync(CancellationToken.None)).Roots,
+            new JsonSerializerOptions(JsonDefaults.Options) { WriteIndented = false }
+        );
+
     [Fact]
     public async Task Partial_Aligns_raw_role_disabled_states_for_native_controls_options_optgroups_and_shadow_isolated_fieldsets()
     {
@@ -71,6 +88,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             <button disabled data-testid="native">Native</button>
             <div role="button" disabled data-testid="custom">Custom</div>
             <div aria-disabled="true"><button data-testid="desc">Desc</button></div>
+            <ul><li aria-disabled="true" data-testid="li">Item</li></ul>
             <select disabled><option data-testid="opt-enabled">Berlin</option><option disabled data-testid="opt-disabled">Paris</option></select>
             <fieldset disabled><select><option data-testid="opt-fs-disabled">Rome</option></select></fieldset>
             <fieldset disabled><div id="shadow-fs-host"></div></fieldset>
@@ -84,6 +102,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         );
         await ExpectSameAsPlaywrightAsync("role=button[disabled=true]", ["native", "desc"]);
         await ExpectSameAsPlaywrightAsync("role=button[disabled=false]", ["custom"]);
+        await ExpectSameAsPlaywrightAsync("role=listitem[disabled=false]", ["li"]);
         await ExpectSameAsPlaywrightAsync("role=option[name=\"Berlin\"][disabled=false]", ["opt-enabled"]);
         await ExpectSameAsPlaywrightAsync("role=option[name=\"Paris\"][disabled=true]", ["opt-disabled"]);
         await ExpectSameAsPlaywrightAsync("role=option[name=\"Rome\"][disabled=true]", ["opt-fs-disabled"]);
@@ -146,6 +165,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             <input type="text" placeholder="Hello" data-testid="ph-text">
             <input type="date" placeholder="Hello" data-testid="ph-date">
             <input type="color" placeholder="Hello" data-testid="ph-color">
+            <div role="textbox" contenteditable placeholder="Hello" data-testid="ph-editor"></div>
             <strong title="Label" data-testid="prohibited-strong">Word</strong>
             <p aria-label="Label" data-testid="prohibited-p">Para</p>
             <time aria-label="Label" data-testid="prohibited-time">noon</time>
@@ -171,6 +191,13 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         await ExpectSameAsPlaywrightAsync("role=button[name=\"Alpha Beta\"]", ["empty-block"]);
         await ExpectSameAsPlaywrightAsync("role=button[name=\"AlphaBeta\"]", []);
         await ExpectSameAsPlaywrightAsync("role=textbox[name=\"Hello\"]", ["ph-text"]);
+        Assert.Equal(
+            ["ph-text"],
+            await _page
+                .GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Hello", Exact = true })
+                .EvaluateAllAsync<string[]>("els => els.map(el => el.getAttribute('data-testid'))")
+        );
+        Assert.Equal(["ph-text"], await LocatedIdsAsync(ByRole("textbox", "Hello")));
         await ExpectSameAsPlaywrightAsync("role=strong[name=\"Label\"]", []);
         await ExpectSameAsPlaywrightAsync("role=paragraph[name=\"Label\"]", []);
         await ExpectSameAsPlaywrightAsync("role=time[name=\"Label\"]", []);
@@ -442,5 +469,222 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             _engine.PerformAsync(button, new LocatorAction.Check(), CancellationToken.None)
         );
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
+    }
+
+    [Fact]
+    public async Task Reads_a_labelled_controls_own_content_not_its_label_when_its_aria_labelledby_lists_itself_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <label id="org" for="picker">Organization</label><button role="combobox" id="picker" aria-labelledby="org picker" data-testid="picker">Acme</button>
+            <label id="alerts" for="toggle">Notifications</label><button role="switch" id="toggle" aria-labelledby="alerts toggle" aria-checked="false" data-testid="toggle">Off</button>
+            <label for="email">Email</label><span id="kind">Work</span><input id="email" aria-labelledby="kind email" placeholder="you@example.test" data-testid="email">
+            """
+        );
+        async Task<(string?, string?)[]> NamesAsync(string role) =>
+            [.. (await LocateNodesAsync(ByRole(role))).Select(node => (node.TestId, node.Name))];
+        Assert.Equal(
+            "picker",
+            await PlaywrightTestIdAsync(
+                _page.GetByRole(AriaRole.Combobox, new() { Name = "Organization Acme", Exact = true })
+            )
+        );
+        Assert.Equal([("picker", "Organization Acme")], await NamesAsync("combobox"));
+        Assert.Equal([("toggle", "Notifications Off")], await NamesAsync("switch"));
+        await ExpectSameAsPlaywrightAsync("role=switch[name=\"Notifications Off\"]", ["toggle"]);
+        await ExpectSameAsPlaywrightAsync("role=textbox[name=\"Work\"]", ["email"]);
+    }
+
+    [Fact]
+    public async Task Names_a_table_without_a_caption_by_its_summary_attribute_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <table summary="Projects" data-testid="projects"><tr><td>Archived</td></tr></table>
+            <table summary="Ignored" data-testid="captioned"><caption>Invoices</caption><tr><td>Paid</td></tr></table>
+            """
+        );
+        Assert.Equal(
+            "projects",
+            await PlaywrightTestIdAsync(_page.GetByRole(AriaRole.Table, new() { Name = "Projects", Exact = true }))
+        );
+        Assert.Equal(
+            [("projects", "Projects")],
+            (await LocateNodesAsync(ByRole("table", "Projects"))).Select(node => (node.TestId!, node.Name!))
+        );
+        await ExpectSameAsPlaywrightAsync("role=table[name=\"Projects\"s]", ["projects"]);
+        await ExpectSameAsPlaywrightAsync("role=table[name=\"Invoices\"s]", ["captioned"]);
+    }
+
+    [Fact]
+    public async Task Reads_the_expanded_state_of_a_details_role_button_from_its_open_attribute_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <details role="button" open data-testid="open"><summary>Hint</summary>Mix blue and yellow.</details>
+            <details role="button" data-testid="closed"><summary>Tip</summary>Add white.</details>
+            """
+        );
+        Task<string[]> ExpandedIdsAsync(bool expanded) =>
+            LocatedIdsAsync(LocatorExpression.ForRole("button", null, new RoleOptions { Expanded = expanded }));
+        Assert.Equal("open", await PlaywrightTestIdAsync(_page.GetByRole(AriaRole.Button, new() { Expanded = true })));
+        Assert.Equal(["open"], await ExpandedIdsAsync(true));
+        Assert.Equal(["closed"], await ExpandedIdsAsync(false));
+    }
+
+    [Fact]
+    public async Task Leaves_the_text_of_a_visibility_collapse_descendant_out_of_a_role_name_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <style>.hint::after { content: "Ctrl+O"; visibility: collapse; }</style>
+            <div role="menu">
+              <div role="menuitem" data-testid="save">Save <kbd style="visibility: collapse">Ctrl+S</kbd></div>
+              <div role="menuitem" data-testid="open" class="hint">Open</div>
+              <div role="menuitem" data-testid="print">Print <kbd style="display: contents; visibility: collapse">Ctrl+P</kbd></div>
+            </div>
+            <select id="shipping"><option data-testid="ship" style="visibility: collapse">Ship</option></select>
+            <button aria-labelledby="shipping" data-testid="buy">Buy</button>
+            """
+        );
+        async Task<string> MenuItemAsync(string name) =>
+            await PlaywrightTestIdAsync(_page.GetByRole(AriaRole.Menuitem, new() { Name = name, Exact = true }));
+        Assert.Equal("save", await MenuItemAsync("Save"));
+        Assert.Equal("open", await MenuItemAsync("OpenCtrl+O"));
+        Assert.Equal("print", await MenuItemAsync("Print Ctrl+P"));
+        Assert.Equal(
+            "ship",
+            await PlaywrightTestIdAsync(_page.GetByRole(AriaRole.Option, new() { Name = "Ship", Exact = true }))
+        );
+        Assert.Equal(
+            [("save", "Save"), ("open", "OpenCtrl+O"), ("print", "Print Ctrl+P")],
+            (await LocateNodesAsync(ByRole("menuitem"))).Select(node => (node.TestId!, node.Name!))
+        );
+        Assert.Equal(["ship"], await LocatedIdsAsync(ByRole("option", "Ship")));
+        await ExpectSameAsPlaywrightAsync("role=menuitem[name=\"Save\"s]", ["save"]);
+        await ExpectSameAsPlaywrightAsync("role=menuitem[name=\"Print Ctrl+P\"s]", ["print"]);
+        await ExpectSameAsPlaywrightAsync("role=button[name=\"Ship\"s]", ["buy"]);
+    }
+
+    [Fact]
+    public async Task Names_a_row_by_the_label_of_an_image_button_inside_it_not_its_alt_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <table><tr data-testid="invoice"><td>Invoice</td><td><input type="image" alt="PDF" id="pdf"></td></tr></table>
+            <label for="pdf">Download</label>
+            """
+        );
+        Assert.Equal(
+            "invoice",
+            await PlaywrightTestIdAsync(
+                _page.GetByRole(AriaRole.Row, new() { Name = "Invoice Download", Exact = true })
+            )
+        );
+        Assert.Equal(["invoice"], await LocatedIdsAsync(ByRole("row", "Invoice Download")));
+        await ExpectSameAsPlaywrightAsync("role=row[name=\"Invoice Download\"s]", ["invoice"]);
+    }
+
+    [Fact]
+    public async Task Reads_a_located_element_hidden_from_the_accessibility_tree_with_the_empty_name_Playwright_reads()
+    {
+        await SetContentAsync(
+            """
+            <header aria-hidden="true"><button data-testid="menu" aria-label="Open menu">=</button></header>
+            <div hidden><button data-testid="later" aria-label="Archive">A</button></div>
+            """
+        );
+        async Task<string[]> NameOfAsync(string testId) =>
+            [
+                .. (await LocateNodesAsync(new LocatorExpression { Kind = "testid", Value = testId })).Select(node =>
+                    node.Name ?? ""
+                ),
+            ];
+        Assert.Equal([""], await NameOfAsync("menu"));
+        Assert.Equal([""], await NameOfAsync("later"));
+    }
+
+    [Fact]
+    public async Task Reads_a_located_status_alert_or_list_item_by_its_accessible_name_which_its_text_does_not_give_though_the_tree_shows_the_text()
+    {
+        await SetContentAsync(
+            """
+            <output data-testid="saved">Changes saved.</output>
+            <div role="status" aria-label="Sync" data-testid="sync">Done</div>
+            <div role="alert" data-testid="alert">Disk almost full</div>
+            <ul><li data-testid="item">Apples</li></ul>
+            """
+        );
+        async Task<(string, string)[]> LocatedAsync(string role) =>
+            [.. (await LocateNodesAsync(ByRole(role))).Select(node => (node.TestId!, node.Name ?? ""))];
+        Assert.Equal([("saved", ""), ("sync", "Sync")], await LocatedAsync("status"));
+        Assert.Equal([("alert", "")], await LocatedAsync("alert"));
+        Assert.Equal([("item", "")], await LocatedAsync("listitem"));
+        Assert.Equal(1, await _page.GetByRole(AriaRole.Status, new() { Name = "", Exact = true }).CountAsync());
+        var tree = await TreeAsync();
+        Assert.Contains("\"name\":\"Changes saved.\"", tree, StringComparison.Ordinal);
+        Assert.Contains("\"name\":\"Apples\"", tree, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Leaves_an_aria_owns_target_inside_a_hidden_container_out_of_the_owner_name_as_Playwright_getByRole_does()
+    {
+        await SetContentAsync(
+            """<div role="tablist"><button role="tab" aria-owns="count" data-testid="tab">Events</button></div><div hidden><span id="count">10</span></div>"""
+        );
+        foreach (var (name, ids) in new (string, string[])[] { ("Events", ["tab"]), ("Events10", []) })
+        {
+            Assert.Equal(
+                ids.Length,
+                await _page.GetByRole(AriaRole.Tab, new() { Name = name, Exact = true }).CountAsync()
+            );
+            Assert.Equal(ids, await LocatedIdsAsync(ByRole("tab", name)));
+        }
+    }
+
+    [Fact]
+    public async Task Finds_a_banner_inside_an_element_whose_fallback_role_list_resolves_to_a_non_sectioning_role_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <div role="feed region"><header data-testid="feed-header">Course updates</header><article>Quiz due</article></div>
+            <div role="region" aria-label="Plain"><header data-testid="region-header">Inside region</header></div>
+            """
+        );
+        Assert.Equal(
+            ["feed-header"],
+            await _page
+                .GetByRole(AriaRole.Banner)
+                .EvaluateAllAsync<string[]>("els => els.map(el => el.getAttribute('data-testid'))")
+        );
+        Assert.Equal(["feed-header"], await LocatedIdsAsync(ByRole("banner")));
+    }
+
+    [Fact]
+    public async Task Reads_a_checkbox_its_label_draws_over_no_box_as_hidden_as_Playwright_does_though_a_role_query_and_the_tree_still_list_it()
+    {
+        await SetContentAsync(
+            """
+            <label><input type="checkbox" data-testid="zero" style="appearance:none;width:0;height:0;border:0;margin:0;padding:0"> I agree to the terms</label>
+            <label><input type="checkbox" data-testid="clipped" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0)"> Send me updates</label>
+            """
+        );
+        Assert.False(
+            await _page
+                .GetByRole(AriaRole.Checkbox, new() { Name = "I agree to the terms", Exact = true })
+                .IsVisibleAsync()
+        );
+        Assert.True(await _page.GetByTestId("clipped").IsVisibleAsync());
+        async Task<(string, bool)[]> LocatedAsync(string name) =>
+            [
+                .. (await LocateNodesAsync(ByRole("checkbox", name))).Select(node =>
+                    (node.TestId!, node.States?.Hidden == true)
+                ),
+            ];
+        Assert.Equal([("zero", true)], await LocatedAsync("I agree to the terms"));
+        Assert.Equal([("clipped", false)], await LocatedAsync("Send me updates"));
+        var tree = await TreeAsync();
+        Assert.Contains("\"role\":\"checkbox\",\"name\":\"I agree to the terms\"", tree, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"hidden\":true", tree, StringComparison.Ordinal);
     }
 }
