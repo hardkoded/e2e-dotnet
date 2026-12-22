@@ -145,7 +145,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Reads_aria_labelledby_before_aria_label_and_either_before_a_label_element()
+    public async Task Partial_Reads_aria_labelledby_before_aria_label_and_either_before_a_label_element()
     {
         await AssertNamesAsync(
             $$"""
@@ -171,7 +171,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Reads_a_referenced_target_whole_when_it_is_hidden_by_its_own_aria_label_and_drops_hidden_parts_of_a_shown_one()
+    public async Task Partial_Reads_a_referenced_target_whole_when_it_is_hidden_by_its_own_aria_label_and_drops_hidden_parts_of_a_shown_one()
     {
         await AssertNamesAsync(
             """
@@ -287,7 +287,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Names_every_role_accname_allows_from_content_a_shadow_tree_included_and_a_reset_input_by_its_value_or_default()
+    public async Task Partial_Names_every_role_accname_allows_from_content_a_shadow_tree_included_and_a_reset_input_by_its_value_or_default()
     {
         var html = """
             <div role="checkbox" aria-checked="false" data-testid="checkbox">Remember me</div>

@@ -124,6 +124,10 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 `WebContext.SetCookiesAsync([...])` sets cookies. A `url` cookie's path is the URL's directory without its final slash (the RFC 6265 default): `https://example.com/api/login` sets path `/api`, not `/api/`. Pass `domain` and `path` to choose another scope. A relative URL resolves against the base URL, a non-http(s) URL is `POLICY_DENIED`, and a cookie that gives both `url` and a `domain` or `path` is `INVALID_ARGUMENT`.
 
+`INVALID_ARGUMENT` refuses the whole list, so nothing is set, when any entry is `null`, gives neither `url` nor `domain`, has a `domain` that is not a bare host name such as `example.com` or `.example.com`, has an `Expires` that is not a Unix timestamp in seconds (or `-1` for a session cookie) up to the end of the year 9999, or has a `SameSite` other than `"Strict"`, `"Lax"`, or `"None"`. On Chromium, `SameSite = "None"` also needs an effective `Secure`: `Secure = true`, or an `https:` `url` with `Secure` left out.
+
+On Chromium, an explicit `Secure` on a `url` cookie is kept, and `Expires` is sent unrounded, though Chromium itself caps a cookie's lifetime at 400 days, so a later expiry reads back as that limit. On Firefox and WebKit, Playwright takes `Secure` from the URL and rounds `Expires` by up to 64 seconds.
+
 #### Web responses
 
 `WebContext.WaitForResponseAsync` and a route's `Route.FetchAsync()` return a `WebResponse` (`PageResponse` adds `Request`). `WebResponse.Ok` is `true` for a 2xx status, from 200 to 299 (the rule `Expect.That(response).ToBeOK()` holds to, not Playwright's `Ok()`, which also passes status 0); `WebResponse.StatusText` is the text the server sent with the status, empty over HTTP/2.  The `request` fixture returns a [`Response`](/reference/request#response), whose body is read once.
@@ -576,7 +580,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   `WebContext.Mouse` stay mouse input. See [Touchscreen](#touchscreen).
 - `Headers` go only to requests that start at the app's origin or one in
   `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
-  a `401` from the same origins. `Locale` and an `accept-language` header
+  a `401` from the same origins, and turns the cache off too. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`.
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
   take `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`,

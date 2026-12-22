@@ -216,6 +216,8 @@ Headless Chromium refuses a permission the target doesn't grant, so `navigator.c
 | `firefox` | `geolocation`, `local-network-access`, `notifications`, `persistent-storage`, `push`, `screen-wake-lock` |
 | `webkit` | `camera`, `clipboard-read`, `geolocation`, `microphone`, `notifications`, `screen-wake-lock` |
 
+On `chromium`, `local-network-access` also grants the `local-network` and `loopback-network` permissions when the browser has them.
+
 A browser provider or `Connect` takes the `chromium` names; the engine drives `Connect` and a provider lease with `BrowserProtocol.Cdp` over CDP (a `BrowserProtocol.Playwright` lease uses Playwright's own protocol). With `ReconnectEndpoint` it rides the browser's default context and registers its selector engines there on every connect and reconnect, so screenshots mask secure fields there, including inside closed shadow roots.
 
 `IEngine.Validate(app, options)` on the web engine checks a web target's `app` explicitly:
@@ -296,7 +298,7 @@ The agent also sees a checkbox or radio that a component library shrinks to no s
 
 ## Inspecting upstream in a route
 
-`WebContext.RouteAsync(pattern, handler)` intercepts requests. Inside the handler, `route.FetchAsync()` reads the upstream response without deciding the route, then the handler fulfills, continues, falls back, or aborts as usual:
+`WebContext.RouteAsync(pattern, handler)` intercepts requests. Inside the handler, `route.FetchAsync()` reads the upstream response without deciding the route, then the handler fulfills, continues, falls back, or aborts as usual. `FallbackAsync` returns at once and, after the handler returns, hands the request to the route registered before this one, or to the network when none matches:
 
 ```csharp
 await WebContext.RouteAsync("**/api/quote", async route =>
@@ -307,7 +309,7 @@ await WebContext.RouteAsync("**/api/quote", async route =>
 });
 ```
 
-`FetchAsync()` returns `{ Url, Status, Headers, BodyAsync(), TextAsync(), JsonAsync<T>() }` with the configured headers sent when the request is for an allowed origin, under the action timeout. Hand a binary body on with `BodyAsync()`, never `TextAsync()`: `FulfillAsync(new RouteFulfillResponse { Headers = upstream.Headers, BodyBytes = await upstream.BodyAsync() })`. `ContinueAsync` drops the request headers named in `DropHeaders`, also on a redirect. It takes no options, and it does not follow redirects, which could take it past the navigation rule: a redirect comes back as its `3xx` status and `location` header. A body the browser could not read fails `BodyAsync`, `TextAsync`, and `JsonAsync` with `ACTION_FAILED` naming `route.fetch`, and the metadata stays readable.
+`FetchAsync()` returns `{ Url, Status, Headers, BodyAsync(), TextAsync(), JsonAsync<T>() }` with the configured headers sent when the request is for an allowed origin, under the action timeout. Hand a binary body on with `BodyAsync()`, never `TextAsync()`: `FulfillAsync(new RouteFulfillResponse { Headers = upstream.Headers, BodyBytes = await upstream.BodyAsync() })`. `ContinueAsync` drops the request headers named in `DropHeaders`, also on a redirect. `FetchAsync` takes no options, it sends `accept-encoding: gzip,deflate,br` unless the configured headers set one, and it does not follow redirects, which could take it past the navigation rule: a redirect comes back as its `3xx` status and `location` header. A body the browser could not read fails `BodyAsync`, `TextAsync`, and `JsonAsync` with `ACTION_FAILED` naming `route.fetch`, and the metadata stays readable.
 
 ## Next
 

@@ -267,8 +267,7 @@ public sealed class ContextAppsAndSettingsTests
             ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
-            ("capture.snapshot", """{"interactiveOnly":false}"""),
-            ("sessions.close", "null")
+            ("capture.snapshot", """{"interactiveOnly":false}""")
         );
     }
 

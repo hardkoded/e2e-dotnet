@@ -266,7 +266,7 @@ internal static partial class IosState
             }
         }
 
-        StateArchive.ValidateTarBuffer(
+        await StateArchive.ValidateTarBuffer(
             data.ContainerTar,
             new ValidateTarOptions
             {
@@ -283,7 +283,7 @@ internal static partial class IosState
 
         foreach (var groupTar in data.AppGroups.Values)
         {
-            StateArchive.ValidateTarBuffer(
+            await StateArchive.ValidateTarBuffer(
                 groupTar,
                 new ValidateTarOptions
                 {
@@ -355,7 +355,7 @@ internal static partial class IosState
         await IosPrefs
             .ClearIosContainerPreferencesAsync(context.DeviceId, dataDir, $"{context.AppId}.plist", runner, execOpts)
             .ConfigureAwait(false);
-        StateArchive.UnpackDirectory(
+        await StateArchive.UnpackDirectory(
             dataDir,
             data.ContainerTar,
             new UnpackDirectoryOptions
@@ -381,7 +381,7 @@ internal static partial class IosState
                 .ClearIosContainerPreferencesAsync(context.DeviceId, groupDir, $"{groupId}.plist", runner, execOpts)
                 .ConfigureAwait(false);
             data.AppGroups.TryGetValue(groupId, out var groupTar);
-            StateArchive.UnpackDirectory(
+            await StateArchive.UnpackDirectory(
                 groupDir,
                 groupTar,
                 new UnpackDirectoryOptions { Preserve = IosGroupPreserve, ClearDirs = IosGroupClearDirs }
@@ -432,7 +432,7 @@ internal static partial class IosState
         await IosPrefs
             .ClearIosContainerPreferencesAsync(context.DeviceId, dataDir, $"{context.AppId}.plist", runner, execOpts)
             .ConfigureAwait(false);
-        StateArchive.UnpackDirectory(
+        await StateArchive.UnpackDirectory(
             dataDir,
             null,
             new UnpackDirectoryOptions
@@ -453,7 +453,7 @@ internal static partial class IosState
             await IosPrefs
                 .ClearIosContainerPreferencesAsync(context.DeviceId, groupDir, $"{groupId}.plist", runner, execOpts)
                 .ConfigureAwait(false);
-            StateArchive.UnpackDirectory(
+            await StateArchive.UnpackDirectory(
                 groupDir,
                 null,
                 new UnpackDirectoryOptions { Preserve = IosGroupPreserve, ClearDirs = IosGroupClearDirs }

@@ -238,7 +238,7 @@ internal static partial class AndroidState
         {
             try
             {
-                canonicalTar = StateArchive.CanonicalizeAndroidTar(result.Stdout);
+                canonicalTar = await StateArchive.CanonicalizeAndroidTar(result.Stdout);
             }
             catch (Exception cause) when (cause is not OperationCanceledException)
             {
@@ -266,7 +266,7 @@ internal static partial class AndroidState
         CancellationToken signal
     )
     {
-        var tarBuffer = StateArchive.ValidateAndroidTar(data.DataTar);
+        var tarBuffer = await StateArchive.ValidateAndroidTar(data.DataTar);
         var adb = ResolveAdbBinary(context.Env, runner.HostPlatform);
         var execOpts = new CommandExecOptions { Env = context.Env, Signal = signal };
         await AssertAndroidInstalledAsync(adb, context.DeviceId, context.AppId, runner, execOpts, context.HasAppPath)

@@ -78,6 +78,39 @@ public sealed class DisabledStateTests(ChromiumPage chromium) : IClassFixture<Ch
     }
 
     [Fact]
+    public async Task Leaves_a_disabled_fieldset_itself_and_the_options_of_a_disabled_select_enabled()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <fieldset disabled data-testid="fieldset">
+              <legend>Billing</legend>
+              <select data-testid="fenced-select"><option data-testid="fenced-option">Card</option></select>
+            </fieldset>
+            <select disabled data-testid="own-select">
+              <option data-testid="option-of-disabled">Free</option>
+              <optgroup label="Paid" disabled><option data-testid="in-disabled-optgroup">Pro</option></optgroup>
+              <option data-testid="own-option" disabled>Team</option>
+            </select>
+            """
+        );
+        var states = await DisabledByTestIdAsync();
+        Assert.Equal(
+            new Dictionary<string, bool>
+            {
+                ["fieldset"] = false,
+                ["fenced-select"] = true,
+                ["fenced-option"] = true,
+                ["own-select"] = true,
+                ["option-of-disabled"] = false,
+                ["in-disabled-optgroup"] = true,
+                ["own-option"] = true,
+            },
+            states
+        );
+        await AssertAgreesWithPlaywrightAsync(states);
+    }
+
+    [Fact]
     public async Task Inherits_aria_disabled_from_an_ancestor_across_a_shadow_root_until_an_aria_disabled_false_cuts_the_chain()
     {
         await chromium.Page.SetContentAsync(

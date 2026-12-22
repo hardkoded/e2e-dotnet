@@ -734,11 +734,11 @@ internal sealed class Browser
     /// <summary>
     /// Sets cookies. Each target URL, or the origin a domain cookie is sent to, must pass the URL rule. A relative url resolves against the base URL.
     /// A cookie URL that does not parse, or uses a scheme other than <c>http:</c> or <c>https:</c> (<c>about:blank</c> included),
-    /// is <c>POLICY_DENIED</c>.
+    /// is <c>POLICY_DENIED</c>. A malformed cookie, and on Chromium <c>SameSite</c> <c>None</c> without an effective <c>Secure</c>,
+    /// is <c>INVALID_ARGUMENT</c>, and then nothing is set.
     /// </summary>
     public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(cookies);
         return RunStepAsync(StepKind.Resource, "context.setCookies", "", () =>
             SetCookiesStepAsync(cookies, cancellationToken)
         );
@@ -765,7 +765,15 @@ internal sealed class Browser
             throw new TestException("POLICY_DENIED", "cookie URL must be http(s): " + target);
         }
 
-        return target;
+        // Uri takes URLs the WHATWG parser refuses (https://example.123/), and drops an IPv6 zone ID, so the URL as written
+        // is checked too. Upstream's resolveUrl is that parser.
+        if (WhatwgUrl.Parse(url, _baseUrl) is not { } written || !WhatwgUrl.CanParse(target))
+        {
+            throw new TestException("POLICY_DENIED", "malformed URL: " + url);
+        }
+
+        // The WHATWG serialization, as upstream's: Uri decodes /%61pi to /api, which is another cookie path.
+        return written.Href;
     }
 
     /// <summary>Upstream's <c>resolveCookieUrls</c>: the absolute URLs <c>browser.cookies</c> filters by, or null for no filter.</summary>
@@ -789,19 +797,11 @@ internal sealed class Browser
     private Task SetCookiesStepAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken)
     {
         var session = Require("setCookies");
+        Cookies.ValidateCookies(cookies);
         var scheme = _baseUrl is null ? "http" : new Uri(_baseUrl).Scheme;
         var resolved = new List<BrowserCookie>(cookies.Count);
         foreach (var cookie in cookies)
         {
-            ArgumentNullException.ThrowIfNull(cookie);
-            if ((cookie.Url is null) == (cookie.Domain is null) || (cookie.Url is not null && cookie.Path is not null))
-            {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    "Cookie \"" + cookie.Name + "\" needs a url, or a domain with an optional path, not both."
-                );
-            }
-
             // A url cookie is set on the URL the rule resolved, so a relative one
             // lands on the base URL the way OpenAsync would. The rule admits
             // about:blank for navigation, which holds no cookie.

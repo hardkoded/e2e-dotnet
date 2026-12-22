@@ -4,6 +4,7 @@
 
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
@@ -90,8 +91,7 @@ public sealed class WebInitScript
 
     /// <summary>
     /// The page source: the source itself, a function called with its JSON
-    /// <paramref name="argument"/> (parsed in the page, since an object literal
-    /// would turn an own <c>__proto__</c> key into the prototype), or the file's
+    /// <paramref name="argument"/> written as a literal (<c>undefined</c> when none is given), or the file's
     /// text with a <c>sourceURL</c>, so a stack trace in the page names it. A
     /// file that cannot be read throws what <paramref name="fail"/> makes of the problem.
     /// </summary>
@@ -109,11 +109,7 @@ public sealed class WebInitScript
 
         if (Function is not null)
         {
-            return "("
-                + Function
-                + "\n)("
-                + (argument is null ? "" : "JSON.parse(" + System.Text.Json.JsonSerializer.Serialize(argument) + ")")
-                + ");";
+            return "(" + Function + "\n)(" + (argument is null ? "undefined" : JsonLiteral(argument)) + ");";
         }
 
         var file = Path!;
@@ -129,6 +125,54 @@ public sealed class WebInitScript
         {
             var cause = ex is FileNotFoundException or DirectoryNotFoundException ? "ENOENT" : ex.Message;
             throw fail("path cannot be read: " + file + " (" + cause + ")", ex);
+        }
+    }
+
+    /// <summary>
+    /// The argument as a JavaScript literal (upstream's <c>jsonLiteral</c>), so a page that replaced <c>JSON.parse</c> cannot change it.
+    /// An own <c>__proto__</c> key is computed, since a plain one would set the prototype.
+    /// </summary>
+    private static string JsonLiteral(string json)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var literal = new System.Text.StringBuilder(json.Length);
+        Write(document.RootElement);
+        return literal.ToString();
+
+        void Write(System.Text.Json.JsonElement value)
+        {
+            switch (value.ValueKind)
+            {
+                case System.Text.Json.JsonValueKind.Array:
+                    literal.Append('[');
+                    var index = 0;
+                    foreach (var item in value.EnumerateArray())
+                    {
+                        literal.Append(index++ == 0 ? "" : ",");
+                        Write(item);
+                    }
+
+                    literal.Append(']');
+                    break;
+                case System.Text.Json.JsonValueKind.Object:
+                    literal.Append('{');
+                    var member = 0;
+                    foreach (var property in value.EnumerateObject())
+                    {
+                        var key = System.Text.Json.JsonSerializer.Serialize(property.Name);
+                        literal
+                            .Append(member++ == 0 ? "" : ",")
+                            .Append(property.Name == "__proto__" ? "[" + key + "]" : key)
+                            .Append(':');
+                        Write(property.Value);
+                    }
+
+                    literal.Append('}');
+                    break;
+                default:
+                    literal.Append(value.GetRawText());
+                    break;
+            }
         }
     }
 }
@@ -2202,6 +2246,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The handlers nobody awaits (dialog routing, route handlers): what they fail with reaches the engine's event sink as an error event,
         // which core throws from the next step that enters the session.
         private readonly BackgroundHandlers _handlers;
+
+        // The requests `waitForRequest` read (upstream's requestViews), which a later route.continue changes.
+        private readonly ConditionalWeakTable<IRequest, WebRequest> _requestViews = [];
         private readonly DialogRouter _dialogs;
 
         private int _artifactCounter;
@@ -4880,9 +4927,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return state;
         }
 
-        /// <summary>Seconds from 0 through the end of the year 9999, or the `-1` Playwright reads as a session cookie. Upstream's <c>MAX_EXPIRES</c> (<c>cookies.ts</c>).</summary>
-        private const double MaxExpires = 253_402_300_799;
-
         /// <summary>Check the envelope contents before Playwright applies browser-specific validation. Upstream's <c>isStorageState</c>.</summary>
         private static bool IsStorageState(JsonObject data) =>
             EveryOf(Field(data, "cookies"), IsCookie) && EveryOf(Field(data, "origins"), IsOrigin);
@@ -4897,7 +4941,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             && IsStringField(cookie, "value", required: true)
             && IsStringField(cookie, "domain", required: true)
             && IsStringField(cookie, "path", required: true)
-            && (!cookie.ContainsKey("expires") || IsExpiry(Field(cookie, "expires")))
+            && (
+                !cookie.ContainsKey("expires")
+                || (
+                    Field(cookie, "expires") is JsonValue expiresValue
+                    && expiresValue.TryGetValue<double>(out var expires)
+                    && Cookies.IsExpiry(expires)
+                )
+            )
             && IsBoolField(cookie, "httpOnly")
             && IsBoolField(cookie, "secure")
             && (
@@ -4953,12 +5004,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     part is JsonValue value && value.TryGetValue<string>(out _)
                 )
             );
-
-        /// <summary>Upstream's <c>isExpiry</c>: a Unix timestamp in seconds, or `-1` for a session cookie.</summary>
-        private static bool IsExpiry(JsonNode? node) =>
-            node is JsonValue value
-            && value.TryGetValue<double>(out var expires)
-            && (expires == -1 || (expires >= 0 && expires <= MaxExpires));
 
         private static JsonNode? Field(JsonObject record, string name) =>
             record.TryGetPropertyValue(name, out var value) ? value : null;
@@ -5268,7 +5313,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var viewed = new Dictionary<IRequest, WebRequest>(ReferenceEqualityComparer.Instance);
                     var context = RequireContext();
                     var request = await WaitForNetworkAsync<IRequest>(
                             "Request",
@@ -5282,25 +5326,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     return ViewOf(request);
 
-                    WebRequest ViewOf(IRequest candidate)
-                    {
-                        lock (viewed)
-                        {
-                            if (!viewed.TryGetValue(candidate, out var view))
-                            {
-                                view = Network.RequestView(candidate);
-                                viewed[candidate] = view;
-                            }
-
-                            return view;
-                        }
-                    }
+                    WebRequest ViewOf(IRequest candidate) => _requestViews.GetValue(candidate, Network.RequestView);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
                     throw WebErrors.Translate(ex, "waitForRequest");
                 }
             });
+
+        private void NoteRouteContinue(IRequest request)
+        {
+            if (_requestViews.TryGetValue(request, out var announced))
+            {
+                announced.Assign(Network.RequestView(request));
+            }
+        }
 
         /// <summary>
         /// The <see cref="BrowserResponse"/> over a response a wait saw. Its body read starts when first asked for, through
@@ -5778,6 +5818,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         ) => GuardAsync<IReadOnlyList<BrowserCookie>>("cookies", cancellationToken, async () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (IsChromium)
+                {
+                    return await GetCookiesOverCdpAsync(urls, cancellationToken).ConfigureAwait(false);
+                }
+
                 // The driver reads an empty list as no filter; a list that came out empty must not widen to every site's cookies.
                 var cookies = urls is { Count: 0 }
                     ? []
@@ -5802,6 +5847,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ArgumentNullException.ThrowIfNull(cookies);
+                if (IsChromium)
+                {
+                    return SetCookiesOverCdpAsync(cookies, cancellationToken);
+                }
+
                 return RequireContext()
                     .AddCookiesAsync(
                         cookies.Select(cookie => new Cookie
@@ -8903,7 +8953,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task HandleRouteAsync(IRoute route, Func<IBrowserRoute, Task> handler)
         {
-            var decision = new PlaywrightRoute(route, _configuredHeaders, _seams.FetchRoute, NoteRouteAbort);
+            var decision = new PlaywrightRoute(
+                route,
+                _configuredHeaders,
+                _seams.FetchRoute,
+                NoteRouteAbort,
+                NoteRouteContinue
+            );
             try
             {
                 await handler(decision).ConfigureAwait(false);
@@ -9651,18 +9707,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private readonly Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> _fetch;
 
         private readonly Action<IRequest> _noteAbort;
+        private readonly Action<IRequest> _noteContinue;
 
         public PlaywrightRoute(
             IRoute route,
             Func<string, IReadOnlyDictionary<string, string>?> configuredHeaders,
             Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> fetch,
-            Action<IRequest> noteAbort
+            Action<IRequest> noteAbort,
+            Action<IRequest> noteContinue
         )
         {
             _route = route;
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
             _noteAbort = noteAbort;
+            _noteContinue = noteContinue;
             Request = Network.RequestView(route.Request);
         }
 
@@ -9729,7 +9788,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
             }
 
-            return DecideAsync("route.continue", () => _route.ContinueAsync(
+            return DecideAsync("route.continue", () =>
+            {
+                var continued = _route.ContinueAsync(
                     new RouteContinueOptions
                     {
                         Url = overrides.Url,
@@ -9737,7 +9798,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         Headers = headers,
                         PostData = overrides.PostData is null ? null : Encoding.UTF8.GetBytes(overrides.PostData),
                     }
-                ));
+                );
+                // Playwright has put the overrides on the request by now.
+                _noteContinue(_route.Request);
+                return continued;
+            });
         }
 
         public async Task<BrowserResponse> FetchAsync(TimeSpan timeout, CancellationToken cancellationToken)

@@ -41,6 +41,28 @@ public sealed class AppPermissionsTests
             allPermissions: true
         );
 
+    // Partial: upstream also refuses the newer names over CDP and checks local-network-access is still granted. Playwright makes the
+    // grant here, so there is no CDP send to refuse.
+    [Fact]
+    public Task Partial_Grants_local_network_access_under_every_Chromium_name_for_it_and_the_one_name_an_older_Chromium_knows() =>
+        WithBrowserAsync(
+            new Dictionary<string, AppPermissionState> { ["local-network-access"] = AppPermissionState.Grant },
+            async session =>
+            {
+                await session.Screen.NavigateAsync("/");
+                Assert.Equal(
+                    ["granted", "granted", "granted"],
+                    (
+                        await session
+                            .Web()
+                            .EvaluateAsync<string[]>(
+                                "() => Promise.all(['local-network-access', 'local-network', 'loopback-network'].map((name) => navigator.permissions.query({ name }).then((status) => status.state, () => 'unknown')))"
+                            )
+                    )!
+                );
+            }
+        );
+
     [Fact]
     public Task Leaves_the_clipboard_refused_when_the_target_grants_nothing() =>
         WithBrowserAsync(null, async session => Assert.Matches("NotAllowedError", await CopyAsync(session, "denied")));

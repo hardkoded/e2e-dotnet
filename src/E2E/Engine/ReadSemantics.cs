@@ -1123,9 +1123,11 @@ internal static class ReadSemantics
           };
           // Native form controls Playwright names by their labels, never their content (nativeControlNameOf).
           const NATIVE_CONTROL_TAGS = ["INPUT", "TEXTAREA", "SELECT", "METER", "PROGRESS"];
-          // What a native form control adds to a name computed through another element when it adds no value
-          // (embeddedControlNameOf), as Playwright's role selector reads it: its associated labels, else a file input's
-          // "Choose File", else its title, or a text field's placeholder. Null for any other element.
+          // What an element adds to a name computed through another element when it adds no value
+          // (embeddedControlNameOf), as Playwright's role selector reads it: its associated labels (for any
+          // element, including labelled custom elements), else a file input's "Choose File", else its title,
+          // or a text field's placeholder. Null only for an element with no associated labels that is not
+          // a native control.
           const nativeControlNameOf = (el, walk) => {
             if (isPresentational(el)) return null;
             const native = NATIVE_CONTROL_TAGS.indexOf(tagOf(el)) !== -1;
@@ -1187,7 +1189,7 @@ internal static class ReadSemantics
             const own = walk.accessible ? ownContentOf(el) : null;
             if (own !== null) return generatedOf(el, "::before") + own + generatedOf(el, "::after");
             let out = walk.accessible ? generatedOf(el, "::before") : "";
-            for (const child of contentChildrenOf(el)) {
+            for (const child of contentChildrenOf(el, walk)) {
               if (child.nodeType === 3) {
                 out += child.nodeValue ?? "";
                 continue;
@@ -1201,21 +1203,22 @@ internal static class ReadSemantics
             }
             return walk.accessible ? out + generatedOf(el, "::after") : out;
           };
-          // A slot reads what is assigned to it; a host reads its light children
-          // (a slotted one skipped, its slot reads it) and then its shadow tree.
-          const contentChildrenOf = (el) => {
+          // A slot reads what is assigned to it; a host reads its shadow tree,
+          // plus its unslotted light children only for a hidden read with an
+          // open shadow root.
+          const contentChildrenOf = (el, walk) => {
             if (el instanceof HTMLSlotElement) {
               const assigned = el.assignedNodes();
               if (assigned.length > 0) return assigned;
             }
             const shadow = shadowOf(el);
             if (shadow === null) return Array.from(childNodesOf(el));
-            const slotted = new Set();
-            for (const slot of Array.from(shadow.querySelectorAll("slot"))) {
-              for (const node of slot.assignedNodes()) slotted.add(node);
-            }
-            const own = Array.from(childNodesOf(el)).filter((child) => !slotted.has(child));
-            return own.concat(Array.from(childNodesOf(shadow)));
+            // A hidden read also takes the host's unslotted light children, so a
+            // label that a hidden reference points at is read from them.
+            const unslotted = walk.hiddenAllowed && openShadowOf(el) !== null
+              ? Array.from(childNodesOf(el)).filter((child) => child.assignedSlot === null)
+              : [];
+            return unslotted.concat(Array.from(childNodesOf(shadow)));
           };
           // Text for a name from an element's own content (accname 2F). named is
           // the element the text names when that is not el (a control read
@@ -1326,18 +1329,19 @@ internal static class ReadSemantics
                 accessible: true,
                 fromContent: false,
               }).replace(/\s+/g, " ").trim();
+            const readsAccname = (target) => accnameOnly || hasOwnName(target);
             const labels = associatedLabels(el);
             if (labels.length > 0) {
               const joined = accnameOnly
                 ? labels.map(accnameOf).filter((text) => text !== "").join(" ").trim()
-                : labels.map((label) => nameTextOf(label, true, el)).join(" ").trim();
+                : labels.map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el))).filter((text) => text !== "").join(" ").trim();
               if (joined !== "") return joined;
             }
             if (accnameOnly && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
             const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el)) ?? optionLabelOf(el);
             if (alternative !== null) return alternative;
             const caption = namingChildOf(el);
-            const captionText = caption === undefined ? "" : accnameOnly ? accnameOf(caption) : nameTextOf(caption, true);
+            const captionText = caption === undefined ? "" : readsAccname(caption) ? accnameOf(caption) : nameTextOf(caption, true);
             if (captionText !== "") return captionText;
             if (caption === undefined && tagOf(el).toLowerCase() === "table") {
               const summary = getAttr(el, "summary");
@@ -1349,8 +1353,10 @@ internal static class ReadSemantics
               if (el.type === "submit") return "Submit";
               if (el.type === "reset") return "Reset";
             }
-            if (role !== null && (accnameOnly || !contentNames ? ACCNAME_CONTENT_ROLES : nameFromContentRoles).has(role)) {
-              const text = nameTextOf(el, true, el, ACCNAME_CONTENT_ROLES.has(role));
+            const contentRoles = accnameOnly || !contentNames ? ACCNAME_CONTENT_ROLES : nameFromContentRoles;
+            const fromContent = role === null ? localOf(el) === "summary" && isHtml(el) : ACCNAME_CONTENT_ROLES.has(role);
+            if (fromContent || (role !== null && contentRoles.has(role))) {
+              const text = nameTextOf(el, true, el, fromContent);
               if (text !== "") return text;
             }
             const title = getAttr(el, "title");
@@ -1414,10 +1420,18 @@ internal static class ReadSemantics
             if (isHtml(el) && el.isContentEditable) return false;
             return null;
           };
-          // :disabled covers the control's own attribute, a disabled fieldset (outside its first legend), and a disabled optgroup.
+          // :disabled covers the control's own attribute; an option or optgroup is disabled
+          // by its own attribute, an optgroup's option, or a disabled fieldset (outside its first legend).
+          // A fieldset node itself stays enabled; its contents inherit the disabled state.
+          const isNativelyDisabled = (el) => {
+            const tag = tagOf(el).toLowerCase();
+            if (tag === "fieldset") return false;
+            if (tag !== "option" && tag !== "optgroup") return elMatches(el, ":disabled");
+            return elMatches(el, "[disabled], optgroup[disabled] option, fieldset[disabled] > :not(legend:first-of-type), fieldset[disabled] > :not(legend:first-of-type) *");
+          };
           // aria-disabled, the element's own or inherited, counts only for the ARIA roles the state applies to.
           const disabledOf = (el) => {
-            if (elMatches(el, ":disabled")) return true;
+            if (isNativelyDisabled(el)) return true;
             const role = ariaRoleOf(el);
             return role !== null && ariaDisabledRoles.has(role) && ariaDisabledInChain(el);
           };
@@ -1547,7 +1561,12 @@ internal static class ReadSemantics
               const text = nameTextOf(label, false);
               if (text !== "") labels.push(text);
             }
-            return labels.map(withoutGlyphs).filter((label) => label !== "");
+            const shown = labels.map(withoutGlyphs).filter((label) => label !== "");
+            for (const label of shown.slice()) {
+              const unbroken = label.replace(/[\u200b\u00ad]/g, "");
+              if (unbroken !== label && unbroken.trim() !== "") shown.push(unbroken);
+            }
+            return shown;
           };
           // An element's DOM text as Playwright's text engine reads it: every descendant's text in place, with no
           // separator where one block ends and the next begins (innerText puts a line break there), and a button

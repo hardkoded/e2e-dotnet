@@ -118,6 +118,8 @@ public sealed class ParallelFixturePoolTests
         Assert.False(waiting.IsCompleted);
 
         await firstSession.DisposeAsync();
+        // The worker of a lease-less local device is kept at the attempt end, so the device is free only once the engine is disposed.
+        await first.Engine.DisposeAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         using var lease = await waiting.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal("iPhone 17", lease.Device);
     }
@@ -295,6 +297,8 @@ public sealed class ParallelFixturePoolTests
             firstEnv.ToDictionary(pair => pair.Key, pair => (string?)pair.Value)
         );
         await firstSession.DisposeAsync();
+        // The worker of a lease-less local device is kept at the attempt end, so the device is free only once the engine is disposed.
+        await first.Engine.DisposeAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
 
         var second = Pooled(pool, coordinator);
         var secondPrepared = await engines

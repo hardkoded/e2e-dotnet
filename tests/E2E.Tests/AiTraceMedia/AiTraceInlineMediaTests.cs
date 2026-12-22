@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Internal;
 using E2E.Tests.AiTrace;
@@ -9,10 +10,8 @@ using static E2E.Tests.AiTrace.AiTraceTestSupport;
 
 namespace E2E.Tests.AiTraceMedia;
 
-// Not ported, because each needs the AI SDK: the decision file tests ("distinguishes decision file bytes from text even with the same MIME
-// type" and "omits percent-encoded file bytes even when the SDK rejects the decision input"), "keeps citations separate from the model text
-// and omits inline source bytes" (the port's models return no citations), and "omits tool history bytes and serializes transformed object
-// results" (the port has no schema that transforms its answer). The decision and citation tests are tracked in #4249.
+// The decision file tests and "keeps citations separate from the model text and omits inline source bytes" are the #4249 port: the
+// recorder takes the decide telemetry events, and a model response's source parts become ai.response.sources.
 /// <summary>Upstream's <c>AI trace inline media</c> describe.</summary>
 public sealed class AiTraceInlineMediaTests
 {
@@ -499,5 +498,184 @@ public sealed class AiTraceInlineMediaTests
         );
 
         Assert.Equal("[binary 3 bytes omitted]", (string?)recorded.Input[0]!["parts"]![0]!["uri"]);
+    }
+
+    // Drives a decide operation over the given state, as the upstream experimental_decide does with the trace recorder as its
+    // telemetry integration: the operation span, then the span of its decision model call.
+    private static List<JsonObject> DecideSpans(List<object?> state, bool modelCall = true, bool operationEnd = true)
+    {
+        var recorder = new AiTraceRecorder(redact: text => text.Replace("test-secret", "[secret]"));
+        recorder.OnDecideStart(new AiTraceDecideStartEvent("decide", "test", "judge", state, null));
+        if (modelCall)
+        {
+            recorder.OnDecisionModelCallStart(
+                new AiTraceDecisionModelCallStartEvent("decide", "test", "judge", state, null)
+            );
+            recorder.OnDecisionModelCallEnd(
+                new AiTraceDecisionModelCallEndEvent("decide", null, null, null, null, null)
+            );
+        }
+
+        if (operationEnd)
+        {
+            recorder.OnDecideEnd(new AiTraceDecideEndEvent("decide", null));
+        }
+
+        recorder.OnEnd(new AiTraceEndEvent("decide"));
+        return SpansOf(recorder.Drain(all: true));
+    }
+
+    [Fact]
+    public void Distinguishes_decision_file_bytes_from_text_even_with_the_same_MIME_type()
+    {
+        var bytes = Encoding.UTF8.GetBytes("test-secret");
+        var state = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["type"] = "file",
+                ["mediaType"] = "text/plain",
+                ["data"] = bytes,
+            },
+            new Dictionary<string, object?>
+            {
+                ["type"] = "file",
+                ["mediaType"] = "text/plain",
+                ["data"] = new Dictionary<string, object?>
+                {
+                    ["type"] = "data",
+                    ["data"] = Convert.ToBase64String(bytes),
+                },
+            },
+            new Dictionary<string, object?>
+            {
+                ["type"] = "file",
+                ["mediaType"] = "text/plain",
+                ["data"] = new Dictionary<string, object?> { ["type"] = "text", ["text"] = "notes test-secret" },
+            },
+        };
+
+        var spans = DecideSpans(state);
+        Assert.Equal(2, spans.Count);
+        foreach (var span in spans)
+        {
+            var items = JsonAttribute(span, "ai.decision.state")!.AsArray()!;
+            Assert.Equal(3, items.Count);
+            Assert.Equal("[binary 11 bytes omitted]", (string?)items[0]!["data"]);
+            Assert.Equal("[binary 11 bytes omitted]", (string?)items[1]!["data"]);
+            Assert.Equal("text", (string?)items[2]!["type"]);
+            Assert.Equal("notes [secret]", (string?)items[2]!["text"]);
+        }
+
+        // The original base64 is absent from the whole trace.
+        var json = string.Join("\n", spans.Select(span => span.ToJsonString()));
+        Assert.DoesNotContain(Convert.ToBase64String(bytes), json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Partial_Omits_percent_encoded_file_bytes_even_when_the_sdk_rejects_the_decision_input()
+    {
+        var state = new List<object?>
+        {
+            new Dictionary<string, object?>
+            {
+                ["type"] = "file",
+                ["mediaType"] = "image/png",
+                ["data"] = new Uri("data:image/png,%89PNG"),
+            },
+        };
+
+        // The SDK rejects the decision input, so the model call never starts and the operation never ends.
+        var spans = DecideSpans(state, modelCall: false, operationEnd: false);
+        Assert.Single(spans);
+        // The operation was never ended: the drain aborts it.
+        var items = JsonAttribute(spans[0]!, "ai.decision.state")!.AsArray()!;
+        Assert.Single(items);
+        Assert.Equal("[binary 4 bytes omitted]", (string?)items[0]!["data"]);
+        Assert.DoesNotContain(
+            "%89PNG",
+            JsonAttribute(spans[0]!, "ai.decision.state")!.ToJsonString(),
+            StringComparison.Ordinal
+        );
+        // The percent-encoding is absent from the whole trace.
+        var json2 = string.Join("\n", spans.Select(span => span.ToJsonString()));
+        Assert.DoesNotContain("%89PNG", json2, StringComparison.Ordinal);
+        Assert.Contains("error.type", json2);
+        Assert.Contains("aborted", json2);
+    }
+
+    [Fact]
+    public void Keeps_citations_separate_from_the_model_text_and_omits_inline_source_bytes()
+    {
+        var content = new List<object?>
+        {
+            new Dictionary<string, object?> { ["type"] = "text", ["text"] = "answer" },
+            new Dictionary<string, object?>
+            {
+                ["type"] = "source",
+                ["sourceType"] = "url",
+                ["id"] = "1",
+                ["url"] = "https://example.com/reference",
+            },
+            new Dictionary<string, object?>
+            {
+                ["type"] = "source",
+                ["sourceType"] = "url",
+                ["id"] = "2",
+                ["url"] = "data:text/plain;base64,ZGF0YQ==",
+            },
+            new Dictionary<string, object?>
+            {
+                ["type"] = "source",
+                ["sourceType"] = "document",
+                ["id"] = "3",
+                ["title"] = "Report",
+                ["mediaType"] = "application/pdf",
+            },
+        };
+
+        var recorded = Record(A(O(("role", "user"), ("content", "look"))), content);
+
+        var sources = JsonAttribute(recorded.Chat, "ai.response.sources")!;
+        var items = sources.AsArray()!;
+        Assert.Equal(3, items.Count);
+        Assert.Equal("url", (string?)items[0]!["sourceType"]);
+        Assert.Equal("1", (string?)items[0]!["id"]);
+        Assert.Equal("https://example.com/reference", (string?)items[0]!["url"]);
+        Assert.Equal("url", (string?)items[1]!["sourceType"]);
+        Assert.Equal("2", (string?)items[1]!["id"]);
+        Assert.Equal("[binary 4 bytes omitted]", (string?)items[1]!["url"]);
+        Assert.Equal("document", (string?)items[2]!["sourceType"]);
+        Assert.Equal("3", (string?)items[2]!["id"]);
+        Assert.Equal("Report", (string?)items[2]!["title"]);
+        Assert.Equal("application/pdf", (string?)items[2]!["mediaType"]);
+        // The output message keeps the text part and drops the citations.
+        var outputParts = (JsonArray)recorded.Output![0]!["parts"]!;
+        Assert.Single(outputParts);
+        Assert.Equal("text", (string?)outputParts[0]!["type"]);
+        Assert.Equal("answer", (string?)outputParts[0]!["content"]);
+    }
+
+    [Fact]
+    public void A_failed_decide_call_ends_its_spans_with_the_error()
+    {
+        var recorder = new AiTraceRecorder();
+        var state = A(O(("type", "text"), ("text", "hi")));
+        recorder.OnDecideStart(new AiTraceDecideStartEvent("decide", "test", "judge", state, null));
+        recorder.OnDecisionModelCallStart(
+            new AiTraceDecisionModelCallStartEvent("decide", "test", "judge", state, null)
+        );
+        recorder.OnError(
+            new AiTraceErrorEvent("decide", new InvalidOperationException("boom"), null, "InvalidOperationException")
+        );
+        recorder.OnEnd(new AiTraceEndEvent("decide"));
+        var spans = SpansOf(recorder.Drain(all: true));
+        Assert.Equal(2, spans.Count);
+        foreach (var span in spans)
+        {
+            var json = span.ToJsonString();
+            Assert.Contains("error.type", json);
+            Assert.Contains("InvalidOperationException", json);
+        }
     }
 }
