@@ -250,7 +250,9 @@ public sealed class EngineResourcesProvisionTests : IDisposable
         try
         {
             var busy = await Assert.ThrowsAsync<EngineException>(() => Standalone.OpenAttemptAsync(options));
+            Assert.Equal("infrastructure", ErrorSerializer.Classify(busy).Category);
             Assert.True(busy.Retryable);
+            Assert.Equal(toy.Platform, client.Session.Fixtures.Platform);
         }
         finally
         {
