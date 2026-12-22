@@ -3707,6 +3707,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
         /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
         /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A release after a failed drag is best effort: the drag's own failure stays the error"
+        )]
         private async Task DragAsync(
             IElementHandle source,
             IElementHandle target,
