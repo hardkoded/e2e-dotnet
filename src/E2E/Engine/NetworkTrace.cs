@@ -401,9 +401,7 @@ internal sealed partial class NetworkTrace<TRequest>
 
     private async Task ChainAsync(Task prior, Func<Task> run)
     {
-        await prior.ConfigureAwait(
-            ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding
-        );
+        await prior.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ForceYielding);
         try
         {
             await run().ConfigureAwait(false);
@@ -513,9 +511,7 @@ internal static partial class NetworkTraceRules
 
     /// <summary>A browser's own request for a site icon the app never served: noise on every page of most apps.</summary>
     public static bool IsMissingFavicon(int status, string url) =>
-        status == 404
-        && Uri.TryCreate(url, UriKind.Absolute, out var parsed)
-        && parsed.AbsolutePath == "/favicon.ico";
+        status == 404 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.AbsolutePath == "/favicon.ico";
 
     public static string? MediaTypeOf(string? contentType)
     {
@@ -536,8 +532,7 @@ internal static partial class NetworkTraceRules
         {
             try
             {
-                encoding =
-                    CodePagesEncodingProvider.Instance.GetEncoding(charset) ?? Encoding.GetEncoding(charset);
+                encoding = CodePagesEncodingProvider.Instance.GetEncoding(charset) ?? Encoding.GetEncoding(charset);
             }
             catch (ArgumentException)
             {
@@ -558,9 +553,7 @@ internal static partial class NetworkTraceRules
         || mediaType.StartsWith("text/", StringComparison.Ordinal);
 
     public static long? DeclaredContentLength(string? header) =>
-        long.TryParse(header?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
-            ? value
-            : null;
+        long.TryParse(header?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null;
 
     /// <summary>The result of <paramref name="task"/>, or null when it fails or does not end within <paramref name="left"/>.</summary>
     public static async Task<T?> RaceTimeoutAsync<T>(Task<T> task, TimeSpan left, TimeProvider clock)

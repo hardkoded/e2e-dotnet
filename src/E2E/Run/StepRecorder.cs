@@ -1747,13 +1747,14 @@ internal sealed partial class StepRecorder : IStepReport
         }
 
         var urlCut = request.UrlCut || safeUrl != redactedUrl;
-        var network = safeUrl == request.Url && urlCut == request.UrlCut
-            ? request
-            : request with
-            {
-                Url = safeUrl,
-                UrlCut = urlCut,
-            };
+        var network =
+            safeUrl == request.Url && urlCut == request.UrlCut
+                ? request
+                : request with
+                {
+                    Url = safeUrl,
+                    UrlCut = urlCut,
+                };
         var target = StepForTime(network.StartedAt) ?? current;
         if (network.IsErrorOrWarning)
         {
@@ -2175,9 +2176,15 @@ internal sealed partial class StepRecorder : IStepReport
             cuts.Add(NetworkField.Method);
         }
 
-        var body = network.Status >= 400
-            ? Clean(NetworkField.ResponseBody, network.ResponseBody, NetworkLogLimits.ErrorBodyChars, normalize: false)
-            : null;
+        var body =
+            network.Status >= 400
+                ? Clean(
+                    NetworkField.ResponseBody,
+                    network.ResponseBody,
+                    NetworkLogLimits.ErrorBodyChars,
+                    normalize: false
+                )
+                : null;
         return (
             new StepEventNetwork(
                 method,
@@ -2276,7 +2283,8 @@ internal sealed partial class StepRecorder : IStepReport
         return count;
     }
 
-    private static bool IsErrorOrWarning(StepEventNetwork network) => network.Error is not null || network.Status >= 400;
+    private static bool IsErrorOrWarning(StepEventNetwork network) =>
+        network.Error is not null || network.Status >= 400;
 
     // Files a request on a step, within the per-step and per-attempt limits; an error takes the place of the oldest success. A request
     // that repeats the one before it is counted on that event.
@@ -2289,9 +2297,10 @@ internal sealed partial class StepRecorder : IStepReport
         {
             lock (_gate)
             {
-                var last = target.Events.Count > 0 && target.Events[^1].Kind == StepEventKind.Network
-                    ? target.Events[^1]
-                    : null;
+                var last =
+                    target.Events.Count > 0 && target.Events[^1].Kind == StepEventKind.Network
+                        ? target.Events[^1]
+                        : null;
                 var stepNetworkCount = CountOf(target, out var oldestInfo);
                 var mightFold =
                     last?.Network is { } previous
@@ -2419,13 +2428,14 @@ internal sealed partial class StepRecorder : IStepReport
             ? CutTo(RedactText(prose), MaxEventDetailChars)
             : null;
         var redactedNetwork = stepEvent.Network is { } network ? Redacted(network, urlCut: false) : default;
-        var redacted = detail is null && stepEvent.Network is null
-            ? stepEvent
-            : stepEvent with
-            {
-                Detail = detail?.Text,
-                Network = redactedNetwork.Network,
-            };
+        var redacted =
+            detail is null && stepEvent.Network is null
+                ? stepEvent
+                : stepEvent with
+                {
+                    Detail = detail?.Text,
+                    Network = redactedNetwork.Network,
+                };
         var root = Root;
         if (redactedNetwork.Cuts is { } cuts)
         {

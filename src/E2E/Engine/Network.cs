@@ -85,8 +85,7 @@ internal static class NetworkHooks
     {
         var timing = request.Timing;
         var hasTimingStart = timing is not null && float.IsFinite(timing.StartTime) && timing.StartTime > 0;
-        var start =
-            observedStart
+        var start = observedStart
             ?? (hasTimingStart ? DateTimeOffset.FromUnixTimeMilliseconds((long)timing!.StartTime) : null);
         if (start is not { } startedAt)
         {
@@ -98,12 +97,7 @@ internal static class NetworkHooks
     }
 
     // `timing` is null when Playwright gave no start time, so its offsets mean nothing.
-    private static double ElapsedMs(
-        RequestTimingResult? timing,
-        DateTimeOffset start,
-        bool failed,
-        TimeProvider clock
-    )
+    private static double ElapsedMs(RequestTimingResult? timing, DateTimeOffset start, bool failed, TimeProvider clock)
     {
         var now = (clock.GetUtcNow() - start).TotalMilliseconds;
         if (failed)

@@ -522,7 +522,11 @@ internal sealed partial class AppLogRoute
     [GeneratedRegex(@"^[/\\][^/?#\\]*:[^/?#\\]*@", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex SlashUserinfo();
 
-    [GeneratedRegex(@"^[a-zA-Z][a-zA-Z0-9+.-]*:[/\\]{2}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex(
+        @"^[a-zA-Z][a-zA-Z0-9+.-]*:[/\\]{2}",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
     private static partial Regex AuthorityScheme();
 
     /// <summary>Takes one line saying where the app went; a blank one is dropped.</summary>
