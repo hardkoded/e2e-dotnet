@@ -1,6 +1,6 @@
 ---
 title: "DeviceErrors"
-description: "Translation of agent-device failures onto the engine error contract. <table><thead><tr><th class=\"term\">agent-device failure</th><th class=\"description\">Code..."
+description: "Translation of agent-device failures onto the engine error contract. OPERATION_TIMEOUT is never produced here. In the contract it means the harness budget ex..."
 editUrl: false
 prev: false
 next: false
@@ -21,7 +21,24 @@ public static class DeviceErrors
 
 Translation of agent-device failures onto the engine error contract.
 
-&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th class="term"&gt;agent-device failure&lt;/th&gt;&lt;th class="description"&gt;Code&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;&lt;tr&gt;&lt;td class="term"&gt;already an engine, test, or configuration error&lt;/td&gt;&lt;td class="description"&gt;passed through untouched&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;cancellation&lt;/td&gt;&lt;td class="description"&gt;CANCELLED&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;SESSION_NOT_FOUND, or a session-or-device-selector refusal&lt;/td&gt;&lt;td class="description"&gt;INVALID_STATE&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;UNSUPPORTED_OPERATION, NOT_IMPLEMENTED, UNSUPPORTED_PLATFORM, or "not supported on this device" under any code&lt;/td&gt;&lt;td class="description"&gt;UNSUPPORTED_CAPABILITY&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;a daemon with no runtime for the command (`details.reason`)&lt;/td&gt;&lt;td class="description"&gt;UNSUPPORTED_CAPABILITY&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;a stale-ref refusal, by `details.reason` (action paths only)&lt;/td&gt;&lt;td class="description"&gt;NODE_STALE (retryable)&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;`target_still_moving` with `details.dispatched: no`&lt;/td&gt;&lt;td class="description"&gt;NODE_STALE (retryable)&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;a covered or keyboard-occluded target, `dispatched: no`&lt;/td&gt;&lt;td class="description"&gt;NOT_ACTIONABLE, with the hint&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;a target with no screen origin to aim at, `dispatched: no`&lt;/td&gt;&lt;td class="description"&gt;NOT_ACTIONABLE, with the hint&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;the iOS runner busy, wedged, or past its watchdog; a snapshot the runner acquired but could not present&lt;/td&gt;&lt;td class="description"&gt;ENGINE_FAILURE, naming the runner and the recovery&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;APP_NOT_INSTALLED on an open, clear-state, or app-targeted permission&lt;/td&gt;&lt;td class="description"&gt;TEST_SETUP_FAILED, naming the app&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td class="term"&gt;anything else, agent-device's own timeouts included&lt;/td&gt;&lt;td class="description"&gt;ENGINE_FAILURE with the text&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;
+
+
+| agent-device failure | Code |
+| --- | --- |
+| already an engine, test, or configuration error | passed through untouched |
+| cancellation | CANCELLED |
+| SESSION_NOT_FOUND, or a session-or-device-selector refusal | INVALID_STATE |
+| UNSUPPORTED_OPERATION, NOT_IMPLEMENTED, UNSUPPORTED_PLATFORM, or "not supported on this device" under any code | UNSUPPORTED_CAPABILITY |
+| a daemon with no runtime for the command (`details.reason`) | UNSUPPORTED_CAPABILITY |
+| a stale-ref refusal, by `details.reason` (action paths only) | NODE_STALE (retryable) |
+| `target_still_moving` with `details.dispatched: no` | NODE_STALE (retryable) |
+| a covered or keyboard-occluded target, `dispatched: no` | NOT_ACTIONABLE, with the hint |
+| a target with no screen origin to aim at, `dispatched: no` | NOT_ACTIONABLE, with the hint |
+| the iOS runner busy, wedged, or past its watchdog; a snapshot the runner acquired but could not present | ENGINE_FAILURE, naming the runner and the recovery |
+| APP_NOT_INSTALLED on an open, clear-state, or app-targeted permission | TEST_SETUP_FAILED, naming the app |
+| anything else, agent-device's own timeouts included | ENGINE_FAILURE with the text |
+
+
 `OPERATION_TIMEOUT` is never produced here. In the contract it means the harness budget expired,
 which `RunCommandAsync<T>` already reports as cancelled, and core replaces its message with
 a bare `operation timed out`. A timeout agent-device itself reports (a simulator boot, the runner

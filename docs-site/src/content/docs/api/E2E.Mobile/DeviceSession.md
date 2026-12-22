@@ -1004,7 +1004,7 @@ public Task<ViewportSize> ViewportAsync(TimeSpan timeout, CancellationToken canc
 ```
 
 
-[ViewportAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) under the operation budget `timeout` (upstream's `viewport(operation, budget)`).
+`ViewportAsync(CancellationToken)` under the operation budget `timeout` (upstream's `viewport(operation, budget)`).
 
 **Parameters**
 

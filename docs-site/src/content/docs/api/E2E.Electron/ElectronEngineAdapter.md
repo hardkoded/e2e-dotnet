@@ -24,7 +24,7 @@ base classes (`ElectronTest`) run, over the same `ElectronSurface` that [Create(
 handle. Upstream has the handle only: its harness calls the surface's methods and the `electron` fixture factory itself. It contributes
 the `Electron` fixture the way the web engine contributes `Browser`. A test launches the app with `app.open()`, on an
 empty user-data directory of its attempt's own; `app.restart()` relaunches it on the same data, `context.storage.clear()` quits it and empties the data, leaving it closed until the next `app.open()`,
-and every test ends with the app quit. Its windows are the tabs the agent and a window's [ActivateAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) switch
+and every test ends with the app quit. Its windows are the tabs the agent and a window's `ActivateAsync(CancellationToken)` switch
 between. The session each attempt gets is [ElectronSession](/api/E2E.Electron/ElectronSession/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

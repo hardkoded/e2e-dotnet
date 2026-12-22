@@ -221,7 +221,7 @@ public Task<ForegroundApp> ForegroundAppAsync(CancellationToken cancellationToke
 
 
 The app the session is on. iOS answers from the session, not the device, so it names the app the session opened
-even after [HomeAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken). Android reads the device's foreground activity.
+even after `HomeAsync(CancellationToken)`. Android reads the device's foreground activity.
 
 **Parameters**
 
@@ -265,13 +265,13 @@ public Task<bool> IsLockedAsync(CancellationToken cancellationToken = default)
 
 Whether the screen is currently locked, read directly from the device without changing anything on it: Android's
 keyguard state on a phone or tablet, SpringBoard's lock state on an iPhone or iPad simulator (the same state
-[LockAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) and [UnlockAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) wait for). Reads `false` when no lock screen is up,
+`LockAsync(CancellationToken)` and `UnlockAsync(CancellationToken)` wait for). Reads `false` when no lock screen is up,
 including an Android device whose screen lock is set to None or an iOS simulator whose display turned off without
 locking. Does not count as an action for the transition budget. `UNSUPPORTED_CAPABILITY` on a device
 agent-device cannot lock (a physical iPhone or iPad, a TV, a device a provider drives through a backend with no
 lock-screen status support, or a daemon older than agent-device 0.21.47), `ENGINE_FAILURE` when the device
 cannot report its lock state or reports an unexpected value. Runs on the app session: after
-[CloseAppAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) it fails with `APP_NOT_OPEN` until `OpenAppAsync` opens an app.
+`CloseAppAsync(CancellationToken)` it fails with `APP_NOT_OPEN` until `OpenAppAsync` opens an app.
 
 **Parameters**
 
@@ -294,7 +294,7 @@ public Task LockAsync(CancellationToken cancellationToken = default)
 
 Locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the
 lock button on an iPhone or iPad simulator. A screen that is already locked stays locked. A lock that asks for a PIN,
-pattern, password, or passcode is locked too, but [UnlockAsync(CancellationToken)](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) refuses it, so the device stays locked
+pattern, password, or passcode is locked too, but `UnlockAsync(CancellationToken)` refuses it, so the device stays locked
 until someone unlocks it by hand: use Swipe on Android and no passcode on iOS. `UNSUPPORTED_CAPABILITY` on a
 device agent-device cannot lock (a physical iPhone or iPad, a TV, a device a provider drives through a backend that
 has no lock command), and on an Android device whose screen lock is set to None, which has no lock screen to show.

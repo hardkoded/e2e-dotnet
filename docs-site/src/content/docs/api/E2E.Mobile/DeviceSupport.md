@@ -60,9 +60,12 @@ public static IReadOnlyList<Drag> CentringDrags(Rect rect, ScrollBox container, 
 Returns vertical drags to move `rect` toward the middle of `container`, or an empty list when the
 node should stay put:
 
-&lt;ul&gt;&lt;li&gt;A node already inside its container within 1 pixel stays put. A pull-to-refresh list treats a drag on its first row as a refresh,
-and row bounds can sit a fraction of a pixel past the top edge. A row flush with an edge that has hidden content past it still counts
-as clipped because agent-device clips row bounds to the screen.&lt;/li&gt;&lt;li&gt;A node taller than its container moves only far enough to fill it, aligning whichever edge is closer.&lt;/li&gt;&lt;/ul&gt;
+
+
+- A node already inside its container within 1 pixel stays put. A pull-to-refresh list treats a drag on its first row as a refresh, and row bounds can sit a fraction of a pixel past the top edge. A row flush with an edge that has hidden content past it still counts as clipped because agent-device clips row bounds to the screen.
+- A node taller than its container moves only far enough to fill it, aligning whichever edge is closer.
+
+
 
 Drags are vertical only because rows in vertical lists are often off-center horizontally, and a sideways drag can trigger a row swipe
 action. Moves shorter than the unit's touch slop are skipped, and no move exceeds the container's height. Upstream's

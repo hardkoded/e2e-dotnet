@@ -53,7 +53,7 @@ public string? Device { get; init; }
 ```
 
 
-The local device [Overrides](#E2E_Mobile_MobilePrepareInfo_Overrides) names, resolved by [LaunchDevice(object)](https://learn.microsoft.com/dotnet/api/system.object). Null when none is named.
+The local device [Overrides](#E2E_Mobile_MobilePrepareInfo_Overrides) names, resolved by `LaunchDevice(object)`. Null when none is named.
 Upstream's `PoolPrepareInfo.device`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

@@ -23,7 +23,11 @@ Optional storage hooks on an [IDeviceProvider](/api/E2E.Mobile/IDeviceProvider/)
 the worker process that drives the lease. Mirrors [EngineStorage](/api/E2E.Engine/EngineStorage/) (`Get`, `Set`) plus `Clear` for device reuse
 across handles. Upstream's `DeviceProviderStorage`; its context's `signal` is the [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) each call takes.
 
-&lt;ul&gt;&lt;li&gt;`SetAsync` must replace the app's persisted storage wholesale (never merge).&lt;/li&gt;&lt;li&gt;Treat [EngineStorageData](/api/E2E/EngineStorageData/) as credentials. Never persist, cache, log, or echo storage bytes in error messages or diagnostics.&lt;/li&gt;&lt;li&gt;Like `RecordAsync`, these hooks must not rely on in-memory state `AcquireAsync` kept in the runner process.&lt;/li&gt;&lt;/ul&gt;
+
+
+- `SetAsync` must replace the app's persisted storage wholesale (never merge).
+- Treat [EngineStorageData](/api/E2E/EngineStorageData/) as credentials. Never persist, cache, log, or echo storage bytes in error messages or diagnostics.
+- Like `RecordAsync`, these hooks must not rely on in-memory state `AcquireAsync` kept in the runner process.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Mobile/DeviceProvider.cs)
 
