@@ -10016,8 +10016,12 @@ internal sealed class OperationBudget
         }
     }
 
-    /// <summary>The time left before the deadline: the Playwright timeout of a call whose upstream's bound is 'full' (navigations and history steps), which gives the call its whole timeout.</summary>
-    public float FullPlaywrightTimeout => (float)Math.Max(1, Left.TotalMilliseconds);
+    /// <summary>
+    /// The time left before the deadline: the Playwright timeout of a call whose upstream's bound is 'full' (navigations and history
+    /// steps), which gives the call its whole timeout.
+    /// </summary>
+    /// Throws the deadline answer once the budget has expired or was cancelled, so a spent budget is not handed a Playwright call.
+    public float FullPlaywrightTimeout => (float)Remaining().TotalMilliseconds;
 
     /// <summary>
     /// Awaits a call whose own timeout is the lead ahead of the deadline. If the deadline passes first, because both fired in one stall
