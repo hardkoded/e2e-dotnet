@@ -112,10 +112,11 @@ public sealed class StandaloneHostTests : IDisposable
     }
 
     [Fact]
-    public async Task Gives_a_caller_who_cancels_a_cancel_without_waiting_for_a_prepare_that_ignores_its_token()
+    public async Task Gives_up_on_a_cancelled_prepare_that_ignores_its_token_and_finishes_once_it_settles()
     {
         var leasing = new TaskCompletionSource();
         var grant = new TaskCompletionSource();
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var toy = new ToyEngine
         {
             OnPrepare = async _ =>
@@ -123,18 +124,44 @@ public sealed class StandaloneHostTests : IDisposable
                 leasing.SetResult();
                 await grant.Task;
             },
+            OnFinish = _ =>
+            {
+                finished.TrySetResult();
+                return Task.CompletedTask;
+            },
         };
         using var request = new CancellationTokenSource();
-        var opening = Standalone.OpenAttemptAsync(Options(toy), request.Token);
-        await leasing.Task.WaitAsync(Patience);
-        await request.CancelAsync();
+        // Its own reservations: the engine stays blocked until the late prepare is torn down, which no other test should see.
+        var opening = Standalone.OpenWorkerAsync(
+            new StandaloneHostOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
+                TargetName = "kiosk",
+                ProjectRoot = _report.Output,
+                ReserveHost = new HostReservations().Reserve,
+                CancellationToken = request.Token,
+                CleanupTimeout = TimeSpan.FromMilliseconds(100),
+            }
+        );
+        try
+        {
+            await leasing.Task.WaitAsync(Patience);
+            await request.CancelAsync();
 
-        var cancelled = await Assert.ThrowsAsync<EngineException>(() => opening.WaitAsync(Patience));
-        Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
+            var cancelled = await Assert.ThrowsAsync<EngineException>(() => opening.WaitAsync(Patience));
+            Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
+            Assert.Contains("did not stop after cancellation", cancelled.Message, StringComparison.Ordinal);
 
-        // The hook was registered before it ran, so what it grants once it answers is finished, not left behind.
+            // The finish waits for the prepare, so what the hook grants late is released rather than left behind.
+            Assert.Equal(["prepare"], toy.Lifecycle);
+        }
+        finally
+        {
+            grant.TrySetResult();
+        }
+
+        await finished.Task.WaitAsync(Patience);
         Assert.Equal(["prepare", "finish"], toy.Lifecycle);
-        grant.SetResult();
     }
 
     [Fact]
@@ -159,6 +186,7 @@ public sealed class StandaloneHostTests : IDisposable
                 ProjectRoot = _report.Output,
                 ReserveHost = reservations.Reserve,
                 CancellationToken = cancellationToken,
+                CleanupTimeout = TimeSpan.FromMilliseconds(100),
             };
         try
         {

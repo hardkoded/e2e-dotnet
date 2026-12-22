@@ -186,7 +186,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `Agent`. List a saved `Session` with `[E2ESessions("reviewer")]`, else
   `INVALID_CONFIG`; `Storage` (a `Blob`) in place of `Session` restores those
   bytes instead, never both (`INVALID_ARGUMENT`), and `Signal` (a
-  `CancellationToken`) cancels the opening and every operation on the context;
+  `CancellationToken`) cancels the opening and every operation on the context
+  (a cancel while the engine prepares waits for the preparation to settle, up to
+  `cleanupTimeout`);
   without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
   it on another configured target (its engine, app, and permissions; that
   target may not declare `app.command`, and `Session` cannot be restored
