@@ -99,10 +99,7 @@ public sealed class PreparedEnginesPrepareTests
         var prepared = await new PreparedEngines().PrepareWorkersAsync(Preparing(workers), Options(2, notices.Add));
 
         Assert.Equal(workers[..2], prepared.Workers);
-        Assert.Equal(
-            ["engine fake prepared 3 worker entries for at most 2 workers; the run uses the first 2"],
-            notices
-        );
+        Assert.Equal(["engine fake provisioned 3 resources for a demand of 2. Using the first 2"], notices);
     }
 
     [Fact]

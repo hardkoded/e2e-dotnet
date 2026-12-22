@@ -112,6 +112,14 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true
 
 `Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`. Upstream's `navigationEvent` makes the same default.
 
+Pass a `WebNavigateOptions` to `Screen.NavigateAsync()` to pick the event that completes the navigation with `WaitUntil`: `GotoWaitUntil.DomContentLoaded` (the default), `GotoWaitUntil.Load`, or `GotoWaitUntil.NetworkIdle` (no network connections for at least 500 ms; background requests can keep this wait open until the timeout).
+
+```csharp
+await Screen.NavigateAsync("/dashboard", new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromSeconds(10) });
+```
+
+An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws `INVALID_ARGUMENT`. When a first navigation times out after its document committed, the page stays: `Screen.TitleAsync()` and the screen's URL read the committed document.
+
 #### SetCookiesAsync
 
 `WebContext.SetCookiesAsync([...])` sets cookies. A `url` cookie's path is the URL's directory without its final slash (the RFC 6265 default): `https://example.com/api/login` sets path `/api`, not `/api/`. Pass `domain` and `path` to choose another scope. A relative URL resolves against the base URL, a non-http(s) URL is `POLICY_DENIED`, and a cookie that gives both `url` and a `domain` or `path` is `INVALID_ARGUMENT`.

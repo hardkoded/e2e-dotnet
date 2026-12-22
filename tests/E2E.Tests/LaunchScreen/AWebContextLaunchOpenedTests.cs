@@ -339,6 +339,21 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Distinguishes_a_closed_app_from_a_closed_popup_when_reading_the_title_or_URL()
+    {
+        await using var context = await OpenAsync();
+        await context.App.OpenAsync();
+        var popup = await context.NewScreenAsync();
+        var members = popup.Members<WebScreenMembers>();
+        await context.App.CloseAsync();
+        await AssertCodeAsync("APP_NOT_OPEN", () => popup.TitleAsync());
+        await AssertCodeAsync("APP_NOT_OPEN", () => members.UrlAsync());
+        await context.App.OpenAsync();
+        await AssertCodeAsync("ACTION_FAILED", () => popup.TitleAsync());
+        await AssertCodeAsync("ACTION_FAILED", () => members.UrlAsync());
+    }
+
+    [Fact]
     public async Task Waits_for_the_requested_load_event_and_leaves_the_first_screen_on_its_own_tab()
     {
         await using var context = await OpenAsync();
@@ -401,6 +416,25 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Retries_the_app_URL_after_a_failed_first_navigation_and_respects_an_explicit_blank_page()
+    {
+        await using var context = await OpenAsync();
+        StopServer();
+        var unreachable = await Assert.ThrowsAsync<EngineException>(() => context.App.OpenAsync());
+        Assert.Equal("APP_UNREACHABLE", unreachable.Code);
+        var notOpen = await Assert.ThrowsAsync<TestException>(() => context.Screen.TitleAsync());
+        Assert.Equal("APP_NOT_OPEN", notOpen.Code);
+        Assert.Empty(await context.ScreensAsync());
+        StartServer();
+        await context.App.OpenAsync();
+        Assert.Equal(_url + "/", await context.Screen.Members<WebScreenMembers>().UrlAsync());
+        await context.App.CloseAsync();
+        await context.Screen.NavigateAsync("about:blank");
+        await context.App.OpenAsync();
+        Assert.Equal("about:blank", await context.Screen.Members<WebScreenMembers>().UrlAsync());
+    }
+
+    [Fact]
     public async Task Opens_and_navigates_past_a_stalled_image_and_hides_unrecognized_key_text()
     {
         await using var context = await OpenAsync(path: "/stalled");
@@ -412,6 +446,20 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         Assert.Equal("INVALID_ARGUMENT", failure.Code);
         Assert.DoesNotContain("Hunter22", failure.Message, StringComparison.Ordinal);
         Assert.Null(failure.InnerException);
+    }
+
+    [Fact]
+    public async Task Keeps_the_page_of_a_first_screen_navigate_whose_load_wait_timed_out_after_the_document_committed()
+    {
+        await using var context = await OpenAsync();
+        await Assert.ThrowsAsync<TestException>(() =>
+            context.Screen.NavigateAsync(
+                "/stalled",
+                new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load, Timeout = TimeSpan.FromSeconds(2) }
+            )
+        );
+        Assert.Equal("Ready", await context.Screen.TitleAsync());
+        Assert.Equal(_url + "/stalled", await context.Screen.Members<WebScreenMembers>().UrlAsync());
     }
 
     [Fact]

@@ -111,9 +111,44 @@ public sealed partial class WebEngine
                 }
             }
 
+            // Whether the main frame committed a document while the work ran (upstream's `committed` of `navigating`): a load wait that
+            // times out after the document committed keeps the tab.
+            var committed = false;
+            EventHandler<IFrame>? onCommit = null;
+            if (uncommitted is not null && page is not null)
+            {
+                onCommit = (_, frame) =>
+                {
+                    if (
+                        ReferenceEquals(frame, page.MainFrame)
+                        && !frame.Url.StartsWith("chrome-error://", StringComparison.Ordinal)
+                    )
+                    {
+                        committed = true;
+                    }
+                };
+                page.FrameNavigated += onCommit;
+            }
+
             try
             {
-                await work().ConfigureAwait(false);
+                try
+                {
+                    await work().ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (onCommit is not null)
+                    {
+                        page!.FrameNavigated -= onCommit;
+                        if (committed && uncommitted is not null && !cancellationToken.IsCancellationRequested)
+                        {
+                            uncommitted.NeedsNavigation = false;
+                            uncommitted = null;
+                        }
+                    }
+                }
+
                 if (uncommitted is not null)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -156,6 +191,16 @@ public sealed partial class WebEngine
                 // that never came, not an engine fault.
                 ClearPending();
                 throw new TestException("ACTION_FAILED", $"navigation failed: {WebErrors.Message(cause)}", cause);
+            }
+            catch (Exception cause)
+                when (openPage
+                    && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
+                    && Unreachable.Reason(WebErrors.Message(cause)) is { } unreachable
+                )
+            {
+                // Nothing answered at the app URL: the app is down, not a test failure (upstream's APP_UNREACHABLE of navigating).
+                MarkPending();
+                throw new EngineException(EngineErrorCodes.AppUnreachable, unreachable, retryable: false, cause);
             }
             catch (Exception cause)
                 when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))

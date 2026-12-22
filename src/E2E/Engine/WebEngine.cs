@@ -2282,21 +2282,34 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The operation's timeout bounds the navigation (upstream's open(url, operation)); a context with none leaves the action timeout.
         // The URL arrives as written: the engine resolves it against the app's base and enforces its scheme policy (upstream's `navigate`).
-        public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken)
+        public Task OpenAsync(string url, OperationContext operation, CancellationToken cancellationToken) =>
+            OpenAsync(url, operation, null, cancellationToken);
+
+        public Task OpenAsync(
+            string url,
+            OperationContext operation,
+            GotoWaitUntil? waitUntil,
+            CancellationToken cancellationToken
+        )
         {
             var resolved = Urls.ResolveNavigationUrl(url, AppBase);
             // A navigation that can open the first page takes a turn in the lifecycle queue; one a named background tab owns runs directly.
             if (operation.Screen is null || operation.Screen == OperationContext.FirstScreen)
             {
                 return MutateAsync("navigation", operation, cancellationToken, (current, signal) =>
-                    OpenOnTabAsync(resolved, current, signal)
+                    OpenOnTabAsync(resolved, current, waitUntil, signal)
                 );
             }
 
-            return OpenOnTabAsync(resolved, operation, cancellationToken);
+            return OpenOnTabAsync(resolved, operation, waitUntil, cancellationToken);
         }
 
-        private Task OpenOnTabAsync(string resolved, OperationContext operation, CancellationToken cancellationToken) =>
+        private Task OpenOnTabAsync(
+            string resolved,
+            OperationContext operation,
+            GotoWaitUntil? waitUntil,
+            CancellationToken cancellationToken
+        ) =>
             OnTabAsync(
                 operation,
                 () =>
@@ -2327,7 +2340,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                                         {
                                                             // Upstream's navigationEvent: app.open and screen.navigate default to
                                                             // DOMContentLoaded, so a stalled image does not hold them.
-                                                            WaitUntil = WaitUntilState.DOMContentLoaded,
+                                                            WaitUntil = waitUntil switch
+                                                            {
+                                                                GotoWaitUntil.Load => WaitUntilState.Load,
+                                                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
+                                                                _ => WaitUntilState.DOMContentLoaded,
+                                                            },
                                                             Timeout = budget.FullPlaywrightTimeout,
                                                         }
                                                     )
@@ -2401,6 +2419,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 Screen = OperationContext.FirstScreen,
                                 Timeout = deadline.Left,
                             },
+                            null,
                             signal
                         )
                         .ConfigureAwait(false);

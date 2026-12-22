@@ -470,7 +470,11 @@ public sealed class LifecycleTests
             )
         );
         var lines = new List<string>();
-        await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
+        var prepared = await h.Engine.PrepareAsync(h.PrepareInfo(2, log: lines.Add), CancellationToken.None);
+        // Both slots share the one receipt directory prepare made.
+        Assert.False(string.IsNullOrEmpty(prepared.ReceiptDir));
+        var bound = DeviceBindings.Decode(prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]) ?? [];
+        Assert.Equal(["U-17", "U-17P"], bound.Select(binding => binding.DeviceId));
         // The inventory is read through a session of its own, which the harness leaves out; each slot warms its own.
         Assert.Equal([Harness.SessionFor("ios", 0), Harness.SessionFor("ios", 1)], h.Sessions);
         Assert.Equal(
