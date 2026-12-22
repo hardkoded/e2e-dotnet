@@ -377,7 +377,7 @@ internal static partial class Command
         value.Contains("{port}", StringComparison.Ordinal)
             ? throw Invalid(
                 label
-                    + " uses {port}, which is not a placeholder; build it with a function of the port, like ArgsFunction = (context, _) => ... context.Port"
+                    + " uses {port}, which is not a placeholder; build the value from context.Port in ArgsFunction or EnvFunction"
             )
             : value;
 

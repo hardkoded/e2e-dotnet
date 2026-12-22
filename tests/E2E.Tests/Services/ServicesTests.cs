@@ -1458,6 +1458,63 @@ public sealed class ServicesTests
         Assert.Empty(failures);
     }
 
+    // .NET-only: upstream's start takes no enumerator token.
+    [Fact]
+    public async Task Ends_the_start_as_cancelled_when_the_enumerator_token_is_cancelled_while_the_host_resolves()
+    {
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Host = "localhost",
+                ArgsFunction = (_, _) => Arguments(),
+            }
+        );
+        await using var running = app.Start(new ServiceStartContext(CancellationToken.None))
+            .GetAsyncEnumerator(new CancellationToken(canceled: true));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await running.MoveNextAsync());
+    }
+
+    // .NET-only: the callback's token and the wait for its cancellation have no upstream counterpart.
+    [Fact]
+    public async Task Reports_the_startup_timeout_when_cancelling_the_function_blocks_and_throws()
+    {
+        using var release = new ManualResetEventSlim();
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Port = 1,
+                StartupTimeout = TimeSpan.FromMilliseconds(200),
+                ArgsFunction = async (_, token) =>
+                {
+                    token.Register(() =>
+                    {
+                        release.Wait(TimeSpan.FromSeconds(30));
+                        throw new InvalidOperationException("cancel failed");
+                    });
+                    await new TaskCompletionSource().Task;
+                    return [];
+                },
+            }
+        );
+
+        try
+        {
+            var outcome = await RunInProcess(ServerConfig(("app", app)));
+
+            Assert.Equal(
+                [("APP_UNREACHABLE", "service \"app\": server() args didn't return within 200 ms")],
+                RunErrors(outcome)
+            );
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
     [Fact]
     public async Task Calls_an_env_function_when_reuseExisting_uses_a_process_that_is_already_running()
     {

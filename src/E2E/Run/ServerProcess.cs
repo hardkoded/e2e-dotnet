@@ -26,7 +26,7 @@ internal static class ServerProcess
         var signal = linked.Token;
         var projectRoot = context.ProjectRoot;
         Command.CheckLog(new CommandConfig { Executable = spec.Executable, Log = spec.Log }, "server()", projectRoot);
-        var port = spec.Port ?? await FreePort(spec.Host).ConfigureAwait(false);
+        var port = spec.Port ?? await FreePort(spec.Host, signal).ConfigureAwait(false);
         var url = ServerUrl(spec.Host, port);
         var timeout = spec.StartupTimeout ?? RunServices.DefaultStartupTimeout;
         var clock = Stopwatch.StartNew();
@@ -181,14 +181,14 @@ internal static class ServerProcess
         return "http://" + bracketed + ":" + port.ToString(CultureInfo.InvariantCulture);
     }
 
-    private static async Task<int> FreePort(string host)
+    private static async Task<int> FreePort(string host, CancellationToken signal)
     {
         var bare = BindHost(host);
         try
         {
             var address = IPAddress.TryParse(bare, out var parsed)
                 ? parsed
-                : (await Dns.GetHostAddressesAsync(bare).ConfigureAwait(false))[0];
+                : (await Dns.GetHostAddressesAsync(bare, signal).ConfigureAwait(false))[0];
             using var probe = new TcpListener(address, 0);
             probe.Start();
             return ((IPEndPoint)probe.LocalEndpoint).Port;
@@ -220,6 +220,7 @@ internal static class ServerProcess
         // The function's token is cancelled at the deadline too, so work it left does not stay pending.
         var deadline = CancellationTokenSource.CreateLinkedTokenSource(signal);
         var token = deadline.Token;
+        var cancelled = Task.CompletedTask;
         var running = Task.Run(
             async () =>
             {
@@ -234,12 +235,6 @@ internal static class ServerProcess
                 }
             },
             CancellationToken.None
-        );
-        _ = running.ContinueWith(
-            _ => deadline.Dispose(),
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default
         );
         try
         {
@@ -257,7 +252,8 @@ internal static class ServerProcess
         }
         catch (TimeoutException)
         {
-            await deadline.CancelAsync().ConfigureAwait(false);
+            // Not awaited: a callback registered on the token may block or throw.
+            cancelled = deadline.CancelAsync();
             throw new EngineException(
                 "APP_UNREACHABLE",
                 what
@@ -265,6 +261,21 @@ internal static class ServerProcess
                     + timeout.TotalMilliseconds.ToString(CultureInfo.InvariantCulture)
                     + " ms"
             );
+        }
+        finally
+        {
+            // Disposed once the function and its cancellation are both over, so neither meets a disposed source.
+            _ = Task.WhenAll(running, cancelled)
+                .ContinueWith(
+                    done =>
+                    {
+                        _ = done.Exception;
+                        deadline.Dispose();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
         }
     }
 }
