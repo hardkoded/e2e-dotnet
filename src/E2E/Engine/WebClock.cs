@@ -203,18 +203,9 @@ internal static partial class WebClock
     /// <summary>The step label of <c>install</c>: its start time, if it names one (upstream's <c>clockInstallLabel</c>).</summary>
     public static string ClockInstallLabel(BrowserClockInstallOptions? options) => ClockTimeLabel(options?.Time);
 
-    /// <summary>
-    /// Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>). Before <c>pauseAt</c>, clears a fixed time set on the
-    /// open frames: Playwright 1.65's in-page clock keeps <c>isFixedTime</c> across <c>pauseAt</c>, where upstream's clears it
-    /// (e2e-inc/e2e#3286).
-    /// </summary>
+    /// <summary>Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>).</summary>
     public static async Task ApplyClockCallAsync(IBrowserContext context, ClockCall call, CancellationToken token)
     {
-        if (call.Method == ClockMethod.PauseAt)
-        {
-            await ClearFixedTimeAsync(context, token).ConfigureAwait(false);
-        }
-
         var clock = context.Clock;
         switch (call.Method)
         {
@@ -242,31 +233,6 @@ internal static partial class WebClock
                 await clock.SetSystemTimeAsync(Instant(call.Ms)).ConfigureAwait(false);
                 break;
         }
-    }
-
-    /// <summary>
-    /// Clears a fixed time on the page clock of every open frame without moving it, so a later <c>pauseAt</c> advances the clock
-    /// instead of staying at the fixed time. A frame that detaches or navigates while it is cleared has no clock to clear.
-    /// </summary>
-    public static async Task ClearFixedTimeAsync(IBrowserContext context, CancellationToken token)
-    {
-        var frames = context.Pages.SelectMany(page => page.Frames).ToArray();
-        await Task.WhenAll(
-                frames.Select(async frame =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    try
-                    {
-                        await frame.EvaluateAsync(PageScript.ClearClockFixedTime).ConfigureAwait(false);
-                        return true;
-                    }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-                    {
-                        return false;
-                    }
-                })
-            )
-            .ConfigureAwait(false);
     }
 
     /// <summary>

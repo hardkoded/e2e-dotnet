@@ -70,6 +70,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
                         "/acting" => WebMcpPages.Acting,
                         "/odd" => WebMcpPages.Odd,
                         "/activation" => WebMcpPages.Activation,
+                        "/framed" => WebMcpPages.Framed,
                         _ => WebMcpPages.Tools,
                     }
                 );
@@ -222,14 +223,38 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
         Assert.Equal(new WebMcpAnnotations { ReadOnly = true }, add.Annotations);
     }
 
+    // Partial: upstream also passes an input with a getter and checks it is read once. CallToolAsync takes a JsonElement, which is already read.
     [Theory]
     [MemberData(nameof(Browsers))]
-    public async Task Calls_a_tool_and_resolves_with_its_result(BrowserName name)
+    public async Task Partial_Calls_a_tool_and_resolves_with_its_result_reading_the_input_once(BrowserName name)
     {
         await using var booted = await OpenToolsAsync(name);
         var result = await booted.Shown().WebMcp.CallToolAsync("add", Json("""{ "a": 2, "b": 40 }"""));
         Assert.Equal("42", Text(result));
         Assert.Equal("text", result.GetProperty("content")[0].GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task Leaves_out_a_tool_that_only_a_frame_inside_the_page_registered_as_Playwright_does()
+    {
+        await using var booted = await OpenToolsAsync(BrowserName.Chromium);
+        await booted.OpenAsync(_origin + "/framed");
+        var screen = booted.Shown();
+        var registered = 0;
+        for (var tries = 0; tries < 50 && registered != 2; tries++)
+        {
+            registered = await screen.EvaluateAsync<int>(
+                "document.modelContext.getTools().then((tools) => tools.length)"
+            );
+            await Task.Delay(100);
+        }
+
+        Assert.Equal(2, registered);
+        Assert.Equal(["cart"], Names(await screen.WebMcp.ListToolsAsync()));
+        var failure = await FailsAsync(() => screen.WebMcp.CallToolAsync("gift"));
+        Assert.Equal("ACTION_FAILED", failure.Code);
+        Assert.Equal("screen.webMcp.callTool: No WebMCP tool named \"gift\". Available tools: cart.", failure.Message);
+        Assert.Equal("20", Text(await screen.WebMcp.CallToolAsync("cart")));
     }
 
     [Theory]

@@ -312,6 +312,161 @@ internal static partial class AiTraceContent
             .ToList();
     }
 
+    /// <summary>
+    /// Splits the content parts of a model response into the parts to keep in its messages and the source parts, because the trace
+    /// writes the sources as <c>ai.response.sources</c> on the chat span and not as message parts (upstream's
+    /// <c>onLanguageModelCallEnd</c> filters <c>part.type === 'source'</c>).
+    /// </summary>
+    internal static (List<object?> Kept, List<object?> Sources) SplitSources(IReadOnlyList<object?>? parts)
+    {
+        var kept = new List<object?>();
+        var sources = new List<object?>();
+        if (parts is null)
+        {
+            return (kept, sources);
+        }
+
+        foreach (var part in parts)
+        {
+            if (AsObject(part) is { } record && record.GetValueOrDefault("type") is "source")
+            {
+                sources.Add(part);
+            }
+            else
+            {
+                kept.Add(part);
+            }
+        }
+
+        return (kept, sources);
+    }
+
+    /// <summary>
+    /// The source parts as upstream's <c>traceSource</c> writes them: a URL source keeps its URL (a data URL is replaced by a byte
+    /// note), a document source keeps its title, media type and file name.
+    /// </summary>
+    internal static List<object?> TraceSources(IReadOnlyList<object?>? sources)
+    {
+        var result = new List<object?>();
+        if (sources is null)
+        {
+            return result;
+        }
+
+        foreach (var source in sources)
+        {
+            if (AsObject(source) is not { } record)
+            {
+                result.Add(source);
+                continue;
+            }
+
+            var id = record.GetValueOrDefault("id");
+            if (string.Equals(record.GetValueOrDefault("sourceType") as string, "url", StringComparison.Ordinal))
+            {
+                var traced = new Dictionary<string, object?> { ["sourceType"] = "url", ["id"] = id };
+                if (record.TryGetValue("title", out var title) && title is not null)
+                {
+                    traced["title"] = title;
+                }
+
+                traced["url"] = OmitDataUrl(record.GetValueOrDefault("url"));
+                result.Add(traced);
+            }
+            else
+            {
+                var traced = new Dictionary<string, object?> { ["sourceType"] = "document", ["id"] = id };
+                if (record.TryGetValue("title", out var documentTitle) && documentTitle is not null)
+                {
+                    traced["title"] = documentTitle;
+                }
+
+                if (record.TryGetValue("mediaType", out var mediaType) && mediaType is not null)
+                {
+                    traced["mediaType"] = mediaType;
+                }
+
+                if (record.TryGetValue("filename", out var fileName) && fileName is not null)
+                {
+                    traced["filename"] = fileName;
+                }
+
+                result.Add(traced);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The decision state as the trace writes it: a file part with text or reference data becomes a text part, and any other
+    /// file part keeps its shape with inline bytes omitted (upstream's <c>readableFile</c> plus <c>omitInlineData</c>).
+    /// </summary>
+    internal static List<object?> TraceDecisionState(IReadOnlyList<object?>? state)
+    {
+        if (state is null)
+        {
+            return [];
+        }
+
+        var result = new List<object?>();
+        foreach (var part in state)
+        {
+            if (AsObject(part) is not { } record || record.GetValueOrDefault("type") is not "file")
+            {
+                result.Add(part);
+                continue;
+            }
+
+            if (AsObject(record.GetValueOrDefault("data")) is not { } data)
+            {
+                // The data is inline bytes or a URL: omit it.
+                result.Add(With(record, "data", OmitInlineData(record.GetValueOrDefault("data"))));
+                continue;
+            }
+
+            switch (data.GetValueOrDefault("type") as string)
+            {
+                case "text":
+                    result.Add(
+                        new Dictionary<string, object?> { ["type"] = "text", ["text"] = data.GetValueOrDefault("text") }
+                    );
+                    break;
+                case "reference":
+                    var reference = data.GetValueOrDefault("reference");
+                    var text = new List<string>();
+                    if (reference is IReadOnlyDictionary<string, object?> referenceRecord)
+                    {
+                        foreach (var (provider, id) in referenceRecord)
+                        {
+                            text.Add(provider + ": " + Convert.ToString(id, CultureInfo.InvariantCulture));
+                        }
+                    }
+
+                    result.Add(
+                        new Dictionary<string, object?> { ["type"] = "text", ["text"] = string.Join(", ", text) }
+                    );
+                    break;
+                default:
+                    result.Add(With(record, "data", OmitInlineData(InlineData(record.GetValueOrDefault("data")))));
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    // The inline bytes of a file part's data: { type: 'data', data } or { type: 'url', url }.
+    private static object? InlineData(object? data)
+    {
+        if (data is not IReadOnlyDictionary<string, object?> dict)
+        {
+            return data;
+        }
+
+        return dict.GetValueOrDefault(dict.GetValueOrDefault("type") as string is "data" ? "data" : "url");
+    }
+
     // The object fields needed to read a content part.
     private static IReadOnlyDictionary<string, object?>? AsObject(object? value) =>
         value as IReadOnlyDictionary<string, object?>;

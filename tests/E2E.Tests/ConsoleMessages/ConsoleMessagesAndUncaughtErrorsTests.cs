@@ -399,25 +399,28 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         Assert.Equal([new ErrorParts("SyntaxError", "no frames", "")], opened.Errors.Select(entry => entry.Error));
     }
 
+    // Partial: upstream also reports an empty own name as "" and a thrown plain object as ("", "Object"). Playwright for .NET hands an
+    // error as one string, so the port reads "InvoiceExportError" and "NetworkFailure" there (follow-up issue).
     [Fact]
-    public async Task Reports_the_name_an_Error_inherits_from_its_class_apart_from_its_message()
+    public async Task Partial_Reports_the_name_an_Error_inherits_from_its_class_apart_from_its_message_and_the_own_name_of_an_error_even_an_empty_one()
     {
         await using var opened = await StartAsync();
         await opened.GotoAsync("/");
         // A script of the page's own: what a function screen.evaluate ran throws arrives with no exception object.
         await opened.Session.EvaluateAsync(
             "(source) => { document.body.append(Object.assign(document.createElement('script'), { textContent: source })); return null; }",
-            "class DeviceError extends Error { get name() { return 'Media Error'; } }\nsetTimeout(() => { throw new DeviceError('Audio disconnected'); });\nsetTimeout(() => { throw new DeviceError('Audio disconnected: '.repeat(6)); });",
+            "class DeviceError extends Error { get name() { return 'Media Error'; } }\nsetTimeout(() => { throw new DeviceError('Audio disconnected'); });\nsetTimeout(() => { throw new DeviceError('Audio disconnected: '.repeat(6)); });\nfunction AxiosError(message, code, config, request, response) { Error.captureStackTrace(this, AxiosError); this.message = message; this.name = 'AxiosError'; this.code = code; this.config = config; this.request = request; this.response = response; this.status = response.status; }\nObject.setPrototypeOf(AxiosError.prototype, Error.prototype);\nsetTimeout(() => { void Promise.reject(new AxiosError('Request failed with status code 500', 'ERR_BAD_RESPONSE', { url: '/orders' }, {}, { status: 500 })); });",
             hasArg: true,
             CancellationToken.None
         );
 
         // V8 shortens a message of more than 100 characters in the preview.
-        await PollAsync(() => opened.Errors.Count >= 2);
+        await PollAsync(() => opened.Errors.Count >= 3);
         Assert.Equal(
             [
                 ("Media Error", "Audio disconnected"),
                 ("Media Error", string.Concat(Enumerable.Repeat("Audio disconnected: ", 6))),
+                ("AxiosError", "AxiosError"),
             ],
             opened.Errors.Select(entry => (entry.Error?.Name, entry.Error?.Message))
         );

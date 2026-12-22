@@ -234,8 +234,10 @@ public sealed class EngineResourcesProvisionTests : IDisposable
                 await release.Task;
             },
         };
+        // A target of its own: hosts other tests hold open in the process's reservations would fill its one slot.
+        var options = StandaloneOptions(toy) with { TargetName = "exclusive" };
         using var request = new CancellationTokenSource();
-        var opening = Standalone.OpenAttemptAsync(StandaloneOptions(toy), request.Token);
+        var opening = Standalone.OpenAttemptAsync(options, request.Token);
         await entered.Task.WaitAsync(Patience);
         await request.CancelAsync();
         release.SetResult();
@@ -244,13 +246,13 @@ public sealed class EngineResourcesProvisionTests : IDisposable
         Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
         Assert.Single(toy.Lifecycle, entry => entry == "finish");
 
-        var client = await Standalone.OpenAttemptAsync(StandaloneOptions(toy));
+        var client = await Standalone.OpenAttemptAsync(options);
         try
         {
-            var busy = await Assert.ThrowsAsync<EngineException>(() =>
-                Standalone.OpenAttemptAsync(StandaloneOptions(toy))
-            );
+            var busy = await Assert.ThrowsAsync<EngineException>(() => Standalone.OpenAttemptAsync(options));
+            Assert.Equal("infrastructure", ErrorSerializer.Classify(busy).Category);
             Assert.True(busy.Retryable);
+            Assert.Equal(toy.Platform, client.Session.Fixtures.Platform);
         }
         finally
         {

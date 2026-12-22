@@ -576,7 +576,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   `WebContext.Mouse` stay mouse input. See [Touchscreen](#touchscreen).
 - `Headers` go only to requests that start at the app's origin or one in
   `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
-  a `401` from the same origins. `Locale` and an `accept-language` header
+  a `401` from the same origins, and turns the cache off too. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`.
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
   take `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`,

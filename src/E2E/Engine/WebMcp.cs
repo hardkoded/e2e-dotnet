@@ -250,7 +250,10 @@ public sealed class WebMcp
             return JSON.stringify({ state: isSecureContext ? 'absent' : 'insecure' });
           }
           // Chromium lists the tools of every frame, each with its `window`; Firefox lists this frame's.
-          const own = (await context.getTools()).filter((tool) => !('window' in tool) || tool.window === window);
+          const own = (await context.getTools()).filter((tool) => {
+            if ('source' in tool) return tool.source === window;
+            return !('window' in tool) || tool.window === window;
+          });
           const tools = own.map((tool) => {
             let inputSchema;
             try {

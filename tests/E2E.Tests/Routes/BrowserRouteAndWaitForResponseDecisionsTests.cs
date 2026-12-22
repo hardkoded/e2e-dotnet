@@ -24,7 +24,10 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 Assert.Equal(routes.Site.Origin + "/echo", upstream.Url);
                 Assert.Contains("application/json", upstream.Headers["content-type"], StringComparison.Ordinal);
                 var echo = (await upstream.JsonAsync<Echo>())!;
-                Assert.Equal("open-sesame", echo.Headers["x-gate"]);
+                Assert.Equal(
+                    ("open-sesame", "gzip,deflate,br"),
+                    (echo.Headers["x-gate"], echo.Headers["accept-encoding"])
+                );
                 var text = JsonSerializer.Deserialize<Echo>(await upstream.TextAsync(), JsonOptions)!;
                 Assert.Equal(echo, text with { Headers = echo.Headers });
                 Assert.Equal(echo.Headers, text.Headers);
@@ -402,15 +405,111 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Assert.Equal(1, routes.Site.HitsOf("/api/quote"));
         });
 
+    // Partial: upstream also expects the cookie in the views of a redirected request. Its own network layer merges the headers the
+    // browser added; Playwright does not report them for a request no route intercepts.
+    [Theory]
+    [InlineData("the request is not redirected", "/echo", "POST", "17A", "hop=page")]
+    [InlineData("a 307 replays the body", "/redirect-307", "POST", "17A", "hop=redirect")]
+    [InlineData("a 302 drops the body", "/redirect", "GET", "", "hop=redirect")]
+    public Task Partial_Reports_the_continue_overrides_the_request_carries_when(
+        string label,
+        string target,
+        string method,
+        string body,
+        string cookie
+    ) =>
+        WithRoutesAsync(async routes =>
+        {
+            Assert.NotEmpty(label);
+            await routes.Browser.RouteAsync("**" + target, route => route.ContinueAsync(
+                    new RouteContinueOverrides
+                    {
+                        PostData = "17A",
+                        Headers = new Dictionary<string, string>(route.Request.Headers) { ["x-tier"] = "flex" },
+                    }
+                ));
+            await routes.Page.EvaluateAsync("() => { document.cookie = 'hop=page'; }");
+            var waitingRequest = routes.Browser.WaitForRequestAsync("**/echo");
+            var waitingResponse = routes.Browser.WaitForResponseAsync("**/echo");
+            var echo = await routes.FetchEchoAsync(
+                routes.Site.Origin + target,
+                new
+                {
+                    method = "POST",
+                    headers = new Dictionary<string, string> { ["x-tier"] = "basic" },
+                    body = "3C",
+                }
+            );
+            var request = await waitingRequest;
+            var response = await waitingResponse;
+            Assert.Equal(
+                (method, body, "flex", cookie),
+                (echo.Method, echo.Body, echo.Headers["x-tier"], echo.Headers["cookie"])
+            );
+            foreach (var view in new[] { request, response.Request })
+            {
+                Assert.Equal((method, body, "flex"), (view.Method, view.PostData ?? "", view.Headers["x-tier"]));
+                // A redirected request is one no route intercepts, and Playwright reports the browser's cookies only for those.
+                if (target == "/echo")
+                {
+                    Assert.Equal(cookie, view.Headers["cookie"]);
+                }
+            }
+        });
+
     [Fact]
-    public Task Fallback_hands_the_request_to_the_route_before_it() =>
+    public Task Fallback_skips_an_older_route_the_handler_unrouted_first() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/**", route =>
-                route.FulfillAsync(new RouteFulfillResponse { Body = "earlier" })
+                route.FulfillAsync(new RouteFulfillResponse { Body = "regular" })
             );
-            await routes.Browser.RouteAsync("**/api/quote", route => route.FallbackAsync());
-            Assert.Equal("earlier", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
+            await routes.Browser.RouteAsync(new Regex("quote$"), route =>
+                route.FulfillAsync(new RouteFulfillResponse { Body = "sale" })
+            );
+            await routes.Browser.RouteAsync("**/api/quote", async route =>
+            {
+                await routes.Browser.UnrouteAsync(new Regex("quote$"));
+                await route.FallbackAsync();
+            });
+            Assert.Equal("regular", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
+        });
+
+    [Fact]
+    public Task Fulfills_a_cross_origin_request_readable_by_the_page_with_Origin_added_to_Vary() =>
+        WithRoutesAsync(async routes =>
+        {
+            async Task<string?> VaryAsync() =>
+                await routes.Browser.EvaluateAsync<string>(
+                    "(target) => fetch(target, { credentials: 'include' }).then((reply) => reply.headers.get('vary'))",
+                    routes.Unlisted.Origin + "/api/quote"
+                );
+            var exposed = new Dictionary<string, string> { ["Access-Control-Expose-Headers"] = "Vary" };
+            await routes.Browser.RouteAsync("**/api/quote", route =>
+                route.FulfillAsync(new RouteFulfillResponse { Json = new { }, Headers = exposed })
+            );
+            Assert.Equal("Origin", await VaryAsync());
+            var varied = new Dictionary<string, string>(exposed) { ["Vary"] = "Accept" };
+            await routes.Browser.RouteAsync("**/api/quote", route =>
+                route.FulfillAsync(new RouteFulfillResponse { Json = new { }, Headers = varied })
+            );
+            Assert.Equal("Accept, Origin", await VaryAsync());
+        });
+
+    [Fact]
+    public Task Fallback_hands_the_request_to_the_route_before_it_once_the_handler_ends() =>
+        WithRoutesAsync(async routes =>
+        {
+            var attempts = 0;
+            await routes.Browser.RouteAsync("**/api/**", route =>
+                route.FulfillAsync(new RouteFulfillResponse { Body = "earlier after " + attempts })
+            );
+            await routes.Browser.RouteAsync("**/api/quote", async route =>
+            {
+                await route.FallbackAsync();
+                attempts += 1;
+            });
+            Assert.Equal("earlier after 1", await routes.FetchTextAsync(routes.Site.Origin + "/api/quote"));
             Assert.Null(routes.Site.HitsOf("/api/quote"));
         });
 
@@ -668,7 +767,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     [Fact]
-    public Task Fulfills_under_the_given_contentType_or_a_content_type_header() =>
+    public Task Fulfills_under_the_given_contentType_or_the_last_content_type_header() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/api/quote", route =>
@@ -689,6 +788,21 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 ));
             Assert.Equal(
                 new Reply("text/plain", "{\"cents\":4200}\n"),
+                await routes.FetchReplyAsync(routes.Site.Origin + "/api/quote")
+            );
+            await routes.Browser.RouteAsync("**/api/quote", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Json = new { cents = 2 },
+                        Headers = new Dictionary<string, string>
+                        {
+                            ["content-type"] = "application/json",
+                            ["Content-Type"] = "application/problem+json",
+                        },
+                    }
+                ));
+            Assert.Equal(
+                new Reply("application/problem+json", "{\"cents\":2}"),
                 await routes.FetchReplyAsync(routes.Site.Origin + "/api/quote")
             );
         });
