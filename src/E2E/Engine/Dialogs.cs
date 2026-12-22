@@ -145,6 +145,10 @@ internal sealed class DialogRouter(BackgroundHandlers handlers)
         }
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "The unhandled beforeunload accept's rejection is swallowed, as upstream's dialog.accept().catch(() => undefined) does"
+    )]
     private async Task RouteAsync(IDialog dialog)
     {
         DialogHandler? handler;
