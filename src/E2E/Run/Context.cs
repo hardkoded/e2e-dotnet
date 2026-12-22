@@ -422,14 +422,9 @@ public class WindowContext : Context
 
     private ISessionWindows Windows => _engine.Windows!;
 
-    /// <summary>One object per screen for the whole attempt, so a test can compare the screens two calls gave.</summary>
+    /// <summary>One object per screen for the whole attempt, the first tab's included, so a test can compare the screens two calls gave. Upstream's <c>screenOf</c>.</summary>
     private WindowScreen ScreenOf(EngineScreen listed)
     {
-        if (listed.First)
-        {
-            return _first;
-        }
-
         lock (_held)
         {
             if (!_held.TryGetValue(listed.Id, out var screen))

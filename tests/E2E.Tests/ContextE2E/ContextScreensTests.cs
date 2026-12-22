@@ -155,8 +155,9 @@ public sealed class ContextScreensTests : IAsyncLifetime
                 await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
                 await Expect.That(screen.GetByRole("heading", "Receipt")).ToHaveCountAsync(0);
                 Assert.Equal("Checkout", await screen.TitleAsync());
+                // Every listed screen is its own object, the first tab's included: it is not the `screen` fixture.
                 Assert.Equal(
-                    ["screen", "popup"],
+                    ["other", "popup"],
                     (await context.ScreensAsync()).Select(each =>
                         ReferenceEquals(each, screen) ? "screen"
                         : ReferenceEquals(each, popup) ? "popup"
@@ -174,7 +175,8 @@ public sealed class ContextScreensTests : IAsyncLifetime
 
                 await popup.CloseAsync();
                 Assert.True(await popup.IsClosedAsync());
-                Assert.Equal([true], (await context.ScreensAsync()).Select(each => ReferenceEquals(each, screen)));
+                var remaining = await context.ScreensAsync();
+                Assert.Equal("Checkout", await Assert.Single(remaining).TitleAsync());
                 await Expect.That((WebContext)context).ToHaveTitleAsync("Checkout");
                 await Expect.That(screen.GetByRole("status")).ToHaveTextAsync("Paid: order 7");
             }

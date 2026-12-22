@@ -38,6 +38,7 @@ public sealed class TheScreenACallReadsTests
     {
         await using var windowed = await Windowed.StartAsync();
         var first = (WindowScreen)windowed.Session.Screen;
+        var original = (await windowed.Context.ScreensAsync())[0];
         windowed.Windows.Add("Popup");
         await first.CloseAsync();
         // While another screen is open, the first one stays closed: no other takes its place.
@@ -48,7 +49,8 @@ public sealed class TheScreenACallReadsTests
         Assert.Empty(await windowed.Context.ScreensAsync());
 
         windowed.Windows.Add("Again");
-        Assert.Equal([first], await windowed.Context.ScreensAsync());
+        Assert.True(await original.IsClosedAsync());
+        Assert.NotSame(original, (await windowed.Context.ScreensAsync())[0]);
         Assert.Equal("Again", await first.TitleAsync());
         Assert.Equal("Again", await first.GetByRole("button").TextContentAsync());
     }
