@@ -957,7 +957,7 @@ public Task TypeTextAsync(string text, bool replace, CancellationToken cancellat
 
 Types `text` into whatever holds focus, with no node resolved: how a field the tree does not list (drawn on a
 canvas, flattened out of a platform's tree) gets its text after a tap gave it focus. With `replace` the field's
-value is cleared first, select all and delete. An engine that finds nothing that takes text focused refuses with
+value is cleared first, select all and delete. An engine that finds nothing that accepts the keys focused (with <code>replace</code>, no editable field) refuses with
 `NOT_ACTIONABLE`. Engines that declare [Keyboard](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_Keyboard) implement it; the default refuses with
 `UNSUPPORTED_CAPABILITY` (.NET-only: it keeps an engine written before the member compiling). Upstream's `keyboard.type`,
 with `PressAsync` its `keyboard.press`.

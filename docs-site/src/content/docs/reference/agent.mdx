@@ -35,7 +35,8 @@ The built-in agent can replay recorded `ActAsync` steps without a model. The fir
   with no target types into the focused field (`replace` clears it first);
   `select_at` needs a listed control. The web engine
   rejects typing when only the page itself or a read-only field has focus, and
-  `replace` when no editable field has focus, inside shadow roots and frames too. On a device engine `dismiss_keyboard`
+  `replace` also when a button, link, select, or non-text input has focus, inside
+  shadow roots and frames too. On a device engine `dismiss_keyboard`
   hides the on-screen keyboard when it covers a control. On the web engine
   `resize_viewport {width, height}` sets the viewport (200 to 4096 CSS pixels per
   side), so the agent can check a layout at desktop, tablet, and phone widths;
