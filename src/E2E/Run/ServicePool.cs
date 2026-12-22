@@ -10,6 +10,31 @@ internal sealed class FailureReports
     private readonly Lock _gate = new();
     private readonly List<Action<E2EException>> _observers = [];
     private E2EException? _failure;
+    private TaskCompletionSource? _expected;
+
+    /// <summary>Completes once the report of an exit already seen has been told to the observers; complete while none is expected.</summary>
+    public Task Pending
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _expected?.Task ?? Task.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>Takes note of an exit whose report follows, once the process output has drained.</summary>
+    public void Expect()
+    {
+        lock (_gate)
+        {
+            if (_failure is null)
+            {
+                _expected ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+    }
 
     public void Report(E2EException failure)
     {
@@ -23,6 +48,11 @@ internal sealed class FailureReports
         foreach (var observer in observers)
         {
             observer(failure);
+        }
+
+        lock (_gate)
+        {
+            _expected?.TrySetResult();
         }
     }
 

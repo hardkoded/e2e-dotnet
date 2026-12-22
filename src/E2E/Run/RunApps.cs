@@ -643,7 +643,11 @@ internal static class RunApps
                 StopFailed = hooks.StopFailed,
                 ProjectRoot = config.ProjectRoot,
                 Ci = config.Ci,
-                Exited = _ => exit(null),
+                Exited = _ =>
+                {
+                    failures.Expect();
+                    exit(null);
+                },
                 Notice = message =>
                 {
                     var shown = Shown(message);
@@ -988,9 +992,13 @@ internal static class RunApps
                 return;
             }
 
+            // Read before the release, which empties the list.
+            var reports = held.Select(part => part.Failures).ToArray();
             await ReleaseHeldAsync(held, onFailure, force).ConfigureAwait(false);
 
-            // After the stop, which reports an exit seen before it.
+            // After the stop, which reports an exit seen before it. A service another holder keeps is not stopped, so wait for its report.
+            var pending = Task.WhenAll(reports.Select(report => report.Pending));
+            await Task.WhenAny(pending, Task.Delay(TimeSpan.FromSeconds(5), force)).ConfigureAwait(false);
             lock (_observing)
             {
                 foreach (var observation in _observing.Values.SelectMany(each => each))
