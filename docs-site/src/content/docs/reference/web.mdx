@@ -126,7 +126,7 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 `INVALID_ARGUMENT` refuses the whole list, so nothing is set, when any entry is `null`, gives neither `url` nor `domain`, has a `domain` that is not a bare host name such as `example.com` or `.example.com`, has an `Expires` that is not a Unix timestamp in seconds (or `-1` for a session cookie) up to the end of the year 9999, or has a `SameSite` other than `"Strict"`, `"Lax"`, or `"None"`. On Chromium, `SameSite = "None"` also needs an effective `Secure`: `Secure = true`, or an `https:` `url` with `Secure` left out.
 
-On Chromium, an explicit `Secure` on a `url` cookie is kept, and `Expires` is exact. On Firefox and WebKit, Playwright takes `Secure` from the URL and rounds `Expires` by up to 64 seconds.
+On Chromium, an explicit `Secure` on a `url` cookie is kept, and `Expires` is sent unrounded, though Chromium itself caps a cookie's lifetime at 400 days, so a later expiry reads back as that limit. On Firefox and WebKit, Playwright takes `Secure` from the URL and rounds `Expires` by up to 64 seconds.
 
 #### Web responses
 

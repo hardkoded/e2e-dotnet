@@ -767,12 +767,13 @@ internal sealed class Browser
 
         // Uri takes URLs the WHATWG parser refuses (https://example.123/), and drops an IPv6 zone ID, so the URL as written
         // is checked too. Upstream's resolveUrl is that parser.
-        if (!WhatwgUrl.CanParse(url, _baseUrl) || !WhatwgUrl.CanParse(target))
+        if (WhatwgUrl.Parse(url, _baseUrl) is not { } written || !WhatwgUrl.CanParse(target))
         {
             throw new TestException("POLICY_DENIED", "malformed URL: " + url);
         }
 
-        return target;
+        // The WHATWG serialization, as upstream's: Uri decodes /%61pi to /api, which is another cookie path.
+        return written.Href;
     }
 
     /// <summary>Upstream's <c>resolveCookieUrls</c>: the absolute URLs <c>browser.cookies</c> filters by, or null for no filter.</summary>

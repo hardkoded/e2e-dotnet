@@ -59,4 +59,22 @@ public sealed class WhatwgUrlTests
                 Assert.Single(await browser.CookiesAsync(url));
             }
         );
+
+    [Fact]
+    public Task Keeps_the_encoded_path_of_a_cookie_URL() =>
+        SetCookies.ContextSetCookiesTests.WithBrowserAsync(
+            async (browser, origin) =>
+            {
+                var url = origin + "/%61pi/login";
+                await browser.SetCookiesAsync([
+                    new E2E.Engine.BrowserCookie
+                    {
+                        Name = "a",
+                        Value = "1",
+                        Url = url,
+                    },
+                ]);
+                Assert.Equal("/%61pi", Assert.Single(await browser.CookiesAsync(url)).Path);
+            }
+        );
 }
