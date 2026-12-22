@@ -75,7 +75,7 @@ public string? ArtifactsDir { get; init; }
 
 
 Where screenshots, downloads, and recordings are written, from [Cwd](#E2E_PrepareOptions_Cwd). Default: a fresh directory under the system temp directory,
-deleted when the last context is disposed of.
+deleted when the last context of a direct launch is disposed of, or when the [PreparedEngine](/api/E2E/PreparedEngine/) is.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

@@ -88,7 +88,7 @@ public record PrepareOptions
 
     /// <summary>
     /// Where screenshots, downloads, and recordings are written, from <see cref="Cwd"/>. Default: a fresh directory under the system temp directory,
-    /// deleted when the last context is disposed of.
+    /// deleted when the last context of a direct launch is disposed of, or when the <see cref="PreparedEngine"/> is.
     /// </summary>
     public string? ArtifactsDir { get; init; }
 
