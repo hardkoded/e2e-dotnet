@@ -60,7 +60,6 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
             <input type="password">
             """
         );
-        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
         await chromium.Page.EvaluateAsync(
             "() => { document.getElementById('marquee').getAnimations()[0].currentTime = 50000; }"
         );
@@ -68,6 +67,8 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
         await chromium.Page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
         var time = await chromium.Page.EvaluateAsync<double>(MarqueeTime);
         Assert.True(time >= 50000, $"time {time}");
+        Assert.Equal("running", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
+        await chromium.Page.EvaluateAsync("() => document.getElementById('ticker').classList.add('paused')");
         Assert.Equal("paused", await chromium.Page.EvaluateAsync<string>(MarqueePlayState));
     }
 
