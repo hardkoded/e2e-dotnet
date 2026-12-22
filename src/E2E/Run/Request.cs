@@ -1335,7 +1335,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
                 current = response.RequestMessage?.RequestUri ?? next;
             }
 
-            var result = BuildResponse(prepared, response, label, redirected, bodyScope);
+            var result = BuildResponse(prepared, response, label, redirected, bodyScope, caller);
             handedOver = true;
             if (prepared.Integrity.Length > 0)
             {
@@ -1421,7 +1421,8 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         HttpResponseMessage response,
         string label,
         bool redirected,
-        CancellationTokenSource bodyScope
+        CancellationTokenSource bodyScope,
+        CancellationToken caller
     )
     {
         var status = (int)response.StatusCode;
@@ -1430,7 +1431,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
         BodyTee? tee = null;
         if (prepared.Method != "HEAD" && status is not (101 or 204 or 205 or 304))
         {
-            tee = new BodyTee(response, bodyScope.Token, bodyScope);
+            tee = new BodyTee(response, bodyScope.Token, bodyScope, caller);
         }
         else
         {
