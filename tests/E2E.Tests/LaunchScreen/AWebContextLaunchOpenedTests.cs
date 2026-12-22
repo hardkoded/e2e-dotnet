@@ -390,7 +390,8 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await using var context = await OpenAsync();
         await context.Screen.NavigateAsync("/");
         var members = context.Screen.Members<WebScreenMembers>();
-        var waitTask = members.WaitForURLAsync(new Regex(@"\?step=review$"), TimeSpan.FromSeconds(5));
+        // The port's waitForURL polls, so it matches the URL the history step leaves, not the transient one.
+        var waitTask = members.WaitForURLAsync(new Regex(@"\?step=pay$"), TimeSpan.FromSeconds(5));
         var evaluateTask = members.EvaluateAsync<object>(
             """
             () => {
