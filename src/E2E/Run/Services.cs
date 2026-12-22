@@ -747,15 +747,25 @@ internal sealed class RunServices : IAppProcesses
 
     private static E2EException? Attributed(string name, Exception cause)
     {
-        if (cause is not E2EException known || ErrorSerializer.Classify(cause).Category == "test")
+        if (cause is not E2EException known)
         {
             return null;
         }
 
+        var (category, code, _, retryable) = ErrorSerializer.Classify(cause);
         var message = "service \"" + name + "\": " + known.Message;
-        return known is ConfigurationException
-            ? new ConfigurationException(known.Code, message, known) { Details = known.Details }
-            : new EngineException(known.Code, message, known) { Details = known.Details, Mapped = true };
+        return category switch
+        {
+            "test" => null,
+            "configuration" => new ConfigurationException(code, message, known) { Details = known.Details },
+            _ when known is AgentException => new AgentException(code, message, known) { Details = known.Details },
+            _ => new EngineException(code, message, known)
+            {
+                Details = known.Details,
+                Mapped = true,
+                Retryable = retryable,
+            },
+        };
     }
 
     private static string Seconds(TimeSpan span) =>

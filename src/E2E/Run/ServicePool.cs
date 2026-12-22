@@ -2,8 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections.Concurrent;
-
 namespace E2E;
 
 /// <summary>
@@ -52,7 +50,6 @@ internal sealed class PooledService(
 internal sealed class ServicePool
 {
     private readonly SharedAppProcesses _shared = new(waitForAbandonedStart: true);
-    private readonly ConcurrentDictionary<string, PooledService> _running = new(StringComparer.Ordinal);
     private int _started;
 
     /// <summary>Joins the service <paramref name="key"/> names, or starts it with <paramref name="start"/> once a stop of it still running has finished.</summary>
@@ -65,24 +62,11 @@ internal sealed class ServicePool
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(start);
         var hold = await _shared
-            .AcquireAsync(
-                key,
-                async (scope, exited) =>
-                {
-                    var service = await start(scope, exited).ConfigureAwait(false);
-                    _running[key] = service;
-                    return service;
-                },
-                signal
-            )
+            .AcquireAsync(key, async (scope, exited) => await start(scope, exited).ConfigureAwait(false), signal)
             .ConfigureAwait(false);
 
-        // The pool returns a hold only for the service it started or joined, which its start put in the running table.
-        if (!_running.TryGetValue(key, out var running))
-        {
-            throw new InvalidOperationException("service \"" + key + "\" is not running");
-        }
-
+        // The hold carries the service it started or joined, even one that exited and left the pool already.
+        var running = (PooledService)((SharedAppProcesses.Hold)hold).Processes;
         return new PooledService(
             running.Order,
             running.Values,
@@ -96,15 +80,6 @@ internal sealed class ServicePool
 
     /// <summary>The place in the start order of a service whose own start begins now, after the services it needs are held.</summary>
     public int NextOrder() => Interlocked.Increment(ref _started);
-
-    /// <summary>Forgets the running service <paramref name="key"/> names once it stops, unless a fresh start took its place.</summary>
-    public void ForgetRunning(string key, PooledService service)
-    {
-        if (_running.TryGetValue(key, out var current) && ReferenceEquals(current, service))
-        {
-            _running.TryRemove(key, out _);
-        }
-    }
 
     /// <summary>Resolves once every stop still running, and every abandoned start's cleanup, has finished, including ones that begin while it waits.</summary>
     public Task DrainedAsync() => _shared.DrainedAsync();

@@ -11,6 +11,7 @@ using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
 using E2E.Tests.ManagedProcess;
 using E2E.Tests.ToolLoopToolChoice;
+using static E2E.Tests.Services.ServerHelpers;
 
 namespace E2E.Tests.Services;
 
@@ -1331,13 +1332,13 @@ public sealed class ServicesTests
                 ArgsFunction = (context, _) =>
                 {
                     seen.Add(("args", context.Port, context.Services.Get<Alpha>("alpha").Url));
-                    return Arguments("serve-events", Text(context.Port), events);
+                    return Arguments("serve-events", Port(context.Port), events);
                 },
                 EnvFunction = (context, _) =>
                 {
                     var url = context.Services.Get<Alpha>("alpha").Url;
                     seen.Add(("env", context.Port, url));
-                    return Variables(("PORT", Text(context.Port)), ("ALPHA_URL", url));
+                    return Variables(("PORT", Port(context.Port)), ("ALPHA_URL", url));
                 },
             }
         );
@@ -1398,7 +1399,7 @@ public sealed class ServicesTests
                     ArgsFunction = (context, _) =>
                     {
                         ports.Enqueue(context.Port);
-                        return Arguments("serve", Text(context.Port));
+                        return Arguments("serve", Port(context.Port));
                     },
                 }
             );
@@ -1425,9 +1426,9 @@ public sealed class ServicesTests
             new ServerOptions
             {
                 Executable = AppProgram.Executable,
-                Args = ["serve-events", Text(port), events],
+                Args = ["serve-events", Port(port), events],
                 Port = port,
-                Env = new Dictionary<string, string?> { ["PORT"] = Text(port) },
+                Env = new Dictionary<string, string?> { ["PORT"] = Port(port) },
                 InheritEnv = ["DOTNET_ROOT"],
             }
         );
@@ -1472,7 +1473,7 @@ public sealed class ServicesTests
                         (_, _) =>
                         {
                             calls++;
-                            return Variables(("PORT", Text(port)));
+                            return Variables(("PORT", Port(port)));
                         },
                         port,
                         reuseExisting: true
@@ -1508,7 +1509,7 @@ public sealed class ServicesTests
                         "app",
                         AppServer(
                             events,
-                            (_, _) => Variables(("PORT", Text(port)), ("ALPHA_URL", null), (name, null)),
+                            (_, _) => Variables(("PORT", Port(port)), ("ALPHA_URL", null), (name, null)),
                             port,
                             inheritEnv: ["ALPHA_URL"]
                         )
@@ -1569,9 +1570,9 @@ public sealed class ServicesTests
                 ArgsFunction = async (context, _) =>
                 {
                     await Task.Yield();
-                    return [context.Services.Get<Alpha>("alpha").Url, Text(port), events];
+                    return [context.Services.Get<Alpha>("alpha").Url, Port(port), events];
                 },
-                Env = new Dictionary<string, string?> { ["PORT"] = Text(port) },
+                Env = new Dictionary<string, string?> { ["PORT"] = Port(port) },
             }
         );
 
@@ -1661,205 +1662,6 @@ public sealed class ServicesTests
         Assert.Equal(RunStatus.Interrupted, outcome.Status);
         Assert.Empty(RunErrors(outcome));
         Assert.Equal(["stop alpha"], stopped);
-    }
-
-    [Fact]
-    public async Task Scrubs_query_parameters_from_readyPath_in_APP_ALREADY_RUNNING_and_reuseExisting_notices()
-    {
-        using var listening = Listening(out var port);
-        Service App(bool reuse) =>
-            Define.Server(
-                new ServerOptions
-                {
-                    Executable = AppProgram.Executable,
-                    Args = ["serve", Text(port)],
-                    Port = port,
-                    ReadyPath = "/health?token=secret-query-token",
-                    ReuseExisting = reuse,
-                    EnvFunction = (_, _) => Variables(("PORT", Text(port))),
-                }
-            );
-
-        var alreadyRunning = await RunInProcess(ServerConfig(("app", App(false))));
-
-        var (code, message) = Assert.Single(RunErrors(alreadyRunning));
-        Assert.Equal("APP_ALREADY_RUNNING", code);
-        Assert.DoesNotContain("secret-query-token", message, StringComparison.Ordinal);
-
-        var notices = new List<string>();
-        using var subscription = Notices(notices);
-        var reused = await RunInProcess(ServerConfig(("app", App(true))));
-
-        Assert.Empty(RunErrors(reused));
-        Assert.Contains(notices, notice =>
-            notice.Contains($"http://127.0.0.1:{port}/health", StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain("secret-query-token", string.Join('\n', notices), StringComparison.Ordinal);
-    }
-
-    // Partial: the `e2e run` output part has no counterpart (the port has no run command), and a basic-auth password is registered as `<target>.basicAuth.password`.
-    [Fact]
-    public async Task Partial_Gives_a_service_the_project_root_and_the_runner_environment_and_redacts_the_secrets_in_its_notices()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var config = E2EConfig
-            .Parse(
-                """
-                { "secrets": { "apiToken": "tok-svc-7731" }, "targets": [
-                  { "name": "local", "platform": "web", "app": { "url": "http://127.0.0.1:4173" } },
-                  { "name": "staging", "platform": "web", "app": { "url": "https://staging.example.com",
-                    "basicAuth": { "username": "qa", "password": "pw-basic-4821" } } } ] }
-                """,
-                dir,
-                name => name == "E2E_TARGET" ? "local" : null
-            )
-            .WithService(
-                "seed",
-                Define.DefineService(context => Seeding(context, Environment.GetEnvironmentVariable("PATH")!))
-            );
-        var notices = new List<string>();
-        using var subscription = Notices(notices);
-
-        var outcome = await RunInProcess(config);
-
-        Assert.Empty(RunErrors(outcome));
-        Assert.Contains(
-            $"service: service \"seed\": seeded {config.ProjectRoot} with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
-            notices
-        );
-    }
-
-    [Theory]
-    [InlineData("an error", "APP_UNREACHABLE", "service \"queue\" failed: the queue disconnected")]
-    [InlineData("a test error", "APP_UNREACHABLE", "service \"queue\" failed: the queue disconnected")]
-    [InlineData("a config error", "INVALID_CONFIG", "service \"queue\": the queue has no topic")]
-    public async Task Fails_the_run_once_when_a_service_reports_an_error_after_it_starts_and_ignores_a_report_before_it_starts(
-        string kind,
-        string code,
-        string message
-    )
-    {
-        Exception cause = kind switch
-        {
-            "a test error" => new TestException("ASSERTION_FAILED", "the queue disconnected"),
-            "a config error" => new ConfigurationException("INVALID_CONFIG", "the queue has no topic"),
-            _ => new InvalidOperationException("the queue disconnected"),
-        };
-        Action? crash = null;
-        var queue = Define.DefineService(context =>
-        {
-            context.Fail(new InvalidOperationException("reported before the queue started"));
-            crash = () =>
-            {
-                context.Fail(cause);
-                context.Fail(new InvalidOperationException("reported again"));
-            };
-            return Once(new object());
-        });
-
-        var outcome = await Runner.RunDiscoveredAsync(ServerConfig(("queue", queue)), [Passes], _ =>
-        {
-            crash!();
-            return Task.CompletedTask;
-        });
-
-        Assert.Equal([(code, message)], RunErrors(outcome));
-        Assert.Equal(RunStatus.Failed, outcome.Status);
-    }
-
-    private static async IAsyncEnumerable<object> Seeding(ServiceStartContext context, string path)
-    {
-        Assert.Equal(path, context.Env["PATH"]);
-        context.Notice($"seeded {context.ProjectRoot} with token tok-svc-7731 behind pw-basic-4821");
-        await Task.Yield();
-        yield return new object();
-    }
-
-    private static string Text(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    private static string EventsFile() =>
-        Path.Combine(Directory.CreateTempSubdirectory("e2e-server-").FullName, "events.log");
-
-    private static string[] Lines(string file) => File.ReadAllLines(file);
-
-    private static Task<IReadOnlyList<string>> Arguments(params string[] args) =>
-        Task.FromResult<IReadOnlyList<string>>(args);
-
-    private static Task<IReadOnlyDictionary<string, string?>> Variables(params (string Name, string? Value)[] values) =>
-        Task.FromResult<IReadOnlyDictionary<string, string?>>(
-            values.ToDictionary(entry => entry.Name, entry => entry.Value, StringComparer.Ordinal)
-        );
-
-    private static Service AppServer(
-        string events,
-        ServerEnvFunction env,
-        int port = 1,
-        TimeSpan? startupTimeout = null,
-        bool? reuseExisting = null,
-        string[]? inheritEnv = null
-    ) =>
-        Define.Server(
-            new ServerOptions
-            {
-                Executable = AppProgram.Executable,
-                Args = ["serve-events", Text(port), events],
-                Port = port,
-                EnvFunction = env,
-                InheritEnv = [.. inheritEnv ?? [], "DOTNET_ROOT"],
-                StartupTimeout = startupTimeout,
-                ShutdownTimeout = TimeSpan.FromSeconds(2),
-                ReuseExisting = reuseExisting,
-            }
-        );
-
-    private static E2EConfig ServerConfig(params (string Name, Service Service)[] services)
-    {
-        var config = E2EConfig.Parse(
-            """{ "targets": [{ "name": "fake", "platform": "web", "app": { "url": "http://127.0.0.1:4173" } }] }""",
-            Directory.CreateTempSubdirectory("e2e-services-").FullName,
-            _ => null
-        );
-        foreach (var (name, service) in services)
-        {
-            config = config.WithService(name, service);
-        }
-
-        return config;
-    }
-
-    private static IDisposable Notices(List<string> notices) =>
-        E2E.RunEvents.Subscribe(new RunEventSubscriber("notices", runEvent =>
-            {
-                if (runEvent.Fact is NoticeEvent notice)
-                {
-                    lock (notices)
-                    {
-                        notices.Add(notice.Target + ": " + notice.Message);
-                    }
-                }
-            }));
-
-    private static System.Net.HttpListener Listening(out int port)
-    {
-        port = AppProgram.FreePort();
-        var listener = new System.Net.HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{Text(port)}/");
-        listener.Start();
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                while (true)
-                {
-                    (await listener.GetContextAsync()).Response.Close();
-                }
-            }
-            catch (Exception stopped) when (stopped is System.Net.HttpListenerException or ObjectDisposedException)
-            {
-                // The test closed the listener.
-            }
-        });
-        return listener;
     }
 
     private static E2EConfig InterruptingConfig(

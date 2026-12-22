@@ -271,6 +271,14 @@ internal static class RunApps
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (ServiceRunHolds.TryGetValue(key, out var existing) && !existing.Running)
+            {
+                // A service ended since (its process exited): start the set again, as a dead app command is started again.
+                ServiceRunHolds.TryRemove(key, out _);
+                ServiceRunValues.TryRemove(key, out _);
+                await existing.StopAsync(stopFailed ?? (_ => { }), force).ConfigureAwait(false);
+            }
+
             if (ServiceRunHolds.ContainsKey(key) && ServiceRunValues.TryGetValue(key, out var running))
             {
                 foreach (var view in ViewsOf(config, targets, running))
@@ -491,13 +499,11 @@ internal static class RunApps
                                 startSignal.ThrowIfCancellationRequested();
                             }
 
-                            PooledService raw = null!;
                             Task? stopping = null;
                             var stopGate = new Lock();
                             var stopFailures = new ConcurrentQueue<Exception>();
                             async Task StopOnceAsync(CancellationToken stopForce)
                             {
-                                Services.ForgetRunning(key, raw);
                                 if (
                                     ServiceValuesByKey.TryGetValue(key, out var active)
                                     && ReferenceEquals(active, run.Values)
@@ -529,7 +535,7 @@ internal static class RunApps
                                 }
                             }
 
-                            raw = new PooledService(
+                            var raw = new PooledService(
                                 startOrder,
                                 run.Values,
                                 () => run.Running && !died.IsCancellationRequested,
@@ -558,6 +564,11 @@ internal static class RunApps
                         }
                         catch
                         {
+                            foreach (var watch in watching)
+                            {
+                                await watch.DisposeAsync().ConfigureAwait(false);
+                            }
+
                             await ReleaseHeldAsync(needed, failure => hooks.StopFailed?.Invoke(failure), force)
                                 .ConfigureAwait(false);
                             throw;
