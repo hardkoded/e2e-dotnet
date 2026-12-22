@@ -98,7 +98,8 @@ there is no viewer. It holds the title and status, the error code and message,
 whether every attempt failed alike (a bug, not a flake), then `## Steps`: one
 line per step with what it did, what an assertion read while it waited (one
 value throughout means a wrong expectation or a broken app; changing values
-mean a race), what the app logged, where the page went, the cache's decision
+mean a race), what the app logged, where the page went, the requests it made
+(method, URL without query, status, time, and the start of a 4xx or 5xx body), the cache's decision
 for an agent step, and how the screen changed (`unchanged` after an action
 means no visible effect). Then `## App log`, `## Agent turns of step N`, and
 `## Screen at failure` (also `attempt-<n>/screen-at-failure.txt`). Text from the

@@ -23,6 +23,15 @@ Redaction matches strings, so these pass through:
 
 Error messages and skip reasons in a report only lose their ANSI escapes, and each control character other than tab, newline, and the `\r` of a `\r\n` line break becomes U+FFFD (a lone `\r` included), so treat them as untrusted. A reason from a test filter also has its whitespace collapsed, so its `\r\n` becomes a space.
 
+### Network traces
+
+| Rule | Detail |
+| --- | --- |
+| What is kept | A traced web run records request URLs (without userinfo, query, or fragment), status, timing, and the uncompressed bodies of 4xx and 5xx responses, cut to 1 KiB. A 2xx or 3xx body is never captured. |
+| Discarded traces | An attempt whose trace is not kept, such as a passing one under the default `retain-on-failure`, keeps the requests in `report.json` without the bodies. |
+| Redaction | It matches registered secrets and provider keys only. Register as a secret any sensitive value that can appear in a URL path or in an error body, such as an app-issued token. |
+| `trace: off` | No body is read and no successful request is recorded. Failed requests and 4xx and 5xx responses still record their stripped URL in `appLog`. |
+
 ## Provider keys
 
 The keys your model provider or coding agent signs in with are redacted from the terminal, reports, and what the run sends the model: the screen, tool results, the model's own prose, and an executor's `System` text. Each shows as `<secret:NAME>`. A subscription token request made with the shared login client fails on a redirect instead of following it (a custom `HttpClient` passed to a login provider must have redirect following disabled, or a redirect can be followed with the credential body), and `Subscriptions.OpenCodeConsole` sends its login only over `https:` to `opencode.ai` and hosts under it.
