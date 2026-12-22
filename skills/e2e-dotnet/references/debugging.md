@@ -217,6 +217,8 @@ artifact of the step; `E2E_TRACE=on` keeps the trace). `E2E_AI_TRACE=1` writes e
 `ai-trace-<pid>.json` next to the results directory as one line of OTLP JSON: an
 attempt span, a span per step (`agent.act "<label>"`), and under it
 `invoke_agent`, `step <n>`, `chat <model>`, and `execute_tool <tool>` spans.
+A `chat` span's `gen_ai.response.id` is the provider's id for the response (not
+from Bedrock, a coding agent, or a custom `IAgentModel`).
 Query it with `jq` (list `.resourceSpans[].scopeSpans[].spans[]` by name and
 `.status.code`, then read one `chat` span's `gen_ai.output.messages`), never raw
 in your context. A failed attempt marks its attempt span with `status.code` 2

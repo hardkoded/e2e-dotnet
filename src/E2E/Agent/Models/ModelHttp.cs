@@ -506,6 +506,7 @@ internal static class ModelHttp
             ReasoningText = response.ReasoningText,
             FinishReason = response.FinishReason,
             RawFinishReason = response.RawFinishReason,
+            ResponseId = response.ResponseId,
             ProviderMetadata = response.ProviderMetadata,
         };
     }
@@ -539,6 +540,7 @@ internal static class ModelHttp
             Warnings = [.. response.Warnings, warning],
             FinishReason = response.FinishReason,
             RawFinishReason = response.RawFinishReason,
+            ResponseId = response.ResponseId,
             ProviderMetadata = response.ProviderMetadata,
         };
     }

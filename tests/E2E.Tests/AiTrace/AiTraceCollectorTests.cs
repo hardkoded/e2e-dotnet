@@ -8,7 +8,7 @@ using E2E.Internal;
 namespace E2E.Tests.AiTrace;
 
 // The other two tests of upstream's describe isolate runs that share one process with the host's own AI SDK calls. The port has no AI SDK
-// and a recorder per session, so there is no process-wide registration to isolate. Tracked in #4225.
+// and a recorder per session, so there is no process-wide registration to isolate.
 /// <summary>Upstream's <c>AiTraceCollector</c> describe.</summary>
 public sealed class AiTraceCollectorTests
 {

@@ -307,6 +307,7 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
             ReasoningText = ModelHttp.ReasoningText(reasoning.Select(item => item.GetString() ?? "")),
             FinishReason = ModelHttp.FinishReason(finish, "content_filter"),
             RawFinishReason = finish,
+            ResponseId = ModelHttp.OptionalString(root, "id"),
             ProviderMetadata = CostMetadata(usage?.EstimatedCostUsd),
         };
     }

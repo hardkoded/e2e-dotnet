@@ -152,6 +152,11 @@ directory every few seconds and on exit. Each test project runs in its own
 process, so several projects write several files; delete old ones, a new
 process does not clear them.
 
+Each `chat` span carries `gen_ai.response.id`, the provider's id for that response,
+so you can find the same call in the provider's logs. OpenAI-compatible, OpenAI
+Responses, Anthropic and Google models record it when the provider sends one.
+Bedrock, coding agents and a custom `IAgentModel` record none.
+
 The file is [OpenTelemetry](https://opentelemetry.io) traces as one line of OTLP
 JSON. Model calls use the
 [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai).
