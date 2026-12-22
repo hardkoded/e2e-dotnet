@@ -105,6 +105,9 @@ public sealed class RequestTracker : IAsyncDisposable
 
     // A list: waiters are woken in the order they registered, as upstream's insertion-ordered Set does.
     private readonly List<Action> _listeners = [];
+
+    // One queue for the predicate calls of every wait, as upstream's one microtask queue: they start in the order they were asked for.
+    private Task _turns = Task.CompletedTask;
     private readonly RequestTrackerHub _hub;
     private readonly TrackPattern _pattern;
     private readonly bool _captureBodies;
@@ -769,7 +772,6 @@ public sealed class RequestTracker : IAsyncDisposable
         var found = new TaskCompletionSource<TrackedRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         var evaluated = new HashSet<InternalEntry>();
         var evaluating = new Dictionary<InternalEntry, int>();
-        var turns = Task.CompletedTask;
         var settled = false;
 
         TestException TimedOut() =>
@@ -934,7 +936,7 @@ public sealed class RequestTracker : IAsyncDisposable
                 };
             }
 
-            turns = turns.ContinueWith(
+            _turns = _turns.ContinueWith(
                 _ =>
                 {
                     lock (_gate)

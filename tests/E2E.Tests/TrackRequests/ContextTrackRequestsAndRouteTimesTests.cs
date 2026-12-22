@@ -12,13 +12,28 @@ namespace E2E.Tests.TrackRequests;
 
 /// <summary>
 /// Upstream's <c>describe.each(BROWSERS)('context.trackRequests and route times on %s')</c> in
-/// <c>track-requests.test.ts</c>. Firefox runs where Playwright's build is installed. Upstream's
+/// <c>track-requests.test.ts</c>. Firefox rows exist where Playwright's build is installed. Upstream's
 /// <c>latches an async filter predicate as INVALID_ARGUMENT</c> has no C# form: the filter is a <c>Func&lt;WebRequest, bool&gt;</c>,
 /// so an async one does not compile.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ContextTrackRequestsAndRouteTimesTests
 {
+    /// <summary>Upstream's <c>BROWSERS</c>: Chromium, and Firefox where Playwright's build is installed, so a missing one has no row to pass.</summary>
+    public static TheoryData<BrowserName> Browsers { get; } = InstalledBrowsers();
+
+    private static TheoryData<BrowserName> InstalledBrowsers()
+    {
+        using var playwright = Microsoft.Playwright.Playwright.CreateAsync().GetAwaiter().GetResult();
+        var browsers = new TheoryData<BrowserName> { BrowserName.Chromium };
+        if (File.Exists(playwright.Firefox.ExecutablePath))
+        {
+            browsers.Add(BrowserName.Firefox);
+        }
+
+        return browsers;
+    }
+
     [Fact]
     public Task Partial_Supports_context_route_with_times_to_handle_only_the_first_N_matching_requests() =>
         BrowserRouteAndWaitForResponseDecisionsTests.WithRoutesAsync(async routes =>
@@ -101,8 +116,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Waits_after_the_action_completes_and_exposes_request_response_metadata_and_bodies(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -139,8 +153,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Advances_a_cursor_across_sequential_and_concurrent_waitFor_calls_and_resets_on_clear(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -183,8 +196,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Supports_RegExp_omitted_pattern_sync_filter_predicates_and_async_waitFor_predicates(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -235,8 +247,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Supports_stage_request_vs_default_stage_settled(BrowserName name) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
@@ -265,8 +276,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Eagerly_buffers_bounded_response_bodies_across_navigation_and_handles_empty_redirect_and_cut_responses(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -316,8 +326,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Records_cancelled_requests_static_assets_404s_and_route_fulfilled_aborted_requests(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -380,8 +389,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Fails_a_request_whose_tab_closes_before_its_response_so_a_stopped_tracker_still_settles_it(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -402,8 +410,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Records_requests_from_a_cross_origin_frame_and_a_dedicated_worker(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -431,8 +438,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Ignores_service_worker_internal_fetches(BrowserName name) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/pwa");
@@ -447,8 +453,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Counts_calls_for_expect_poll_and_keeps_request_secrets_out_of_wait_diagnostics(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -484,8 +489,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Works_before_first_navigation_across_restart_clearState_across_tabs_and_stops_cleanly_with_stop_await_using(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -539,8 +543,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Partial_Shows_the_body_a_route_continue_sent_in_the_request_waitForRequest_returns(BrowserName name) =>
         WithTrackingAsync(name, async t =>
         {
@@ -562,8 +565,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Does_not_let_a_timed_out_predicate_consume_entries_invalidates_pre_clear_predicates_lets_pending_entries_settle_after_stop_and_labels_throwing_filter_predicates(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -663,8 +665,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Captures_inline_filename_attachment_and_under_512KiB_gzip_bodies_across_navigation_and_enforces_the_16MiB_concurrent_body_budget(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -728,8 +729,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
         });
 
     [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
+    [MemberData(nameof(Browsers))]
     public Task Rejects_a_waitFor_with_an_in_flight_async_predicate_immediately_when_the_handle_is_disposed(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
@@ -781,11 +781,6 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
     private static async Task WithTrackingAsync(BrowserName name, Func<Tracking, Task> body)
     {
-        if (!await InstalledAsync(name))
-        {
-            return;
-        }
-
         using var site = TrackedSite.Start();
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
@@ -810,17 +805,6 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                 await site.ReleaseHeldAsync();
             }
         });
-    }
-
-    private static async Task<bool> InstalledAsync(BrowserName name)
-    {
-        using var playwright = await Microsoft.Playwright.Playwright.CreateAsync();
-        return name switch
-        {
-            BrowserName.Firefox => File.Exists(playwright.Firefox.ExecutablePath),
-            BrowserName.Webkit => File.Exists(playwright.Webkit.ExecutablePath),
-            _ => true,
-        };
     }
 
     private sealed record Order(string Method, string? Seq, string Received);

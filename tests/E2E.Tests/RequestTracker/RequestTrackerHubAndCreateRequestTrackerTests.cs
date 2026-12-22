@@ -387,6 +387,26 @@ public sealed class RequestTrackerHubAndCreateRequestTrackerTests
         Assert.Equal(1, step.Ended);
     }
 
+    // .NET-only: upstream's one microtask queue orders these by itself.
+    [Fact]
+    public async Task Concurrent_predicate_waits_take_requests_in_the_order_they_were_asked()
+    {
+        var hub = new RequestTrackerHub(new BackgroundHandlers());
+        var tracker = Create(hub, new TestStep());
+
+        for (var i = 0; i < 200; i++)
+        {
+            tracker.Clear();
+            var first = tracker.WaitForAsync(static _ => true, Within(2_000));
+            var second = tracker.WaitForAsync(static _ => true, Within(2_000));
+            Settled(hub, "http://localhost/api/a");
+            Settled(hub, "http://localhost/api/b");
+
+            Assert.Equal("http://localhost/api/a", (await first).Url);
+            Assert.Equal("http://localhost/api/b", (await second).Url);
+        }
+    }
+
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private static TrackedRequestWaitOptions Within(int milliseconds) =>
