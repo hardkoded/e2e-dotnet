@@ -319,7 +319,7 @@ public sealed class ContextSetCookiesTests
     [InlineData("sameSite None on http url without secure", "cookies[0] sameSite \"None\" requires secure: true")]
     [InlineData("sameSite None on domain cookie without secure", "cookies[0] sameSite \"None\" requires secure: true")]
     [InlineData("a bad second cookie", "context.setCookies cookies[1] sameSite")]
-    public Task Refuses_s_with_INVALID_ARGUMENT_setting_nothing(string name, string message) =>
+    public Task Partial_Refuses_s_with_INVALID_ARGUMENT_setting_nothing(string name, string message) =>
         WithBrowserAsync(
             async (browser, _) =>
             {
