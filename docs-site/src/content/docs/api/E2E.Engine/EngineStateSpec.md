@@ -40,7 +40,8 @@ public Func<bool>? Available { get; init; }
 ```
 
 
-Whether the handle an attempt opened declares storage. .NET-only: upstream's handle declares `storage` or leaves it out when it is opened, and the port's engine declares its hooks once. Read after the attempt started; null (the default) is always.
+Whether the handle an attempt opened declares storage. .NET-only: upstream's handle declares `storage` or leaves it out when it is opened,
+and the port's engine declares its hooks once. Read after the attempt started; null (the default) is always.
 
 **Value:** [Func&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
 

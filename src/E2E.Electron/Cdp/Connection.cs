@@ -452,7 +452,7 @@ public sealed class Connection
     private readonly ITransport _transport;
     private readonly Dictionary<long, Pending> _pending = [];
     private readonly Dictionary<string, Session> _sessions = [];
-    private readonly List<CloseRegistration> _closeHandlers = [];
+    private readonly List<Action> _closeHandlers = [];
     private readonly object _gate = new();
     private long _nextId = 1;
     private bool _closed;
@@ -557,7 +557,7 @@ public sealed class Connection
 
     /// <summary>Runs <paramref name="handler"/> when the connection closes, once. Upstream's <c>onClose</c>.</summary>
     /// <param name="handler">What to run on the close.</param>
-    /// <returns>A remover: each registration has its own remover, which removes only that registration. A connection that already
+    /// <returns>A remover: it removes the handler from the close handlers (upstream's <c>Set</c> semantics). A connection that already
     /// closed runs the handler now and returns a no-op remover.</returns>
     public Action OnClose(Action handler)
     {
@@ -571,9 +571,14 @@ public sealed class Connection
             }
             else
             {
-                var registration = new CloseRegistration(_closeHandlers, handler, _gate);
-                _closeHandlers.Add(registration);
-                Action remover = registration.Remove;
+                _closeHandlers.Add(handler);
+                Action remover = () =>
+                {
+                    lock (_gate)
+                    {
+                        _closeHandlers.Remove(handler);
+                    }
+                };
                 return remover;
             }
         }
@@ -756,56 +761,16 @@ public sealed class Connection
             pending.Source.TrySetException(new ProtocolError(pending.Method, "connection closed"));
         }
 
-        List<CloseRegistration> registrations;
+        List<Action> registrations;
         lock (_gate)
         {
             registrations = [.. _closeHandlers];
             _closeHandlers.Clear();
         }
 
-        List<Exception>? handlerErrors = null;
-        foreach (var registration in registrations)
+        foreach (var handler in registrations)
         {
-            try
-            {
-                registration.Handler();
-            }
-            catch (Exception error)
-            {
-                handlerErrors ??= [];
-                handlerErrors.Add(error);
-            }
-        }
-
-        if (handlerErrors is not null)
-        {
-            throw new AggregateException(handlerErrors);
-        }
-    }
-
-    /// <summary>One <see cref="OnClose"/> registration: the handler to run on the close, and a remover that removes
-    /// only this registration.</summary>
-    private sealed class CloseRegistration
-    {
-        private readonly List<CloseRegistration> _registrations;
-        private readonly Action _handler;
-        private readonly object _gate;
-
-        public CloseRegistration(List<CloseRegistration> registrations, Action handler, object gate)
-        {
-            _registrations = registrations;
-            _handler = handler;
-            _gate = gate;
-        }
-
-        public Action Handler => _handler;
-
-        public void Remove()
-        {
-            lock (_gate)
-            {
-                _registrations.Remove(this);
-            }
+            handler();
         }
     }
 
