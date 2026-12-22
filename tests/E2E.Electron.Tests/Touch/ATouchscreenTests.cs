@@ -769,7 +769,7 @@ public sealed class ATouchscreenTests
             )
         );
         var touches = TouchSupport.TouchesOf(window.Sent);
-        // The page picks the window's centre here; the finger moves left 160px and the 15px slop.
+        // The page picks the window's centre here; the finger moves left 160px and the 16px pan start.
         Assert.Equal([new Point(200, 150)], TouchSupport.TouchPoints(touches[0]));
         Assert.Equal([new Point(24, 150)], TouchSupport.TouchPoints(touches[^2]));
     }
