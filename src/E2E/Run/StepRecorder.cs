@@ -2457,20 +2457,6 @@ internal sealed partial class StepRecorder : IStepReport
                 return;
             }
 
-            // .NET-only: a request a context made beside the test mirrors here one at a time, so its repeats fold here too.
-            if (
-                redacted.Network is not null
-                && step.Events.Count > 0
-                && step.Events[^1] is { Kind: StepEventKind.Network } last
-                && last.Network == redacted.Network
-                && last.Detail == redacted.Detail
-            )
-            {
-                last.Count = (last.Count ?? 1) + (redacted.Count ?? 1);
-                last.DurationMs = redacted.DurationMs;
-                return;
-            }
-
             step.Events.Add(redacted);
         }
 

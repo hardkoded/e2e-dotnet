@@ -520,7 +520,7 @@ internal static partial class NetworkTraceRules
             {
                 encoding = CodePagesEncodingProvider.Instance.GetEncoding(charset) ?? Encoding.GetEncoding(charset);
             }
-            catch (ArgumentException)
+            catch (Exception cause) when (cause is ArgumentException or NotSupportedException)
             {
                 encoding = Encoding.UTF8;
             }

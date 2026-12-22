@@ -1932,6 +1932,12 @@ public sealed class E2ESession : IAsyncDisposable
         var status = predecessorFailed ? AttemptStatus.Skipped : StatusOf(error, cancellationToken);
         var failed = status is not (AttemptStatus.Passed or AttemptStatus.Skipped);
         var steps = StepRecords.Skip(_memberStepsFrom).ToList();
+        // A response body is kept only with the member's own trace (upstream drops it in each member's attempt).
+        if (!(_trace is { Keep: { } memberKeep } && RecordingModes.Keeps(memberKeep, status)))
+        {
+            AttemptReport.DropDiscardedResponseBodies(steps);
+        }
+
         var log = _scope.Steps.AppLog().Skip(_memberLogFrom).ToList();
         var secondary = SecondaryErrorsSnapshot().Skip(_memberSecondaryFrom).ToList();
         ReportSkip? skip = null;

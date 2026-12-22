@@ -84,15 +84,22 @@ internal static class NetworkHooks
     )
     {
         var timing = request.Timing;
+        // Playwright .NET gives the start as a float, too coarse for epoch milliseconds: only the offsets from it are used.
         var hasTimingStart = timing is not null && float.IsFinite(timing.StartTime) && timing.StartTime > 0;
+        var offsets = hasTimingStart ? timing : null;
+        var now = clock.GetUtcNow();
         var start = observedStart
-            ?? (hasTimingStart ? DateTimeOffset.FromUnixTimeMilliseconds((long)timing!.StartTime) : null);
+            ?? (
+                offsets is null
+                    ? null
+                    : now - TimeSpan.FromMilliseconds(Math.Max(0, Math.Max(offsets.ResponseEnd, offsets.ResponseStart)))
+            );
         if (start is not { } startedAt)
         {
-            return new RequestTiming(clock.GetUtcNow(), 0);
+            return new RequestTiming(now, 0);
         }
 
-        var elapsed = ElapsedMs(hasTimingStart ? timing : null, startedAt, failed, clock);
+        var elapsed = ElapsedMs(offsets, startedAt, failed, clock);
         return new RequestTiming(startedAt, Math.Max(0, (long)Math.Round(elapsed, MidpointRounding.AwayFromZero)));
     }
 
