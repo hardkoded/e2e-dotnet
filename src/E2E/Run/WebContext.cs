@@ -166,22 +166,22 @@ public sealed class WebContext : WindowContext
         CancellationToken cancellationToken = default
     ) => _browser.WaitForRequestAsync(predicate, timeout, cancellationToken);
 
+    /// <inheritdoc cref="E2E.Browser.RouteAsync(string, Func{WebRoute, Task}, CancellationToken)" />
+    public Task RouteAsync(
+        string pattern,
+        Func<WebRoute, Task> handler,
+        CancellationToken cancellationToken = default
+    ) => _browser.RouteAsync(pattern, handler, cancellationToken);
+
     /// <inheritdoc cref="E2E.Browser.RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
     public Task RouteAsync(
         string pattern,
         Func<WebRoute, Task> handler,
-        CancellationToken cancellationToken = default
-    ) => _browser.RouteAsync(pattern, handler, cancellationToken);
-
-    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
-    public Task RouteAsync(
-        string pattern,
-        Func<WebRoute, Task> handler,
         RouteOptions? options,
         CancellationToken cancellationToken = default
     ) => _browser.RouteAsync(pattern, handler, options, cancellationToken);
 
-    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, CancellationToken)" />
     public Task RouteAsync(
         Regex pattern,
         Func<WebRoute, Task> handler,
@@ -196,7 +196,7 @@ public sealed class WebContext : WindowContext
         CancellationToken cancellationToken = default
     ) => _browser.RouteAsync(pattern, handler, options, cancellationToken);
 
-    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, RouteOptions, CancellationToken)" />
+    /// <inheritdoc cref="RouteAsync(string, Func{WebRoute, Task}, CancellationToken)" />
     public Task RouteAsync(
         RouteMatcher pattern,
         Func<WebRoute, Task> handler,

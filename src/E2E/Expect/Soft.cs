@@ -279,7 +279,13 @@ internal sealed class SoftFailures
         {
             await matcher.ConfigureAwait(false);
         }
-        catch (TestException ex) when (Keep(ex)) { }
+        catch (TestException ex)
+        {
+            if (!Keep(ex))
+            {
+                throw;
+            }
+        }
     }
 
     public bool Keep(TestException error)
@@ -500,6 +506,12 @@ public sealed class SoftValueExpectation<T>
         {
             matcher();
         }
-        catch (TestException ex) when (_failures.Keep(ex)) { }
+        catch (TestException ex)
+        {
+            if (!_failures.Keep(ex))
+            {
+                throw;
+            }
+        }
     }
 }

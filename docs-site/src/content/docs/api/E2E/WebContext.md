@@ -550,6 +550,9 @@ public Task RouteAsync(RouteMatcher pattern, Func<WebRoute, Task> handler, Route
 ```
 
 
+Adds a network route limited by `options`: [Times](/api/E2E/RouteOptions/#E2E_RouteOptions_Times) answers only the first requests that
+match. See `RouteAsync`.
+
 **Parameters**
 
 | Name | Type | Description |
@@ -571,6 +574,15 @@ public Task RouteAsync(RouteMatcher pattern, Func<WebRoute, Task> handler, Cance
 ```
 
 
+Adds a network route for the rest of the attempt, matching a complete URL with
+the glob `pattern` that `WaitForResponseAsync`
+takes. The route registered last runs first. `handler` must take
+exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
+takes two, or throws fails the next step with that error, and an undecided
+request is aborted. A step the handler made fail, such as the `GotoAsync` whose
+request it left aborted, fails with the handler's error. A `GotoAsync` whose
+request a handler aborted on purpose fails with `ACTION_FAILED`.
+
 **Parameters**
 
 | Name | Type | Description |
@@ -590,6 +602,9 @@ public Task RouteAsync(RouteMatcher pattern, Func<WebRoute, Task> handler, Cance
 public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, RouteOptions? options, CancellationToken cancellationToken = default)
 ```
 
+
+Adds a network route limited by `options`: [Times](/api/E2E/RouteOptions/#E2E_RouteOptions_Times) answers only the first requests that
+match. See `RouteAsync`.
 
 **Parameters**
 
@@ -612,8 +627,14 @@ public Task RouteAsync(string pattern, Func<WebRoute, Task> handler, Cancellatio
 ```
 
 
-Adds a network route limited by `options`: [Times](/api/E2E/RouteOptions/#E2E_RouteOptions_Times) answers only the first requests that
-match. See `RouteAsync`.
+Adds a network route for the rest of the attempt, matching a complete URL with
+the glob `pattern` that `WaitForResponseAsync`
+takes. The route registered last runs first. `handler` must take
+exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
+takes two, or throws fails the next step with that error, and an undecided
+request is aborted. A step the handler made fail, such as the `GotoAsync` whose
+request it left aborted, fails with the handler's error. A `GotoAsync` whose
+request a handler aborted on purpose fails with `ACTION_FAILED`.
 
 **Parameters**
 
@@ -635,6 +656,9 @@ public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, RouteOptions
 ```
 
 
+Adds a network route limited by `options`: [Times](/api/E2E/RouteOptions/#E2E_RouteOptions_Times) answers only the first requests that
+match. See `RouteAsync`.
+
 **Parameters**
 
 | Name | Type | Description |
@@ -655,6 +679,15 @@ public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, RouteOptions
 public Task RouteAsync(Regex pattern, Func<WebRoute, Task> handler, CancellationToken cancellationToken = default)
 ```
 
+
+Adds a network route for the rest of the attempt, matching a complete URL with
+the glob `pattern` that `WaitForResponseAsync`
+takes. The route registered last runs first. `handler` must take
+exactly one decision on the [WebRoute](/api/E2E/WebRoute/). A handler that takes none,
+takes two, or throws fails the next step with that error, and an undecided
+request is aborted. A step the handler made fail, such as the `GotoAsync` whose
+request it left aborted, fails with the handler's error. A `GotoAsync` whose
+request a handler aborted on purpose fails with `ACTION_FAILED`.
 
 **Parameters**
 
