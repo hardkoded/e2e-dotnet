@@ -13,6 +13,7 @@ namespace E2E.Tests.StandaloneHost;
 /// ignores its token is still leasing, or for the blocked reservation it leaves until it settles. A hosted device bills until it is released,
 /// so each way an attempt can end must finish the engine once.
 /// </summary>
+[Collection(StandaloneHostCollection.Name)]
 public sealed class StandaloneHostTests : IDisposable
 {
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
