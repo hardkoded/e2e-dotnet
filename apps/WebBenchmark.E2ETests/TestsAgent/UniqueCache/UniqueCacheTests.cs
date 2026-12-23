@@ -17,7 +17,7 @@ public sealed class UniqueCacheTests : TestsAgentTest
         var label = $"Cabin {Base36(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())}";
         await Screen.NavigateAsync("/e/saved-addresses");
         await Agent.ActAsync(
-            "add a new address labelled {label} at {line}",
+            "add address labelled {label} at {line}",
             new ActOptions
             {
                 Params = new Dictionary<string, object?>

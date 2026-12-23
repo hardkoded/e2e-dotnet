@@ -201,12 +201,17 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   `AssertAsync("the table shows company {name}", new AssertOptions { Params = ... })`
   checks the value the act typed. The judge sees a `Secret` by name only: check
   a secret's value on screen with a locator assertion.
-- A run-unique value in `Params` (a timestamped name, a fresh email) goes in as
-  `Values.Unique(...)`, so the recording does not change with the value. The
-  substitution also covers the value as a URL spells it (`Ada%20Lovelace` in
-  a path, `Ada+Lovelace` in a query), as the slug an app derives for a record
-  path (`ada-lovelace`), and a multi-line value as the screen shows it, on
-  one line. A short value is never matched inside the slot written for a longer one. A recording with a `{{param:...}}` placeholder the call cannot fill is a miss (`invalid-entry`), and a `Values.Unique` value cannot contain `{{param:`. The value may sit at any depth of `Params`, and the slot also stands for it in a target's name, in an upload path and in an end anchor (a status reading `Saved E2E-abc` is recorded as its slot and checked with this run's value). A step whose text spells `{{param:` is not recorded.
+- Use `Values.Unique(...)` for a fresh value you enter into a field (a
+  timestamped name, a fresh email), and plain params for choices and targets,
+  so a new plan or row gets a new recording. The recording stores a reference
+  to the param for the field it fills, and the replay fills that field with
+  this run's value. See [fresh input limits](/reference/agent/#fresh-inputs).
+  A recording that cannot use this call's inputs safely is a miss
+  (`invalid-entry`, with the reason in the step detail), and a `Values.Unique`
+  value cannot contain `{{param:`.
+- A recording made by an earlier release of a step on a `<select>` may hold its option
+  list as the control's text, which the screen no longer reads. Such a step
+  records again once; under `cache.strict`, re-record it first.
 - Take `[Retry]` off the test while you iterate (NUnit only; xUnit v3 has no
   retry). The first attempt replays; outside `cache.strict`, each retry runs
   every goal live and waits out the failure again.

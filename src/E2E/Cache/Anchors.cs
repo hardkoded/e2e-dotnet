@@ -33,6 +33,12 @@ internal static class Anchors
         StringComparer.OrdinalIgnoreCase
     );
 
+    /// <summary>Upstream's <c>INPUT_ROLES</c>: the fields whose anchor keeps the container it sat in when the step has fresh inputs.</summary>
+    private static readonly HashSet<string> InputRoles = new(
+        ["textbox", "searchbox", "combobox", "spinbutton"],
+        StringComparer.OrdinalIgnoreCase
+    );
+
     /// <summary>
     /// The announcements that interrupt. A replay that raises one the recording never saw has another
     /// outcome than the recording, so each one is checked both ways.
@@ -47,7 +53,7 @@ internal static class Anchors
     /// instant, a clock time. An anchor made of it hands every replay off, so it is skipped while some stable anchor exists on either side of the delta;
     /// with nothing else, the volatile ones stay, because a replay that always hands off is still safer than
     /// one that passes on mechanics alone. An alert keeps it, and is compared with these parts read as one
-    /// placeholder each (<see cref="AlertShape"/>).
+    /// placeholder each (<see cref="MaskVolatile"/>).
     /// </summary>
     private static readonly Regex[] VolatileSpans =
     [
@@ -104,6 +110,7 @@ internal static class Anchors
         DescriptorField.TestId,
         DescriptorField.Placeholder,
         DescriptorField.InputPurpose,
+        DescriptorField.Within,
     ];
 
     private static readonly Regex BareNumber = new(@"^\d+$", RegexOptions.CultureInvariant);
@@ -121,9 +128,12 @@ internal static class Anchors
     public static List<AnchorNode> Project(
         IReadOnlyDictionary<string, SemanticNode> nodes,
         Func<string, string> record,
-        Func<string, string> redact
+        Func<string, string> redact,
+        Redactor? scope = null
     )
     {
+        // Upstream's scopeInputs: with a scope, a field's anchor keeps the container it sat in.
+        var parents = scope is null ? null : AgentActions.ParentsOf(nodes.Values);
         static string? Field(string? value) =>
             value is null || TextRules.Normalize(value) is not { Length: > 0 } text ? null : text;
         var anchors = new List<AnchorNode>();
@@ -153,7 +163,15 @@ internal static class Anchors
                 Value = value is null ? null : Trace.BoundDescriptor(record(value)),
                 States = states.Count == 0 ? null : states,
             };
-            anchors.Add(new AnchorNode(target, KeyOf(target), node.Children is null or { Count: 0 }));
+            if (parents is not null && (InputRoles.Contains(node.Role ?? "") || node.Value is not null))
+            {
+                var within = AgentActions.ContainerKey(node, parents, scope!);
+                target.Within = within;
+            }
+
+            // Unscoped alerts are keyed by their shape, so one whose countdown ticked while the step ran stayed on screen.
+            var key = KeyOf(scope is null && IsAlert(target) ? TextShape(target, MaskVolatile) : target);
+            anchors.Add(new AnchorNode(target, key, node.Children is null or { Count: 0 }));
         }
 
         return anchors;
@@ -174,21 +192,37 @@ internal static class Anchors
     /// stable anchor: a clock is never a step's result. A count is dropped only from a side that has a stable anchor of its own, since
     /// <c>3 records imported</c> is how an import reports its result. With no stable anchor anywhere the volatile ones stay.
     /// </para>
+    /// <para>
+    /// With fresh inputs (<paramref name="templates"/>), every alert and every anchor that names one is required. More of them than
+    /// the cap holds makes the delta <see cref="StepDelta.Incomplete"/>.
+    /// </para>
     /// </summary>
-    public static (List<RecordedTarget> Appeared, List<RecordedTarget> Gone) Describe(
-        IReadOnlyList<AnchorNode> start,
-        IReadOnlyList<AnchorNode> end,
-        bool routeMoved
+    public static StepDelta Describe(
+        IReadOnlyDictionary<string, SemanticNode> startNodes,
+        IReadOnlyDictionary<string, SemanticNode> endNodes,
+        bool routeMoved,
+        IReadOnlyList<ParamTemplate>? templates = null,
+        Redactor? redactor = null
     )
     {
+        var checks = ReceiptChecks.Of(templates);
+        var start = DeltaAnchors(startNodes, checks, redactor ?? Redactor.None);
+        var end = DeltaAnchors(endNodes, checks, redactor ?? Redactor.None);
         var startKeys = start.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
         var endKeys = end.Select(anchor => anchor.Key).ToHashSet(StringComparer.Ordinal);
-        var appeared = Side(end, start, anchor => startKeys.Contains(anchor.Key), routeMoved);
+        var appeared = Side(end, start, anchor => startKeys.Contains(anchor.Key), routeMoved, checks.MentionsInput);
+        if (appeared.RequiredCount > Max)
+        {
+            return new StepDelta([], [], Incomplete: true);
+        }
+
         var candidates = AnchorCandidates(end);
         var gone = Side(
             start,
             end,
-            anchor => endKeys.Contains(anchor.Key) || AnchorIn(anchor.Target, candidates(anchor.Target)),
+            anchor =>
+                endKeys.Contains(anchor.Key)
+                || AnchorIn(anchor.Target, candidates(anchor.Target, checks.MaskFor(anchor.Target)), checks),
             routeMoved
         );
         static List<RecordedTarget> Pick(DeltaSide side, DeltaSide other)
@@ -200,29 +234,66 @@ internal static class Anchors
             return kept.Take(Max).ToList();
         }
 
-        return (Pick(appeared, gone), Pick(gone, appeared));
+        return new StepDelta(Pick(appeared, gone), Pick(gone, appeared));
+    }
+
+    // Upstream's deltaAnchors: with fresh inputs, fields are scoped, and an anchor that names an input is keyed with that name kept.
+    private static List<AnchorNode> DeltaAnchors(
+        IReadOnlyDictionary<string, SemanticNode> nodes,
+        ReceiptChecks checks,
+        Redactor redactor
+    )
+    {
+        var anchors = Project(nodes, redactor.Redact, redactor.Redact, checks.MentionsInput is null ? null : redactor);
+        if (checks.MentionsInput is not { } mentionsInput)
+        {
+            return anchors;
+        }
+
+        return anchors
+            .Select(anchor =>
+            {
+                var target = anchor.Target;
+                var mask = checks.MaskFor(target);
+                var strict = mentionsInput(target.TestId);
+                return mask is null && !strict
+                    ? anchor
+                    : anchor with
+                    {
+                        Key = KeyOf(mask is null ? target : TextShape(target, mask), strict),
+                    };
+            })
+            .ToList();
     }
 
     /// <summary>
-    /// The anchors that keep the recorded end state from holding on <paramref name="live"/>, or null when
+    /// The anchors that keep the recorded end state from holding on <paramref name="liveNodes"/>, or null when
     /// it holds. It holds with every appeared anchor present, no gone anchor present, and no alert on
-    /// screen that was not on <paramref name="before"/> and is not one the recording saw appear. The
+    /// screen that was not on <paramref name="beforeNodes"/> and is not one the recording saw appear. The
     /// report names the anchors that failed, not the first ones recorded, so it says which part of the
     /// outcome did not happen again.
     /// </summary>
     public static DeltaMismatch? Mismatch(
         CacheEntry entry,
-        IReadOnlyList<AnchorNode> live,
-        IReadOnlyList<AnchorNode> before
+        IReadOnlyDictionary<string, SemanticNode> liveNodes,
+        IReadOnlyDictionary<string, SemanticNode> beforeNodes,
+        IReadOnlyList<ParamTemplate>? templates = null,
+        Redactor? redactor = null
     )
     {
-        var missing = entry.Appeared.Where(anchor => !AppearedIn(anchor, live)).ToList();
-        var present = entry.Gone.Where(anchor => AnchorIn(anchor, live)).ToList();
-        var earlier = before.Where(anchor => IsAlert(anchor.Target)).ToList();
+        var checks = ReceiptChecks.Of(templates);
+        redactor ??= Redactor.None;
+        var scope = HasScopedInputs(entry) ? redactor : null;
+        var live = Project(liveNodes, redactor.Redact, redactor.Redact, scope);
+        var missing = entry.Appeared.Where(anchor => !AppearedIn(anchor, live, checks)).ToList();
+        var present = entry.Gone.Where(anchor => AnchorIn(anchor, live, checks)).ToList();
+        var before = Project(beforeNodes, redactor.Redact, redactor.Redact, scope)
+            .Where(anchor => IsAlert(anchor.Target, checks.MentionsInput))
+            .ToList();
         var unrecordedAlerts = live.Where(anchor =>
-                IsAlert(anchor.Target)
-                && !AnchorIn(anchor.Target, earlier)
-                && !entry.Appeared.Any(recorded => AppearedIn(recorded, [anchor]))
+                IsAlert(anchor.Target, checks.MentionsInput)
+                && !AnchorIn(anchor.Target, before, checks)
+                && !entry.Appeared.Any(recorded => AppearedIn(recorded, [anchor], checks))
             )
             .Select(anchor => anchor.Target)
             .ToList();
@@ -231,9 +302,12 @@ internal static class Anchors
             : new DeltaMismatch(missing, present, unrecordedAlerts);
     }
 
+    private static bool HasScopedInputs(CacheEntry delta) =>
+        delta.Appeared.Any(anchor => anchor.Within is not null) || delta.Gone.Any(anchor => anchor.Within is not null);
+
     /// <summary>
     /// Whether the replay itself produced some of the recorded delta, measured from
-    /// <paramref name="baseline"/>, the first screen the replay saw on the route it ended on: an anchor
+    /// <paramref name="baselineNodes"/>, the first screen the replay saw on the route it ended on: an anchor
     /// that appeared was absent there, or a gone one was there. A recording with no delta is never
     /// evidence. A null baseline means the replay saw no screen on that route before its last action, so
     /// that action moved the route, which is the evidence.
@@ -245,11 +319,13 @@ internal static class Anchors
     /// </summary>
     public static bool Evidenced(
         CacheEntry entry,
-        IReadOnlyList<AnchorNode>? baseline,
-        IEnumerable<RecordedTarget> inputTargets
+        IReadOnlyDictionary<string, SemanticNode>? baselineNodes,
+        IEnumerable<RecordedTarget> inputTargets,
+        IReadOnlyList<ParamTemplate>? templates = null,
+        Redactor? redactor = null
     )
     {
-        if (baseline is null)
+        if (baselineNodes is null)
         {
             return true;
         }
@@ -264,15 +340,25 @@ internal static class Anchors
             changed.Contains(IdentityKey(anchor)) && targets.Contains(IdentityKey(anchor));
         var outcome = entry.Appeared.Concat(entry.Gone).Any(anchor => !Echoes(anchor));
         bool Counted(RecordedTarget anchor) => !outcome || !Echoes(anchor);
-        return entry.Appeared.Any(anchor => Counted(anchor) && !AppearedIn(anchor, baseline))
-            || entry.Gone.Any(anchor => Counted(anchor) && AnchorIn(anchor, baseline));
+        redactor ??= Redactor.None;
+        var baseline = Project(
+            baselineNodes,
+            redactor.Redact,
+            redactor.Redact,
+            HasScopedInputs(entry) ? redactor : null
+        );
+        var checks = ReceiptChecks.Of(templates);
+        return entry.Appeared.Any(anchor => Counted(anchor) && !AppearedIn(anchor, baseline, checks))
+            || entry.Gone.Any(anchor => Counted(anchor) && AnchorIn(anchor, baseline, checks));
     }
 
     /// <summary>
     /// Upstream's <c>anchorCandidates</c>: on an exact-key miss, search the smallest group sharing a required field. A whole form can
     /// share one value but have a different name for each input.
     /// </summary>
-    private static Func<RecordedTarget, IReadOnlyList<AnchorNode>> AnchorCandidates(IReadOnlyList<AnchorNode> nodes)
+    private static Func<RecordedTarget, Func<string, string>?, IReadOnlyList<AnchorNode>> AnchorCandidates(
+        IReadOnlyList<AnchorNode> nodes
+    )
     {
         var fields = new (string Name, Func<RecordedTarget, string?> Get)[]
         {
@@ -322,7 +408,7 @@ internal static class Anchors
             return matched;
         };
 
-        return anchor =>
+        return (anchor, mask) =>
         {
             // Alerts match after masking volatile text, so raw text cannot narrow them.
             if (IsAlert(anchor))
@@ -333,6 +419,11 @@ internal static class Anchors
             IReadOnlyList<AnchorNode> best = nodes;
             foreach (var (name, get) in fields)
             {
+                if (mask is not null && name is "name" or "text")
+                {
+                    continue;
+                }
+
                 if (get(anchor) is not { } key)
                 {
                     continue;
@@ -365,6 +456,7 @@ internal static class Anchors
 
     /// <summary>One side of the delta in recording order, not yet capped: all of it, the part that is not volatile, and all but the text that never repeats.</summary>
     private sealed record DeltaSide(
+        int RequiredCount,
         IReadOnlyList<RecordedTarget> All,
         IReadOnlyList<RecordedTarget> Stable,
         IReadOnlyList<RecordedTarget> WithCounts
@@ -375,7 +467,8 @@ internal static class Anchors
         IReadOnlyList<AnchorNode> nodes,
         IReadOnlyList<AnchorNode> other,
         Func<AnchorNode, bool> inOther,
-        bool routeMoved
+        bool routeMoved,
+        Func<string?, bool>? mentionsInput = null
     )
     {
         HashSet<string>? otherShapes = null;
@@ -391,6 +484,7 @@ internal static class Anchors
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var required = new List<RecordedTarget>();
         var announcements = new List<RecordedTarget>();
         var leaves = new List<RecordedTarget>();
         var containers = new List<RecordedTarget>();
@@ -401,17 +495,22 @@ internal static class Anchors
                 continue;
             }
 
+            var target = anchor.Target;
             (
-                anchor.Target.Role is { } role && AnnouncementRoles.Contains(role) ? announcements
+                mentionsInput is not null
+                && (IsAlert(target, mentionsInput) || MentionsFreshValue(target, mentionsInput))
+                    ? required
+                : target.Role is { } role && AnnouncementRoles.Contains(role) ? announcements
                 : anchor.Leaf ? leaves
                 : containers
-            ).Add(anchor.Target);
+            ).Add(target);
         }
 
         var all = announcements.Concat(leaves).Concat(containers).ToList();
         return new DeltaSide(
+            required.Count,
             all,
-            all.Where(anchor => IsAlert(anchor) || !IsVolatile(anchor, CountIsData)).ToList(),
+            [.. required, .. all.Where(anchor => IsAlert(anchor) || !IsVolatile(anchor, CountIsData))],
             all.Where(anchor => IsAlert(anchor) || !IsTextVolatile(anchor)).ToList()
         );
     }
@@ -470,70 +569,109 @@ internal static class Anchors
     /// Upstream's <c>anchorIn</c>: whether a recorded anchor is on screen, on every tier but a test id shape
     /// (<see cref="Relocate.DescriptorTiers"/>): a vanished anchor stays exact, as entries recorded beside siblings of its shape expect.
     /// </summary>
-    private static bool AnchorIn(RecordedTarget anchor, IReadOnlyList<AnchorNode> nodes) =>
-        AnchorOnTiers(anchor, nodes, tier => tier.Kind != DescriptorTierKind.Shape);
+    private static bool AnchorIn(RecordedTarget anchor, IReadOnlyList<AnchorNode> nodes, ReceiptChecks checks) =>
+        AnchorOnTiers(anchor, nodes, tier => tier.Kind != DescriptorTierKind.Shape, checks);
 
     /// <summary>Upstream's <c>appearedIn</c>: whether an anchor that appeared is on screen, on any tier: a minted test id matches any node of its shape.</summary>
-    private static bool AppearedIn(RecordedTarget anchor, IReadOnlyList<AnchorNode> nodes) =>
-        AnchorOnTiers(anchor, nodes, _ => true);
+    private static bool AppearedIn(RecordedTarget anchor, IReadOnlyList<AnchorNode> nodes, ReceiptChecks checks) =>
+        AnchorOnTiers(anchor, nodes, _ => true, checks);
 
     /// <summary>
     /// Upstream's <c>anchorOnTiers</c>: whether some tier of a recorded anchor that <paramref name="tried"/> admits equals some projected node
-    /// on every field the anchor recorded (role, name, text, test id, placeholder, input purpose), and on its value and states exactly: an empty
-    /// field is not the field filled in, nor an unchecked switch the switch turned on. A test id is forgiven when the other fields still identify
-    /// the node, since some apps mint them per render. An alert is compared by its shape.
+    /// on every field the anchor recorded (role, name, text, test id, placeholder, input purpose, container), and on its value and states exactly:
+    /// an empty field is not the field filled in, nor an unchecked switch the switch turned on. A test id is forgiven when the other fields still
+    /// identify the node, since some apps mint them per render, but not one that names a fresh input. An alert is compared by its shape, and an
+    /// announcement's name and text must both match.
     /// </summary>
     private static bool AnchorOnTiers(
         RecordedTarget anchor,
         IReadOnlyList<AnchorNode> nodes,
-        Func<DescriptorTier, bool> tried
+        Func<DescriptorTier, bool> tried,
+        ReceiptChecks checks
     )
     {
+        var mask = checks.MaskFor(anchor) ?? (IsAlert(anchor) ? MaskVolatile : null);
+        var strictId = checks.MentionsInput?.Invoke(anchor.TestId) == true;
+        var announcement = anchor.Role is { } role && AnnouncementRoles.Contains(role);
         var states = StatesKey(anchor);
-        Func<RecordedTarget, RecordedTarget> shape = IsAlert(anchor) ? AlertShaped : descriptor => descriptor;
+        RecordedTarget Shape(RecordedTarget descriptor) => mask is null ? descriptor : TextShape(descriptor, mask);
         return Relocate
             .DescriptorTiers(anchor)
             .Any(tier =>
-                tried(tier)
+                (!strictId || tier.Kind == DescriptorTierKind.Strict)
+                && tried(tier)
                 && nodes.Any(node =>
-                    Relocate.TierView(tier, node.Target) is { } view
-                    && string.Equals(node.Target.Value, anchor.Value, StringComparison.Ordinal)
-                    && StatesKey(node.Target) == states
-                    && Relocate.FieldsEqual(shape(tier.Descriptor), shape(view), AnchorFields)
-                )
+                {
+                    if (
+                        Relocate.TierView(tier, node.Target) is not { } view
+                        || !string.Equals(node.Target.Value, anchor.Value, StringComparison.Ordinal)
+                        || StatesKey(node.Target) != states
+                    )
+                    {
+                        return false;
+                    }
+
+                    var expected = Shape(tier.Descriptor);
+                    var actual = Shape(view);
+                    return (!announcement || (expected.Name == actual.Name && expected.Text == actual.Text))
+                        && Relocate.FieldsEqual(expected, actual, AnchorFields);
+                })
             );
     }
 
-    // An alert with its volatile parts read as placeholders; any other anchor as it is.
-    private static RecordedTarget Shape(RecordedTarget anchor) => IsAlert(anchor) ? AlertShaped(anchor) : anchor;
-
-    private static RecordedTarget AlertShaped(RecordedTarget anchor)
+    private static RecordedTarget TextShape(RecordedTarget anchor, Func<string, string> mask)
     {
         return new RecordedTarget
         {
             Role = anchor.Role,
-            Name = anchor.Name is null ? null : AlertShape(anchor.Name),
-            Text = anchor.Text is null ? null : AlertShape(anchor.Text),
+            Name = anchor.Name is null ? null : mask(anchor.Name),
+            Text = anchor.Text is null ? null : mask(anchor.Text),
             TestId = anchor.TestId,
             Placeholder = anchor.Placeholder,
             InputPurpose = anchor.InputPurpose,
+            Within = anchor.Within,
             Value = anchor.Value,
             States = anchor.States,
         };
     }
 
-    private static bool IsAlert(RecordedTarget anchor)
+    private static bool MentionsFreshValue(RecordedTarget anchor, Func<string?, bool> matches) =>
+        matches(anchor.TestId) || matches(anchor.Placeholder) || AnchorTexts(anchor).Any(matches);
+
+    // With fresh inputs, a status that names one, or says something stable, interrupts like an alert.
+    private static bool IsAlert(RecordedTarget anchor, Func<string?, bool>? mentionsInput = null)
     {
+        if (mentionsInput is not null && anchor.Role == "status")
+        {
+            return MentionsFreshValue(anchor, mentionsInput) || !IsVolatile(anchor, _ => true);
+        }
+
         return anchor.Role is { } role && AlertRoles.Contains(role);
     }
 
     /// <summary>
-    /// An alert text with its volatile parts read as one placeholder each: <c>Session expires at 17:42</c>
+    /// A text with its volatile parts read as one placeholder each: <c>Session expires at 17:42</c>
     /// and <c>Session expires at 17:45</c> are the same alert.
     /// </summary>
-    private static string AlertShape(string text)
+    private static string MaskVolatile(string text) =>
+        VolatileSpans.Aggregate(text, (masked, span) => span.Replace(masked, "#"));
+
+    /// <summary>
+    /// Upstream's <c>receiptChecks</c>: with fresh inputs, how to tell an anchor names one, and the mask that hides volatile text outside
+    /// the input's value.
+    /// </summary>
+    private sealed record ReceiptChecks(Func<string?, bool>? MentionsInput, Func<string, string>? Mask)
     {
-        return VolatileSpans.Aggregate(text, (masked, span) => span.Replace(masked, "#"));
+        public static ReceiptChecks Of(IReadOnlyList<ParamTemplate>? templates) =>
+            templates is null or { Count: 0 }
+                ? new(null, null)
+                : new(CacheKeys.InputMatcher(templates), CacheKeys.MaskOutsideInputs(templates, MaskVolatile));
+
+        public Func<string, string>? MaskFor(RecordedTarget anchor) =>
+            (anchor.Role is { } role && AnnouncementRoles.Contains(role))
+            || (MentionsInput is not null && MentionsFreshValue(anchor, MentionsInput))
+                ? Mask
+                : null;
     }
 
     /// <summary>
@@ -543,31 +681,41 @@ internal static class Anchors
     /// as it was, gone, and as it is, appeared. An alert is keyed by its shape, so one whose countdown
     /// ticked while the step ran stayed on screen.
     /// </summary>
-    private static string KeyOf(RecordedTarget anchor)
+    private static string KeyOf(RecordedTarget anchor, bool strictId = false)
     {
-        return IdentityKey(anchor) + "\n" + anchor.Value + "\n" + StatesKey(anchor);
+        var identity = strictId ? Fields(anchor) : Loosest(anchor);
+        return identity + "\n" + anchor.Value + "\n" + StatesKey(anchor);
     }
 
     /// <summary>
-    /// A control's key without what a step sets on it, its value and states: the same control before and after.
-    /// It is the anchor's loosest identifying tier (<see cref="Relocate.DescriptorTiers"/>) over the anchor fields: without the test id whenever
-    /// the other fields identify the node, and a minted test id read as its shape.
+    /// A control's key without what a step sets on it, its value and states, and the container it sat in: the same control before and after.
     /// </summary>
     private static string IdentityKey(RecordedTarget anchor)
     {
-        var shape = Shape(anchor);
-        var tiers = Relocate.DescriptorTiers(shape);
-        var loosest = tiers.Count == 0 ? shape : tiers[^1].Descriptor;
-        return string.Join(
-            '\n',
-            loosest.Role,
-            loosest.Name,
-            loosest.Text,
-            loosest.TestId,
-            loosest.Placeholder,
-            loosest.InputPurpose
-        );
+        var control = anchor.Copy();
+        control.Within = null;
+        return Loosest(control);
     }
+
+    // The loosest identifying tier (Relocate.DescriptorTiers) over the anchor fields: without the test id whenever the other fields identify
+    // the node, and a minted test id read as its shape.
+    private static string Loosest(RecordedTarget anchor)
+    {
+        var tiers = Relocate.DescriptorTiers(anchor);
+        return Fields(tiers.Count == 0 ? anchor : tiers[^1].Descriptor);
+    }
+
+    private static string Fields(RecordedTarget anchor) =>
+        string.Join(
+            '\n',
+            anchor.Role,
+            anchor.Name,
+            anchor.Text,
+            anchor.TestId,
+            anchor.Placeholder,
+            anchor.InputPurpose,
+            anchor.Within
+        );
 
     private static string StatesKey(RecordedTarget anchor)
     {
@@ -588,6 +736,13 @@ internal static class Anchors
 
 /// <summary>One node projected as an anchor, with its set key and whether it has no children.</summary>
 internal sealed record AnchorNode(RecordedTarget Target, string Key, bool Leaf);
+
+/// <summary>Upstream's <c>StepDelta</c>. <paramref name="Incomplete"/> when more anchors are required than the cap holds.</summary>
+internal sealed record StepDelta(List<RecordedTarget> Appeared, List<RecordedTarget> Gone, bool Incomplete = false)
+{
+    public void Deconstruct(out List<RecordedTarget> appeared, out List<RecordedTarget> gone) =>
+        (appeared, gone) = (Appeared, Gone);
+}
 
 /// <summary>What kept a recorded end state from holding on a fresh observation (<see cref="Anchors.Mismatch"/>), anchor by anchor.</summary>
 /// <param name="Missing">Appeared anchors no node matches.</param>

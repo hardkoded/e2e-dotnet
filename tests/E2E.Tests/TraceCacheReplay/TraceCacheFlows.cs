@@ -60,6 +60,9 @@ internal static class TraceCacheFlows
 
     private static (string, object) Type(string reference, string value) => ("type", new { target = reference, value });
 
+    private static (string, object) TypeParam(string reference, string param) =>
+        ("type_param", new { target = reference, param });
+
     /// <summary>The reference of the last listed node whose line matches <paramref name="pattern"/>.</summary>
     private static string NodeIdFor(string prompt, string pattern) =>
         NodeIdsFor(prompt, pattern).LastOrDefault()
@@ -133,16 +136,16 @@ internal static class TraceCacheFlows
                 var name = "E2E " + Stamp() + " Company";
                 run.Value = name;
                 await session.Agent.ActAsync(
-                    "create a company named {name}",
+                    "create and save a company named {name}",
                     new ActOptions { Params = new Dictionary<string, object?> { ["name"] = Values.Unique(name) } }
                 );
                 await Expect.That(session.Screen.GetByRole("heading", name)).ToBeVisibleAsync();
             },
             new Dictionary<string, Func<string, FlowRun, ModelResponse>>
             {
-                ["create a company named"] = (prompt, run) =>
+                ["create and save a company named"] = (prompt, _) =>
                     Turn(
-                        Type(NodeIdFor(prompt, "textbox \"Company name\""), run.Value),
+                        TypeParam(NodeIdFor(prompt, "textbox \"Company name\""), "/name"),
                         Tap(NodeIdFor(prompt, "button \"(?:Create|Save)\""))
                     ),
             },
@@ -163,9 +166,9 @@ internal static class TraceCacheFlows
             },
             new Dictionary<string, Func<string, FlowRun, ModelResponse>>
             {
-                ["search for"] = (prompt, run) =>
+                ["search for"] = (prompt, _) =>
                     Turn(
-                        Type(NodeIdFor(prompt, "textbox \"Query\""), run.Value),
+                        TypeParam(NodeIdFor(prompt, "textbox \"Query\""), "/q"),
                         Tap(NodeIdFor(prompt, "button \"Search\""))
                     ),
             },
@@ -287,6 +290,73 @@ internal static class TraceCacheFlows
         ),
     ];
 
+    /// <summary>Upstream's <c>save</c> flow of the reminder form: the name is fresh, the frequency a fixed choice.</summary>
+    public static Flow SaveReminder(string name, string open = "/reminders") =>
+        new(
+            "save a reminder",
+            _ => open,
+            async (session, _) =>
+            {
+                await session.Agent.ActAsync(
+                    "Save a reminder named {name} that repeats Daily",
+                    new ActOptions
+                    {
+                        Params = new Dictionary<string, object?>
+                        {
+                            ["reminders"] = new object[]
+                            {
+                                new Dictionary<string, object?> { ["name"] = Values.Unique(name) },
+                            },
+                        },
+                    }
+                );
+                var status = session.Screen.GetByRole("status");
+                await Expect.That(status).ToHaveAttributeAsync("data-name", name);
+                await Expect.That(status).ToHaveAttributeAsync("data-frequency", "Daily");
+            },
+            new Dictionary<string, Func<string, FlowRun, ModelResponse>>
+            {
+                ["Save a reminder named {name} that repeats Daily"] = (prompt, _) =>
+                    Turn(
+                        TypeParam(NodeIdFor(prompt, "textbox \"Name\""), "/reminders/0/name"),
+                        ("select", new { target = NodeIdFor(prompt, "combobox \"Frequency\""), value = "Daily" }),
+                        Tap(NodeIdFor(prompt, "button \"Save\""))
+                    ),
+            },
+            [3]
+        );
+
+    /// <summary>Upstream's <c>remove</c> flow: a fixed row deleted by a step with an unrelated fresh value.</summary>
+    public static Flow DeleteReminder(string unrelated) =>
+        new(
+            "delete a fixed row",
+            _ => "/reminders",
+            async (session, _) =>
+            {
+                await session.Agent.ActAsync(
+                    "Delete r1",
+                    new ActOptions
+                    {
+                        Params = new Dictionary<string, object?> { ["unrelated"] = Values.Unique(unrelated) },
+                    }
+                );
+                await Expect.That(session.Screen.GetByTestId("r1")).ToHaveCountAsync(0);
+                await Expect.That(session.Screen.GetByTestId("r2")).ToBeVisibleAsync();
+            },
+            new Dictionary<string, Func<string, FlowRun, ModelResponse>>
+            {
+                ["Delete r1"] = (prompt, _) => Turn(Tap(NodeIdsFor(prompt, "button \"Delete\"")[0])),
+            },
+            [1]
+        );
+
+    /// <summary>A step the cache did not serve.</summary>
+    public static void ExpectMissed(StepRecord step, string reason, int replayedActions) =>
+        Assert.Equal(
+            ("missed", reason, replayedActions),
+            (step.Cache?.Mode, step.Cache?.Reason, step.Cache?.ReplayedActions)
+        );
+
     /// <summary>The flow with this title, failing when the table has none.</summary>
     public static Flow FlowByTitle(string title) =>
         Flows.FirstOrDefault(candidate => candidate.Title == title)
@@ -327,7 +397,8 @@ internal static class TraceCacheFlows
         IEnumerable<Flow> flows,
         Variant variant,
         Counter calls,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        bool strict = false
     )
     {
         var outcomes = new List<FlowOutcome>();
@@ -346,6 +417,7 @@ internal static class TraceCacheFlows
                     Cache = new FileStepCache(directory),
                     CacheEnabled = true,
                     CacheMode = CacheMode.ReadWrite,
+                    CacheStrict = strict,
                     TestTitle = flow.Title,
                     AssertionTimeout = TimeSpan.FromSeconds(5),
                     ActionTimeout = TimeSpan.FromSeconds(10),

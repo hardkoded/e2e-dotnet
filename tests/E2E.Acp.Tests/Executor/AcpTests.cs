@@ -88,6 +88,7 @@ public sealed class AcpTests : IDisposable
                 "tap_at",
                 "type",
                 "type_at",
+                "type_param",
                 "type_secret",
             ],
             offered["tools"]!.AsArray().Select(tool => tool!.GetValue<string>()).Order(StringComparer.Ordinal)
@@ -314,12 +315,21 @@ public sealed class AcpTests : IDisposable
     public async Task Advertises_action_tools_when_the_attempt_begins_with_an_assertion()
     {
         var page = new TodoPage();
-        var agent = Scripted(_directory, Turns([Pass], [Tap("Add"), Pass]));
+        var agent = Scripted(
+            _directory,
+            Turns([Pass], [Call("type_param", new { target = IdOf("Title"), param = "/title" }), Tap("Add"), Pass])
+        );
         await using var session = await StartAsync(agent.Executor, page.World());
 
         await session.Agent.AssertAsync("the page is up");
-        await session.Agent.ActAsync("add a todo");
+        await session.Agent.ActAsync(
+            "add a todo",
+            new ActOptions { Params = new Dictionary<string, object?> { ["title"] = Values.Unique("Buy milk") } }
+        );
 
+        Assert.Equal("Buy milk", page.Title!.Value);
+        Assert.DoesNotContain("/title", agent.Prompts()[0], StringComparison.Ordinal);
+        Assert.Contains("/title", agent.Prompts()[1], StringComparison.Ordinal);
         Assert.Equal(1, page.Adds);
         var served = Assert.Single(agent.Sessions())["session"]!;
         Assert.Contains("tap", served["tools"]!.AsArray().Select(name => name!.GetValue<string>()));
@@ -994,7 +1004,7 @@ public sealed class AcpTests : IDisposable
             .ToList();
         Assert.Contains("type_secret", offered);
         Assert.Contains(
-            "Not offered in this step: type_secret (this step declares no secrets).",
+            "Not offered in this step: type_secret (this step declares no secrets), type_param (this step declares no fresh inputs).",
             agent.Prompts()[0],
             StringComparison.Ordinal
         );
@@ -1461,7 +1471,7 @@ public sealed class AcpTests : IDisposable
         Assert.Single(sessions);
         Assert.Contains("seedCart", sessions[0]);
         Assert.Contains(
-            "seedCart (seedCart is not available in this step)",
+            "type_param (this step declares no fresh inputs), seedCart (seedCart is not available in this step).",
             agent.Prompts()[2],
             StringComparison.Ordinal
         );

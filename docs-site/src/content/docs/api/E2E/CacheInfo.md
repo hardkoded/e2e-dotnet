@@ -98,7 +98,7 @@ public string? NotRecorded { get; init; }
 ```
 
 
-`param-collision` when the step passed but its recording was not written, because a `unique()` value is spelled by another param.
+`param-collision` when the step passed but its recording was not written, because a fresh `unique()` input overlaps another param, or the step cannot replay with it bound to its field fills alone.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

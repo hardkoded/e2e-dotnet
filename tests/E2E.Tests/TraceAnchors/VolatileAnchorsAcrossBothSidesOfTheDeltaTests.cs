@@ -73,8 +73,8 @@ public sealed class VolatileAnchorsAcrossBothSidesOfTheDeltaTests
         var brokenReplay = new[] { Heading, Node("status", text: "0 records imported") };
         var mismatch = Anchors.Mismatch(
             new CacheEntry { Appeared = appeared, Gone = gone },
-            Project(brokenReplay),
-            Project(before)
+            NodeMap(brokenReplay),
+            NodeMap(before)
         );
 
         Assert.NotNull(mismatch);

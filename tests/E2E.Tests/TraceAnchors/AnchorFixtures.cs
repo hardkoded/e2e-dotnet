@@ -61,16 +61,11 @@ internal static class AnchorFixtures
         };
     }
 
-    internal static List<AnchorNode> Project(IEnumerable<SemanticNode> nodes, Func<string, string>? record = null)
-    {
-        return Anchors.Project(
-            LocatorResolver
-                .Walk(nodes.Select(node => node).ToList())
-                .ToDictionary(node => node.Ref.Id, StringComparer.Ordinal),
-            record ?? (value => value),
-            value => value
-        );
-    }
+    internal static Dictionary<string, SemanticNode> NodeMap(IEnumerable<SemanticNode> nodes) =>
+        LocatorResolver.Walk(nodes.ToList()).ToDictionary(node => node.Ref.Id, StringComparer.Ordinal);
+
+    internal static List<AnchorNode> Project(IEnumerable<SemanticNode> nodes, Func<string, string>? record = null) =>
+        Anchors.Project(NodeMap(nodes), record ?? (value => value), value => value);
 
     internal static (List<RecordedTarget> Appeared, List<RecordedTarget> Gone) Describe(
         IEnumerable<SemanticNode> start,
@@ -78,7 +73,8 @@ internal static class AnchorFixtures
         bool routeMoved = false
     )
     {
-        return Anchors.Describe(Project(start), Project(end), routeMoved);
+        var (appeared, gone) = Anchors.Describe(NodeMap(start), NodeMap(end), routeMoved);
+        return (appeared, gone);
     }
 
     internal static bool Holds(
@@ -90,8 +86,8 @@ internal static class AnchorFixtures
     {
         return Anchors.Mismatch(
             new CacheEntry { Appeared = appeared, Gone = gone ?? [] },
-            Project(live),
-            Project(before ?? [])
+            NodeMap(live),
+            NodeMap(before ?? [])
         )
             is null;
     }

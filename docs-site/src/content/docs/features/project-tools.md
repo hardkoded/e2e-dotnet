@@ -163,17 +163,16 @@ confirmed.
 To keep a read-only tool replayable:
 
 - **Use stable inputs.** Pass values that stay the same across runs, such as
-  text from the instruction or a `Values.Unique(...)` param. A `Unique` value
-  passed as a number makes the call a gap, so pass it as text to keep the step
-  replaying. The input must be JSON of at most 16 KB, with each string at most
-  4,096 characters, and hold no value read from the screen, a screenshot, or the
+  text from the instruction or a plain param. Steps that mix
+  [fresh inputs](/reference/agent/#fresh-inputs) with project tools run live.
+  The input must be JSON of at most 16 KB, with each string at most 4,096
+  characters, and hold no value read from the screen, a screenshot, or the
   current date. Otherwise e2e records the call as a gap and stops recording
   there.
 - **Return stable outputs.** Leave out fields that change on every run and
-  don't matter to the step, such as timestamps or generated IDs. A `Unique`
-  value in tool output matches across runs only when it is the entire string,
-  not part of a longer string like `order-<id>`. Output that holds a configured
-  secret, or a value JSON can't hold, makes the call a gap.
+  don't matter to the step, such as timestamps or generated IDs. Output that
+  holds a configured secret, or a value JSON can't hold, makes the call a
+  gap.
 - **Avoid options and patterns that force a gap.** e2e records a call as a gap
   and stops recording there for a tool with a `needsApproval` or `toModelOutput`, a call that ran
   at the same time as an action or a mutating tool, or a tool a

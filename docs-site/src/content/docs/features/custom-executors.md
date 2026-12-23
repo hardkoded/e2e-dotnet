@@ -96,6 +96,13 @@ public sealed class TapOnlyTests : E2ETest
   `complete_step` call fails with `STEP_NO_CONCLUSION`. A tool that throws is
   a failed call the model reads, except a hard stop of the step
   (`StepExecutors.IsRuntimeHardStop(error)`: end the step and rethrow).
+- For a [fresh input](/reference/agent/#fresh-inputs), pass its JSON Pointer
+  from `context.Step.InputParams` to
+  `context.Actions.TypeParamAsync(new ExecutorTarget(id), "/owner/name")`. It
+  uses the same `Type` verb as a literal fill and returns
+  `TypeParamResult.Filled`, or `TypeParamResult.Keyboard` when the live step
+  needed keyboard input. The keyboard fallback, and copying the string into
+  `TypeAsync`, both keep the step from replaying.
 - `context.Actions` checks, counts, and records each action, so the steps
   replay from the cache and run on every engine that supports the verb. A tool
   that works outside it wraps its body in

@@ -28,7 +28,7 @@ public sealed class TemplateParamsAndTheKeyTests
         Assert.True(
             JsonNode.DeepEquals(
                 JsonNode.Parse(
-                    "{\"name\":\"{{param:/name}}\",\"qty\":2,\"s\":{\"kind\":\"secret\",\"name\":\"admin\",\"purpose\":\"password\"},\"owner\":{\"tags\":[\"vip\",\"{{param:/owner/tags/1}}\"]}}"
+                    "{\"name\":\"{{param:fill:/name}}\",\"qty\":2,\"s\":{\"kind\":\"secret\",\"name\":\"admin\",\"purpose\":\"password\"},\"owner\":{\"tags\":[\"vip\",\"{{param:fill:/owner/tags/1}}\"]}}"
                 ),
                 projected
             )
@@ -46,6 +46,11 @@ public sealed class TemplateParamsAndTheKeyTests
     {
         Assert.Equal(Key("E2E abc", "pro"), Key("E2E xyz", "pro"));
         Assert.NotEqual(Key("E2E abc", "pro"), Key("E2E abc", "starter"));
+
+        Assert.NotEqual(
+            Key("E2E abc", "pro"),
+            CacheKeys.ParamsDigest(new Dictionary<string, object?> { ["name"] = "{{param:/name}}", ["plan"] = "pro" })
+        );
 
         // Marking is part of the shape: the same values, marked and unmarked, are two entries.
         Assert.NotEqual(Key("E2E abc", "pro"), Key("E2E abc", "pro", marked: false));
@@ -72,7 +77,7 @@ public sealed class TemplateParamsAndTheKeyTests
         Assert.True(
             JsonNode.DeepEquals(
                 JsonNode.Parse(
-                    "{\"x|slug\":\"{{param:/x~2slug}}\",\"a|b\":{\"name\":\"{{param:/a~2b/name}}\"},\"p%25q\":\"{{param:/p%25q}}\",\"name\":\"{{param:/name}}\"}"
+                    "{\"x|slug\":\"{{param:fill:/x~2slug}}\",\"a|b\":{\"name\":\"{{param:fill:/a~2b/name}}\"},\"p%25q\":\"{{param:fill:/p%25q}}\",\"name\":\"{{param:fill:/name}}\"}"
                 ),
                 CacheKeys.TemplateParams(projected, templates)
             )

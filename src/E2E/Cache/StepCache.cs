@@ -126,7 +126,8 @@ public sealed class CacheEntry
         && Route is not { Length: > Trace.MaxTraceInputChars }
         && EndRoute is not { Length: > Trace.MaxTraceInputChars }
         && Appeared.Count <= Trace.MaxTraceAnchors
-        && Gone.Count <= Trace.MaxTraceAnchors
+        && Gone.Count
+            <= (Actions.Any(action => action?.Param is not null) ? Trace.MaxBoundGoneAnchors : Trace.MaxTraceAnchors)
         && Appeared.All(anchor => anchor.HasValidDescriptor())
         && Gone.All(anchor => anchor.HasValidDescriptor());
 
@@ -159,7 +160,7 @@ public sealed class CacheEntry
     internal static string? ReadRecordedBy(string? value) =>
         string.IsNullOrWhiteSpace(value) || value.Length > MaxRecordedByChars ? null : value;
 
-    /// <summary>A shallow copy of this entry, which <see cref="Trace.MapTraceText"/> rewrites the text of.</summary>
+    /// <summary>A shallow copy of this entry, which the trace template rewrites.</summary>
     internal CacheEntry Copy() => (CacheEntry)MemberwiseClone();
 
     /// <summary>Sets the fields that name the step this entry is recorded for, from <paramref name="step"/>.</summary>
@@ -299,6 +300,12 @@ public sealed class RecordedAction
             "pressKey" => Key is { Length: > 0 and <= 64 } && Value is null && Replace is null,
             _ => Replace is null,
         };
+
+    /// <summary>
+    /// On a <c>fill</c> of a fresh input, the JSON Pointer of the <c>unique()</c> param it fills (upstream's <c>value: { param }</c>), in place of
+    /// <see cref="Value"/>. Null on every other action.
+    /// </summary>
+    public string? Param { get; set; }
 
     public string? Url { get; set; }
 
@@ -481,7 +488,11 @@ public sealed class RecordedAction
     /// input a miss: a recording never holds one, since it poisons the trace instead (<see cref="CacheEntry.Truncated"/>).
     /// </summary>
     internal bool HasValidInputs() =>
-        Value is not { Length: > Trace.MaxTraceInputChars }
+        (
+            Param is null
+            || (Kind == "fill" && Value is null && Param.StartsWith('/') && Param.Length <= Trace.MaxTraceInputChars)
+        )
+        && Value is not { Length: > Trace.MaxTraceInputChars }
         && Url is not { Length: > Trace.MaxTraceInputChars }
         && (Kind != "scrollUntil" || Text is not { Length: > Trace.MaxTraceInputChars });
 
@@ -489,13 +500,12 @@ public sealed class RecordedAction
     public string? Tool { get; set; }
 
     /// <summary>
-    /// Upstream's <c>input</c> of a <c>callTool</c>: the JSON the replay hands the tool, as the call had it, with a <c>unique()</c> value
-    /// as its placeholder. Null on every other action. Never changed once recorded: a copy is mapped, not edited.
+    /// Upstream's <c>input</c> of a <c>callTool</c>: the JSON the replay hands the tool, as the call had it. Null on every other action.
     /// </summary>
     public JsonNode? Input { get; set; }
 
     /// <summary>
-    /// Upstream's <c>outputDigest</c> of a <c>callTool</c>: the SHA-256 of what the tool returned (<see cref="CacheKeys.ToolOutputDigest"/>). A
+    /// Upstream's <c>outputDigest</c> of a <c>callTool</c>: the SHA-256 of what the tool returned. A
     /// replay goes on only when the tool returns output that digests to it again. Null on every other action.
     /// </summary>
     public string? OutputDigest { get; set; }
@@ -514,7 +524,7 @@ public sealed class RecordedAction
                 && digest.All(char.IsAsciiHexDigitLower)
             : Tool is null && Input is null && OutputDigest is null;
 
-    /// <summary>A shallow copy of this action, which <see cref="Trace.MapTraceText"/> rewrites the text of.</summary>
+    /// <summary>A shallow copy of this action, which the trace template rewrites.</summary>
     internal RecordedAction Copy() => (RecordedAction)MemberwiseClone();
 
     /// <summary>Keys a <c>tap</c>, <c>doubleTap</c>, or <c>secondaryTap</c> held for the click, replayed with it. Null holds none.</summary>
@@ -678,7 +688,7 @@ public sealed class RecordedTarget
             && States.Zip(States.Skip(1)).All(pair => string.CompareOrdinal(pair.First, pair.Second) < 0)
         );
 
-    /// <summary>A shallow copy of this node, which <see cref="Trace.MapTraceText"/> rewrites the text of.</summary>
+    /// <summary>A shallow copy of this node, which the trace template rewrites.</summary>
     internal RecordedTarget Copy() => (RecordedTarget)MemberwiseClone();
 
     /// <summary>A node as every report line that names one reads it (upstream's <c>targetLabel</c>): its role, then its label in quotes.</summary>
@@ -1031,7 +1041,7 @@ internal static partial class CacheKeys
         var pointers = templates.Select(template => template.Pointer).ToHashSet(StringComparer.Ordinal);
         JsonNode? Walk(JsonNode? value, string pointer) =>
             pointers.Contains(pointer)
-                ? Placeholder(pointer, null)
+                ? Placeholder("fill:" + pointer, null)
                 : value switch
                 {
                     JsonObject map => WalkObject(map, pointer),
@@ -1080,10 +1090,6 @@ internal static partial class CacheKeys
             _ => JsonSerializer.Serialize(value, DisplayJson),
         };
     }
-
-    /// <summary>The <c>unique()</c> values of the params as templates (upstream's <c>validateParams</c> list); none for no params.</summary>
-    public static List<ParamTemplate> TemplatesOf(IReadOnlyDictionary<string, object?>? parameters) =>
-        ActParams.ValidateParams(parameters, "agent.act").Templates;
 
     /// <summary>
     /// Upstream's <c>spellings</c>: every distinct spelling of every template (as typed, then each encoding that differs), with the
@@ -1137,18 +1143,14 @@ internal static partial class CacheKeys
     }
 
     /// <summary>
-    /// Upstream's <c>templateText</c>: replaces every occurrence of each template's value in <paramref name="value"/>, in any of its
-    /// spellings, with the matching placeholder.
+    /// Upstream's <c>templateSegments</c>: a text split into its literal parts and the placeholders that stand for each template's value, in
+    /// any of its spellings. A slot written for one spelling is not literal text, so a shorter spelling never matches inside it.
     /// </summary>
-    public static string TemplateText(string value, IReadOnlyList<ParamTemplate> templates)
+    private static List<(bool Literal, string Text)> TemplateSegments(
+        string value,
+        IReadOnlyList<ParamTemplate> templates
+    )
     {
-        if (templates.Count == 0)
-        {
-            return value;
-        }
-
-        // Upstream's templateText tracks literal segments: a slot written for one spelling is not literal text, so a shorter
-        // spelling (a value that is a part of a parameter's name, or of "|uri") never matches inside it.
         List<(bool Literal, string Text)> segments = [(true, value)];
         foreach (var (text, slot, _) in Spellings(templates))
         {
@@ -1179,8 +1181,17 @@ internal static partial class CacheKeys
             segments = next;
         }
 
-        return string.Concat(segments.Select(segment => segment.Text));
+        return segments;
     }
+
+    /// <summary>
+    /// Upstream's <c>templateText</c>: replaces every occurrence of each template's value in <paramref name="value"/>, in any of its
+    /// spellings, with the matching placeholder.
+    /// </summary>
+    public static string TemplateText(string value, IReadOnlyList<ParamTemplate> templates) =>
+        templates.Count == 0
+            ? value
+            : string.Concat(TemplateSegments(value, templates).Select(segment => segment.Text));
 
     /// <summary>
     /// Upstream's <c>paramPointer</c>: extends a JSON Pointer (RFC 6901) by one key; <c>~</c> and <c>/</c> in a key become <c>~0</c> and

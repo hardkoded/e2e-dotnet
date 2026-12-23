@@ -39,6 +39,7 @@ internal sealed partial class ActTools(
             "hover",
             "drag",
             "type",
+            "type_param",
             "type_secret",
             "press",
             "select",
@@ -295,6 +296,21 @@ internal sealed partial class ActTools(
         }
 
         var target = new ExecutorTarget(node);
+        if (call.Name == "type_param")
+        {
+            var path = Args.String(arguments, "param") ?? "";
+            return await ActingAsync(
+                    NodeLabel(call.Name, arguments, "#" + node.Ref.Id),
+                    async () =>
+                        await actions.TypeParamAsync(target, path, token).ConfigureAwait(false)
+                        == TypeParamResult.Keyboard
+                            ? KeyboardOutcome("#" + node.Ref.Id)
+                            : (ActionOutcome?)null,
+                    token
+                )
+                .ConfigureAwait(false);
+        }
+
         if (call.Name == "type" && Keyboard)
         {
             var value = Args.String(arguments, "value") ?? "";
@@ -722,50 +738,27 @@ internal sealed partial class ActTools(
         CancellationToken token
     )
     {
-        try
-        {
-            await actions.TypeAsync(target, value, token).ConfigureAwait(false);
-            return null;
-        }
-        catch (E2EException ex) when (Keyboard && !StepExecutors.IsRuntimeHardStop(ex) && IsNotFillable(ex))
-        {
-            // The node is no input: the keyboard takes over below.
-        }
+        var result = await Fill.FillWithKeyboardRecoveryAsync(
+                () => actions.TypeAsync(target, value, token),
+                actions,
+                target,
+                value,
+                Keyboard,
+                token
+            )
+            .ConfigureAwait(false);
+        return result == TypeParamResult.Keyboard ? KeyboardOutcome(label) : null;
+    }
 
-        await actions.TapAsync(target, token).ConfigureAwait(false);
-        await actions.TypeTextAsync(value, new TypeTextOptions { Replace = false }, token).ConfigureAwait(false);
-        return new ActionOutcome(
+    // Upstream's keyboardOutcome.
+    private static ActionOutcome KeyboardOutcome(string label) =>
+        new(
             label
                 + " "
                 + TypedThroughKeyboardLead
                 + ". The tree does not list this node's text, so an unchanged listing says nothing about the typing: verify it through the app's reaction or a screenshot.",
             false
         );
-    }
-
-    // An engine's refusal to fill a node that is not a text input. The engine codes it NOT_ACTIONABLE; the harness may hand the executor an
-    // ACTION_FAILED wrapping it, so the chain is walked for the code and the message.
-    private static bool IsNotFillable(Exception cause)
-    {
-        for (var current = cause; current is not null; current = current.InnerException)
-        {
-            if (
-                current is E2EException { Code: EngineErrorCodes.NotActionable }
-                && NotFillable().IsMatch(current.Message)
-            )
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    [GeneratedRegex(
-        @"not an? <?(input|textarea)|not editable",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-    )]
-    private static partial Regex NotFillable();
 
     // What an action says about itself beyond its label: the lead its result opens with, and whether the tree is expected to show a change.
     private readonly record struct ActionOutcome(string Lead, bool ExpectChange);
@@ -885,6 +878,7 @@ internal sealed partial class ActTools(
             "right_click" => new("Right-clicked " + reference + ".", "right_click " + reference),
             "hover" => new("Hovered over " + reference + ".", "hover " + reference),
             "type" => new("Typed into " + reference + ".", "type " + reference),
+            "type_param" => new("Typed into " + reference + ".", "type_param " + reference),
             "type_secret" => SecretLabel(Args.String(arguments, "name") ?? "", reference),
             "press" => new(
                 "Pressed " + key + " on " + reference + ".",

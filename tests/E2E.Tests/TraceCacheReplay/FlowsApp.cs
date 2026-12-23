@@ -82,6 +82,10 @@ internal sealed partial class FlowsApp : IDisposable
         {
             html = Feed(Interlocked.Increment(ref _feedRequests));
         }
+        else if (path == "/reminders")
+        {
+            html = Reminders(url.Query.Contains("receipt", StringComparison.Ordinal));
+        }
         else if (path == "/repeats")
         {
             html = Repeats(query["reverse"] == "1" || variant == "b", query["still"] != "1");
@@ -154,6 +158,34 @@ internal sealed partial class FlowsApp : IDisposable
                 variant == "renamed" ? "Retire" : "Archive"
             )}}</button>
               <output id="state" role="status" aria-label="Record state">open</output>
+            </body>
+            </html>
+            """;
+
+    // A reminder form with a fresh name, a fixed frequency, and two rows to delete.
+    private static string Reminders(bool receipt) =>
+        $$"""
+            <!doctype html>
+            <html>
+            <head><title>Reminders</title></head>
+            <body>
+              <fieldset>
+                <legend>Reminder</legend>
+                <label>Name <input id="title"></label>
+                <label>Frequency <select id="frequency"><option>Weekly</option><option>Daily</option></select></label>
+                <button onclick="save()">Save</button>
+              </fieldset>
+              <output></output>
+              <script>
+                function save() {
+                  const result = document.querySelector('output');
+                  result.dataset.name = document.querySelector('#title').value;
+                  result.dataset.frequency = document.querySelector('#frequency').value;
+                  result.textContent = {{(receipt ? "'Saved ' + result.dataset.name" : "'Saved'")}};
+                }
+              </script>
+              <ul><li data-testid="r1"><span>r1</span> <button onclick="this.parentElement.remove()">Delete</button></li>
+                  <li data-testid="r2"><span>r2</span> <button onclick="this.parentElement.remove()">Delete</button></li></ul>
             </body>
             </html>
             """;

@@ -47,7 +47,7 @@ public sealed class RedactParamsTests
         Assert.True(
             JsonNode.DeepEquals(
                 JsonNode.Parse(
-                    "{\"note\":\"<secret:probe>\",\"account <secret:probe>\":{\"name\":\"{{param:/account <secret:probe>/name}}\",\"tags\":[\"<secret:probe>\",7]}}"
+                    "{\"note\":\"<secret:probe>\",\"account <secret:probe>\":{\"name\":\"{{param:fill:/account <secret:probe>/name}}\",\"tags\":[\"<secret:probe>\",7]}}"
                 ),
                 CacheKeys.TemplateParams(redacted.Params, redacted.Templates)
             )

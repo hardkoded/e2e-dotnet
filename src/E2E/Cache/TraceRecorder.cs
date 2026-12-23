@@ -24,13 +24,7 @@ namespace E2E.Cache;
 /// <param name="redactor">The step's redactor, read at each record: a secret the step resolves late masks what it recorded after.</param>
 /// <param name="time">The clock <see cref="LastActionAtMs"/> reads. No upstream counterpart: upstream reads <c>Date.now()</c>.</param>
 /// <param name="maxActions">Upstream's <c>maxActions</c> option: the action cap, at most <see cref="Trace.MaxTraceActions"/>.</param>
-/// <param name="templates">Upstream's <c>templates</c> option: the step's <c>unique()</c> values, which a tool's output digest holds as placeholders (<see cref="CacheKeys.ToolOutputDigest"/>).</param>
-internal sealed class TraceRecorder(
-    Func<Redactor> redactor,
-    TimeProvider? time = null,
-    int? maxActions = null,
-    IReadOnlyList<ParamTemplate>? templates = null
-)
+internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time = null, int? maxActions = null)
 {
     private static readonly JsonSerializerOptions IdentityJson = new()
     {
@@ -271,6 +265,9 @@ internal sealed class TraceRecorder(
         {
             case "fill" when Trace.IsSecretMarker(action):
                 break;
+            case "fill" when action.Param is { } param:
+                stored.Param = Verbatim(param);
+                break;
             case "fill" or "select" or "typeText":
                 stored.Value = action.Value is null ? null : Verbatim(action.Value);
                 break;
@@ -461,7 +458,7 @@ internal sealed class TraceRecorder(
 
     /// <summary>
     /// Upstream's <c>recordToolCall</c>: records a read-only project-tool call that has ended: a replayable <c>callTool</c> when
-    /// <paramref name="completed"/> is given and its output has a digest (<see cref="CacheKeys.ToolOutputDigest"/>), else a gap.
+    /// <paramref name="completed"/> is given, else a gap.
     /// </summary>
     public RecordedAction RecordToolCall(
         string toolName,
@@ -480,19 +477,17 @@ internal sealed class TraceRecorder(
         // A read-only call changes nothing, so it is no repair after an end-mismatch, even as a gap: it does not count (upstream's session counts
         // only the actions and gaps it is handed, not a tool call).
         var pushed = PushedCount;
-        var outputDigest = completed is null ? null : CacheKeys.ToolOutputDigest(completed.Output, templates ?? []);
-        var recorded =
-            completed is null || outputDigest is null
-                ? RecordGap(toolName, derived)
-                : Record(
-                    new RecordedAction
-                    {
-                        Kind = "callTool",
-                        Tool = completed.Tool,
-                        Input = completed.Input,
-                        OutputDigest = outputDigest,
-                    }
-                );
+        var recorded = completed is null
+            ? RecordGap(toolName, derived)
+            : Record(
+                new RecordedAction
+                {
+                    Kind = "callTool",
+                    Tool = completed.Tool,
+                    Input = completed.Input,
+                    OutputDigest = Ids.CanonicalDigest(completed.Output),
+                }
+            );
         PushedCount = pushed;
         return recorded;
     }

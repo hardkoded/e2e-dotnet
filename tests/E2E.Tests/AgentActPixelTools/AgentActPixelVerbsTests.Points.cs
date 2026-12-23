@@ -20,7 +20,9 @@ public sealed partial class AgentActPixelVerbsTests
         Func<int, ModelResponse> script,
         Func<Screen, Task>? check = null,
         Func<Screen, Task>? before = null,
-        ActionHook? onAction = null
+        ActionHook? onAction = null,
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        string? then = null
     )
     {
         using var site = await CanvasPages.StartAsync();
@@ -53,7 +55,15 @@ public sealed partial class AgentActPixelVerbsTests
                 await before(session.Context.Screen);
             }
 
-            await session.Context.Agent.ActAsync(instruction, new ActOptions { OnAction = onAction });
+            await session.Context.Agent.ActAsync(
+                instruction,
+                new ActOptions { OnAction = onAction, Params = parameters }
+            );
+            if (then is not null)
+            {
+                await Expect.That(session.Context.Screen.GetByRole("status")).ToHaveTextAsync("pad: yo");
+                await session.Context.Agent.ActAsync(then);
+            }
             if (check is not null)
             {
                 await check(session.Context.Screen);
@@ -65,7 +75,8 @@ public sealed partial class AgentActPixelVerbsTests
         }
 
         session.Complete(error);
-        return new WebRun(requests, session.StepRecords.Single(step => step.Api == "agent.act"), error);
+        // The first act step: the one that runs `instruction`, also when a `then` step follows it.
+        return new WebRun(requests, session.StepRecords.First(step => step.Api == "agent.act"), error);
     }
 
     private static ModelResponse Done(bool passed = true) => ModelResponses.Done(passed ? "passed" : "failed", "done");
@@ -485,21 +496,32 @@ public sealed partial class AgentActPixelVerbsTests
     }
 
     [Fact]
-    public async Task Falls_back_to_focusing_an_unfillable_listed_node_and_typing_through_the_keyboard()
+    public async Task Types_into_a_listed_widget_the_engine_cannot_fill()
     {
+        var steps = 0;
         var run = await ActOnAsync(
             "/canvas",
-            "type yo into the pad",
+            "type {message} into the pad",
             calls =>
                 calls switch
                 {
-                    0 => ModelResponses.Call(
+                    // The second step's first turn types a literal; the first fills the fresh input by its pointer.
+                    0 when Interlocked.Increment(ref steps) > 1 => ModelResponses.Call(
                         "type",
                         new
                         {
                             role = "application",
                             name = "Pad",
-                            value = "yo",
+                            value = "hi",
+                        }
+                    ),
+                    0 => ModelResponses.Call(
+                        "type_param",
+                        new
+                        {
+                            role = "application",
+                            name = "Pad",
+                            param = "/message",
                         }
                     ),
                     1 => ModelResponses.Call(
@@ -513,14 +535,16 @@ public sealed partial class AgentActPixelVerbsTests
                     ),
                     _ => Done(),
                 },
-            screen => HasStatus(screen, "pad: yo")
+            screen => HasStatus(screen, "pad: yohi"),
+            parameters: new Dictionary<string, object?> { ["message"] = Values.Unique("yo") },
+            then: "type hi into the pad"
         );
         Assert.Null(run.Error);
         var actions = EngineEvents(run);
         // The fill was refused, so the node was tapped to hold focus and typed into through the keyboard.
         Assert.Equal(
             ["type:Failed", "tap:Passed", "typeText:Passed", "press:Passed"],
-            actions.Select(item => item.Name + ":" + item.Status)
+            actions.Take(4).Select(item => item.Name + ":" + item.Status)
         );
         Assert.Matches("is not an input; tapped it to focus it and typed through the keyboard\\.", Result(run, 1));
         // The pad's text is nowhere in the tree, so the unchanged listing is not read as the typing having failed.

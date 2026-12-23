@@ -210,6 +210,16 @@ internal sealed class TestHost : IReplayHost
         public Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default) =>
             host.Act("type", (target.Id, value));
 
+        public async Task<TypeParamResult> TypeParamAsync(
+            ExecutorTarget target,
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await host.Act("typeParam", (target.Id, path));
+            return TypeParamResult.Filled;
+        }
+
         public Task TypeSecretAsync(
             ExecutorTarget target,
             string secretName,

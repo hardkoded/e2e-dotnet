@@ -99,6 +99,7 @@ internal sealed partial class ActContext : StepExecutorContext
                 scope.Redactor,
                 spec.Kind == ExecutorStepKind.Act ? "agent.act" : "agent.assert"
             ),
+            InputParams = InputPointers(spec, scope.Redactor),
             Secrets = declared.Select(secret => new ExecutorSecret(secret.Name, secret.Purpose)).ToList(),
             Vision = spec.Vision,
             Tools = spec.Tools,
@@ -355,6 +356,18 @@ internal sealed partial class ActContext : StepExecutorContext
     {
         _budget.Checkpoint();
         return false;
+    }
+
+    // Upstream's inputParams: the pointers of an act's fresh inputs, none when it has no unique() value.
+    private static List<string>? InputPointers(StepSpec spec, Redactor redactor)
+    {
+        if (spec.Kind != ExecutorStepKind.Act || spec.Params is null)
+        {
+            return null;
+        }
+
+        var (_, templates) = ActParams.RedactedInputs(spec.Params, redactor.Redact, "agent.act");
+        return templates.Count == 0 ? null : templates.Select(template => template.Pointer).ToList();
     }
 
     // The call params as JSON the executor may read: a Secret is its name and purpose, never its value, and every string the

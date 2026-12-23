@@ -1,13 +1,13 @@
 {
   "documents": [
     [
-      {"role":"listbox","name":"Plan","text":"Visible Disabled Hidden No display Hidden group choice","domText":"VisibleDisabled HiddenNo display Hidden group choice","labels":["Plan"],"value":"Visible","selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":false,"frame":false,"attributes":{"aria-label":"Plan","size":"8"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1},
+      {"role":"listbox","name":"Plan","text":"Visible Disabled Hidden No display Hidden group choice","domText":"VisibleDisabled HiddenNo display Hidden group choice","labels":["Plan"],"value":"Visible","selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":false,"frame":false,"attributes":{"aria-label":"Plan","size":"8"},"wholeHref":null,"rect":"box","origin":"box","ownText":"","parent":-1},
       {"role":"option","name":"Visible","text":"Visible","domText":"Visible","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":true,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"selected":""},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":0},
       {"role":"option","name":"Disabled","text":"Disabled","domText":"Disabled","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":true,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"disabled":""},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":0}
     ]
   ],
   "tree": [
-    {"depth":0,"role":"listbox","name":"Plan","states":{"pressed":false,"readonly":false},"text":"Visible Disabled Hidden No display Hidden group choice","value":"Visible","attributes":{"aria-label":"Plan","size":"8"},"rect":"box","origin":"box"},
+    {"depth":0,"role":"listbox","name":"Plan","states":{"pressed":false,"readonly":false},"text":"","value":"Visible","attributes":{"aria-label":"Plan","size":"8"},"rect":"box","origin":"box"},
     {"depth":1,"role":"option","name":"Visible","states":{"selected":true,"pressed":false},"text":"Visible","attributes":{"selected":""},"rect":"box"},
     {"depth":1,"role":"option","name":"Disabled","states":{"disabled":true,"pressed":false},"text":"Disabled","attributes":{"disabled":""},"rect":"box"}
   ]

@@ -502,6 +502,8 @@ public sealed class Trace1EntryTests
     public static TheoryData<string> UnnamedOrOversizedTargets =>
         [
             "tap without a target",
+            "type with a literal and a param",
+            "type with an invalid reference",
             "empty descriptor",
             "oversized descriptor field",
             "empty anchor descriptor",
@@ -527,6 +529,27 @@ public sealed class Trace1EntryTests
         var entry = Entry(tap);
         switch (label)
         {
+            case "type with a literal and a param":
+                entry = Entry(
+                    new RecordedAction
+                    {
+                        Kind = "fill",
+                        Role = "textbox",
+                        Value = "Daily",
+                        Param = "/name",
+                    }
+                );
+                break;
+            case "type with an invalid reference":
+                entry = Entry(
+                    new RecordedAction
+                    {
+                        Kind = "fill",
+                        Role = "textbox",
+                        Param = "name",
+                    }
+                );
+                break;
             case "tap without a target":
                 entry = Entry(new RecordedAction { Kind = "tap" });
                 break;

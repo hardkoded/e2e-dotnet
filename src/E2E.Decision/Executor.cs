@@ -319,6 +319,7 @@ internal sealed class DecisionStep
                     Goal = _ctx.Step.Instruction,
                     Context = _ctx.AgentContext,
                     Params = Params.NonSecretParams(_ctx.Step.Params),
+                    InputParams = operation == "type" ? _ctx.Step.InputParams : null,
                     Field = field,
                     Page = page,
                     RecentActions = [.. _history.Skip(Math.Max(0, _history.Count - spec.History))],
@@ -571,11 +572,35 @@ internal sealed class DecisionStep
         {
             case Operation.Type:
             {
-                var answer = await AskTextAsync(Text.TextAsk, WireNames.Of(operation), space.PageText, field)
+                var inputs = _ctx.Step.InputParams;
+                var answer = await AskTextAsync(
+                        inputs is null ? Text.TextAsk : Text.TextWithInputs,
+                        WireNames.Of(operation),
+                        space.PageText,
+                        field
+                    )
                     .ConfigureAwait(false);
                 if (answer is null)
                 {
                     return Finish(Executor.Blocked(BudgetMessage()));
+                }
+
+                if (answer.Param is { } param)
+                {
+                    if (answer.Text is not null || inputs?.Contains(param, StringComparer.Ordinal) != true)
+                    {
+                        throw Picks.Invalid("Expected one declared field input or literal text.");
+                    }
+
+                    return Prepare(
+                        new DecisionAction
+                        {
+                            Operation = operation,
+                            Target = target,
+                            Path = param,
+                        },
+                        "param " + param
+                    );
                 }
 
                 if (string.IsNullOrEmpty(answer.Text))

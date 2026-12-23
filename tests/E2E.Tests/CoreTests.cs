@@ -689,7 +689,15 @@ public sealed class CoreTests
                     return ModelResponses.Done("passed", "filled");
                 }
 
-                return ModelResponses.Fill("textbox", "Email", email);
+                return ModelResponses.Call(
+                    "type_param",
+                    new
+                    {
+                        role = "textbox",
+                        name = "Email",
+                        param = "/email",
+                    }
+                );
             });
 
         async Task Body(TestContext ctx)

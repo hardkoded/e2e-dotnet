@@ -3295,7 +3295,7 @@ public sealed class E2ESession : IAsyncDisposable
         foreach (var act in acts)
         {
             var preserve = preserveOf(act);
-            var recorded = act.Completed && act.Entry is { Actions.Count: > 0 } && !act.ParamCollision;
+            var recorded = act.Completed && act.Entry is { Actions.Count: > 0 };
             var outcome = act.Decided;
             try
             {

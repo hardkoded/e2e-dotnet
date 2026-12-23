@@ -83,6 +83,21 @@ The operation, for an action on a target or a point.
 
 **Value:** `Operation?`
 
+<a id="E2E_Decision_DecisionAction_Path_"></a>
+<a id="E2E_Decision_DecisionAction_Path"></a>
+
+### Path
+
+
+```csharp
+public string? Path { get; init; }
+```
+
+
+For a [Type](/api/E2E.Decision/Operation/#E2E_Decision_Operation_Type), the JSON Pointer of the fresh input to fill in place of [Text](#E2E_Decision_DecisionAction_Text) (upstream's `typeParam` action).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Decision_DecisionAction_Paths_"></a>
 <a id="E2E_Decision_DecisionAction_Paths"></a>
 

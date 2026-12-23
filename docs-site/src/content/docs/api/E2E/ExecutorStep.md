@@ -43,6 +43,22 @@ The zero-based position of this step among the agent steps of the attempt.
 
 **Value:** [int](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_ExecutorStep_InputParams_"></a>
+<a id="E2E_ExecutorStep_InputParams"></a>
+
+### InputParams
+
+
+```csharp
+public IReadOnlyList<string>? InputParams { get; init; }
+```
+
+
+Act only: JSON Pointers to the fresh `unique()` strings of the params, filled with
+`TypeParamAsync`. Null when the call passed none. Upstream's `inputParams`.
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_ExecutorStep_Instruction_"></a>
 <a id="E2E_ExecutorStep_Instruction"></a>
 
