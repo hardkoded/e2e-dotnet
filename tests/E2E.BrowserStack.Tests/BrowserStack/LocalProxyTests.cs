@@ -110,15 +110,8 @@ public sealed class LocalProxyTests : IDisposable
             ),
         };
         request.Headers.TryAddWithoutValidation("Authorization", "Basic dXNlcjpwYXNz");
-        try
-        {
-            using var response = await http.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
-        catch (Exception)
-        {
-            // The proxy's response is not the point of this test.
-        }
+        using var response = await http.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         await WaitForRecordAsync(1);
         var record = _recorded[0];
@@ -135,15 +128,8 @@ public sealed class LocalProxyTests : IDisposable
         var env = new Dictionary<string, string?> { ["BROWSERSTACK_WEBDRIVER_ENDPOINT"] = endpoint };
         await using var proxy = await LocalProxy.StartAsync(env, null);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-        try
-        {
-            using var response = await http.GetAsync(new Uri(proxy.Url + "status"));
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        }
-        catch (Exception)
-        {
-            // The proxy's response is not the point of this test.
-        }
+        using var response = await http.GetAsync(new Uri(proxy.Url + "status"));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         await WaitForRecordAsync(1);
         var record = _recorded[0];

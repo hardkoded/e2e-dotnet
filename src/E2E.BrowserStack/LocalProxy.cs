@@ -68,6 +68,7 @@ public sealed class LocalProxy : IAsyncDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "A client that hangs up stops the forward; the next request is unaffected")]
     private async Task HandleContextAsync(HttpListenerContext context)
     {
         var request = context.Request;
@@ -292,6 +293,7 @@ public sealed class LocalProxy : IAsyncDisposable
     }
 
     /// <inheritdoc />
+    [SlopwatchSuppress("SW003", "The listener is already stopped when disposal runs again")]
     public ValueTask DisposeAsync()
     {
         try

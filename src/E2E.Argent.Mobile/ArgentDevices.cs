@@ -513,6 +513,7 @@ public sealed partial class ArgentDevices : IDeviceProvider
     }
 
     /// <summary>The keepalive of an Android lease: touches the emulator every 60 seconds (upstream's <c>stayAwake</c> with <c>touch</c>).</summary>
+    [SlopwatchSuppress("SW003", "A cancel on release stops the keepalive loop; the release owns its outcome")]
     private Task TouchKeepaliveAsync(string name, Held resource, AdbTool tool, string serial, Action<string> log)
     {
         return Task.Run(async () =>
