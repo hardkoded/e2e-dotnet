@@ -100,7 +100,7 @@ public class PageMembers
     public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
         RunAsync("url", "", cancellationToken, (operation, token) => _engine.GetUrlAsync(operation, token));
 
-    /// <summary>Evaluates trusted test code in the tab: an expression, or a function source that is called. The result is plain JSON, deserialized to <typeparamref name="T"/>. Upstream's <c>evaluate</c>.</summary>
+    /// <summary>Evaluates trusted test code in the tab: an expression, or a function source that is called. The result is plain JSON, deserialized to <typeparamref name="T"/>. A result that nests deeper than 512 levels is read without a depth limit when the target is a <c>JsonElement</c>, <c>object</c>, or <c>JsonNode</c>; a typed target is bounded at 512 levels, so a result nested deeper fails with <c>EVALUATE_FAILED</c>. Upstream's <c>evaluate</c>.</summary>
     public Task<T?> EvaluateAsync<T>(string expression, CancellationToken cancellationToken = default) =>
         EvaluateCoreAsync<T>(expression, null, hasArg: false, cancellationToken);
 
@@ -137,7 +137,7 @@ public class PageMembers
 
         try
         {
-            return element.Deserialize<T>(Evaluation.ResultOptions);
+            return element.Deserialize<T>(Evaluation.OptionsFor(typeof(T)));
         }
         catch (JsonException ex)
         {
