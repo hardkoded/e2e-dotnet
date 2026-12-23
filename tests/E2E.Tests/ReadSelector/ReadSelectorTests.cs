@@ -27,4 +27,26 @@ public sealed class ReadSelectorTests
     {
         Assert.Equal(expected, ReadSelector.FiltersNativeState(WebLocators.SelectorNode(selector)));
     }
+
+    [Theory]
+    [InlineData("role=checkbox[checked]", "role=checkbox >> e2e-state={\"checked\":true}")]
+    [InlineData("role=checkbox[checked=mixed]", "role=checkbox >> e2e-state={\"checked\":\"mixed\"}")]
+    [InlineData(
+        "role=option[selected=false][name=\"[checked]\"] >> css=b",
+        "role=option[name=\"[checked]\"] >> e2e-state={\"selected\":false} >> css=b"
+    )]
+    [InlineData("role=checkbox[\"checked\"=true]", "role=checkbox >> e2e-state={\"checked\":true}")]
+    [InlineData(
+        "role=checkbox[name=/[/][checked]/][checked=false]",
+        "role=checkbox[name=/[/][checked]/] >> e2e-state={\"checked\":false}"
+    )]
+    [InlineData("role=button[name=\"checked\"]", "role=button[name=\"checked\"]")]
+    // Playwright refuses these, so they stay as written.
+    [InlineData("role=button[checked]", "role=button[checked]")]
+    [InlineData("role=option[selected=mixed]", "role=option[selected=mixed]")]
+    [InlineData("css=input[checked]", "css=input[checked]")]
+    public void Moves_a_raw_role_state_filter_to_the_native_state_engine(string selector, string expected)
+    {
+        Assert.Equal(expected, ReadSelector.WithNativeState(selector));
+    }
 }

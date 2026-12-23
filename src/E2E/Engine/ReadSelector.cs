@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -47,8 +48,9 @@ internal static partial class ReadSelector
     /// Whether <paramref name="expression"/> filters on <c>checked</c> or <c>selected</c> with a raw <c>role=</c> selector that Playwright
     /// can match away from the page's main world. Such a locator must not end in <c>e2e-read</c>: a main-world engine in a chain moves the
     /// whole query there, where Playwright's role selector reads those states through getters the page may define on a control. An
-    /// expression that needs a main-world engine anyway, a semantic query, keeps <c>e2e-read</c>. .NET-only: upstream's Chromium engine
-    /// matches these selectors itself, through the native getters.
+    /// expression that needs a main-world engine anyway, a semantic query, keeps <c>e2e-read</c> and filters those states through
+    /// <see cref="NativeStateSelector"/> instead. .NET-only: upstream's Chromium engine matches these selectors itself, through the native
+    /// getters.
     /// </summary>
     public static bool FiltersNativeState(LocatorExpression expression) =>
         HasStateRoleSelector(expression) && !HasQuery(expression);
@@ -57,13 +59,15 @@ internal static partial class ReadSelector
         (
             expression is { Kind: "custom", Type: "selector" }
             && expression.CustomValue?.AsString() is { } selector
-            && WebLocators
-                .SelectorParts(selector)
-                .Any(part => NativeStateRoleSelector().IsMatch(QuotedValue().Replace(part, "")))
+            && WebLocators.SelectorParts(selector).Any(part => NativeStateRoleSelector().IsMatch(BlankValues(part)))
         ) || Children(expression).Any(HasStateRoleSelector);
 
-    // Every other kind is a query, which is composed onto a main-world engine of ours.
-    private static bool HasQuery(LocatorExpression expression) =>
+    /// <summary>
+    /// Whether <paramref name="expression"/> holds a semantic query, which is composed onto a main-world engine of ours, so Playwright's
+    /// role selector reads the whole expression through the page's getters. .NET-only.
+    /// </summary>
+    // Every other kind is a query.
+    public static bool HasQuery(LocatorExpression expression) =>
         expression.Kind is not ("custom" or "union" or "filter" or "index") || Children(expression).Any(HasQuery);
 
     private static IEnumerable<LocatorExpression> Children(LocatorExpression expression) =>
@@ -77,8 +81,18 @@ internal static partial class ReadSelector
             expression.HasNot,
         }.OfType<LocatorExpression>();
 
+    // A selector part with its quoted and /regex/ values blanked at their own length, so a match found in it is at the same place in the
+    // part. A quoted state name ("checked"=true), which Playwright takes, is no value and stays.
+    private static string BlankValues(string part) =>
+        QuotedValue()
+            .Replace(part, quoted =>
+                quoted.Value[1..^1] is "checked" or "selected" && part.AsSpan(0, quoted.Index).TrimEnd().EndsWith("[")
+                    ? quoted.Value
+                    : new string('_', quoted.Length)
+            );
+
     [GeneratedRegex(
-        @"^\s*\*?(internal:)?role\s*=.*\[\s*(checked|selected)\s*[=\]]",
+        @"^\s*\*?(internal:)?role\s*=.*\[\s*[""']?(checked|selected)[""']?\s*[=\]]",
         RegexOptions.Singleline,
         matchTimeoutMilliseconds: 1000
     )]
@@ -86,11 +100,156 @@ internal static partial class ReadSelector
 
     // A quoted or /regex/ attribute value of a role selector, which may spell a state filter without being one.
     [GeneratedRegex(
-        @"""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|(?<==\s*)/(?:\\.|[^/\\])*/",
+        @"""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|(?<==\s*)/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])*/",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex QuotedValue();
+
+    /// <summary>Playwright selector engine name of <see cref="NativeStateSelectorEngineSource"/>. .NET-only.</summary>
+    public const string NativeStateSelectorEngine = "e2e-state";
+
+    /// <summary>
+    /// The selector that keeps the elements whose <c>checked</c> and <c>selected</c> states, read as Playwright's role selector reads them
+    /// but through the native getters, equal the ones asked for; appended after a role selector that leaves those states out. A state is
+    /// <c>true</c>, <c>false</c>, or, for <c>checked</c>, <c>"mixed"</c>. .NET-only: upstream's Chromium engine reads the states itself.
+    /// </summary>
+    public static string NativeStateSelector(IReadOnlyDictionary<string, object> states) =>
+        NativeStateSelectorEngine + "=" + JsonSerializer.Serialize(states, Json);
+
+    /// <summary>
+    /// Whether Playwright's role selector takes the state <paramref name="key"/> (<c>checked</c> or <c>selected</c>) on
+    /// <paramref name="role"/>. On any other role the state stays in the role selector, which refuses it. .NET-only.
+    /// </summary>
+    public static bool RoleTakesState(string role, string key) =>
+        key == "checked"
+            ? role
+                is "checkbox"
+                    or "menuitemcheckbox"
+                    or "option"
+                    or "radio"
+                    or "switch"
+                    or "menuitemradio"
+                    or "treeitem"
+            : role is "gridcell" or "option" or "row" or "tab" or "rowheader" or "columnheader" or "treeitem";
+
+    /// <summary>
+    /// <paramref name="selector"/> with the <c>checked</c> and <c>selected</c> filters of each raw <c>role=</c> part moved into a
+    /// <see cref="NativeStateSelector"/> part after it, for a selector that matches in the page's main world. A filter Playwright would
+    /// refuse (another role, another value) stays where it is. .NET-only.
+    /// </summary>
+    public static string WithNativeState(string selector)
+    {
+        var parts = WebLocators.SelectorParts(selector);
+        var changed = false;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            var blanked = BlankValues(part);
+            var head = RoleSelectorHead().Match(blanked);
+            if (!head.Success)
+            {
+                continue;
+            }
+
+            var role = head.Groups["role"].Value;
+            var states = new Dictionary<string, object>(StringComparer.Ordinal);
+            var rest = new StringBuilder();
+            var copied = 0;
+            foreach (Match filter in StateFilter().Matches(blanked))
+            {
+                var key = filter.Groups["key"].Value;
+                var value = filter.Groups["value"];
+                object? state = (value.Success ? part.Substring(value.Index, value.Length) : "true") switch
+                {
+                    "true" => true,
+                    "false" => false,
+                    "mixed" or "\"mixed\"" or "'mixed'" when key == "checked" => "mixed",
+                    _ => null,
+                };
+                if (state is null || !RoleTakesState(role, key))
+                {
+                    continue;
+                }
+
+                states[key] = state;
+                rest.Append(part, copied, filter.Index - copied);
+                copied = filter.Index + filter.Length;
+            }
+
+            if (states.Count == 0)
+            {
+                continue;
+            }
+
+            rest.Append(part, copied, part.Length - copied);
+            parts[i] =
+                rest.ToString().TrimEnd() + " >> " + NativeStateSelector(states) + (i < parts.Count - 1 ? " " : "");
+            changed = true;
+        }
+
+        return changed ? string.Join(">>", parts) : selector;
+    }
+
+    [GeneratedRegex(
+        @"^\s*\*?(internal:)?role\s*=\s*(?<role>[^\[\s]+)",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex RoleSelectorHead();
+
+    [GeneratedRegex(
+        @"\[\s*(?<quote>[""']?)(?<key>checked|selected)\k<quote>\s*(=\s*(?<value>[^\]\s]+)\s*)?\]",
+        RegexOptions.ExplicitCapture,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex StateFilter();
+
+    /// <summary>
+    /// The engine behind <c>e2e-state=&lt;json&gt;</c>: a match of the selector before it passes when its states equal the body's. Each state
+    /// is read as Playwright's <c>getAriaChecked</c> and <c>getAriaSelected</c> read it, through the prototypes' own getters and methods, past
+    /// ones the page defines on the element. The role selector before it has already held the element to a role that takes the state. It runs
+    /// in the main world, where the semantic queries it follows run. .NET-only.
+    /// </summary>
+    public const string NativeStateSelectorEngineSource = """
+        () => {
+          // A page may delete a prototype's property before this runs: read the element's own then, so no other query fails with it.
+          const getterOf = (prototype, name) => {
+            const get = Object.getOwnPropertyDescriptor(prototype, name)?.get;
+            return get === undefined ? (el) => el[name] : (el) => get.call(el);
+          };
+          const tagName = getterOf(Element.prototype, "tagName");
+          const namespaceURI = getterOf(Element.prototype, "namespaceURI");
+          const getAttribute = Element.prototype.getAttribute;
+          const inputType = getterOf(HTMLInputElement.prototype, "type");
+          const inputChecked = getterOf(HTMLInputElement.prototype, "checked");
+          const indeterminate = getterOf(HTMLInputElement.prototype, "indeterminate");
+          const optionSelected = getterOf(HTMLOptionElement.prototype, "selected");
+          const isHtmlTag = (el, tag) =>
+            namespaceURI(el) === "http://www.w3.org/1999/xhtml" && tagName(el).toUpperCase() === tag;
+          const checkedOf = (el) => {
+            if (isHtmlTag(el, "INPUT")) {
+              if (indeterminate(el)) return "mixed";
+              const type = inputType(el);
+              if (type === "checkbox" || type === "radio") return inputChecked(el);
+            }
+            const checked = (getAttribute.call(el, "aria-checked") || "").toLowerCase();
+            return checked === "mixed" ? "mixed" : checked === "true";
+          };
+          const selectedOf = (el) =>
+            isHtmlTag(el, "OPTION")
+              ? optionSelected(el)
+              : (getAttribute.call(el, "aria-selected") || "").toLowerCase() === "true";
+          const queryAll = (root, selector) => {
+            if (root.nodeType !== 1) return [];
+            const states = JSON.parse(selector);
+            if (states.checked !== undefined && checkedOf(root) !== states.checked) return [];
+            if (states.selected !== undefined && selectedOf(root) !== states.selected) return [];
+            return [root];
+          };
+          return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
+        }
+        """;
 
     /// <summary>
     /// Reads elements a query already returned, for a locator that <see cref="FiltersNativeState"/>: the same reader as the engine's, run
