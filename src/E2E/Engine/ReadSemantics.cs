@@ -1037,7 +1037,7 @@ internal static class ReadSemantics
             if (contributions.join(" ") === "") return null;
             return contributions.map((text) => text.replace(/\s+/g, " ").trim()).filter((name) => name !== "");
           };
-          const isSecureField = (el) => el instanceof HTMLInputElement && (el.type === "password" || getAttr(el, "autocomplete") === "current-password");
+          const isSecureField = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && (getAttr(el, "type") === "password" || getAttr(el, "autocomplete") === "current-password");
           // Every element under el and every element its aria-owns names, with theirs.
           const ariaOwnedOf = (el) => {
             const owned = Array.from(el.querySelectorAll("*"));
@@ -1460,16 +1460,25 @@ internal static class ReadSemantics
           const implicitRole = (el) => roleOf(el);
           // Upstream's isValueWidget: the roles whose elements carry a value the platform reports.
           const isValueWidget = (el) => ["textbox", "searchbox", "combobox", "progressbar", "scrollbar", "slider", "spinbutton", "meter"].indexOf(implicitRole(el) ?? "") !== -1;
+          // Upstream's rangeValueOf: a range widget's value, blank ARIA values are skipped.
+          const rangeValueOf = (el) => {
+            const filled = (name) => {
+              const text = getAttr(el, name);
+              return text === null || text.trim() === "" ? null : text;
+            };
+            const aria = filled("aria-valuetext") ?? filled("aria-valuenow");
+            if (aria !== null) return aria;
+            if (!isHtml(el) || (localOf(el) !== "meter" && localOf(el) !== "progress") || !hasAttribute.call(el, "value")) return null;
+            const prototype = localOf(el) === "progress" ? HTMLProgressElement.prototype : HTMLMeterElement.prototype;
+            const read = Object.getOwnPropertyDescriptor(prototype, "value")?.get;
+            return read === undefined ? null : String(read.call(el));
+          };
           // Upstream's widgetValueOf: a value widget's value as the platform reports it.
           const widgetValueOf = (el) => {
             const role = implicitRole(el) ?? "";
             if (role === "textbox" || role === "searchbox") return textOf(el);
             if (role === "combobox") return nameTextOf(el, true, el, true);
-            if (["progressbar", "scrollbar", "slider", "spinbutton", "meter"].indexOf(role) !== -1) {
-              if (hasAttribute.call(el, "aria-valuetext")) return getAttr(el, "aria-valuetext") ?? "";
-              if (hasAttribute.call(el, "aria-valuenow")) return getAttr(el, "aria-valuenow") ?? "";
-              return getAttr(el, "value") ?? null;
-            }
+            if (["progressbar", "scrollbar", "slider", "spinbutton", "meter"].indexOf(role) !== -1) return rangeValueOf(el);
             return null;
           };
           // Upstream's controlStateOf: the control state an element holds on its own - value, checked, selected -
@@ -1486,6 +1495,7 @@ internal static class ReadSemantics
             } else if (control === "textarea" || control === "select") {
               value = String(valueOf(el) ?? "");
             } else if (control === "option") {
+              if (textLimit === null) value = String(valueOf(el) ?? "");
               selected = !!selectedOf(el);
             } else if (isEditingHost(el)) {
               const rendered = textOf(el).replace(/\uFEFF/g, "");
@@ -1507,7 +1517,7 @@ internal static class ReadSemantics
             let target = el;
             if (!elMatches(el, "input, textarea, select") && !editable(el)) {
               for (let at = el; at !== null; at = parentElOf(at)) {
-                if (climbable(at)) { target = at; break; }
+                if (widget(at)) { target = at; break; }
               }
             }
             if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || widget(target) || editable(target)) return target;
@@ -1737,7 +1747,7 @@ internal static class ReadSemantics
             // frame keeps that frame's prototypes.
             const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
             const own = controlStateOf(el, textLimit);
-            const target = state.followLabel === false ? el : readTargetOf(el);
+            const target = state.followLabel === true ? readTargetOf(el) : el;
             const followed = target === el ? own : controlStateOf(target);
             // Upstream's value: a nested value widget's own value wins, else the
             // followed control's value.

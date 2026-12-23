@@ -48,12 +48,15 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
             <div role="radio" aria-checked="true" tabindex="0">
               Plan A <meter data-testid="usage" max="10" value="3"></meter>
               <span role="slider" aria-valuenow="5" data-testid="limit"></span>
+              <span role="slider" aria-valuetext="" aria-valuenow="7" data-testid="blank-aria"></span>
               <span role="combobox" data-testid="country">Japan</span>
             </div>
             <button disabled><meter data-testid="capacity" max="10" value="6"></meter></button>
             """
         );
-        foreach (var (testId, value) in new[] { ("usage", "3"), ("limit", "5"), ("country", "Japan") })
+        foreach (
+            var (testId, value) in new[] { ("usage", "3"), ("limit", "5"), ("blank-aria", "7"), ("country", "Japan") }
+        )
         {
             var node = await ReadAsync(testId);
             Assert.True(node.GetProperty("checked").GetBoolean());
@@ -102,15 +105,15 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         AssertNull(flag, "value");
         Assert.False(flag.GetProperty("checked").GetBoolean());
         var soldOut = await ReadAsync("sold-out");
-        AssertNull(soldOut, "value");
+        AssertValue(soldOut, "value", "Sold out");
         Assert.False(soldOut.GetProperty("checked").GetBoolean());
         AssertBool(soldOut, "disabled", true);
         AssertNull(soldOut, "readonly");
         var bluetooth = await ReadAsync("bluetooth");
         Assert.False(bluetooth.GetProperty("checked").GetBoolean());
-        AssertBool(bluetooth, "disabled", false);
+        AssertBool(bluetooth, "disabled", true);
         var switchNode = await ReadAsync("switch");
-        Assert.True(switchNode.GetProperty("checked").GetBoolean());
+        Assert.False(switchNode.GetProperty("checked").GetBoolean());
         var country = await ReadAsync("country");
         AssertValue(country, "value", "Japan");
 
