@@ -1542,7 +1542,8 @@ public sealed class ContextAppsAndSettingsTests
         {
             var h = refusal.Android ? Android("com.example.app") : Harness.Create();
             var session = await OpenAttempt(h);
-            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
+                throw new AgentDeviceError(
                     "UNSUPPORTED_OPERATION",
                     refusal.Message,
                     new Dictionary<string, object?>
@@ -1551,7 +1552,8 @@ public sealed class ContextAppsAndSettingsTests
                         ["dispatched"] = "no",
                         ["hint"] = refusal.Hint,
                     }
-                ));
+                )
+            );
             var failure = await Assert.ThrowsAsync<EngineException>(() =>
                 refusal.Lock ? session.Device.LockAsync() : session.Device.UnlockAsync()
             );
@@ -1682,7 +1684,8 @@ public sealed class ContextAppsAndSettingsTests
         var h = Harness.Create();
         var session = await OpenAttempt(h);
         var device = session.Device;
-        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
+            throw new AgentDeviceError(
                 "INVALID_ARGS",
                 "Session \"e2e-ios-0\" is already bound to iPhone 16e, but this request selected device=iPhone 17 Pro.",
                 new Dictionary<string, object?>
@@ -1691,7 +1694,8 @@ public sealed class ContextAppsAndSettingsTests
                     ["conflicts"] = new object[] { "device=iPhone 17 Pro" },
                     ["hint"] = "To use the selected device, open it with a different --session name.",
                 }
-            ));
+            )
+        );
         var conflict = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
         Assert.Equal("ENGINE_FAILURE", conflict.Code);
         Assert.Contains(
@@ -1932,8 +1936,11 @@ public sealed class ContextAppsAndSettingsTests
             "https://app.example.com/magic",
             Urls.NavigationLabel("https://user:pw@app.example.com/magic?token=s3cret#frag")
         );
-        Assert.Equal("myapp://verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
-        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("/example-credential@orders/42", "myapp://"));
+        Assert.Equal("/verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
+        Assert.Equal(
+            "/example-credential@orders/42",
+            Urls.NavigationLabel("/example-credential@orders/42", "myapp://")
+        );
         // Clipboard text is often a code or token the test copied, never a configured secret the ledger would redact.
         Assert.Equal("6 chars", await LabelOf(() => device.SetClipboardAsync("482913")));
     }
