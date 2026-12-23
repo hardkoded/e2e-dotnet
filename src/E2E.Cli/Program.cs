@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Cli.Mcp;
@@ -70,6 +71,17 @@ public static partial class Program
             e.Cancel = true;
             cancel.Cancel();
         };
+        // A closed terminal sends SIGHUP. The first one interrupts like Ctrl-C, and a repeated one is ignored: shells send it twice.
+        int sighupCount = 0;
+        using var sighup = OperatingSystem.IsWindows()
+            ? null
+            : PosixSignalRegistration.Create(PosixSignal.SIGHUP, context =>
+            {
+                if (Interlocked.Exchange(ref sighupCount, 1) == 0)
+                {
+                    cancel.Cancel();
+                }
+            });
 
         try
         {

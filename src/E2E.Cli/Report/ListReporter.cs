@@ -1029,6 +1029,9 @@ internal sealed partial class ListReporter
         )
         {
             Category = error.Category.ToString().ToLowerInvariant(),
+            Source = error.Source is { } reportSource
+                ? new E2E.Internal.SourceLocation(reportSource.File, reportSource.Line, reportSource.Column)
+                : null,
         };
 
     private void TestFinished(RunEventResult published)
@@ -1810,6 +1813,9 @@ internal sealed partial class ListReporter
             {
                 Print(_pc.Red(line));
             }
+
+            // Upstream's printFailureLocation: a run error names the line that threw.
+            PrintFailureLocation(error.Source);
 
             Print(string.Empty);
         }

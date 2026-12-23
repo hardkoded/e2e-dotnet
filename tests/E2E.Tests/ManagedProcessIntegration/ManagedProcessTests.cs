@@ -206,6 +206,9 @@ public sealed class ManagedProcessTests
         var failure = await Assert.ThrowsAsync<EngineException>(() => app.StartAsync());
         Assert.Equal("APP_UNREACHABLE", failure.Code);
         Assert.Contains("failed to start", failure.Message, StringComparison.Ordinal);
+        // The launch failure names the executable, as upstream's app-command-exit regression does.
+        var executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary");
+        Assert.Contains(executable, failure.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
