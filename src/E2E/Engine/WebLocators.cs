@@ -367,7 +367,7 @@ internal static partial class WebLocators
             }
         }
 
-        // A state the role takes is left to e2e-state (NativeStates), which reads it past getters the page defines.
+        // A state the role takes is left to e2e-state (WithNativeStates), which reads it past getters the page defines.
         if (!ReadSelector.RoleTakesState(role, "checked"))
         {
             Add("checked", query.Checked);

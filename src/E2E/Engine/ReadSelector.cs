@@ -206,7 +206,11 @@ internal static partial class ReadSelector
     /// </summary>
     public const string NativeStateSelectorEngineSource = """
         () => {
-          const getterOf = (prototype, name) => Object.getOwnPropertyDescriptor(prototype, name).get;
+          // A page may delete a prototype's property before this runs: read the element's own then, so no other query fails with it.
+          const getterOf = (prototype, name) => {
+            const get = Object.getOwnPropertyDescriptor(prototype, name)?.get;
+            return get === undefined ? (el) => el[name] : (el) => get.call(el);
+          };
           const tagName = getterOf(Element.prototype, "tagName");
           const namespaceURI = getterOf(Element.prototype, "namespaceURI");
           const getAttribute = Element.prototype.getAttribute;
@@ -215,19 +219,19 @@ internal static partial class ReadSelector
           const indeterminate = getterOf(HTMLInputElement.prototype, "indeterminate");
           const optionSelected = getterOf(HTMLOptionElement.prototype, "selected");
           const isHtmlTag = (el, tag) =>
-            namespaceURI.call(el) === "http://www.w3.org/1999/xhtml" && tagName.call(el).toUpperCase() === tag;
+            namespaceURI(el) === "http://www.w3.org/1999/xhtml" && tagName(el).toUpperCase() === tag;
           const checkedOf = (el) => {
             if (isHtmlTag(el, "INPUT")) {
-              if (indeterminate.call(el)) return "mixed";
-              const type = inputType.call(el);
-              if (type === "checkbox" || type === "radio") return inputChecked.call(el);
+              if (indeterminate(el)) return "mixed";
+              const type = inputType(el);
+              if (type === "checkbox" || type === "radio") return inputChecked(el);
             }
             const checked = getAttribute.call(el, "aria-checked");
             return checked === "mixed" ? "mixed" : checked === "true";
           };
           const selectedOf = (el) =>
             isHtmlTag(el, "OPTION")
-              ? optionSelected.call(el)
+              ? optionSelected(el)
               : (getAttribute.call(el, "aria-selected") || "").toLowerCase() === "true";
           const queryAll = (root, selector) => {
             if (root.nodeType !== 1) return [];
