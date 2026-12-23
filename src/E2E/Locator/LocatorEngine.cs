@@ -348,11 +348,16 @@ internal sealed class LocatorEngine
     /// Translates an engine error into the runner-owned public taxonomy (upstream's <c>translateLocatorError</c>), naming
     /// <paramref name="expression"/> in the message when one is given. A missing or ambiguous frame also carries the locator's details.
     /// </summary>
-    internal static Exception TranslateLocatorError(Exception cause, LocatorExpression? expression = null)
+    internal static Exception TranslateLocatorError(
+        Exception cause,
+        LocatorExpression? expression = null,
+        bool waited = false
+    )
     {
         var translated = ErrorSerializer.TranslateEngineError(
             cause,
-            expression is null ? "" : ": " + expression.Describe()
+            expression is null ? "" : ": " + expression.Describe(),
+            waited
         );
         return
             expression is not null
@@ -696,7 +701,7 @@ internal sealed class LocatorEngine
             catch (EngineException ex) when (retried is not null && !token.IsCancellationRequested && reads.CutOff(ex))
             {
                 // A retry the deadline cut off saw nothing new: the wait ends on the failure it was retrying.
-                throw TranslateLocatorError(retried, expression);
+                throw TranslateLocatorError(retried, expression, true);
             }
             catch (EngineException ex)
                 when (missingFrame == MissingFrame.Empty
@@ -719,7 +724,8 @@ internal sealed class LocatorEngine
             }
             catch (EngineException ex) when (!token.IsCancellationRequested)
             {
-                var translated = TranslateLocatorError(ex, expression);
+                // A retryable failure reaches here only when the wait ran out on it.
+                var translated = TranslateLocatorError(ex, expression, ex.Retryable);
                 if (ReferenceEquals(translated, ex))
                 {
                     throw;

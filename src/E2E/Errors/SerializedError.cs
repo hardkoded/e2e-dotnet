@@ -125,7 +125,8 @@ internal static class ErrorSerializer
     /// </summary>
     /// <param name="cause">What the engine threw.</param>
     /// <param name="suffix">Text appended to the message, such as <c>: getByRole("button")</c>.</param>
-    public static Exception TranslateEngineError(Exception cause, string suffix = "")
+    /// <param name="waited">A wait ran out on this failure, so a stale node also says why the engine kept asking to read again.</param>
+    public static Exception TranslateEngineError(Exception cause, string suffix = "", bool waited = false)
     {
         // A caller's cancel must surface as cancellation, not as an engine failure (.NET-only).
         if (
@@ -145,7 +146,11 @@ internal static class ErrorSerializer
 
         return engine.Code switch
         {
-            EngineErrorCodes.NodeStale => new TestException("LOCATOR_NOT_FOUND", "node became stale" + suffix, engine),
+            EngineErrorCodes.NodeStale => new TestException(
+                "LOCATOR_NOT_FOUND",
+                "node became stale" + (waited && engine.Message != "" ? $" ({engine.Message})" : "") + suffix,
+                engine
+            ),
             EngineErrorCodes.FrameNotFound => new TestException("LOCATOR_NOT_FOUND", engine.Message + suffix, engine),
             EngineErrorCodes.FrameAmbiguous => new TestException("LOCATOR_AMBIGUOUS", engine.Message + suffix, engine),
             EngineErrorCodes.NotActionable or EngineErrorCodes.ActionMayHaveCommitted => new TestException(
