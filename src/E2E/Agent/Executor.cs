@@ -975,6 +975,7 @@ public static class StepExecutors
         new HashSet<string>(
             [
                 .. BlockableCodes,
+                "INVALID_CONFIG",
                 "MODEL_PROVIDER_FAILED",
                 "CANCELLED",
                 "AUTHENTICATION_FAILED",

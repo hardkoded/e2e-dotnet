@@ -50,6 +50,9 @@ internal sealed class JsonRpcConnection : IDisposable
     /// <summary>Starts reading. The loop ends when the agent closes its output, and fails every call still waiting.</summary>
     public void Start() => _ = Task.Run(ReadAsync);
 
+    /// <summary>A hook the read loop awaits before failing the calls waiting for a response with the output-closed error: the agent session waits for the agent process to exit, so the exit error is the one the calls see.</summary>
+    internal Func<Task>? InputClosed { get; set; }
+
     /// <summary>Fails every call waiting for the agent, and every later one, with <paramref name="error"/>. The first failure stands.</summary>
     public void Fail(Exception error)
     {
@@ -148,6 +151,12 @@ internal sealed class JsonRpcConnection : IDisposable
                 {
                     await HandleAsync(line).ConfigureAwait(false);
                 }
+            }
+
+            var inputClosed = InputClosed;
+            if (inputClosed is not null)
+            {
+                await inputClosed().ConfigureAwait(false);
             }
 
             Fail(new IOException("the agent closed its output"));

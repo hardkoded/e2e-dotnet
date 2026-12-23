@@ -79,7 +79,7 @@ public sealed class AcpSessionErrorsTests : SessionTestBase
     }
 
     [Fact]
-    public async Task Rejects_an_unknown_reasoning_effort_with_offered_values()
+    public async Task Partial_Rejects_an_unknown_reasoning_effort_with_offered_values()
     {
         var launch = new AgentLaunch(AgentExecutable, [], Effort: "ultra");
 

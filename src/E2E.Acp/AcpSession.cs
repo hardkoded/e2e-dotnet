@@ -89,6 +89,9 @@ internal sealed partial class AcpSession
     /// <summary>The most stderr kept, raw and far longer than what is shown of it, so a key in pieces across two writes is whole again. Upstream's <c>STDERR_KEPT</c>.</summary>
     private const int StderrLimit = 65_536;
 
+    /// <summary>How long to wait for the agent to close its stderr after it exited, as upstream's <c>EXIT_GRACE_MS</c>.</summary>
+    private const int ExitGraceMs = 1_000;
+
     private static readonly UTF8Encoding Utf8 = new(false);
 
     private readonly AgentLaunch _launch;
@@ -107,6 +110,8 @@ internal sealed partial class AcpSession
     private McpToolServer? _server;
     private JsonRpcConnection? _connection;
     private Task _stderrReader = Task.CompletedTask;
+    private TaskCompletionSource _processExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _exitSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _sessionId;
     private bool _canClose;
     private int _closed;
@@ -407,14 +412,6 @@ internal sealed partial class AcpSession
     private static string DisplayOf(JsonElement value) =>
         value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
 
-    /// <summary>The end of the last line the agent wrote. Redacted whole, before the line is taken and cut: a value can span lines, and half a key is no longer a match.</summary>
-    private static string LastLine(string text)
-    {
-        var written = ProviderKeys.RedactSecrets(text.Trim());
-        var line = written[(written.LastIndexOf('\n') + 1)..].TrimEnd('\r');
-        return line.Length > 2000 ? line[^2000..] : line;
-    }
-
     private async Task OpenAsync(CancellationToken token)
     {
         _server = McpToolServer.Start(_tools, _serverName);
@@ -677,6 +674,7 @@ internal sealed partial class AcpSession
             OnRequest,
             OnNotification
         );
+        _connection.InputClosed = WaitForAgentExit;
         _connection.Start();
     }
 
@@ -784,19 +782,14 @@ internal sealed partial class AcpSession
 
     private async Task OnExitedAsync()
     {
-        try
-        {
-            await _stderrReader.WaitAsync(TimeSpan.FromMilliseconds(500)).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
-        {
-            // Describe the exit with what the agent said so far.
-        }
+        // The process-exit observation is separate from the stderr settlement.
+        _processExited.TrySetResult();
 
-        string tail;
-        lock (_stderr)
+        // The agent may need a moment to close its stderr after it exited; a timeout just means we have what the agent said so far.
+        var settled = await Task.WhenAny(_stderrReader, Task.Delay(ExitGraceMs)).ConfigureAwait(false);
+        if (settled == _stderrReader)
         {
-            tail = _stderr.Length == 0 ? "" : $": {LastLine(_stderr.ToString())}";
+            await _stderrReader.ConfigureAwait(false);
         }
 
         string how;
@@ -809,7 +802,72 @@ internal sealed partial class AcpSession
             how = "killed";
         }
 
+        string? reason = null;
+        lock (_stderr)
+        {
+            if (_stderr.Length > 0)
+            {
+                reason = ExitReason(_stderr.ToString());
+            }
+        }
+
+        var tail = reason is null || reason.Length == 0 ? "" : $": {reason}";
         _connection?.Fail(new IOException($"the agent exited ({how}){tail}"));
+        _exitSettled.TrySetResult();
+    }
+
+    /// <summary>Waits for the agent process to exit and its exit error to be delivered, so a call that lost the connection race sees the exit error, as upstream's <c>exitedInstead</c> does. Bounded by the exit grace.</summary>
+    private async Task WaitForAgentExit()
+    {
+        // Bound the wait for the process to exit on its own.
+        var exited = await Task.WhenAny(_processExited.Task, Task.Delay(ExitGraceMs)).ConfigureAwait(false);
+        if (exited != _processExited.Task)
+        {
+            return;
+        }
+
+        // The process exited within the bound: await the stderr settlement, with the collected reason. The settlement is
+        // bounded by the exit grace inside OnExitedAsync, so no second timer races it.
+        await _exitSettled.Task.ConfigureAwait(false);
+    }
+
+    /// <summary>Why the agent exited, from its stderr: the last line, or the error a Node crash dump holds. Redacted, like a message that is shown.</summary>
+    private static string ExitReason(string stderr)
+    {
+        var written = ProviderKeys.RedactSecrets(stderr.Trim()).Replace("\r\n", "\n");
+        var lastLine = written[(written.LastIndexOf('\n') + 1)..];
+        var crash = System.Text.RegularExpressions.Regex.IsMatch(lastLine, @"^Node\.js v\S+$")
+            ? NodeCrashMessage(written[..^lastLine.Length])
+            : null;
+        if (crash is not null)
+        {
+            return crash.Length > 2000 ? crash[..2000] : crash;
+        }
+
+        return lastLine.Length > 2000 ? lastLine[^2000..] : lastLine;
+    }
+
+    /// <summary>The error a Node crash dump holds: the part after the last dump header, without the stack frames. Upstream's <c>nodeCrashMessage</c>.</summary>
+    private static string? NodeCrashMessage(string dump)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(
+            dump,
+            @"^.+:\d+\n.*\n[ \t]*\^+\n",
+            System.Text.RegularExpressions.RegexOptions.Multiline
+        );
+        if (parts.Length < 2)
+        {
+            return null;
+        }
+
+        var last = parts[^1];
+        return System
+            .Text.RegularExpressions.Regex.Replace(
+                last,
+                @"\n\S* {4,}at .*(?::\d+:\d+|<anonymous>)\S*(?: \{)?\n(?s:.*)$",
+                string.Empty
+            )
+            .Trim();
     }
 
     private void Teardown()

@@ -677,7 +677,7 @@ public sealed partial class Agent
                 e2e.Message,
                 e2e
             ),
-            E2EException { Code: "UNSUPPORTED_CAPABILITY" or "INVALID_CONFIG" } e2e => new AgentException(
+            E2EException { Code: "UNSUPPORTED_CAPABILITY" } e2e => new AgentException(
                 "POLICY_DENIED",
                 e2e.Message,
                 blocked: true,
