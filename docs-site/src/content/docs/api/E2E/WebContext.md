@@ -1085,7 +1085,8 @@ public Task<WebRequest> WaitForRequestAsync(RouteMatcher pattern, TimeSpan? time
 ```
 
 
-Waits for a request of one HTTP method whose URL matches. See `WaitForResponseAsync`.
+Waits for a request in any tab of one HTTP method whose URL matches, before any response arrives. The method is case-insensitive,
+and the URL keeps the glob or [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) grammar of the plain overloads. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1107,7 +1108,8 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, bool> predicate, Ti
 ```
 
 
-Waits for a request that `predicate` accepts. Predicate matching and errors work as in `WaitForResponseAsync`.
+Waits for a request in any tab that `predicate` accepts, before any response arrives. The predicate runs per
+request until one returns `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1129,7 +1131,9 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, Task<bool>> predica
 ```
 
 
-Waits for a request that an asynchronous `predicate` accepts.
+Waits for a request in any tab that an asynchronous `predicate` accepts, before any response arrives. The
+predicate runs per request until one resolves to `true`; throwing fails the wait with the predicate's own error.
+The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1175,7 +1179,7 @@ public Task<WebRequest> WaitForRequestAsync(Regex pattern, TimeSpan? timeout = n
 ```
 
 
-Waits for a request whose URL matches `pattern`. See `WaitForRequestAsync`.
+Waits for a request in any tab whose URL matches `pattern`, before any response arrives. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1247,7 +1251,8 @@ public Task<PageResponse> WaitForResponseAsync(Func<PageResponse, Task<bool>> pr
 ```
 
 
-Waits for a response that an asynchronous `predicate` accepts. See `WaitForResponseAsync`.
+Waits for a response in any tab that an asynchronous `predicate` accepts. The predicate runs per response until
+one resolves to `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
