@@ -84,7 +84,7 @@ internal sealed record ProjectedLocator
 /// What the web engine reads off a <see cref="LocatorExpression"/> before it resolves it, and how it projects an expression onto a
 /// Playwright locator chain over the selector engines (upstream's <c>web/src/locators.ts</c>).
 /// </summary>
-internal static class WebLocators
+internal static partial class WebLocators
 {
     // The web engine's own locator nodes (a "custom" expression): "selector", a CSS or XPath selector chained from each match of its scope,
     // and "frame", its source resolved inside the one iframe the selector matches.
@@ -864,8 +864,14 @@ internal static class WebLocators
         }
     }
 
-    /// <summary>The parts of a Playwright selector, which <c>&gt;&gt;</c> chains outside any quotes.</summary>
-    private static List<string> SelectorParts(string selector)
+    [GeneratedRegex(@"^\s*text\s*=.", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TextBodyStarted();
+
+    /// <summary>
+    /// The parts of a Playwright selector, which <c>&gt;&gt;</c> chains outside any quotes, split as Playwright's
+    /// <c>parseSelectorString</c> does: a backslash escapes, and a quote after the start of a <c>text=</c> body opens none.
+    /// </summary>
+    internal static List<string> SelectorParts(string selector)
     {
         var parts = new List<string>();
         var start = 0;
@@ -873,13 +879,15 @@ internal static class WebLocators
         for (var i = 0; i < selector.Length; i++)
         {
             var c = selector[i];
+            if (c == '\\')
+            {
+                i++;
+                continue;
+            }
+
             if (quote is { } open)
             {
-                if (c == '\\')
-                {
-                    i++;
-                }
-                else if (c == open)
+                if (c == open)
                 {
                     quote = null;
                 }
@@ -887,7 +895,7 @@ internal static class WebLocators
                 continue;
             }
 
-            if (c is '"' or '\'' or '`')
+            if (c is '"' or '\'' or '`' && !TextBodyStarted().IsMatch(selector[start..i]))
             {
                 quote = c;
             }
