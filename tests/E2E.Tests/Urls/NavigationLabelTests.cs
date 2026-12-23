@@ -17,10 +17,9 @@ public sealed class NavigationLabelTests
     }
 
     [Fact]
-    public void Suppresses_a_first_segment_that_looks_like_userinfo_without_a_base()
+    public void Suppresses_a_first_segment_that_holds_userinfo()
     {
         Assert.Equal(string.Empty, E2E.Internal.Urls.NavigationLabel("123:sample-password@orders/42"));
-        Assert.Equal(string.Empty, E2E.Internal.Urls.NavigationLabel("/demo-token@orders/42"));
         Assert.Equal(string.Empty, E2E.Internal.Urls.NavigationLabel("/user:secret@example/test"));
         Assert.Equal(string.Empty, E2E.Internal.Urls.NavigationLabel("/page:user@host"));
     }
@@ -36,6 +35,7 @@ public sealed class NavigationLabelTests
     {
         Assert.Equal("/orders/42", E2E.Internal.Urls.NavigationLabel("/orders/42?token=secret"));
         Assert.Equal("/orders/alice@example.com", E2E.Internal.Urls.NavigationLabel("/orders/alice@example.com"));
+        Assert.Equal("/demo-token@orders/42", E2E.Internal.Urls.NavigationLabel("/demo-token@orders/42"));
     }
 
     [Fact]

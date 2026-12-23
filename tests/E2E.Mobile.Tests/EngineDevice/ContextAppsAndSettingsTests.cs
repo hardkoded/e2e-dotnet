@@ -748,7 +748,7 @@ public sealed class ContextAppsAndSettingsTests
             "myapp://user:secret@example/test" => "myapp://example/test",
             "/reset?token=SECRET#HASH" => "/reset",
             "/reset#HASH" => "/reset",
-            _ => "/user:secret@example/test",
+            _ => string.Empty,
         };
         Assert.Equal(expected, Urls.NavigationLabel(link, "myapp://"));
         // The cold start of the pinned app succeeds; only the link's open fails.
