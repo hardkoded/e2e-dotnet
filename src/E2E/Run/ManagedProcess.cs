@@ -57,6 +57,16 @@ internal sealed class ManagedProcessHooks
     public Action<IReadOnlyList<string>, EngineException>? CommandExited { get; init; }
 }
 
+/// <summary>Started processes whose unexpected exits a holder can observe (.NET-only: upstream's runner passes <c>commandExited</c> once).</summary>
+internal interface IReportingProcesses : IAppProcesses
+{
+    /// <summary>Completes once the report of an exit already seen has been told to the observers.</summary>
+    Task Pending { get; }
+
+    /// <summary>Observes the exits of the processes, those already reported too (.NET-only: a pooled process reports to every holder).</summary>
+    IDisposable? Observe(Action<E2EException> observer);
+}
+
 /// <summary>What one started process, or everything a run or a session started, is released by (upstream's <c>AppProcesses</c>).</summary>
 internal interface IAppProcesses
 {

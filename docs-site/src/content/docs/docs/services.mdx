@@ -77,7 +77,18 @@ The server is ready once `ReadyPath` answers with a 200 to 499 status. The proce
 - `APP_ALREADY_RUNNING`: `ReadyPath` already answers and `ReuseExisting` is not set.
 - `APP_UNREACHABLE`: the server does not become ready, exits, or a function does not return in time.
 
-When a server exits on its own after it is ready, `e2e mcp` logs a warning and the next session starts it again. `Runner.RunDiscoveredAsync` records a run error. It does not yet stop the tests that depend on the server ([#4277](https://github.com/hardkoded/e2e-dotnet/issues/4277)).
+When a server exits on its own after it is ready, `e2e mcp` logs a warning and the next session starts it again. A test run does not start it again: see [When a server exits during a run](#when-a-server-exits-during-a-run).
+
+## When a server exits during a run
+
+A target depends on a service when the service starts on its own, when the target lists it in `needs` or names it in `app.service`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests. An `app.command` that exits does the same for the targets that declare it.
+
+Under NUnit, xUnit, and TUnit:
+
+- The test that is running has its engine calls cancelled and fails with `APP_UNREACHABLE` when it ends.
+- Each later test on those targets fails with the same error before a session opens. The framework owns the queue, so they are failed, not skipped.
+
+In a run the port drives itself, the running test ends `interrupted`, the queued tests are skipped with the cause `infrastructure-unavailable`, and the failure is one run error. The other targets go on.
 
 ## Open a served app
 
@@ -225,6 +236,7 @@ The [error reference](/reference/errors) lists the failure codes:
 - `SERVICE_START_FAILED`: the iterator threw before it yielded, finished without yielding, or did not yield within `startupTimeout`. The services already started are stopped, and no app command starts.
 - `INVALID_SERVICE_VALUE`: a service yielded `null`.
 - `SERVICE_STOP_FAILED`: the code after the yield threw, yielded a second time, or did not finish within `shutdownTimeout`. It is a cleanup error. A service that fails to stop never skips the ones before it.
+- Runtime crash via `context.Fail(cause)`: after the yield, the targets that depend on the service run no more tests (`APP_UNREACHABLE` for errors that are not e2e errors). See [When a server exits during a run](#when-a-server-exits-during-a-run). In `e2e mcp` it logs a warning, and the next session starts the service again.
 
 ## Services in `e2e mcp` and `E2EHost.OpenAsync`
 

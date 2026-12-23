@@ -61,6 +61,7 @@ internal sealed record DiscoveredTest(
 /// <param name="SinceLastRun">What <c>--since-last-run</c> measured, once it selected: the run's results then settle the record the next such run measures from; null for a run without the flag.</param>
 /// <param name="Pairs">The pairs the filters left selected, which say what session each test starts from and which setup saves it, for the <c>--since-last-run</c> record (upstream's <c>selectedPairs</c>).</param>
 /// <param name="CollectedIds">The id of every test the host found (upstream's <c>rerunCollection.testIds</c>), which the <c>--since-last-run</c> record keeps its tests to.</param>
+/// <param name="Keys">The <see cref="DiscoveredTest.Key"/> of each test in <paramref name="Pairs"/>, by its id.</param>
 internal sealed record HostSelection(
     IReadOnlyDictionary<string, string> Excluded,
     IReadOnlyList<ReportResult> Results,
@@ -72,7 +73,8 @@ internal sealed record HostSelection(
     IReadOnlyDictionary<string, double>? Relevance = null,
     SinceLastRun? SinceLastRun = null,
     IReadOnlyList<TestTargetPair>? Pairs = null,
-    IReadOnlySet<string>? CollectedIds = null
+    IReadOnlySet<string>? CollectedIds = null,
+    IReadOnlyDictionary<string, string>? Keys = null
 );
 
 /// <summary>
@@ -251,7 +253,8 @@ internal static class HostTestFilters
             relevance,
             filtered.SinceLastRun,
             filtered.Selection.Pairs,
-            new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal)
+            new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal),
+            keys
         );
     }
 

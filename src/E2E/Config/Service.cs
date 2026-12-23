@@ -38,8 +38,8 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
 
     /// <summary>
     /// Reports a failure the service cannot recover from after it yielded, such as its process exiting (upstream's <c>fail</c>). Ignored before
-    /// the yield, after the first report, and once the service stops. A session then starts the service again for the next open, and
-    /// <c>Runner.RunDiscoveredAsync</c> records it as a run error.
+    /// the yield, after the first report, and once the service stops. <c>e2e mcp</c> then starts the service again for the next open. A test run
+    /// does not: the targets that depend on the service run no more tests, and their tests fail with <c>APP_UNREACHABLE</c>.
     /// </summary>
     public Action<Exception> Fail { get; init; } = s_noFail;
 

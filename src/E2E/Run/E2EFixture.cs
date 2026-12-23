@@ -460,6 +460,9 @@ public abstract class E2EFixture
     /// <summary>Upstream's <c>forceSignal</c> (a second Ctrl+C): aborts the stop signal of the services the run starts. Never fires unless the run gives one.</summary>
     protected virtual CancellationToken ForceSignal => default;
 
+    /// <summary>Whether this fixture's session cuts its own test when the target fails; the in-memory run ends such a test itself.</summary>
+    internal virtual bool CutsOnTargetFailure => true;
+
     /// <summary>
     /// The saved sessions the test restores, saves, and starts contexts from. .NET-only: a framework's test is a method carrying
     /// <see cref="E2ESessionAttribute"/>, <see cref="E2ESessionsAttribute"/> and its adapter's setup attribute (upstream's <c>session</c>, <c>sessions</c> and
@@ -606,6 +609,12 @@ public abstract class E2EFixture
                 handle,
                 $"target \"{declared.Name}\" app"
             );
+        }
+
+        // A target whose server exited while it started, or since, runs no test (.NET-only: the framework has no queue the run can skip).
+        if (hostConfig is null)
+        {
+            RunApps.FailuresOf(Config).ThrowIfFailed(declared.Name);
         }
 
         _engine = engine;
@@ -876,6 +885,10 @@ public abstract class E2EFixture
                 )
                 .ConfigureAwait(false);
             _session.IsRuntimeSkip = IsRuntimeSkip;
+            if (CutsOnTargetFailure && SessionHandover.HostConfig is null)
+            {
+                _session.CutOnTargetFailure(RunApps.FailuresOf(Config), declared.Name);
+            }
         }
         catch
         {
