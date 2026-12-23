@@ -395,13 +395,17 @@ public sealed partial class ElectronProcess
     {
         try
         {
-            using var reader = _child.StandardError;
-            var buffer = new char[4096];
+            // Bytes, not a StreamReader: it can wait for a second read of the pipe before it hands over a line it already holds.
+            using var stream = _child.StandardError;
+            var decoder = Encoding.UTF8.GetDecoder();
+            var bytes = new byte[4096];
+            var buffer = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
             var partial = new StringBuilder();
             var shows = false;
-            int read;
-            while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
+            int count;
+            while ((count = await stream.ReadAsync(bytes.AsMemory()).ConfigureAwait(false)) > 0)
             {
+                var read = decoder.GetChars(bytes, 0, count, buffer, 0, flush: false);
                 var start = 0;
                 int end;
                 while ((end = Array.IndexOf(buffer, '\n', start, read - start)) >= 0)
@@ -580,7 +584,7 @@ public sealed partial class ElectronProcess
 
         public Stream StandardOutput => Stream.Null;
 
-        public TextReader StandardError => TextReader.Null;
+        public Stream StandardError => Stream.Null;
 
         public int? ExitCode => null;
 
@@ -603,7 +607,7 @@ public sealed partial class ElectronProcess
 
         public Stream StandardOutput => process.StandardOutput.BaseStream;
 
-        public TextReader StandardError => process.StandardError;
+        public Stream StandardError => process.StandardError.BaseStream;
 
         public int? ExitCode => process.ExitCode;
 
@@ -673,7 +677,7 @@ internal interface IElectronChild : IDisposable
     Stream StandardOutput { get; }
 
     /// <summary>What the app writes to stderr.</summary>
-    TextReader StandardError { get; }
+    Stream StandardError { get; }
 
     /// <summary>The exit code, or null while the process runs or when it is not known.</summary>
     int? ExitCode { get; }
