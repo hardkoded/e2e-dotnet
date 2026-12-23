@@ -741,10 +741,16 @@ public sealed class ContextAppsAndSettingsTests
     {
         var h = Harness.Create(app: app => app with { LinkBase = "myapp://" });
         var handle = await Started(h);
-        Assert.Equal(
-            link.Contains("example") ? "myapp://example/test" : "myapp://reset",
-            Urls.NavigationLabel(link, "myapp://")
-        );
+        // Upstream navigationLabel: with a base, relative paths are kept as written and cut at the query and fragment.
+        var expected = link switch
+        {
+            "myapp://reset?token=SECRET#HASH" => "myapp://reset",
+            "myapp://user:secret@example/test" => "myapp://example/test",
+            "/reset?token=SECRET#HASH" => "/reset",
+            "/reset#HASH" => "/reset",
+            _ => "/user:secret@example/test",
+        };
+        Assert.Equal(expected, Urls.NavigationLabel(link, "myapp://"));
         // The cold start of the pinned app succeeds; only the link's open fails.
         h.Fake.Respond(DeviceMethods.AppsOpen, args =>
             args?["url"] is null
