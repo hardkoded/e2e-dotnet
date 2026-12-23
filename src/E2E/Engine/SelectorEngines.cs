@@ -18,5 +18,7 @@ internal static class SelectorEngines
         (LabelSelector.ExactLabelSelectorEngine, LabelSelector.ExactLabelSelectorEngineSource),
         (ReadSelector.ReadSelectorEngine, ReadSelector.ReadSelectorEngineSource),
         (ShownSelector.ShownSelectorEngine, ShownSelector.ShownSelectorEngineSource),
+        // .NET-only: native checked and selected states for a role query (ReadSelector).
+        (ReadSelector.NativeStateSelectorEngine, ReadSelector.NativeStateSelectorEngineSource),
     ];
 }

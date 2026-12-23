@@ -1037,7 +1037,7 @@ internal static class ReadSemantics
             if (contributions.join(" ") === "") return null;
             return contributions.map((text) => text.replace(/\s+/g, " ").trim()).filter((name) => name !== "");
           };
-          const isSecureField = (el) => el instanceof HTMLInputElement && (el.type === "password" || getAttr(el, "autocomplete") === "current-password");
+          const isSecureField = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && ((getAttr(el, "type") || "").toLowerCase() === "password" || (getAttr(el, "autocomplete") || "").toLowerCase() === "current-password");
           // Every element under el and every element its aria-owns names, with theirs.
           const ariaOwnedOf = (el) => {
             const owned = Array.from(el.querySelectorAll("*"));
@@ -1464,6 +1464,80 @@ internal static class ReadSemantics
           const ARIA_EXPANDED_ROLES = ["application", "button", "checkbox", "combobox", "gridcell", "link", "listbox", "menuitem", "row",
             "rowheader", "tab", "treeitem", "columnheader", "menuitemcheckbox", "menuitemradio", "switch"];
           const ARIA_CHECKED_ROLES = ["checkbox", "menuitemcheckbox", "option", "radio", "switch", "menuitemradio", "treeitem"];
+          // Upstream's ariaBoolean: an ARIA boolean attribute's value, null when absent.
+          const ariaBoolean = (el, attribute) => {
+            const value = getAttr(el, attribute);
+            return value === null ? null : value.toLowerCase() === "true";
+          };
+          // Upstream's implicitRole: the element's effective role, the role the node's role reads.
+          const implicitRole = (el) => roleOf(el);
+          // Upstream's isValueWidget: the roles whose elements carry a value the platform reports.
+          const isValueWidget = (el) => ["textbox", "searchbox", "combobox", "progressbar", "scrollbar", "slider", "spinbutton", "meter"].indexOf(implicitRole(el) ?? "") !== -1;
+          // Upstream's rangeValueOf: a range widget's value, blank ARIA values are skipped.
+          const rangeValueOf = (el) => {
+            const filled = (name) => {
+              const text = getAttr(el, name);
+              return text === null || text.trim() === "" ? null : text;
+            };
+            const aria = filled("aria-valuetext") ?? filled("aria-valuenow");
+            if (aria !== null) return aria;
+            if (!isHtml(el) || (localOf(el) !== "meter" && localOf(el) !== "progress") || !hasAttribute.call(el, "value")) return null;
+            const prototype = localOf(el) === "progress" ? HTMLProgressElement.prototype : HTMLMeterElement.prototype;
+            const read = Object.getOwnPropertyDescriptor(prototype, "value")?.get;
+            return read === undefined ? null : String(read.call(el));
+          };
+          // Upstream's widgetValueOf: a value widget's value as the platform reports it.
+          const widgetValueOf = (el) => {
+            const role = implicitRole(el) ?? "";
+            if (role === "textbox" || role === "searchbox") return textOf(el);
+            if (role === "combobox") return nameTextOf(el, true, el, true);
+            if (["progressbar", "scrollbar", "slider", "spinbutton", "meter"].indexOf(role) !== -1) return rangeValueOf(el);
+            return null;
+          };
+          // Upstream's controlStateOf: the control state an element holds on its own - value, checked, selected -
+          // as the node-mode projection reads them.
+          const controlStateOf = (el, textLimit = null) => {
+            const tag = tagOf(el).toLowerCase();
+            let value = null;
+            let checked = null;
+            let selected = null;
+            const control = isHtml(el) ? tag : "";
+            if (control === "input") {
+              if (el.type === "checkbox" || el.type === "radio") checked = checkedOf(el);
+              value = String(valueOf(el) ?? "");
+            } else if (control === "textarea" || control === "select") {
+              value = String(valueOf(el) ?? "");
+            } else if (control === "option") {
+              selected = !!selectedOf(el);
+            } else if (isEditingHost(el)) {
+              const rendered = textOf(el).replace(/\uFEFF/g, "");
+              const text = (textContentOf(el) || "").replace(/\uFEFF/g, "");
+              value = text.trim() === "" && (rendered === "" || rendered === "\n") ? "" : rendered;
+            } else if (isValueWidget(el)) {
+              value = widgetValueOf(el);
+            }
+            if (checked === null) checked = ariaBoolean(el, "aria-checked");
+            if (selected === null) selected = ariaBoolean(el, "aria-selected");
+            return { value, checked, selected };
+          };
+          // Upstream's readTargetOf: the control a `<label>` or a button stands for.
+          const labelControlOf = Object.getOwnPropertyDescriptor(HTMLLabelElement.prototype, "control")?.get;
+          const readTargetOf = (el) => {
+            const editable = (at) => isHtml(at) && at.isContentEditable;
+            const climbable = (at) => localOf(at) === "button" || ["button", "checkbox", "radio"].indexOf(explicitRole(at) ?? "") !== -1;
+            const widget = (at) => climbable(at) || explicitRole(at) === "switch";
+            let target = el;
+            if (!elMatches(el, "input, textarea, select") && !editable(el)) {
+              for (let at = el; at !== null; at = parentElOf(at)) {
+                if (climbable(at)) { target = at; break; }
+              }
+            }
+            if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || widget(target) || editable(target)) return target;
+            if (isValueWidget(target)) return target;
+            const label = elClosest(target, "label");
+            const control = label === null || !isHtml(label) || labelControlOf === undefined ? null : labelControlOf.call(label);
+            return control ?? target;
+          };
           // Whether the element's `checked` or `pressed` state is mixed, as
           // Playwright's role selector reads it: an indeterminate checkbox or radio
           // whose effective role takes `checked`, `aria-checked="mixed"` on a role
@@ -1679,29 +1753,31 @@ internal static class ReadSemantics
           const fieldsOf = (el, role, state) => {
             const { isHidden, focused, testIdAttribute, textLimit, skipText, forLocator } = state;
             const isFrame = tagOf(el) === "IFRAME";
-            // An editor's document is its value, as a textarea's text is: kept as
-            // rendered, spaces and newlines included. An empty editor renders
-            // <p><br></p>, which innerText reads as a newline, so a document with
-            // no text, or with only markup whitespace, that renders as that one
-            // newline or as nothing is an empty value; typed spaces are text nodes
-            // and stay, and so do the blank lines Enter adds. The zero-width
-            // no-break space Slate and Quill pad an empty line with renders
-            // nothing, so it is no text either.
-            let value = null;
-            // Known by tag, not `instanceof`: a control adopted from another frame keeps that frame's prototypes.
+            // Upstream's control state of the element itself, then the state of the
+            // control a <label> or a button stands for, when the node read retargets.
+            // Known by tag, not `instanceof`: a control adopted from another
+            // frame keeps that frame's prototypes.
             const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
-            if (control === "input" || control === "textarea" || control === "select") {
-              value = String(valueOf(el) ?? "");
-            } else if (control === "option") {
-              if (textLimit === null) value = String(valueOf(el) ?? "");
-            } else if (isEditingHost(el)) {
-              const rendered = textOf(el).replace(/\uFEFF/g, "");
-              const text = (textContentOf(el) || "").replace(/\uFEFF/g, "");
-              value = text.trim() === "" && (rendered === "" || rendered === "\n") ? "" : rendered;
-            }
+            const own = controlStateOf(el, textLimit);
+            const target = state.followLabel === true ? readTargetOf(el) : el;
+            const followed = target === el ? own : controlStateOf(target);
+            // Upstream's value: a nested value widget's own value wins, else the
+            // followed control's value.
+            let value = target !== el && isValueWidget(el) ? own.value : followed.value;
+            // Upstream's checked: the followed control's checked, or false when
+            // the followed control is a checkable role with no state reported.
+            let checked = followed.checked;
+            if (checked === null && target !== el && ARIA_CHECKED_ROLES.indexOf(implicitRole(target) ?? "") !== -1) checked = false;
+            let checkedReported = checkedReportedOf(el);
+            if (target !== el) checkedReported = checkedReportedOf(target) || checked !== null;
+            // The node's checked state is a boolean in this engine's node contract; upstream
+            // keeps null for elements with no checked state (follow-up #4316).
+            if (checked === null) checked = false;
+            let disabled = target === el ? disabledOf(el) : disabledOf(target);
+            let readonly = target === el ? readOnlyOf(el, role) : readOnlyOf(target, roleOf(target));
             const type = (getAttr(el, "type") || "").toLowerCase();
-            const secure = type === "password" || getAttr(el, "autocomplete") === "current-password";
             const autocomplete = (getAttr(el, "autocomplete") || "").toLowerCase();
+            const secure = type === "password" || autocomplete === "current-password";
             const inputPurpose = secure ? "password"
               : autocomplete === "username" ? "username"
               : autocomplete === "current-password" || autocomplete === "new-password" ? "password"
@@ -1722,15 +1798,15 @@ internal static class ReadSemantics
                   : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : shadowTextOf(el), textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
-              value: secure ? null : value,
+              value: secure || (target !== el && isSecureField(target)) ? null : value,
               selection: el === focused && !secure ? selectedTextOf(el)?.slice(0, textLimit ?? Infinity) ?? null : null,
               testId: getAttr(el, testIdAttribute),
               placeholder: getAttr(el, "placeholder"),
               inputPurpose,
               level: levelOf(el, role),
-              disabled: disabledOf(el),
-              checked: checkedStateOf(el),
-              checkedReported: checkedReportedOf(el),
+              disabled: disabled,
+              checked: checked,
+              checkedReported: checkedReported,
               mixed: isMixed(el, role),
               // Playwright's toBeEmpty: an input or textarea by its value as it is, any other element by its trimmed text content.
               empty: !secure && ((localOf(el) === "input" || localOf(el) === "textarea") && isHtml(el) ? valueOf(el) === "" : (textContentOf(el) ?? "").trim() === ""),
@@ -1740,7 +1816,7 @@ internal static class ReadSemantics
               focused: el === focused,
               hidden: isHidden,
               secure,
-              readonly: readOnlyOf(el, role),
+              readonly: readonly,
               frame: isFrame,
               attributes: projectedAttributesOf(el, secure, testIdAttribute),
               // Upstream's node read keeps the whole href; the tree's attributes reduce it to origin and path.
@@ -1762,6 +1838,7 @@ internal static class ReadSemantics
               testIdAttribute,
               textLimit: null,
               forLocator: true,
+              followLabel: true,
             });
           };
         """;
@@ -1935,7 +2012,7 @@ internal static class ReadSemantics
             };
             // Each element read as node mode reads it, with the whole href kept in its attributes, as a locator read does.
             const fieldsFor = (el) => {
-              const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null, forLocator: true });
+              const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null, forLocator: true, followLabel: true });
               const href = getAttr(el, "href");
               if (href !== null) fields.attributes.href = href;
               // A locator read keeps every attribute, the test id's too, as upstream's all projection does.
@@ -2133,6 +2210,7 @@ internal static class ReadSemantics
               focused: focusedElementOf(),
               testIdAttribute,
               textLimit: mode.textLimit ?? treeTextLimit,
+              followLabel: false,
             });
             if (rootIsDocument) rootFields.name = ownerDocOf(element).title || null;
             // Every node of the walk reads its own line only; the document element, with no text of its own, has none.

@@ -22,7 +22,7 @@
       {"role":"status","name":"3 items","text":"3 items","domText":"3 items","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"role":"status"},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1},
       {"role":"status","name":"42","text":"42","domText":"42","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1},
       {"role":"separator","name":null,"text":"","domText":"","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":true,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1},
-      {"role":"progressbar","name":"Upload","text":"","domText":"","labels":["Upload"],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":true,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"value":"3","max":"10","aria-label":"Upload"},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1}
+      {"role":"progressbar","name":"Upload","text":"","domText":"","labels":["Upload"],"value":"3","selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":true,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"value":"3","max":"10","aria-label":"Upload"},"wholeHref":null,"rect":"box","origin":null,"ownText":null,"parent":-1}
     ]
   ],
   "tree": [
@@ -47,6 +47,6 @@
     {"depth":0,"role":"status","name":"3 items","states":{"pressed":false},"text":"3 items","attributes":{"role":"status"},"rect":"box"},
     {"depth":0,"role":"status","name":"42","states":{"pressed":false},"text":"42","attributes":{},"rect":"box"},
     {"depth":0,"role":"separator","states":{"pressed":false},"text":"","attributes":{},"rect":"box","origin":"box"},
-    {"depth":0,"role":"progressbar","name":"Upload","states":{"pressed":false},"text":"","attributes":{"value":"3","max":"10","aria-label":"Upload"},"rect":"box"}
+    {"depth":0,"role":"progressbar","name":"Upload","states":{"pressed":false},"text":"","value":"3","attributes":{"value":"3","max":"10","aria-label":"Upload"},"rect":"box"}
   ]
 }
