@@ -516,6 +516,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   tokens (values, keys, and closing brackets).
 - **`Locator("css or xpath")`:** a locator from a raw selector, for a control no
   role, label, or test-id query names. Not portable: a last resort.
+  A `role=` selector with `[checked]` or `[selected]` reads the control's native
+  state, not a getter the page defines on it. `GetByRole` with `Checked` or
+  `Selected`, and such a selector under a role query or a `visible` query, still
+  see the page's getter.
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe

@@ -2902,43 +2902,119 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // returned, and their reads are taken back from those very handles: what was read and what is acted on are one set of
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
-                var reading = projected.Locator.Locator(read.Selector);
-                if (observed is not null)
+                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
+                // matches are read through their handles.
+                var nativeState = ReadSelector.FiltersNativeState(expression);
+                var reading = nativeState ? projected.Locator : projected.Locator.Locator(read.Selector);
+                async Task<IReadOnlyList<IElementHandle>> MatchAsync()
                 {
-                    handles = await ObservedFrame
-                        .ProbeMatchesAsync(observed.Target, reading, budget)
-                        .ConfigureAwait(false);
-                }
-                else if (projected.DisplayValue is not null || projected.Name is not null)
-                {
-                    handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
+                    if (observed is not null)
+                    {
+                        return await ObservedFrame
+                            .ProbeMatchesAsync(observed.Target, reading, budget)
+                            .ConfigureAwait(false);
+                    }
+
+                    var query = reading.ElementHandlesAsync();
+                    try
+                    {
+                        return await budget.WithinAsync(query).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // The handles of a query the deadline or a cancel abandoned still arrive.
+                        WebSupport.DisposeAllWhenSettled(query);
+                        throw;
+                    }
                 }
 
-                // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
-                var json =
-                    handles is null
-                        ? await budget
+                WebNode?[] taken;
+                while (true)
+                {
+                    if (
+                        observed is not null
+                        || nativeState
+                        || projected.DisplayValue is not null
+                        || projected.Name is not null
+                    )
+                    {
+                        handles = await MatchAsync().ConfigureAwait(false);
+                    }
+
+                    // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
+                    var json =
+                        handles is null
+                            ? await budget
+                                .WithinAsync(
+                                    reading.EvaluateAllAsync<System.Text.Json.JsonElement>(
+                                        ReadSelector.TakeReadsFunction,
+                                        new { token = read.Token }
+                                    )
+                                )
+                                .ConfigureAwait(false)
+                        : handles.Count == 0 ? default
+                        : await budget
                             .WithinAsync(
-                                reading.EvaluateAllAsync<System.Text.Json.JsonElement>(
-                                    ReadSelector.TakeReadsFunction,
-                                    new { token = read.Token }
-                                )
+                                handles[0]
+                                    .EvaluateAsync<System.Text.Json.JsonElement>(
+                                        nativeState
+                                            ? ReadSelector.ReadElementsFunction
+                                            : ReadSelector.TakeReadsFunction,
+                                        new
+                                        {
+                                            token = read.Token,
+                                            testIdAttribute = _testIdAttribute,
+                                            elements = handles,
+                                        }
+                                    )
                             )
-                            .ConfigureAwait(false)
-                    : handles.Count == 0 ? default
-                    : await budget
-                        .WithinAsync(
-                            handles[0]
-                                .EvaluateAsync<System.Text.Json.JsonElement>(
-                                    ReadSelector.TakeReadsFunction,
-                                    new { token = read.Token, elements = handles }
+                            .ConfigureAwait(false);
+                    taken =
+                        json.ValueKind == System.Text.Json.JsonValueKind.Array
+                            ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
+                            : [];
+                    if (!nativeState || handles is not { Count: > 0 })
+                    {
+                        break;
+                    }
+
+                    // The query and the read are two calls: the reads stand only if the query still matches the very elements read,
+                    // so no match is reported replaced or no longer in the state the selector filters on. The budget bounds the retries.
+                    var again = await MatchAsync().ConfigureAwait(false);
+                    try
+                    {
+                        if (
+                            again.Count == handles.Count
+                            && await budget
+                                .WithinAsync(
+                                    handles[0]
+                                        .EvaluateAsync<bool>(
+                                            "(_, { read, again }) => read.every((element, at) => element === again[at])",
+                                            new { read = handles, again }
+                                        )
                                 )
+                                .ConfigureAwait(false)
                         )
-                        .ConfigureAwait(false);
-                var taken =
-                    json.ValueKind == System.Text.Json.JsonValueKind.Array
-                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
-                        : [];
+                        {
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var handle in again)
+                        {
+                            WebSupport.DisposeQuietly(handle);
+                        }
+                    }
+
+                    foreach (var handle in handles)
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+
+                    handles = null;
+                }
+
                 if (taken.Any(raw => raw is null))
                 {
                     throw new TestException(
@@ -2948,6 +3024,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 var reads = taken.Select(raw => raw!).ToList();
+                // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
+                if (nativeState && observed is null && projected is { DisplayValue: null, Name: null })
+                {
+                    foreach (var handle in handles ?? [])
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+
+                    handles = null;
+                }
+
                 DropReferenceTags(reads, true);
                 foreach (var raw in reads)
                 {

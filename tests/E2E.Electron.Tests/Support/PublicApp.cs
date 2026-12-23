@@ -40,12 +40,14 @@ internal sealed class PublicApp : IAsyncDisposable
     /// <summary>
     /// Writes an app whose main process runs <paramref name="main"/>, with <c>app</c> and <c>BrowserWindow</c> in scope, and launches it. The app is
     /// not open yet: <c>App.OpenAsync()</c> starts it. <paramref name="options"/> go to <c>Launch.LaunchAsync</c> as they are, <paramref name="executable"/> is a
-    /// shell script the engine starts in place of the Electron binary, as it starts a packaged app's own binary.
+    /// shell script the engine starts in place of the Electron binary, as it starts a packaged app's own binary. <paramref name="files"/> are written
+    /// into the folder by name (upstream's <c>folder.files</c>).
     /// </summary>
     public static async Task<PublicApp> LaunchAsync(
         string main,
         Core.LaunchOptions? options = null,
-        string? executable = null
+        string? executable = null,
+        IReadOnlyDictionary<string, string>? files = null
     )
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-electron-" + Guid.NewGuid().ToString("N"));
@@ -61,6 +63,11 @@ internal sealed class PublicApp : IAsyncDisposable
         Core.Context? context = null;
         try
         {
+            foreach (var (name, content) in files ?? new Dictionary<string, string>())
+            {
+                File.WriteAllText(Path.Combine(directory, name), content);
+            }
+
             string executablePath;
             if (executable is null)
             {

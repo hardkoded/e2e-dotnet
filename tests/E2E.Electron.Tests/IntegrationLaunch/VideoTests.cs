@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using AppWindows = E2E.Electron.Windows;
 
@@ -209,20 +210,58 @@ public sealed class VideoTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Ends_a_recording_in_its_close_time_while_the_apps_main_process_answers_nothing()
+    public async Task Stops_a_recording_within_seconds_and_keeps_its_video_while_the_main_process_is_busy()
     {
-        var (app, windows, directory, ffmpeg) = await TwoWindowsAsync();
-        var recorder = new Recorder(ffmpeg, directory, "video/blocked.webm", _ => true);
-        recorder.Follow(windows.Open()[0].Page);
-        await Delay(500);
-        // The main process runs the browser's DevTools handlers: while it is busy, no window answers the end of its screencast.
-        Fire(app.EvaluateAsync("() => { const end = Date.now() + 15_000; while (Date.now() < end); }", null));
-        await Delay(200);
-        var started = Stopwatch.StartNew();
-        var segment = Assert.Single(await recorder.StopAsync());
-        Assert.Equal("video/webm", segment.Data.Type);
-        Assert.False(string.IsNullOrEmpty(segment.StartedAt));
-        Assert.True(started.Elapsed < TimeSpan.FromMilliseconds(8000));
+        var output = Directory.CreateTempSubdirectory("e2e-electron-video-").FullName;
+        // Path.GetTempPath reads TMP on Windows and TMPDIR elsewhere. The assembly runs one test at a time.
+        var temp = OperatingSystem.IsWindows() ? "TMP" : "TMPDIR";
+        var previous = Environment.GetEnvironmentVariable(temp);
+        try
+        {
+            var marker = Path.Combine(output, "busy");
+            await using var context = await PublicApp.LaunchAsync(
+                $$"""
+                {{s_twoWindows}}
+                app.on('block', (marker) => {
+                    const fs = require('node:fs');
+                    fs.writeFileSync(marker, 'busy');
+                    const end = Date.now() + 15_000;
+                    while (Date.now() < end);
+                    fs.writeFileSync(marker, 'done');
+                });
+                """
+            );
+            await context.App.OpenAsync();
+
+            await context.ScreenEvaluateAsync<object>(
+                "() => { document.documentElement.animate({ backgroundColor: ['red', 'blue'] }, { duration: 500, iterations: Infinity }); }"
+            );
+
+            Environment.SetEnvironmentVariable(temp, output);
+            await context.Screen.StartRecordingAsync();
+            await Reading.PollAsync(
+                () => Task.FromResult(Directory.GetFiles(output, "*.webm", SearchOption.AllDirectories).Length),
+                1,
+                TimeSpan.FromSeconds(10)
+            );
+            Environment.SetEnvironmentVariable(temp, previous);
+
+            Fire(context.EvaluateAsync<object>("({ app }, file) => { app.emit('block', file); }", marker));
+            await Reading.PollAsync(() => Task.FromResult(File.Exists(marker)), true);
+            var started = Stopwatch.StartNew();
+
+            var videos = await context.Screen.StopRecordingAsync();
+            Assert.True(started.Elapsed < TimeSpan.FromMilliseconds(8000));
+            var file = Assert.IsType<RecordedVideoFile>(Assert.Single(videos)).Path;
+            Assert.Equal("busy", await File.ReadAllTextAsync(marker));
+            Assert.EndsWith(".webm", file, StringComparison.Ordinal);
+            Assert.NotEmpty(FrameColours(await Ffmpeg(), file));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(temp, previous);
+            LaunchApp.RemoveDirectory(output);
+        }
     }
 
     [Fact]
