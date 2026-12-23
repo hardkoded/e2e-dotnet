@@ -519,9 +519,10 @@ internal sealed class FrameEncoder
         {
             var tail = _stderr.Trim();
             // .NET-only: a killed process reports only an exit code, where Node names the signal, so the encoder keeps that it killed it.
-            // An ffmpeg that exited by itself as the kill was sent keeps its own code: on Unix a killed one reports 128 + 9.
+            // An ffmpeg that exited by itself as the kill was sent keeps its own code. A killed one reports the code .NET's kill
+            // gives it: -1 on Windows, 128 + SIGKILL elsewhere.
             var ended =
-                _killed && (OperatingSystem.IsWindows() || exitCode == 128 + 9)
+                _killed && exitCode == (OperatingSystem.IsWindows() ? -1 : 128 + 9)
                     ? "was killed (SIGKILL)"
                     : $"exited with {exitCode.ToString(CultureInfo.InvariantCulture)}";
             throw new InvalidOperationException($"ffmpeg {ended}{(tail == "" ? "" : $": {tail}")}");
