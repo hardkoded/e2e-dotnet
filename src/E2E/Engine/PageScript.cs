@@ -833,7 +833,9 @@ internal static class PageScript
             return { ok: false, reason: `another element (${tagOf(hit)}${id === "" ? "" : "#" + id}) would receive the click`, covered: true };
           };
           const isClippedHiddenCheckbox = (target) => {
-            const type = target.localName === "input" ? Reflect.get(HTMLInputElement.prototype, "type", target) : undefined;
+            // Upstream's isInput: a MathML or SVG element named input has no HTML input's type to read.
+            const isInput = target.namespaceURI === "http://www.w3.org/1999/xhtml" && target.localName === "input";
+            const type = isInput ? Reflect.get(HTMLInputElement.prototype, "type", target) : undefined;
             if (type !== "checkbox" && type !== "radio") return false;
             const own = rectOf(target);
             if (own.width <= 0 || own.height <= 0) return true;
