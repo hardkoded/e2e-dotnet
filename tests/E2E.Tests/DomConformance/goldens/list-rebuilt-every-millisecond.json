@@ -1,8 +1,8 @@
 {
   "documents": [
     [
-      {"role":"button","name":"Tap me","text":"Tap me","domText":"Tap me","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"type":"button"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1},
-      {"role":"button","name":"Decoy","text":"Decoy","domText":"Decoy","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":false,"checkedReported":false,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"type":"button"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1}
+      {"role":"button","name":"Tap me","text":"Tap me","domText":"Tap me","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"type":"button"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1},
+      {"role":"button","name":"Decoy","text":"Decoy","domText":"Decoy","labels":[],"value":null,"selection":null,"testId":null,"placeholder":null,"inputPurpose":null,"level":null,"disabled":false,"checked":null,"mixed":false,"empty":false,"expandedAbsent":true,"expanded":false,"selected":false,"pressed":false,"focused":false,"hidden":false,"secure":false,"readonly":null,"frame":false,"attributes":{"type":"button"},"wholeHref":null,"rect":"box","origin":"box","ownText":null,"parent":-1}
     ]
   ],
   "tree": [

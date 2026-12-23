@@ -191,8 +191,9 @@ public sealed class ScreenRecordingsTests : IDisposable
         _written = [];
         var recordings = Recordings();
         await recordings.StartSpanAsync(null, default);
-        var failed = await Assert.ThrowsAsync<EngineException>(() => recordings.StopSpanAsync(Sink(), default));
-        Assert.Equal("ENGINE_FAILURE", failed.Code);
+        var failed = await Assert.ThrowsAsync<TestException>(() => recordings.StopSpanAsync(Sink(), default));
+        Assert.Equal("ACTION_FAILED", failed.Code);
+        Assert.Equal("nothing was shown while recording", failed.Message);
         Assert.False(recordings.SpanRunning);
     }
 

@@ -176,7 +176,8 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   the videos (`RecordedVideoFile.Path` or `RecordedVideoLink.Url`). They fail
   with `UNSUPPORTED_CAPABILITY` while the test's `video` records, so leave
   `video` off for that test. A start fails with `INVALID_ARGUMENT` while another
-  recording is running or its stop is still finishing.
+  recording is running or its stop is still finishing. A stop fails with
+  `ACTION_FAILED` when nothing was shown while recording.
 
 ## Expected failures, `Fixme`, `SetTimeout`, and `Step`
 

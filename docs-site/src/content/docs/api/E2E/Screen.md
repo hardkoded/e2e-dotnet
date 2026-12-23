@@ -712,8 +712,8 @@ public Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken c
 Stops the recording and returns its videos, in play order: a file (absolute `Path`) under the attempt's `recordings/`,
 named `001-<name>.<ext>`, or a link when a hosted browser or device keeps the recording. There is one video, except on
 the web when the page was replaced while it recorded: then one per page. The step links each video in the trace. Never empty.
-Upstream's `screen.stopRecording`. Throws `INVALID_ARGUMENT` when no recording is running and `ENGINE_FAILURE` when the
-engine wrote no video.
+Upstream's `screen.stopRecording`. Throws `INVALID_ARGUMENT` when no recording is running and `ACTION_FAILED` when nothing
+was shown while recording.
 
 **Parameters**
 
