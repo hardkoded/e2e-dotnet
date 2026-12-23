@@ -29,6 +29,7 @@ internal static partial class Runner
         var prepared = new PreparedEngines();
         var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
+        var services = new List<IAppProcesses>();
         try
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
@@ -57,6 +58,7 @@ internal static partial class Runner
                     TargetScopedResults = true,
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
+                    SharedServices = services,
                     SharedReservations = reservations,
                 };
                 var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
@@ -66,6 +68,24 @@ internal static partial class Runner
         }
         finally
         {
+            // The services stop after the last target, whose apps have stopped (upstream's `services.stop` in `runner.ts`).
+            foreach (var hold in services)
+            {
+                await hold.StopAsync(
+                        failure =>
+                        {
+                            lock (finishCodes)
+                            {
+                                finishCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                );
+                            }
+                        },
+                        options.ForceSignal
+                    )
+                    .ConfigureAwait(false);
+            }
+
             // The engines the run prepared are finished on every exit path, after the last target: a failure is a cleanup failure of the run.
             await prepared
                 .FinishAsync(

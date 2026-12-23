@@ -827,7 +827,7 @@ public sealed class E2ESession : IAsyncDisposable
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
-            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command (upstream's unreachableHint).
+            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command or service (upstream's unreachableHint).
             string? unreachableHint = null;
             if (options.Config is { } config)
             {
@@ -837,6 +837,10 @@ public sealed class E2ESession : IAsyncDisposable
                 if (targetConfig?.App.Command is { } command)
                 {
                     unreachableHint = TargetApps.UnreachableHint(command);
+                }
+                else if ((targetConfig?.App.Service ?? targetConfig?.App.ServedBy) is { } service)
+                {
+                    unreachableHint = TargetApps.ServiceUnreachableHint(service);
                 }
             }
 

@@ -56,9 +56,9 @@ internal sealed record SessionTargetRuntime(
     )
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.App.Command is not null)
+        if (target.App.Command is not null || target.App.Service is not null)
         {
-            // context.create() on another target refuses an app.command target before resolving its app, as upstream checks it first.
+            // context.create() on another target refuses an app.command or app.service target before resolving its app, as upstream checks it first.
             return new SessionTargetRuntime(target, engine, handle, definition, null, null);
         }
 
@@ -323,6 +323,13 @@ internal sealed class MadeContexts : IContextMaker
                 throw new ConfigurationException(
                     "UNSUPPORTED_CAPABILITY",
                     $"context.create() cannot start app.command on another target \"{destination.Target.Name}\": start the app separately"
+                );
+            }
+            if (destination.Target.App.Service is not null)
+            {
+                throw new ConfigurationException(
+                    "UNSUPPORTED_CAPABILITY",
+                    $"context.create() cannot open app.service on another target \"{destination.Target.Name}\": give that target an app.url"
                 );
             }
         }

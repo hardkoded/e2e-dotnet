@@ -4,6 +4,7 @@
 
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -86,7 +87,7 @@ internal static partial class TargetApps
         var where = $"target \"{target.Name}\" app";
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
-        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
         return Validate(target.Name, engine, target.App);
     }
 
@@ -221,7 +222,7 @@ internal static partial class TargetApps
         var where = $"target \"{target.Name}\" app";
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
-        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
         return Validate(target.Name, engine, target.App);
     }
 
@@ -237,7 +238,7 @@ internal static partial class TargetApps
         var where = $"target \"{target.Name}\" app";
         CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
-        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where);
+        CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
         return Validate(target.Name, engine, target.App);
     }
 
@@ -454,7 +455,13 @@ internal static partial class TargetApps
     /// <c>Secrets.Get</c> handle, for an app whose <c>url</c> has an origin to send them to. Messages never echo either value.
     /// Upstream's <c>checkBasicAuth</c> in <c>config/app.ts</c>.
     /// </summary>
-    public static EngineBasicAuth? CheckBasicAuth(EngineBasicAuth? basicAuth, string? url, bool fileApp, string where)
+    public static EngineBasicAuth? CheckBasicAuth(
+        EngineBasicAuth? basicAuth,
+        string? url,
+        bool fileApp,
+        string where,
+        bool served = false
+    )
     {
         ArgumentNullException.ThrowIfNull(where);
         if (basicAuth is null)
@@ -490,7 +497,7 @@ internal static partial class TargetApps
             );
         }
 
-        if (url is null || fileApp)
+        if ((url is null && !served) || fileApp)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -547,6 +554,8 @@ internal static partial class TargetApps
     )
     {
         var where = "target \"" + targetName + "\"";
+        CheckService(app, where + " app");
+        var service = app.Service ?? app.ServedBy;
         var declaredBase = app.Url is null ? null : Urls.NormalizeBaseUrl(app.Url);
         var portRequest =
             declaredBase is null || !Urls.RequestsFreePort(declaredBase)
@@ -559,7 +568,7 @@ internal static partial class TargetApps
         int? appPort = baseUrl is null ? null : Urls.PortOf(baseUrl);
         // A file has no host: no site to read frames on, no origin, and nothing to poll.
         var file = baseUrl is not null && Urls.IsFileBase(baseUrl);
-        var basicAuth = CheckBasicAuth(app.BasicAuth, app.Url, file, where + " app");
+        var basicAuth = CheckBasicAuth(app.BasicAuth, app.Url, file, where + " app", app.Service is not null);
 
         if (app.Command is null && portRequest is not null)
         {
@@ -602,13 +611,22 @@ internal static partial class TargetApps
 
         var hostname = baseUrl is null || file ? null : new Uri(baseUrl.Href).Host;
         // A target that has neither a base URL nor a command has no app to open, so no hint; upstream's unreachableHint is set when the target has a base or a command.
-        var unreachableHint = command is not null || baseUrl is not null ? UnreachableHint(command) : null;
+        var unreachableHint =
+            service is not null ? ServiceUnreachableHint(service)
+            : command is not null || baseUrl is not null ? UnreachableHint(command)
+            : null;
         return new ResolvedApp(
             baseUrl,
             portRequest,
             hostname is null ? null : Urls.SiteOf(hostname),
-            app.Environment ?? (hostname is not null && !Urls.IsImplicitTestHost(hostname) ? "production" : "test"),
+            app.Environment
+                ?? (
+                    service is null && hostname is not null && !Urls.IsImplicitTestHost(hostname)
+                        ? "production"
+                        : "test"
+                ),
             app.Identity
+                ?? (service is null ? null : "service:" + service)
                 ?? (
                     declaredBase is null ? null
                     : file ? declaredBase.Href
@@ -629,6 +647,104 @@ internal static partial class TargetApps
             unreachableHint
         );
     }
+
+    /// <summary>The <c>APP_UNREACHABLE</c> hint of an app a service serves (upstream's <c>unreachableHint</c> in <c>config/targets.ts</c>).</summary>
+    internal static string ServiceUnreachableHint(string service) =>
+        $"check that service \"{service}\" still serves the app. Set log on its server() to keep its output; with reuseExisting the runner may use a process it did not start";
+
+    // An app names its URL or the service that serves it (upstream's `validateWebApp` in `web/src/definition.ts`). The port's
+    // `app.command` starts the app at `app.url`, so it does not go beside a service.
+    private static void CheckService(AppConfig app, string where)
+    {
+        if (app.Service is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(app.Service))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", where + ".service must be a non-empty string");
+        }
+
+        if (app.Url is not null)
+        {
+            throw new ConfigurationException("INVALID_CONFIG", where + ": needs exactly one of app.url or app.service");
+        }
+
+        if (app.Command is not null || app.ReadyUrl is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                where
+                    + ".service names a service that serves the app, so it takes no "
+                    + (app.Command is not null ? "app.command" : "app.readyUrl")
+                    + " beside it"
+            );
+        }
+    }
+
+    /// <summary>
+    /// The target with the URL of the service its <c>app.service</c> names, once that service runs; a target that names none is returned as
+    /// it is. .NET-only name: upstream's engine reads the service as it starts (<see cref="ServiceApp"/>), where the port's engines take
+    /// the target's URL.
+    /// </summary>
+    public static TargetConfig ServedTarget(TargetConfig target, ServiceValues services)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return target.App.Service is { } name
+            ? target.WithApp(target.App.WithUrl(ServiceApp(name, services).Href))
+            : target;
+    }
+
+    /// <summary>The URL the value of service <paramref name="name"/> holds, checked (upstream's <c>serviceApp</c> in <c>web/src/definition.ts</c>).</summary>
+    internal static NormalizedBaseUrl ServiceApp(string name, ServiceValues services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var url = services.TryGetValue(name, out var value) ? UrlOf(value) : null;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"web() needs service \"{name}\" to return an object with a non-empty string url"
+            );
+        }
+
+        NormalizedBaseUrl app;
+        try
+        {
+            app = Urls.NormalizeBaseUrl(url);
+        }
+        catch (ConfigurationException cause)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"service \"{name}\" returned an invalid url. {cause.Message}",
+                cause
+            );
+        }
+
+        return Urls.IsFileBase(app)
+            ? throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"service \"{name}\" must return an HTTP(S) url. A file URL cannot identify a running service"
+            )
+            : app;
+    }
+
+    // A service's value is whatever its code yields: a `ServerValue`, a dictionary or JSON object with "url", or any object with a
+    // string `Url` property.
+    private static string? UrlOf(object value) =>
+        value switch
+        {
+            ServerValue server => server.Url,
+            JsonObject json => json["url"] is JsonValue text && text.TryGetValue<string>(out var url) ? url : null,
+            IReadOnlyDictionary<string, string> map => map.GetValueOrDefault("url"),
+            IReadOnlyDictionary<string, object?> map => map.GetValueOrDefault("url") as string,
+            _ => value
+                .GetType()
+                .GetProperty("Url", BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)
+                ?.GetValue(value) as string,
+        };
 
     /// <summary>A reused process may have no output in the command log. Upstream's <c>unreachableHint</c>: the hint an <c>APP_UNREACHABLE</c> error words, which the target's app command decides (a target with a base but no command gets the no-command hint).</summary>
     internal static string UnreachableHint(CommandConfig? command)
@@ -662,6 +778,7 @@ internal static partial class TargetApps
         return new EngineAppDeclaration
         {
             Url = app.Url,
+            Service = app.Service,
             LinkBase = app.LinkBase,
             BasicAuth = WithheldPassword(app.BasicAuth),
             Site = site,
@@ -717,6 +834,7 @@ internal static partial class TargetApps
         }
 
         Add("url", app.Url);
+        Add("service", app.Service);
         Add("appIdentity", appIdentity);
         Add("bundleId", app.BundleId);
         Add("appPath", app.AppPath);

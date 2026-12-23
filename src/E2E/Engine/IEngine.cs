@@ -1299,6 +1299,9 @@ public sealed record EngineAppDeclaration : EngineAppInfo
     /// <summary>Base URL the target opens, as declared; see <c>app.url</c>.</summary>
     public string? Url { get; init; }
 
+    /// <summary>The name of the service whose value holds the URL the target opens, as declared; see <c>app.service</c>.</summary>
+    public string? Service { get; init; }
+
     /// <summary>
     /// The link base <c>app.open(path)</c> joins a path to on a device target, as declared; see <c>app.linkBase</c>. Core passes it through
     /// unchecked: the engine that opens links checks it in <see cref="IEngine.Validate"/>, and one that opens none refuses it there.

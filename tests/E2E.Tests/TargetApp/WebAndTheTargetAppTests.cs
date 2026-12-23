@@ -12,8 +12,9 @@ namespace E2E.Tests.TargetApp;
 /// <summary>The app under test is the target's: <c>web()</c> checks the target's <c>app</c> for what a browser needs.</summary>
 public sealed class WebAndTheTargetAppTests
 {
+    // Partial: upstream also refuses `app.identity` in web(), which moves to the target in e2e-inc/e2e#3168's identity part (#4275).
     [Fact]
-    public void Needs_app_url_on_the_target_and_refuses_the_fields_of_an_installed_device_app()
+    public void Partial_Needs_a_destination_on_the_target_and_refuses_the_fields_of_an_installed_device_app()
     {
         var web = new WebEngine();
         ValidateWeb(web, new AppConfig { Url = "http://localhost:3000" });
@@ -36,6 +37,102 @@ public sealed class WebAndTheTargetAppTests
             );
         }
     }
+
+    [Fact]
+    public void Identifies_a_fixed_app_by_its_normalized_URL_and_a_service_by_name()
+    {
+        Assert.Equal("https://shop.test/store", Identity(new AppConfig { Url = "https://SHOP.test:443/a/../store" }));
+        Assert.Null(TargetApps.Validate("web", new WebEngine(), new AppConfig { Url = "file:///tmp/site/index.html" }));
+        Assert.Equal("service:frontend", Identity(new AppConfig { Service = "frontend" }));
+
+        static string? Identity(AppConfig app) => TargetApps.ResolveTargetApp("web", app, Path.GetTempPath()).Identity;
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "")]
+    [InlineData(null, "  ")]
+    [InlineData("https://shop.test", "frontend")]
+    public void Refuses_an_invalid_destination(string? url, string? service)
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            ValidateWeb(new WebEngine(), new AppConfig { Url = url, Service = service })
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+    }
+
+    // `service: 7` is a config file's to write: the property is a string in code.
+    [Fact]
+    public void Refuses_an_invalid_destination_a_service_that_is_not_a_string()
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse(
+                """{ "targets": [{ "name": "web", "platform": "web", "app": { "service": 7 } }] }""",
+                Path.GetTempPath(),
+                _ => null
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+    }
+
+    // .NET-only: upstream removed `app.command`, which the port keeps until its engine factories take `app` (#4276).
+    [Fact]
+    public void Refuses_app_command_beside_app_service()
+    {
+        var app = new AppConfig
+        {
+            Service = "frontend",
+            Command = new CommandConfig { Executable = "node" },
+        };
+        var error = Assert.Throws<ConfigurationException>(() =>
+            TargetApps.ResolveTargetApp("web", app, Path.GetTempPath())
+        );
+        Assert.Contains("takes no app.command beside it", error.Message, StringComparison.Ordinal);
+    }
+
+    // Partial: upstream also reads the started worker's credential scope, which the port's engine keeps to itself (#4276).
+    [Fact]
+    public void Partial_Resolves_each_service_URL_at_startup_and_scopes_credentials_to_its_origin()
+    {
+        var target = E2EConfig
+            .Parse(
+                """{ "targets": [{ "name": "web", "platform": "web", "app": { "service": "frontend" } }] }""",
+                Path.GetTempPath(),
+                _ => null
+            )
+            .Target;
+        foreach (var port in new[] { 3000, 4000 })
+        {
+            var origin = $"http://localhost:{port}";
+            var served = TargetApps.ServedTarget(target, Services(new { url = $"{origin}/store" }));
+            var app = TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp("web", served.App, Path.GetTempPath()));
+            Assert.Equal(origin, app.Origin);
+            Assert.Equal("localhost", app.Site);
+            Assert.Equal($"{origin}/store", app.Base?.Href);
+            Assert.Equal(["frontend"], served.Needs);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("\"url\"")]
+    [InlineData("{}")]
+    [InlineData("""{ "url": 12 }""")]
+    [InlineData("""{ "url": " " }""")]
+    [InlineData("""{ "url": "ftp://shop.test" }""")]
+    [InlineData("""{ "url": "file:///tmp/index.html" }""")]
+    public void Rejects_service_result_when_the_worker_starts(string? frontend)
+    {
+        var services = frontend is null
+            ? ServiceValues.Empty
+            : Services(System.Text.Json.Nodes.JsonNode.Parse(frontend)!);
+        var error = Assert.Throws<ConfigurationException>(() => TargetApps.ServiceApp("frontend", services));
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains("frontend", error.Message, StringComparison.Ordinal);
+    }
+
+    private static ServiceValues Services(object frontend) =>
+        new(new Dictionary<string, object>(StringComparer.Ordinal) { ["frontend"] = frontend });
 
     [Fact]
     public void Declares_that_it_opens_a_file_app_in_a_browser_it_launches_itself_and_with_no_credentials_to_scope()

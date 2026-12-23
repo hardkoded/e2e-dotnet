@@ -25,7 +25,8 @@ internal static class AppLines
         ResolvedApp app,
         bool launchesPinnedApp,
         IReadOnlyCollection<string> services,
-        IReadOnlyList<string>? opened = null
+        IReadOnlyList<string>? opened = null,
+        string? servedBy = null
     )
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -34,7 +35,7 @@ internal static class AppLines
         if (app.Base is { } appBase)
         {
             lines.Add(
-                $"App: {appBase.Href}{(app.PortRequest?.Port is { } assigned ? $" (port {assigned}, assigned for the declared port 0)" : "")}."
+                $"App: {appBase.Href}{(app.PortRequest?.Port is { } assigned ? $" (port {assigned}, assigned for the declared port 0)" : "")}{(servedBy is null ? "" : $" (served by service \"{servedBy}\")")}."
             );
         }
         else if (launchesPinnedApp && (app.AppIdentity ?? app.BundleId ?? app.AppPath) is { } pinned)
@@ -56,7 +57,7 @@ internal static class AppLines
                 $"Process: {DescribeCommand(command, readyUrl)} e2e starts no other app process for this session{outside}."
             );
         }
-        else if (app.Base is not null)
+        else if (app.Base is not null && servedBy is null)
         {
             lines.Add("Process: none; the target declares no app.command, so the app runs outside e2e.");
         }

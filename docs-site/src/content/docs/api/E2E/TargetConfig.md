@@ -119,6 +119,8 @@ The names of `services` this target uses (upstream's `needs`): a service with `a
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+The service [Service](/api/E2E/AppConfig/#E2E_AppConfig_Service) names is needed too, and listed first (upstream's `resolveNeeds`).
+
 <a id="E2E_TargetConfig_Platform_"></a>
 <a id="E2E_TargetConfig_Platform"></a>
 
