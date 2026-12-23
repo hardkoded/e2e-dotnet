@@ -23,54 +23,140 @@ public sealed partial class WebEngine
             || _options.Connect is not null
             || _options.Browser is not null;
 
+        // The CDP id of each context, recorded when first read.
+        private readonly object _contextIdsLock = new();
+        private readonly Dictionary<IBrowserContext, string> _contextIds = new();
+
+        // One browser session per browser, like the download behavior: a session lives as long as it may be used.
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+            IBrowser,
+            Lazy<Task<ICDPSession>>
+        > BrowserSessions = new();
+
         /// <summary>
-        /// Runs <paramref name="work"/> on a CDP session of the context's cookie jar. CDP reaches it through a page: the current tab,
-        /// or with none open (the app is closed after a storage reset or restore) one opened for this call alone.
+        /// Runs <paramref name="work"/> on a CDP session of the browser (the root), with the context's id, so the call does not depend on a tab.
         /// </summary>
-        private async Task<T> WithCookieSessionAsync<T>(
-            Func<ICDPSession, Task<T>> work,
+        private async Task<T> WithBrowserSessionAsync<T>(
+            Func<ICDPSession, string?, Task<T>> work,
             CancellationToken cancellationToken
         )
         {
             var context = RequireContext();
-            IPage? tab;
-            lock (_pageLock)
+            var contextId = await RequireContextIdAsync(context).ConfigureAwait(false);
+            // The browser session is cached per browser and stays open for later cookie calls.
+            var cdp = await BrowserSessionAsync().ConfigureAwait(false);
+            // Opening the session may outlast the caller: nothing is sent once they cancelled.
+            cancellationToken.ThrowIfCancellationRequested();
+            return await work(cdp, contextId).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The CDP id of <paramref name="context"/>'s browser context, recording it on first read.
+        /// </summary>
+        private async Task<string> RequireContextIdAsync(IBrowserContext context)
+        {
+            lock (_contextIdsLock)
             {
-                tab = _page is { IsClosed: false } current ? current : null;
+                if (_contextIds.TryGetValue(context, out var known))
+                {
+                    return known;
+                }
             }
 
-            var page = tab ?? await CreatePageAsync(context).ConfigureAwait(false);
+            var id = await FindContextIdAsync(context).ConfigureAwait(false);
+            if (id is null)
+            {
+                throw new EngineException(EngineErrorCodes.InvalidState, "the context has no CDP id");
+            }
+
+            lock (_contextIdsLock)
+            {
+                _contextIds[context] = id;
+            }
+
+            return id;
+        }
+
+        /// <summary>
+        /// The CDP id of <paramref name="context"/>'s browser context: a target of the context names it, or a temporary page of
+        /// the context is opened for the read.
+        /// </summary>
+        /// <remarks>The read does not await the target page's session detach, which does not answer while the page holds a
+        /// paused request, and a route handler that sets a cookie runs inside one.
+        /// </remarks>
+        private async Task<string?> FindContextIdAsync(IBrowserContext context)
+        {
+            // A target of the context names its id.
+            var open = context.Pages.FirstOrDefault(page => !page.IsClosed);
+            if (open is not null)
+            {
+                return (await TargetIdentityAsync(open, awaitDetach: false).ConfigureAwait(false)).BrowserContextId;
+            }
+
+            // The context has no open page: one is opened for this read, then closed.
+            var probe = await CreatePageAsync(context).ConfigureAwait(false);
             try
             {
-                var cdp = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
-                try
-                {
-                    // Opening the page or the session may outlast the caller: nothing is sent once they cancelled.
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return await work(cdp).ConfigureAwait(false);
-                }
-                finally
-                {
-                    // Not awaited: the detach of a page session does not answer while the page holds a paused request, and a
-                    // route handler that sets a cookie runs inside one.
-                    _ = DetachQuietlyAsync(cdp);
-                }
+                return (await TargetIdentityAsync(probe, awaitDetach: false).ConfigureAwait(false)).BrowserContextId;
             }
             finally
             {
-                if (tab is null)
-                {
-                    await page.CloseAsync().ConfigureAwait(false);
-                }
+                await probe.CloseAsync().ConfigureAwait(false);
             }
         }
+
+        /// <summary>One browser session per browser: a session lives as long as it may be used.</summary>
+        private async Task<ICDPSession> BrowserSessionAsync()
+        {
+            var browser = _browser
+                ?? throw new EngineException(
+                    EngineErrorCodes.InvalidState,
+                    "the session has no browser to open a browser session on"
+                );
+            var entry = BrowserSessions.GetValue(browser, static candidate => new Lazy<Task<ICDPSession>>(
+                candidate.NewBrowserCDPSessionAsync
+            ));
+            try
+            {
+                return await entry.Value.ConfigureAwait(false);
+            }
+            catch
+            {
+                BrowserSessions.Remove(browser);
+                throw;
+            }
+        }
+
+        /// <summary>The CDP parameters of a <c>Storage.setCookies</c> or <c>Storage.getCookies</c> call: the cookies, and the context id when the browser has several.</summary>
+        private static Dictionary<string, object> StorageCallParams(
+            IReadOnlyList<Dictionary<string, object>>? cookies,
+            string? contextId
+        )
+        {
+            var args = new Dictionary<string, object>();
+            if (cookies is not null)
+            {
+                args["cookies"] = cookies;
+            }
+
+            if (contextId is not null)
+            {
+                args["browserContextId"] = contextId;
+            }
+
+            return args;
+        }
+
+        /// <summary>Sends upstream's <c>Storage.getCookies</c> with the context id.</summary>
+        private static Task<JsonElement?> SendStorageGetCookies(ICDPSession cdp, string? contextId) =>
+            cdp.SendAsync("Storage.getCookies", StorageCallParams(null, contextId));
 
         /// <summary>Upstream's <c>setCookies</c>. The list is already validated and every URL resolved.</summary>
         private Task SetCookiesOverCdpAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken)
         {
             var batch = cookies.Select(CookieParam).ToArray();
-            return WithCookieSessionAsync(
-                cdp => cdp.SendAsync("Network.setCookies", new() { ["cookies"] = batch }),
+            return WithBrowserSessionAsync(
+                (cdp, contextId) => cdp.SendAsync("Storage.setCookies", StorageCallParams(batch, contextId)),
                 cancellationToken
             );
         }
@@ -243,8 +329,7 @@ public sealed partial class WebEngine
             }
 
             var targets = urls?.Select(url => WhatwgUrl.Parse(url)!).ToArray();
-            var result = await WithCookieSessionAsync(cdp => cdp.SendAsync("Network.getAllCookies"), cancellationToken)
-                .ConfigureAwait(false);
+            var result = await WithBrowserSessionAsync(SendStorageGetCookies, cancellationToken).ConfigureAwait(false);
             return result!
                 .Value.GetProperty("cookies")
                 .EnumerateArray()

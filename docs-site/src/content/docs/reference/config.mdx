@@ -16,7 +16,7 @@ reads the values with `Context.Services.Get<T>(name)`.
 services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
 `INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
-`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A target cannot open it by name yet. Details: docs page `services`.
+`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A web target opens it with `"app": { "service": "name" }` in place of `url`: exactly one of the two, no `command` or `readyUrl` beside `service`, and the service's value needs a string `url`. A run starts that service even with `autoStart: false`, and the replay cache and saved sessions key on `service:<name>`. Details: docs page `services`.
 
 The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
 spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to
@@ -169,7 +169,7 @@ The default is `{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}`, beside
 `app.identity` is the stable name that keys the replay cache. Unset, it is, for an
 HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
 `:0`, so the port changing every run never misses the cache); for a `file:`
-`url`, the file's URL; with no `url`, `app.bundleId`, else `app.appPath`.
+`url`, the file's URL; for `app.service`, `service:<name>`; with neither, `app.bundleId`, else `app.appPath`.
 Declare it when the origin changes per deploy (a PR preview), so the preview
 shares the entries of the app it deploys; different apps need different
 identities. `app.environment` is `test`, `staging`, or `production` and always

@@ -13,7 +13,7 @@ namespace E2E.Tests.AppCommandExit;
 /// <summary>
 /// Upstream's <c>describe('server exits after readiness')</c> in <c>app-command-exit.test.ts</c> (e2e-inc/e2e#3168). A run here runs its
 /// targets one after another and its tests in one process, so the tests that need two targets at once, or a worker that is killed, are partial
-/// and named so. A target takes the server by <c>needs</c> (upstream's <c>app: { service }</c> is #4274).
+/// and named so.
 /// </summary>
 [Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class ServerExitsAfterReadinessTests
@@ -41,8 +41,8 @@ public sealed class ServerExitsAfterReadinessTests
                 project,
                 """
                 { "cache": "off", "targets": [
-                  { "name": "a", "app": { "url": "https://counter.test" }, "needs": { "app-a": {}, "slow": {} } },
-                  { "name": "b", "app": { "url": "https://counter.test" }, "needs": { "app-b": {} } }
+                  { "name": "a", "platform": "web", "app": { "service": "app-a" }, "needs": { "slow": {} } },
+                  { "name": "b", "platform": "web", "app": { "service": "app-b" } }
                 ] }
                 """,
                 new Dictionary<string, Service>

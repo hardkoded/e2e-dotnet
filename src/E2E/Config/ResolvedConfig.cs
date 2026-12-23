@@ -558,6 +558,27 @@ internal sealed record ResolvedConfig
         var names = new HashSet<string>(config.ServiceEntries.Select(entry => entry.Name), StringComparer.Ordinal);
         foreach (var target in config.Targets)
         {
+            // A config file cannot say this; a target set in code can.
+            if (target.App.Service is not null && target.Platform != "web")
+            {
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"target \"{target.Name}\": app.service serves a web app, and the target's platform is {target.Platform}"
+                );
+            }
+
+            // Ahead of the needs, which list the service too, so the error says where the name came from (upstream's `resolveRun`).
+            if (target.App.Service is { } service && !names.Contains(service))
+            {
+                var available =
+                    names.Count == 0 ? "the config has no services" : "services are " + string.Join(", ", names);
+                throw new ConfigurationException(
+                    "INVALID_CONFIG",
+                    $"target \"{target.Name}\" app.service names service \"{service}\", which isn't configured; {available}"
+                        + Suggestions.DidYouMean(service, [.. names])
+                );
+            }
+
             foreach (var needed in target.Needs)
             {
                 if (!names.Contains(needed))

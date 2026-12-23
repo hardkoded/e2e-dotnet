@@ -1386,35 +1386,65 @@ public sealed class ServicesTests
         Assert.Equal([("APP_UNREACHABLE", "service \"app\": the database is down")], RunErrors(outcome));
     }
 
-    // Partial: the targets' `app: { service }` is not ported yet, so the run has one target and starts the server twice, as two runs of one config.
     [Fact]
-    public async Task Partial_Serves_the_targets_of_one_run_from_one_server_and_gives_every_run_its_own_port()
+    public async Task Serves_the_targets_of_one_run_from_one_server_and_gives_every_run_its_own_port()
     {
         var events = EventsFile();
         var ports = new System.Collections.Concurrent.ConcurrentQueue<int>();
-        Service Frontend() =>
-            Define.Server(
+        async Task<RunOutcome> Run()
+        {
+            var project = RunProject.CreateProject();
+            var server = Define.Server(
                 new ServerOptions
                 {
                     Executable = AppProgram.Executable,
-                    InheritEnv = ["DOTNET_ROOT"],
-                    ShutdownTimeout = TimeSpan.FromSeconds(2),
-                    ArgsFunction = (context, _) =>
+                    // The app reads its port from the arguments, where upstream's reads PORT.
+                    ArgsFunction = (context, _) => Arguments("serve-events", Port(context.Port), events),
+                    EnvFunction = (context, _) =>
                     {
                         ports.Enqueue(context.Port);
-                        return Arguments("serve", Port(context.Port));
+                        return Variables(("PORT", Port(context.Port)), ("ALPHA_URL", "shared"));
                     },
+                    InheritEnv = ["DOTNET_ROOT"],
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
                 }
             );
+            return await Runner.RunAsync(
+                new RunOptions
+                {
+                    Cwd = project.Dir,
+                    RawConfig = """
+                    { "cache": "off", "targets": [
+                      { "name": "chromium", "platform": "web", "app": { "service": "frontend" } },
+                      { "name": "firefox", "platform": "web", "app": { "service": "frontend" } }
+                    ] }
+                    """,
+                    Tests = new InMemoryTests(RunProject.SuiteFile, [new("passes", _ => Task.CompletedTask)]),
+                    Env = new Dictionary<string, string?> { ["CI"] = "" },
+                    Engine = new CoreFakeEngine(),
+                    Services = new Dictionary<string, Service> { ["frontend"] = server },
+                }
+            );
+        }
 
-        var runs = await Task.WhenAll(
-            RunInProcess(ServerConfig(("frontend", Frontend()))),
-            RunInProcess(ServerConfig(("frontend", Frontend())))
-        );
+        var runs = await Task.WhenAll(Run(), Run());
 
-        Assert.All(runs, outcome => Assert.Equal(RunStatus.Passed, outcome.Status));
+        Assert.All(runs, outcome =>
+        {
+            Assert.Equal(0, outcome.ExitCode);
+            Assert.Equal(
+                2,
+                outcome.Report.Run.Results.Count(result => result.Status == E2E.Reports.ResultStatus.Passed)
+            );
+        });
+        Assert.Equal(2, ports.Count);
         Assert.Equal(2, ports.Distinct().Count());
-        Assert.False(File.Exists(events));
+        Assert.Equal(
+            ports.Select(port => $"app start {Port(port)} shared").Order(StringComparer.Ordinal),
+            Lines(events)
+                .Where(line => line.StartsWith("app start", StringComparison.Ordinal))
+                .Order(StringComparer.Ordinal)
+        );
     }
 
     [Fact]

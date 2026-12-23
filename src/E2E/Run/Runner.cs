@@ -345,6 +345,13 @@ internal sealed record RunOptions
     /// </summary>
     internal PreparedEngines? SharedPrepared { get; init; }
 
+    /// <summary>
+    /// A multi-target run's holds on the services its targets started, so a service starts once per run and serves every target that needs
+    /// it (upstream's one <c>startServices</c> in <c>runner.ts</c>). The multi-target run releases them after its last target. Null for a
+    /// run of one target, whose services stop with it.
+    /// </summary>
+    internal List<IAppProcesses>? SharedServices { get; init; }
+
     /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
     internal HostReservations? SharedReservations { get; init; }
 
@@ -743,6 +750,25 @@ internal static partial class Runner
                             .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
                             .ConfigureAwait(false)
                         : ServiceValues.Empty;
+                    if (
+                        options.SharedServices is { } shared
+                        && activeTargets.Length > 0
+                        && targetFailures.For(targetName) is null
+                    )
+                    {
+                        shared.Add(
+                            await RunApps
+                                .HoldServicesAsync(
+                                    config,
+                                    activeTargets,
+                                    signal,
+                                    targetFailures.ServiceFailed,
+                                    options.ForceSignal
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    }
+
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
                         pair => pair.Value.CreateOptions(),

@@ -53,7 +53,7 @@ var config = E2EConfig
 
 A test reads where it listens with `Context.Services.Get<ServerValue>("api").Url`.
 
-Without `Port`, each start picks a free one; pass it to the process with `ArgsFunction` or `EnvFunction`, as `{port}` is not a placeholder here. Runs in one process that hold the same config and targets share the server. A target cannot open a served app yet ([#4274](https://github.com/hardkoded/e2e-dotnet/issues/4274)): to test the app itself, keep `app.command`, or set a fixed `Port` and the same port in `app.url`.
+Without `Port`, each start picks a free one; pass it to the process with `ArgsFunction` or `EnvFunction`, as `{port}` is not a placeholder here. Runs in one process that hold the same config and targets share the server.
 
 | Option | Default |
 | --- | --- |
@@ -81,7 +81,7 @@ When a server exits on its own after it is ready, `e2e mcp` logs a warning and t
 
 ## When a server exits during a run
 
-A target depends on a service when the service starts on its own, when the target lists it in `needs`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests. An `app.command` that exits does the same for the targets that declare it.
+A target depends on a service when the service starts on its own, when the target lists it in `needs` or names it in `app.service`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests. An `app.command` that exits does the same for the targets that declare it.
 
 Under NUnit, xUnit, and TUnit:
 
@@ -89,6 +89,37 @@ Under NUnit, xUnit, and TUnit:
 - Each later test on those targets fails with the same error before a session opens. The framework owns the queue, so they are failed, not skipped.
 
 In a run the port drives itself, the running test ends `interrupted`, the queued tests are skipped with the cause `infrastructure-unavailable`, and the failure is one run error. The other targets go on.
+
+## Open a served app
+
+A web target names the service that serves its app with `app.service`, in place of `app.url`:
+
+```json
+{ "targets": [{ "name": "web", "platform": "web", "app": { "service": "frontend" } }] }
+```
+
+```csharp
+var config = E2EConfig
+    .Load("e2e.config.json")
+    .WithService(
+        "frontend",
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "node",
+                ArgsFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyList<string>>(["app.mjs", "--port", context.Port.ToString()]),
+                AutoStart = false,
+            }
+        )
+    );
+```
+
+- The service's value must have a string `url`: a `ServerValue`, a dictionary or JSON object with `"url"`, or an object with a `Url` property. It must be an `http` or `https` URL.
+- A target declares exactly one of `app.url` and `app.service`, and no `app.command` or `app.readyUrl` beside `app.service`. The service must be in `services`.
+- A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
+- The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set `app.identity` to override it. `app.environment` defaults to `test`.
+- `context.create()` cannot open another target that uses `app.service` yet ([#4276](https://github.com/hardkoded/e2e-dotnet/issues/4276)).
 
 ## Add it to the config
 

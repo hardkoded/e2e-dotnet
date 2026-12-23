@@ -119,7 +119,7 @@ public string? Environment { get; init; }
 
 
 What the app is: `test`, `staging`, or `production` (upstream's `app.environment`). Unset, `test` for a
-loopback, `.localhost`, or `.test` host, and `production` for any other host. The environment always joins the
+loopback, `.localhost`, or `.test` host, or an app a service serves, and `production` for any other host. The environment always joins the
 cache key, so an identity never bleeds entries across environments.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
@@ -136,7 +136,7 @@ public string? Identity { get; init; }
 
 
 The stable identity that keys the replay cache and saved sessions (upstream's `app.identity`). Unset, the URL's origin and
-path as declared, else [BundleId](#E2E_AppConfig_BundleId), else [AppPath](#E2E_AppConfig_AppPath). An ephemeral per-deploy origin (a PR preview) can
+path as declared (for an app a service serves, `service:<name>`), else [BundleId](#E2E_AppConfig_BundleId), else [AppPath](#E2E_AppConfig_AppPath). An ephemeral per-deploy origin (a PR preview) can
 declare the identity of the app it is a deployment of, and so share its entries.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
@@ -220,6 +220,24 @@ public string? ReadyUrl { get; init; }
 
 
 The URL that answers once [Command](#E2E_AppConfig_Command) has started the app (upstream's `app.readyUrl`). Unset, [Url](#E2E_AppConfig_Url).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_AppConfig_Service_"></a>
+<a id="E2E_AppConfig_Service"></a>
+
+### Service
+
+
+```csharp
+public string? Service { get; init; }
+```
+
+
+The name of a service whose value has a string `url`, such as a `Define.Server` (upstream's `app.service`): the app
+opens that URL, and the run starts the service first, even with `autoStart: false`. A web target declares exactly one of
+[Url](#E2E_AppConfig_Url) and this. The replay cache and saved sessions key on `service:<name>`, not on the URL, unless
+[Identity](#E2E_AppConfig_Identity) is set.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

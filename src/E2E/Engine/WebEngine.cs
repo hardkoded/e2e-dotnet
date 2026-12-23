@@ -678,11 +678,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        if (app.Url is null)
+        if (app.Url is null && app.Service is null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "needs app.url: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }"
+                "needs app.url or app.service: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }"
+            );
+        }
+
+        if (app.Service is { } service && (app.Url is not null || string.IsNullOrWhiteSpace(service)))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                app.Url is null
+                    ? "app.service must be a non-empty string"
+                    : "needs exactly one of app.url or app.service"
             );
         }
 
@@ -8888,7 +8898,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Reads protocol identity, independent of URL, document contents, and tab order.</summary>
-        private static async Task<TargetIdentity> TargetIdentityAsync(IPage page)
+        /// <param name="page">The page whose target's identity is read.</param>
+        /// <param name="awaitDetach">Whether to await the detach of the page's session. False is required when the page
+        /// holds a paused request, because that detach does not answer.</param>
+        private static async Task<TargetIdentity> TargetIdentityAsync(IPage page, bool awaitDetach = true)
         {
             var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
             try
@@ -8904,7 +8917,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             finally
             {
-                await DetachQuietlyAsync(session).ConfigureAwait(false);
+                if (awaitDetach)
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
+                else
+                {
+                    _ = DetachQuietlyAsync(session);
+                }
             }
         }
 

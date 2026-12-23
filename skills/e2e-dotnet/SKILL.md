@@ -293,10 +293,12 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Server services:** `Define.Server(new ServerOptions { Executable = "node",
   ArgsFunction = (context, _) => ... })` is a service that spawns a process,
   waits for `ReadyPath` (default `/`), and yields a `ServerValue` (`Url`,
-  `Port`). Without `Port` it takes a free one each run. No target opens it by
-  name yet: keep `app.command` for the app, or give a fixed `Port` and the same
-  one in `app.url`. In `e2e mcp` an exit after ready is a warning, and the
-  next session starts it again.
+  `Port`). Without `Port` it takes a free one each run. A web target opens it
+  with `"app": { "service": "frontend" }` in place of `url` (exactly one of the
+  two, and no `command` or `readyUrl` beside `service`): the run starts the
+  service even with `autoStart: false`, and the replay cache and sessions key on
+  `service:<name>`. Any service whose value has a string `url` works. In `e2e mcp` an exit
+  after ready is a warning, and the next session starts it again.
 - **A server that exits during a test run** (also an `app.command`, or a
   service that calls `Fail`) is not started again. The running test fails with
   `APP_UNREACHABLE`, and so does every later test on a target that depends on

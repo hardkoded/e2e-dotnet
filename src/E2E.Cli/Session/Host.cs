@@ -512,7 +512,7 @@ internal class SessionHost : IDisposable
             .ConfigureAwait(false);
         var secrets = config.AllSecrets;
         var target = ResolveTarget(config, options.Target, source.File is not null);
-        if (options.Path is not null && string.IsNullOrEmpty(target.App.Url))
+        if (options.Path is not null && string.IsNullOrEmpty(target.App.Url) && target.App.Service is null)
         {
             throw new ConfigurationException(
                 "INVALID_ARGUMENT",
@@ -863,7 +863,11 @@ internal class SessionHost : IDisposable
                 : null;
             var app = TargetApps.ResolveTargetApp(
                 target.Name,
-                declared.App,
+                // A served app has its URL on the opened target alone.
+                declared.App.Service
+                    is null
+                    ? declared.App
+                    : target.App,
                 config.ProjectRoot,
                 Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null,
                 appIdentity
@@ -1417,7 +1421,8 @@ internal class SessionHost : IDisposable
                 app,
                 live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
                 [.. services.Keys],
-                live.Opened
+                live.Opened,
+                target.App.ServedBy
             )
         );
 

@@ -29,13 +29,13 @@ internal static class ServerExits
             }
         );
 
-    /// <summary>Upstream's <c>managedConfig</c>: each target needs the service of its name, or <c>Service</c>.</summary>
+    /// <summary>Upstream's <c>managedConfig</c>: each target opens the server <c>Service</c> names.</summary>
     public static string ConfigOf(params (string Name, string Service)[] targets) =>
         "{ \"cache\": \"off\", \"timeout\": 10000, \"targets\": ["
         + string.Join(
             ",",
             targets.Select(target =>
-                $"{{ \"name\": \"{target.Name}\", \"app\": {{ \"url\": \"https://counter.test\" }}, \"needs\": {{ \"{target.Service}\": {{}} }} }}"
+                $"{{ \"name\": \"{target.Name}\", \"platform\": \"web\", \"app\": {{ \"service\": \"{target.Service}\" }} }}"
             )
         )
         + "] }";

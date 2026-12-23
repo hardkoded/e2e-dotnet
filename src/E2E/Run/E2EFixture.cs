@@ -567,7 +567,7 @@ public abstract class E2EFixture
         );
         if (
             SessionHandover.HostTarget is null
-            && declared.App.Command is not null
+            && (declared.App.Command is not null || declared.App.Service is not null)
             && string.Equals(baseUrl, declared.App.Url, StringComparison.Ordinal)
         )
         {
@@ -620,18 +620,24 @@ public abstract class E2EFixture
         _engine = engine;
         _engineHandle = handle;
         _engineDefinition = definition;
-        var declaredApp = string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
-            ? declared.App
-            : new AppConfig
-            {
-                Url = configuredUrl,
-                BasicAuth = declared.App.BasicAuth,
-                BundleId = declared.App.BundleId,
-                AppPath = declared.App.AppPath,
-                LinkBase = declared.App.LinkBase,
-                Identity = declared.App.Identity,
-                Environment = declared.App.Environment,
-            };
+        // The URL a host opened a served app at is the service's, so the declared app stands, as when the fixture names none.
+        var declaredApp =
+            string.Equals(configuredUrl, declared.App.Url, StringComparison.Ordinal)
+            || (
+                declared.App.Service is not null
+                && string.Equals(configuredUrl, SessionHandover.HostTarget?.App.Url, StringComparison.Ordinal)
+            )
+                ? declared.App
+                : new AppConfig
+                {
+                    Url = configuredUrl,
+                    BasicAuth = declared.App.BasicAuth,
+                    BundleId = declared.App.BundleId,
+                    AppPath = declared.App.AppPath,
+                    LinkBase = declared.App.LinkBase,
+                    Identity = declared.App.Identity,
+                    Environment = declared.App.Environment,
+                };
         // The engine's own checks over the app as this session runs it, for the identity sessions key on: the declared app with the
         // fixture's URL in place of its own, so a fixture that supplies the URL is validated against the URL it supplies. The checks
         // beyond its own ran at config load.
