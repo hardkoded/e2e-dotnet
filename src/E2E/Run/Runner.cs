@@ -684,7 +684,8 @@ internal static partial class Runner
             var pending = failure.TargetNames.Any(name =>
                 laterTargets.Contains(name) || (name == targetName && !Volatile.Read(ref testsDone))
             );
-            if (!pending)
+            // A run already stopping records nothing more (upstream's `appExited` returns while interrupting).
+            if (!pending || options.InterruptSignal.IsCancellationRequested || interrupt.IsCancellationRequested)
             {
                 return;
             }
@@ -842,7 +843,12 @@ internal static partial class Runner
                     continue;
                 }
 
-                if (targetFailures.SkipReasonFor(targetName) is { } unavailable)
+                // A run stopped by an interrupt or its failure limit leaves its tests out for that reason, below.
+                if (
+                    !interrupt.IsCancellationRequested
+                    && !options.InterruptSignal.IsCancellationRequested
+                    && targetFailures.SkipReasonFor(targetName) is { } unavailable
+                )
                 {
                     AddSkipped(
                         new ReportResult
@@ -1641,6 +1647,11 @@ internal static partial class Runner
             {
                 lock (finished)
                 {
+                    if (Interrupted())
+                    {
+                        return;
+                    }
+
                     if (
                         testsDone
                         || targetOf.Any(entry =>

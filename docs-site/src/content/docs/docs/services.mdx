@@ -205,6 +205,7 @@ The [error reference](/reference/errors) lists the failure codes:
 - `SERVICE_START_FAILED`: the iterator threw before it yielded, finished without yielding, or did not yield within `startupTimeout`. The services already started are stopped, and no app command starts.
 - `INVALID_SERVICE_VALUE`: a service yielded `null`.
 - `SERVICE_STOP_FAILED`: the code after the yield threw, yielded a second time, or did not finish within `shutdownTimeout`. It is a cleanup error. A service that fails to stop never skips the ones before it.
+- Runtime crash via `context.Fail(cause)`: after the yield, the targets that depend on the service run no more tests (`APP_UNREACHABLE` for errors that are not e2e errors). See [When a server exits during a run](#when-a-server-exits-during-a-run). In `e2e mcp` it logs a warning, and the next session starts the service again.
 
 ## Services in `e2e mcp` and `E2EHost.OpenAsync`
 
