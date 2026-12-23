@@ -29,6 +29,8 @@ internal static partial class Runner
         var prepared = new PreparedEngines();
         var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
+        var services = new List<IAppProcesses>();
+        var serviceFailures = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         try
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
@@ -57,6 +59,8 @@ internal static partial class Runner
                     TargetScopedResults = true,
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
+                    SharedServices = services,
+                    SharedServiceFailures = serviceFailures,
                     SharedReservations = reservations,
                 };
                 var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
@@ -66,6 +70,24 @@ internal static partial class Runner
         }
         finally
         {
+            // The services stop after the last target, whose apps have stopped (upstream's `services.stop` in `runner.ts`).
+            foreach (var hold in services)
+            {
+                await hold.StopAsync(
+                        failure =>
+                        {
+                            lock (finishCodes)
+                            {
+                                finishCodes.Add(
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                );
+                            }
+                        },
+                        options.ForceSignal
+                    )
+                    .ConfigureAwait(false);
+            }
+
             // The engines the run prepared are finished on every exit path, after the last target: a failure is a cleanup failure of the run.
             await prepared
                 .FinishAsync(
@@ -98,6 +120,22 @@ internal static partial class Runner
         var runErrors = models.SelectMany(model => model.Run.Errors).ToList();
         var first = models[0];
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        // What no target's run saw: a service that ended between two of them.
+        foreach (var cause in serviceFailures)
+        {
+            var configured = Redactor.For(config.AllSecrets);
+            var error = ReportError.Of(
+                ErrorSerializer.Serialize(cause, config.ProjectRoot, text =>
+                    Secrecy.RedactError(configured.Redact(text))
+                )
+            );
+            if (!runErrors.Any(known => known.Code == error.Code && known.Message == error.Message))
+            {
+                runErrors.Add(error);
+                finishCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category));
+            }
+        }
+
         if (
             await ReportFile.WriteAiTraceAsync(resultsRoot, CancellationToken.None).ConfigureAwait(false) is
             { } traceFailure

@@ -106,6 +106,7 @@ public sealed class E2EConfig
     private static readonly string[] AppKeys =
     [
         "url",
+        "service",
         "basicAuth",
         "bundleId",
         "appPath",
@@ -1319,6 +1320,7 @@ public sealed class E2EConfig
                 Url = OptionalString(rawApp, "url", at + ".app.url") is { } url
                     ? Urls.NormalizeBaseUrl(url).Href
                     : null,
+                Service = OptionalString(rawApp, "service", at + ".app.service"),
                 BasicAuth = ReadBasicAuth(rawApp, at, name),
                 BundleId = OptionalString(rawApp, "bundleId", at + ".app.bundleId"),
                 AppPath = OptionalString(rawApp, "appPath", at + ".app.appPath"),
@@ -2654,7 +2656,15 @@ public sealed class TargetConfig
     public required AppConfig App { get; init; }
 
     /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target lists its name here, and only this target sees its value.</summary>
-    public IReadOnlyList<string> Needs { get; init; } = [];
+    /// <remarks>The service <see cref="AppConfig.Service"/> names is needed too, and listed first (upstream's <c>resolveNeeds</c>).</remarks>
+    public IReadOnlyList<string> Needs
+    {
+        get =>
+            App.Service is { } served
+                ? [served, .. field.Where(name => !string.Equals(name, served, StringComparison.Ordinal))]
+                : field;
+        init;
+    } = [];
 
     /// <summary>This target with another app: the one resolved on the port its command was started on.</summary>
     internal TargetConfig WithApp(AppConfig app) =>
@@ -2730,6 +2740,17 @@ public sealed class AppConfig
     public string? Url { get; init; }
 
     /// <summary>
+    /// The name of a service whose value has a string <c>url</c>, such as a <c>Define.Server</c> (upstream's <c>app.service</c>): the app
+    /// opens that URL, and the run starts the service first, even with <c>autoStart: false</c>. A web target declares exactly one of
+    /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless
+    /// <see cref="Identity"/> is set.
+    /// </summary>
+    public string? Service { get; init; }
+
+    /// <summary>The service this app's <see cref="Url"/> came from, on an app the run resolved; <see cref="Service"/> is then null.</summary>
+    internal string? ServedBy { get; init; }
+
+    /// <summary>
     /// HTTP Basic credentials for <see cref="Url"/>'s origin (upstream's <c>app.basicAuth</c>): the browser answers a
     /// challenge from that origin with them, and no other. A plain-string password is registered as the secret
     /// <c>&lt;target&gt;.basicAuth.password</c> and redacted (at least 6 characters); a <c>Secrets.Get</c> handle is the only
@@ -2762,14 +2783,14 @@ public sealed class AppConfig
 
     /// <summary>
     /// The stable identity that keys the replay cache and saved sessions (upstream's <c>app.identity</c>). Unset, the URL's origin and
-    /// path as declared, else <see cref="BundleId"/>, else <see cref="AppPath"/>. An ephemeral per-deploy origin (a PR preview) can
+    /// path as declared (for an app a service serves, <c>service:&lt;name&gt;</c>), else <see cref="BundleId"/>, else <see cref="AppPath"/>. An ephemeral per-deploy origin (a PR preview) can
     /// declare the identity of the app it is a deployment of, and so share its entries.
     /// </summary>
     public string? Identity { get; init; }
 
     /// <summary>
     /// What the app is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>app.environment</c>). Unset, <c>test</c> for a
-    /// loopback, <c>.localhost</c>, or <c>.test</c> host, and <c>production</c> for any other host. The environment always joins the
+    /// loopback, <c>.localhost</c>, or <c>.test</c> host, or an app a service serves, and <c>production</c> for any other host. The environment always joins the
     /// cache key, so an identity never bleeds entries across environments.
     /// </summary>
     public string? Environment { get; init; }
@@ -2806,6 +2827,9 @@ public sealed class AppConfig
         new()
         {
             Url = url,
+            // A URL takes the service's place: the two are never both set.
+            Service = url is null ? Service : null,
+            ServedBy = url is null ? ServedBy : Service ?? ServedBy,
             BasicAuth = BasicAuth,
             BundleId = BundleId,
             AppPath = AppPath,

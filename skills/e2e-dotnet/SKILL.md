@@ -293,9 +293,11 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Server services:** `Define.Server(new ServerOptions { Executable = "node",
   ArgsFunction = (context, _) => ... })` is a service that spawns a process,
   waits for `ReadyPath` (default `/`), and yields a `ServerValue` (`Url`,
-  `Port`). Without `Port` it takes a free one each run. No target opens it by
-  name yet: keep `app.command` for the app, or give a fixed `Port` and the same
-  one in `app.url`. An exit after ready is a run error in
+  `Port`). Without `Port` it takes a free one each run. A web target opens it
+  with `"app": { "service": "frontend" }` in place of `url` (exactly one of the
+  two, and no `command` or `readyUrl` beside `service`): the run starts the
+  service even with `autoStart: false`, and the replay cache and sessions key on
+  `service:<name>`. Any service whose value has a string `url` works. An exit after ready is a run error in
   `Runner.RunDiscoveredAsync`, and a warning in `e2e mcp`, whose next session
   starts it again.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).

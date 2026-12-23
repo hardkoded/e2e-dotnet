@@ -65,6 +65,21 @@ unchecked: the engine that opens links checks it in `Validate`, and one that ope
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Engine_EngineAppDeclaration_Service_"></a>
+<a id="E2E_Engine_EngineAppDeclaration_Service"></a>
+
+### Service
+
+
+```csharp
+public string? Service { get; init; }
+```
+
+
+The name of the service whose value holds the URL the target opens, as declared; see `app.service`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_EngineAppDeclaration_Url_"></a>
 <a id="E2E_Engine_EngineAppDeclaration_Url"></a>
 

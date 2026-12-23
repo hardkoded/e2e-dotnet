@@ -678,11 +678,21 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        if (app.Url is null)
+        if (app.Url is null && app.Service is null)
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "needs app.url: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }"
+                "needs app.url or app.service: web() opens the app at a URL, such as app: { url: 'http://localhost:3000' }"
+            );
+        }
+
+        if (app.Service is { } service && (app.Url is not null || string.IsNullOrWhiteSpace(service)))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                app.Url is null
+                    ? "app.service must be a non-empty string"
+                    : "needs exactly one of app.url or app.service"
             );
         }
 

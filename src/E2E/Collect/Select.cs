@@ -821,7 +821,7 @@ internal static class Selector
     /// <summary>The kinds of app a target declares, which <c>requires</c> filters on beside the engine's capabilities: <c>browser</c> for an app at a URL, <c>native-app</c> for an installed app or a build a device launches (upstream's <c>appKinds</c>).</summary>
     private static List<string> AppKinds(ResolvedTarget target)
     {
-        var (url, bundleId, appPath) = (target.App.Url, target.App.BundleId, target.App.AppPath);
+        var (url, bundleId, appPath) = (target.App.Url ?? target.App.Service, target.App.BundleId, target.App.AppPath);
         return
         [
             .. (url is null ? [] : new[] { "browser" }),

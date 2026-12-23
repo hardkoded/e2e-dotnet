@@ -86,6 +86,11 @@ internal static class RunApps
         ArgumentNullException.ThrowIfNull(target);
         var activeServices = services
             ?? await StartServicesAsync(config, [target], notice, cancellationToken, stopFailed).ConfigureAwait(false);
+        if (target.App.Service is not null)
+        {
+            return TargetApps.ServedTarget(target, activeServices);
+        }
+
         if (target.App.Command is null)
         {
             return target;
@@ -164,7 +169,7 @@ internal static class RunApps
             ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), visible);
             if (target.App.Command is null)
             {
-                return new AppAcquisition(target, lease, visible);
+                return new AppAcquisition(TargetApps.ServedTarget(target, visible), lease, visible);
             }
 
             // The target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
@@ -345,6 +350,31 @@ internal static class RunApps
         {
             gate.Release();
         }
+    }
+
+    /// <summary>
+    /// One more hold on the services <see cref="StartServicesAsync"/> started for <paramref name="targets"/>, the caller's to release: a run
+    /// of several targets keeps them running from one target to the next.
+    /// </summary>
+    public static async Task<IAppProcesses> HoldServicesAsync(
+        E2EConfig config,
+        IReadOnlyList<TargetConfig> targets,
+        CancellationToken cancellationToken,
+        Action<E2EException> serviceFailed,
+        CancellationToken force = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(targets);
+        return await AcquireServicesAsync(
+                config,
+                targets,
+                null,
+                cancellationToken,
+                force: force,
+                serviceFailed: serviceFailed
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>The distinct service views of <paramref name="targets"/> over <paramref name="services"/>, in target order.</summary>
