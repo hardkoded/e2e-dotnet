@@ -2778,8 +2778,8 @@ public sealed class AppConfig
     /// <summary>
     /// The name of a service whose value has a string <c>url</c>, such as a <c>Define.Server</c> (upstream's <c>app.service</c>): the app
     /// opens that URL, and the run starts the service first, even with <c>autoStart: false</c>. A web target declares exactly one of
-    /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless
-    /// <see cref="Identity"/> is set.
+    /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless the
+    /// target's <see cref="TargetConfig.Identity"/> is set.
     /// </summary>
     public string? Service { get; init; }
 
