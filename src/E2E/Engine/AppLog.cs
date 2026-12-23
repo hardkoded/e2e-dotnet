@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -342,7 +343,7 @@ internal static class AppLog
     /// <summary>Documents that are no place the app went: a fresh tab, an inline frame.</summary>
     private static readonly HashSet<string> NoPlace = new(StringComparer.Ordinal) { "about:blank", "about:srcdoc" };
 
-    /// <summary>How long Chromium's error with no stack, as for a thrown value that is no <c>Error</c>, waits for the value's own text before it is reported as it came.</summary>
+    /// <summary>How long a Chromium page's error waits for what Chromium says was thrown before it is reported as it came.</summary>
     private static readonly TimeSpan ThrownValueWait = TimeSpan.FromSeconds(1);
 
     /// <summary>Errors a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
@@ -374,14 +375,10 @@ internal static class AppLog
     private static ThrownValueSessions SessionsOf(IBrowserContext context) =>
         ContextSessions.GetValue(context, static _ => new ThrownValueSessions());
 
-    /// <summary>A Chromium error with no stack, as for a thrown value that is no <c>Error</c>, waiting for the value's own text.</summary>
-    private sealed class HeldThrow(string name, string message)
+    /// <summary>A Chromium page's error, as Playwright gave it, waiting for what Chromium says was thrown.</summary>
+    private sealed class HeldThrow(ErrorParts parts)
     {
-        public string Name { get; } = name;
-
-        public string Message { get; } = message;
-
-        public bool Released { get; set; }
+        public ErrorParts Parts { get; } = parts;
 
         public System.Threading.Timer? Timer { get; set; }
     }
@@ -406,6 +403,99 @@ internal static class AppLog
         var name = colon == -1 ? "" : text[..colon];
         var message = colon != -1 && colon + 2 <= text.Length ? text[(colon + 2)..] : text;
         return (name, message);
+    }
+
+    /// <summary>
+    /// The text Playwright reports for the exception of a protocol <c>Runtime.ExceptionDetails</c> (its <c>exceptionToError</c>), which finds
+    /// the held error that the details are of: the stack when it has frames, else <c>name: message</c>, with the name the preview gives first.
+    /// </summary>
+    private static string PlaywrightText(JsonElement details)
+    {
+        string text;
+        string? own = null;
+        if (details.TryGetProperty("exception", out var exception))
+        {
+            text =
+                exception.TryGetProperty("description", out var description)
+                && description.GetString() is { Length: > 0 } described
+                    ? described
+                : !exception.TryGetProperty("value", out var value) ? "undefined"
+                : value.ValueKind == JsonValueKind.Null ? "null"
+                : value.ValueKind is JsonValueKind.True ? "true"
+                : value.ValueKind is JsonValueKind.False ? "false"
+                : value.ToString();
+            if (
+                exception.TryGetProperty("preview", out var preview)
+                && preview.TryGetProperty("properties", out var properties)
+            )
+            {
+                foreach (var property in properties.EnumerateArray())
+                {
+                    if (property.GetProperty("name").GetString() == "name")
+                    {
+                        own = property.TryGetProperty("value", out var named) ? named.GetString() : "Error";
+                        break;
+                    }
+                }
+            }
+        }
+        else
+        {
+            text = details.GetProperty("text").GetString() ?? "";
+            if (details.TryGetProperty("stackTrace", out var trace))
+            {
+                foreach (var frame in trace.GetProperty("callFrames").EnumerateArray())
+                {
+                    var functionName = frame.GetProperty("functionName").GetString();
+                    text += string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"\n    at {(string.IsNullOrEmpty(functionName) ? "<anonymous>" : functionName)} ({frame.GetProperty("url").GetString()}:{frame.GetProperty("lineNumber").GetInt32() + 1}:{frame.GetProperty("columnNumber").GetInt32() + 1})"
+                    );
+                }
+            }
+        }
+
+        var lines = text.Split('\n');
+        var frames = Array.FindIndex(lines, static line => line.StartsWith("    at", StringComparison.Ordinal));
+        if (frames != -1)
+        {
+            return text;
+        }
+
+        var (name, message) = PlaywrightSplit(text);
+        return $"{own ?? name}: {message}";
+    }
+
+    /// <summary>Whether <paramref name="details"/> are an <c>Error</c>'s with no preview, as <c>Runtime.enable</c> tells an earlier one.</summary>
+    private static bool IsErrorWithoutPreview(JsonElement details) =>
+        details.TryGetProperty("exception", out var exception)
+        && exception.TryGetProperty("subtype", out var subtype)
+        && subtype.GetString() == "error"
+        && !exception.TryGetProperty("preview", out _);
+
+    /// <summary>
+    /// The entry of the exception of <paramref name="details"/>. One with no exception object whose frames are all of no script is read without
+    /// them (upstream's <c>Runtime.exceptionThrown</c> handler in <c>installCdpAppLog</c>).
+    /// </summary>
+    private static AppLogEntry ThrownEntry(JsonElement details)
+    {
+        var anonymous =
+            !details.TryGetProperty("exception", out _)
+            && details.TryGetProperty("stackTrace", out var trace)
+            && trace
+                .GetProperty("callFrames")
+                .EnumerateArray()
+                .All(static frame => string.IsNullOrEmpty(frame.GetProperty("url").GetString()));
+        if (!anonymous)
+        {
+            return ConsoleTexts.ExceptionEvent(details);
+        }
+
+        var rest = details
+            .EnumerateObject()
+            .Where(static property => property.Name != "stackTrace")
+            .ToDictionary(static property => property.Name, static property => property.Value);
+        return ConsoleTexts.ExceptionEvent(JsonSerializer.SerializeToElement(rest));
     }
 
     /// <summary>Chrome's console echo of a failed load, which the network lines already tell.</summary>
@@ -569,7 +659,7 @@ internal static class AppLog
                 )
             );
         };
-        // Chromium pages whose thrown values are read from Chromium itself, and the errors each holds until its value arrives.
+        // Chromium pages whose errors are read from Chromium itself, and the errors each holds until Chromium tells what was thrown.
         var thrown = new System.Collections.Concurrent.ConcurrentDictionary<IPage, List<HeldThrow>>();
         var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ICDPSession>();
 
@@ -584,36 +674,37 @@ internal static class AppLog
                 )
             );
 
-        // Reports `held`, with the thrown value's whole text as its message when it arrived.
-        void Release(IPage page, HeldThrow held, string? text)
+        // Reports `held` as `told` has it, or as Playwright gave it, after every error still waiting before it, so they keep their order.
+        void Release(IPage page, List<HeldThrow> list, HeldThrow held, AppLogEntry? told)
         {
-            lock (held)
+            lock (list)
             {
-                if (held.Released)
+                var last = list.IndexOf(held);
+                if (last < 0)
                 {
                     return;
                 }
 
-                held.Released = true;
-            }
-
-            held.Timer?.Dispose();
-            if (thrown.TryGetValue(page, out var list))
-            {
-                lock (list)
+                var due = list.GetRange(0, last + 1);
+                list.RemoveRange(0, last + 1);
+                foreach (var each in due)
                 {
-                    list.Remove(held);
+                    each.Timer?.Dispose();
+                    if (each == held && told is not null)
+                    {
+                        ReportFrom(page, told);
+                    }
+                    else
+                    {
+                        ReportError(page, each.Parts);
+                    }
                 }
             }
-
-            ReportError(
-                page,
-                text is null ? new ErrorParts(held.Name, held.Message, "") : new ErrorParts("", text, "")
-            );
         }
 
-        // Reads each value a Chromium page throws or rejects with that is no Error, to give it back whole: Playwright splits the text of such a value
-        // at its first colon and drops the character after it (`pw:hunter2` reads as `pw` and `unter2`), so no redaction finds the secret whole.
+        // Reads what a Chromium page throws or rejects with. Playwright for .NET hands an error as one string, which has lost the name an Error
+        // gave itself, and it splits the text of a thrown value that is no Error at its first colon and drops the character after it
+        // (`pw:hunter2` reads as `pw` and `unter2`), so no redaction finds the secret whole.
         async Task ReadThrownValuesAsync(IPage page)
         {
             // Held from now, not once the session is open: a page throws while its first document loads, and Chromium tells a session the
@@ -625,15 +716,12 @@ internal static class AppLog
             {
                 thrown.TryRemove(page, out _);
                 valueSessions.TryRemove(page, out _);
-                HeldThrow[] rest;
                 lock (held)
                 {
-                    rest = [.. held];
-                }
-
-                foreach (var each in rest)
-                {
-                    Release(page, each, null);
+                    if (held.Count > 0)
+                    {
+                        Release(page, held, held[^1], null);
+                    }
                 }
             }
 
@@ -644,35 +732,25 @@ internal static class AppLog
                 session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 session.Event("Runtime.exceptionThrown")!.OnEvent += (_, details) =>
                 {
-                    if (
-                        details is not { } json
-                        || !json.TryGetProperty("exceptionDetails", out var exceptionDetails)
-                        || !exceptionDetails.TryGetProperty("exception", out var exception)
-                    )
+                    if (details is not { } json || !json.TryGetProperty("exceptionDetails", out var exceptionDetails))
                     {
                         return;
                     }
 
-                    // Playwright's own text for the value, split the way Playwright split it.
-                    var text =
-                        exception.TryGetProperty("description", out var description)
-                        && description.ValueKind == System.Text.Json.JsonValueKind.String
-                            ? description.GetString()!
-                        : exception.TryGetProperty("value", out var value) ? value.ToString()
-                        : "undefined";
-                    var (name, message) = PlaywrightSplit(text);
-                    HeldThrow? match;
+                    var parts = ErrorParts(PlaywrightText(exceptionDetails));
                     lock (held)
                     {
-                        match = held.Find(each => each.Name == name && each.Message == message);
-                    }
-
-                    if (match is not null)
-                    {
-                        // An Error with no stack frames waits too, though Playwright split its text right.
-                        var isError =
-                            exception.TryGetProperty("subtype", out var subtype) && subtype.GetString() == "error";
-                        Release(page, match, isError ? null : text);
+                        if (held.Find(each => each.Parts == parts) is { } match)
+                        {
+                            // An Error thrown before the session opened is told again with no preview, which its name is read from: what Playwright
+                            // gave, with the preview, is the better of the two.
+                            Release(
+                                page,
+                                held,
+                                match,
+                                IsErrorWithoutPreview(exceptionDetails) ? null : ThrownEntry(exceptionDetails)
+                            );
+                        }
                     }
                 };
                 await session.SendAsync("Runtime.enable").ConfigureAwait(false);
@@ -728,64 +806,38 @@ internal static class AppLog
             }
 
             var parts = ErrorParts(webError.Error);
-            // Playwright splits the text of a thrown value that is no Error, which Chromium tells with no stack, and right after this event tells the
-            // value itself to the page's own session: each error with no stack waits for it. One that never comes, as from a frame in another
-            // process, is reported as Playwright gave it once that session answers, or the wait ends.
-            if (page is null || parts.Stack.Length > 0 || !thrown.TryGetValue(page, out var list))
+            if (page is null || !thrown.TryGetValue(page, out var list))
             {
-                // Arrival order: an error with a stack never passes one still waiting before it.
-                if (page is not null && thrown.TryGetValue(page, out var waiting))
-                {
-                    HeldThrow[] older;
-                    lock (waiting)
-                    {
-                        older = [.. waiting];
-                    }
-
-                    foreach (var each in older)
-                    {
-                        Release(page, each, null);
-                    }
-                }
-
                 ReportError(page, parts);
                 return;
             }
 
-            var held = new HeldThrow(parts.Name, parts.Message);
-            HeldThrow? oldest = null;
+            // Right after this event Chromium tells the page's own session what was thrown, so each error waits for it. One that never comes,
+            // as from a frame in another process, is reported as Playwright gave it once that session answers, or the wait ends.
+            var held = new HeldThrow(parts);
             lock (list)
             {
                 if (list.Count >= MaxHeldThrows)
                 {
-                    oldest = list[0];
+                    Release(page, list, list[0], null);
                 }
-            }
 
-            if (oldest is not null)
-            {
-                Release(page, oldest, null);
-            }
-
-            lock (list)
-            {
                 list.Add(held);
+                held.Timer = new System.Threading.Timer(
+                    _ => Release(page, list, held, null),
+                    null,
+                    ThrownValueWait,
+                    Timeout.InfiniteTimeSpan
+                );
             }
 
-            held.Timer = new System.Threading.Timer(
-                _ => Release(page, held, null),
-                null,
-                ThrownValueWait,
-                Timeout.InfiniteTimeSpan
-            );
-
-            // The page's main thread tells the session the value before it answers a command sent after this event, so a value not told by then
+            // The page's main thread tells the session the error before it answers a command sent after this event, so one not told by then
             // never comes, as one a worker or a frame in another process throws. The wait still ends it while the page is too busy to answer.
             if (valueSessions.TryGetValue(page, out var session))
             {
                 _ = session
                     .SendAsync("Runtime.getIsolateId")
-                    .ContinueWith(_ => Release(page, held, null), TaskScheduler.Default);
+                    .ContinueWith(_ => Release(page, list, held, null), TaskScheduler.Default);
             }
         };
         var networkTrace = Network.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
