@@ -209,6 +209,9 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   A recording that cannot use this call's inputs safely is a miss
   (`invalid-entry`, with the reason in the step detail), and a `Values.Unique`
   value cannot contain `{{param:`.
+- A recording made by an earlier release of a step on a `<select>` may hold its option
+  list as the control's text, which the screen no longer reads. Such a step
+  records again once; under `cache.strict`, re-record it first.
 - Take `[Retry]` off the test while you iterate (NUnit only; xUnit v3 has no
   retry). The first attempt replays; outside `cache.strict`, each retry runs
   every goal live and waits out the failure again.
