@@ -22,11 +22,11 @@ public sealed class ScreenBackTests
         await using var app = await PublicApp.LaunchAsync(SlowFirstPage(1500));
         await app.App.OpenAsync();
         await app.ScreenEvaluateAsync<object>("() => { location.assign('/b'); }");
-        await WaitForUrlAsync(app, "/b$");
+        await WaitForUrlAsync(app, @"/b\z");
 
         await app.Screen.BackAsync(Within(10_000));
 
-        Assert.Matches("/a$", await UrlAsync(app));
+        Assert.Matches(@"/a\z", await UrlAsync(app));
         Assert.Equal("complete", await app.ScreenEvaluateAsync<string>("() => document.readyState"));
     }
 
@@ -40,11 +40,11 @@ public sealed class ScreenBackTests
         Assert.Contains("the window has no page to go back to", none?.Message);
 
         await app.ScreenEvaluateAsync<object>("() => { location.assign('/b'); }");
-        await WaitForUrlAsync(app, "/b$");
+        await WaitForUrlAsync(app, @"/b\z");
 
         var late = await FailureOfAsync(() => app.Screen.BackAsync(Within(1500)));
         Assert.Contains("its input may have reached the app", late?.Message);
-        Assert.Matches("/a$", await UrlAsync(app));
+        Assert.Matches(@"/a\z", await UrlAsync(app));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed class ScreenBackTests
         );
         await app.App.OpenAsync();
         await app.ScreenEvaluateAsync<object>("() => { location.assign('/b'); }");
-        await WaitForUrlAsync(app, "/b$");
+        await WaitForUrlAsync(app, @"/b\z");
         await DomReads.PollUntilAsync(
             async () => string.Join(',', await FrameUrlsAsync(app)),
             urls => Regex.IsMatch(urls, @"/frame#\d+\z")
@@ -78,7 +78,7 @@ public sealed class ScreenBackTests
 
         await app.Screen.BackAsync(Within(10_000));
 
-        Assert.Matches("/a$", await UrlAsync(app));
+        Assert.Matches(@"/a\z", await UrlAsync(app));
         Assert.Equal("A", await app.Screen.TitleAsync());
 
         await DomReads.PollUntilAsync(
@@ -127,7 +127,7 @@ public sealed class ScreenBackTests
             }
         );
         await app.App.OpenAsync();
-        await FrameLoadedAsync(app, @"inner\.html$", "inner.html");
+        await FrameLoadedAsync(app, @"inner\.html\z", "inner.html");
 
         await InFrameAsync(app, "inner.html", "location.hash = \"two\"");
         await DomReads.PollUntilAsync(
@@ -137,7 +137,7 @@ public sealed class ScreenBackTests
 
         await app.Screen.BackAsync();
 
-        Assert.Matches(@"inner\.html$", string.Join(',', await FrameUrlsAsync(app)));
+        Assert.Matches(@"inner\.html\z", string.Join(',', await FrameUrlsAsync(app)));
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public sealed class ScreenBackTests
             )
         );
         await app.App.OpenAsync();
-        await FrameLoadedAsync(app, @"^http://localhost:\d+/inner$", "/inner");
+        await FrameLoadedAsync(app, @"^http://localhost:\d+/inner\z", "/inner");
 
         await InFrameAsync(app, "/inner", "location.hash = \"two\"");
         await DomReads.PollUntilAsync(
@@ -160,7 +160,7 @@ public sealed class ScreenBackTests
 
         await app.Screen.BackAsync();
 
-        Assert.Matches("/inner$", string.Join(',', await FrameUrlsAsync(app)));
+        Assert.Matches(@"/inner\z", string.Join(',', await FrameUrlsAsync(app)));
         Assert.Equal("Outer", await app.Screen.TitleAsync());
 
         await InFrameAsync(
@@ -183,7 +183,7 @@ public sealed class ScreenBackTests
             )
         );
         await app.App.OpenAsync();
-        await FrameLoadedAsync(app, @"^http://localhost:\d+/inner$", "/inner");
+        await FrameLoadedAsync(app, @"^http://localhost:\d+/inner\z", "/inner");
 
         await app.ScreenEvaluateAsync<object>(
             "() => { const frame = document.querySelector('iframe'); if (frame !== null) { frame.src += '2'; } }"
@@ -195,7 +195,7 @@ public sealed class ScreenBackTests
 
         await app.Screen.BackAsync();
 
-        Assert.Matches("/inner$", string.Join(',', await FrameUrlsAsync(app)));
+        Assert.Matches(@"/inner\z", string.Join(',', await FrameUrlsAsync(app)));
         Assert.Equal("Outer", await app.Screen.TitleAsync());
     }
 
@@ -210,7 +210,7 @@ public sealed class ScreenBackTests
             )
         );
         await app.App.OpenAsync();
-        await FrameLoadedAsync(app, "/deep$", "/deep");
+        await FrameLoadedAsync(app, @"/deep\z", "/deep");
 
         await InFrameAsync(app, "/deep", "location.hash = \"two\"");
         await DomReads.PollUntilAsync(
@@ -220,7 +220,7 @@ public sealed class ScreenBackTests
 
         await app.Screen.BackAsync();
 
-        Assert.Matches(@"/middle http://127\.0\.0\.1:\d+/deep$", string.Join(' ', await FrameUrlsAsync(app)));
+        Assert.Matches(@"/middle http://127\.0\.0\.1:\d+/deep\z", string.Join(' ', await FrameUrlsAsync(app)));
         Assert.Equal("Outer", await app.Screen.TitleAsync());
     }
 
@@ -235,10 +235,10 @@ public sealed class ScreenBackTests
             )
         );
         await app.App.OpenAsync();
-        await FrameLoadedAsync(app, "/deep$", "/deep");
+        await FrameLoadedAsync(app, @"/deep\z", "/deep");
 
         await InFrameAsync(app, "/middle", "document.querySelector(\"iframe\").src += \"2\"");
-        await FrameLoadedAsync(app, "/deep2$", "/deep2");
+        await FrameLoadedAsync(app, @"/deep2\z", "/deep2");
         await InFrameAsync(app, "/deep2", "location.hash = \"two\"");
         await DomReads.PollUntilAsync(
             async () => string.Join(' ', await FrameUrlsAsync(app)),
@@ -246,10 +246,10 @@ public sealed class ScreenBackTests
         );
 
         await app.Screen.BackAsync();
-        Assert.Matches(@"/middle http://localhost:\d+/deep2$", string.Join(' ', await FrameUrlsAsync(app)));
+        Assert.Matches(@"/middle http://localhost:\d+/deep2\z", string.Join(' ', await FrameUrlsAsync(app)));
 
         await app.Screen.BackAsync();
-        Assert.Matches(@"/middle http://localhost:\d+/deep$", string.Join(' ', await FrameUrlsAsync(app)));
+        Assert.Matches(@"/middle http://localhost:\d+/deep\z", string.Join(' ', await FrameUrlsAsync(app)));
         Assert.Equal("Outer", await app.Screen.TitleAsync());
     }
 
