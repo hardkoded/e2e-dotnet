@@ -982,6 +982,10 @@ internal sealed partial class MobileSurface
     public Task ClearStateAsync(CancellationToken cancellationToken) =>
         AppOperationAsync(cancellationToken, () => ClearStateCoreAsync(cancellationToken));
 
+    [SlopwatchSuppress(
+        "SW003",
+        "A runtime or provider that cannot reset permissions keeps them, and the clear still succeeds, as upstream's reset does"
+    )]
     private async Task ClearStateCoreAsync(CancellationToken cancellationToken)
     {
         var app = PinnedApp
