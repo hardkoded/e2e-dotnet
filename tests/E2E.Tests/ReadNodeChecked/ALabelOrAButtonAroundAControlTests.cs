@@ -89,6 +89,7 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         Assert.False(quantity.GetProperty("checked").GetBoolean());
         AssertBool(quantity, "disabled", false);
         AssertBool(quantity, "readonly", true);
+        Assert.False(await chromium.Page.GetByTestId("quantity").IsEditableAsync());
         var gift = await ReadAsync("gift");
         AssertValue(gift, "value", "on");
         Assert.True(gift.GetProperty("checked").GetBoolean());
@@ -124,5 +125,20 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         Assert.True(await chromium.Page.GetByTestId("save").IsDisabledAsync());
         Assert.False(await chromium.Page.GetByTestId("flag").IsCheckedAsync());
         Assert.True(await chromium.Page.GetByTestId("sold-out").IsDisabledAsync());
+    }
+
+    [Fact]
+    public async Task Reads_a_label_control_with_uppercase_password_attributes_as_secure()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <label><span data-testid="upper-note">Note</span><input type="PASSWORD" value="hunter2"></label>
+            <label><span data-testid="auto-note">Note</span><input value="hunter2" autocomplete="CURRENT-PASSWORD"></label>
+            """
+        );
+        var upper = await ReadAsync("upper-note");
+        AssertNull(upper, "value");
+        var auto = await ReadAsync("auto-note");
+        AssertNull(auto, "value");
     }
 }

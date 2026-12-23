@@ -1037,7 +1037,7 @@ internal static class ReadSemantics
             if (contributions.join(" ") === "") return null;
             return contributions.map((text) => text.replace(/\s+/g, " ").trim()).filter((name) => name !== "");
           };
-          const isSecureField = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && (getAttr(el, "type") === "password" || getAttr(el, "autocomplete") === "current-password");
+          const isSecureField = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && ((getAttr(el, "type") || "").toLowerCase() === "password" || (getAttr(el, "autocomplete") || "").toLowerCase() === "current-password");
           // Every element under el and every element its aria-owns names, with theirs.
           const ariaOwnedOf = (el) => {
             const owned = Array.from(el.querySelectorAll("*"));
@@ -1763,8 +1763,8 @@ internal static class ReadSemantics
             let disabled = target === el ? disabledOf(el) : disabledOf(target);
             let readonly = target === el ? readOnlyOf(el, role) : readOnlyOf(target, roleOf(target));
             const type = (getAttr(el, "type") || "").toLowerCase();
-            const secure = type === "password" || getAttr(el, "autocomplete") === "current-password";
             const autocomplete = (getAttr(el, "autocomplete") || "").toLowerCase();
+            const secure = type === "password" || autocomplete === "current-password";
             const inputPurpose = secure ? "password"
               : autocomplete === "username" ? "username"
               : autocomplete === "current-password" || autocomplete === "new-password" ? "password"
