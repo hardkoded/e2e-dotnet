@@ -164,7 +164,7 @@ internal sealed class RawPoint
     public Point Point => new(X, Y);
 }
 
-/// <summary>The role, name, and level a role query reads a node by when they differ from the observation's. Upstream's <c>AriaRead</c> (<c>ariaRead</c> of <c>read-semantics.ts</c>).</summary>
+/// <summary>Overrides for role queries only, when a role query reads a node differently from the observation: a locator read can follow a label or button to another control. Upstream's <c>ariaRead</c> of <c>RawObservedNode</c> (<c>read-node.ts</c>).</summary>
 internal sealed class RawAriaRead
 {
     /// <summary>The ARIA role, or null when the element has none.</summary>
@@ -175,4 +175,15 @@ internal sealed class RawAriaRead
 
     /// <summary>The level the role reads with, or null.</summary>
     public int? Level { get; set; }
+
+    /// <summary>The element's own states, when they differ from the followed control's.</summary>
+    public RawAriaReadStates? States { get; set; }
+}
+
+/// <summary>The element's own states a role query filters on. Upstream's <c>ariaRead.states</c>.</summary>
+internal sealed class RawAriaReadStates
+{
+    public bool Disabled { get; set; }
+
+    public bool Checked { get; set; }
 }
