@@ -154,7 +154,7 @@ public static partial class CtrfReport
                     ["runId"] = run.Id,
                     ["status"] = KebabName(run.Status),
                     ["exitCode"] = run.ExitCode,
-                    ["configDigest"] = run.Project.ConfigDigest,
+                    ["projectDigest"] = run.Project.Digest,
                     ["usage"] = usage,
                 }
             ),

@@ -39,13 +39,18 @@ public sealed class WebAndTheTargetAppTests
     }
 
     [Fact]
-    public void Identifies_a_fixed_app_by_its_normalized_URL_and_a_service_by_name()
+    public void Identifies_an_app_by_its_normalized_URL_its_file_relative_to_the_project_or_its_service()
     {
-        Assert.Equal("https://shop.test/store", Identity(new AppConfig { Url = "https://SHOP.test:443/a/../store" }));
-        Assert.Null(TargetApps.Validate("web", new WebEngine(), new AppConfig { Url = "file:///tmp/site/index.html" }));
-        Assert.Equal("service:frontend", Identity(new AppConfig { Service = "frontend" }));
+        var projectRoot = Path.GetFullPath("/runner/repo");
+        string Identity(AppConfig app) =>
+            TargetApps.ResolveTargetIdentity("web", new WebEngine(), projectRoot, null, app);
 
-        static string? Identity(AppConfig app) => TargetApps.ResolveTargetApp("web", app, Path.GetTempPath()).Identity;
+        Assert.Equal("https://shop.test/store", Identity(new AppConfig { Url = "https://SHOP.test:443/a/../store" }));
+        var inside = new Uri(Path.Combine(projectRoot, "my site", "index.html")).AbsoluteUri;
+        Assert.Equal("my site/index.html", Identity(new AppConfig { Url = inside }));
+        var outside = new Uri(Path.GetFullPath("/runner/my site/index.html")).AbsoluteUri;
+        Assert.Equal(outside, Identity(new AppConfig { Url = outside }));
+        Assert.Equal("service:frontend", Identity(new AppConfig { Service = "frontend" }));
     }
 
     [Theory]
@@ -84,7 +89,7 @@ public sealed class WebAndTheTargetAppTests
         {
             var origin = $"http://localhost:{port}";
             var served = await StartAsync(config, Services(new { url = $"{origin}/store" }));
-            var app = TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp("web", served.App, Path.GetTempPath()));
+            var app = TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp("web", served.App));
             Assert.Equal(origin, app.Origin);
             Assert.Equal("localhost", app.Site);
             Assert.Equal($"{origin}/store", app.Base?.Href);

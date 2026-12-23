@@ -120,14 +120,13 @@ on the first, whichever one is active. Upstream's `electron()`.
 
 
 ```csharp
-public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options, string? executablePath)
+public static void Validate(EngineAppDeclaration app, EngineValidateOptions options, string? executablePath)
 ```
 
 
 An Electron target names the app the Electron binary runs, `app.appPath` (its directory or main script), unless
-`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
-is the declared `appPath`, relative and with `/` separators; a packaged app gets none, so declare `identity` to tell
-two packaged apps of one target apart. Upstream's `validate`.
+`executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's
+`validate`.
 
 **Parameters**
 
@@ -136,5 +135,3 @@ two packaged apps of one target apart. Upstream's `validate`.
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
 | `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
 | `executablePath` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-
-**Returns:** [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)

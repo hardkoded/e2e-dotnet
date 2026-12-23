@@ -52,13 +52,13 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-        Assert.Equal("com.apple.Preferences / General", await Location(session));
+        Assert.Equal("app / General", await Location(session));
 
         // No title bar: the app alone. The app identity is remembered from the launch when the snapshot omits it.
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.NodesOnly([N("@e1", type: "button", label: "Go")])
         );
-        Assert.Equal("com.apple.Preferences", await Location(session));
+        Assert.Equal("app", await Location(session));
         var other = FakeDeviceClient.SettingsSnapshot();
         other["appBundleId"] = "other.app";
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => other);

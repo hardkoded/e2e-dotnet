@@ -14,6 +14,8 @@ namespace E2E.Tests.OpenSession;
 /// </summary>
 internal sealed class HostFakeEngine : IEngine<Gadget>, IPreparableEngine, IDisposableEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
     private int _starts;
     private int _disposes;
     private int _workerDisposes;

@@ -128,33 +128,6 @@ public sealed class DesktopTests : SurfaceTestBase
                 .Throws<ConfigurationException>(Check(new EngineAppDeclaration { AppPath = "build/App.exe.zip" }))
                 .Code
         );
-        Assert.Equal(
-            "com.example.app",
-            engine
-                .Validate!(new EngineAppDeclaration { BundleId = "com.example.app" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "build/App.app",
-            engine
-                .Validate!(new EngineAppDeclaration { AppPath = "./build/App.app/" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "build/App.exe",
-            engine
-                .Validate!(new EngineAppDeclaration { AppPath = "build/App.exe" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "com.example.app",
-            engine
-                .Validate!(
-                    new EngineAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" },
-                    new EngineValidateOptions()
-                )
-                ?.AppIdentity
-        );
     }
 
     [Fact]
@@ -245,5 +218,25 @@ public sealed class DesktopTests : SurfaceTestBase
             message: "cannot open a context on a disposed desktop runtime"
         );
         await disposing;
+    }
+
+    [Fact]
+    public void Identifies_an_app_by_its_bundle_id_else_by_its_path_relative_to_the_project()
+    {
+        var first = Path.GetFullPath("/runner/a/repo");
+        var second = Path.GetFullPath("/runner/b/repo");
+        var engine = DesktopEngine.Create();
+        string Identity(string projectRoot, string? appPath, string? bundleId = null) =>
+            engine.AppIdentity(new EngineAppDeclaration { AppPath = appPath, BundleId = bundleId }, projectRoot);
+
+        foreach (var appPath in new[] { "./build/../Example.app", Path.Combine(first, "Example.app") })
+        {
+            Assert.Equal("Example.app", Identity(first, appPath));
+        }
+
+        Assert.Equal("Example.app", Identity(second, Path.Combine(second, "Example.app")));
+        Assert.Equal("//buildhost/share/App.exe", Identity(first, "\\\\buildhost\\share\\App.exe"));
+        Assert.Equal("/buildhost/share/App.exe", Identity(first, "\\buildhost\\share\\App.exe"));
+        Assert.Equal("com.example.app", Identity(first, "Example.app", "com.example.app"));
     }
 }

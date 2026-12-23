@@ -245,8 +245,14 @@ public sealed record EngineSpec
     /// <summary>The secrets the engine's options hold, as handles; each name is kept once.</summary>
     public IReadOnlyList<Secret>? Secrets { get; init; }
 
-    /// <summary>Checks the app a target declares against what the engine can drive, at config load. May return the app's identity, or null as upstream's <c>void</c>.</summary>
-    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+    /// <summary>
+    /// Names the app under test when the target or <c>launch()</c> sets no <c>appIdentity</c>, from the declared app and the project root; see
+    /// <see cref="IEngine.AppIdentity"/>. Upstream's <c>appIdentity</c>.
+    /// </summary>
+    public required Func<EngineAppDeclaration, string, string> AppIdentity { get; init; }
+
+    /// <summary>Checks the app a target declares against what the engine can drive, at config load.</summary>
+    public Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; init; }
 
     /// <summary>Prepares the engine for a run. Returns what prepare learned that the run must honour, or null when it bound nothing.</summary>
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare { get; init; }
@@ -384,7 +390,9 @@ public sealed class EngineHandle
 
     public IReadOnlyDictionary<string, Delegate>? Fixtures => Spec.Fixtures;
 
-    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate => Spec.Validate;
+    public Func<EngineAppDeclaration, string, string> AppIdentity => Spec.AppIdentity;
+
+    public Action<EngineAppDeclaration, EngineValidateOptions>? Validate => Spec.Validate;
 
     public Func<EnginePrepareInfo, Task<EnginePrepareResult?>>? Prepare => Spec.Prepare;
 

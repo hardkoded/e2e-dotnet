@@ -702,7 +702,7 @@ public sealed class ContextAppsAndSettingsTests
                 """{"snapshot":false,"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}"""
             )
         );
-        Assert.Equal("dev.e2e.benchmark / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+        Assert.Equal("app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
 
     [Fact]

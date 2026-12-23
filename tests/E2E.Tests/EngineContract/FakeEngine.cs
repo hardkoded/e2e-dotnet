@@ -17,6 +17,8 @@ internal sealed record EngineCall(string Method, bool Cancelled, OperationContex
 /// </summary>
 internal sealed class FakeEngine(IEngine inner, byte shade = 255) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
     private readonly List<EngineCall> _calls = [];
     private readonly byte _shade = shade;
     private int _started;

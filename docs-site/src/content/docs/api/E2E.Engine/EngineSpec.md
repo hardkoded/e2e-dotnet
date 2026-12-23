@@ -45,6 +45,22 @@ The action kinds [Perform](#E2E_Engine_EngineSpec_Perform) honors, each once; re
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_EngineSpec_AppIdentity_"></a>
+<a id="E2E_Engine_EngineSpec_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+public required Func<EngineAppDeclaration, string, string> AppIdentity { get; init; }
+```
+
+
+Names the app under test when the target or `launch()` sets no `appIdentity`, from the declared app and the project root; see
+`AppIdentity`. Upstream's `appIdentity`.
+
+**Value:** [Func&lt;EngineAppDeclaration, string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineSpec_Artifacts_"></a>
 <a id="E2E_Engine_EngineSpec_Artifacts"></a>
 
@@ -554,13 +570,13 @@ Whether the tap actions accept modifier keys; only with [Perform](#E2E_Engine_En
 
 
 ```csharp
-public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+public Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; init; }
 ```
 
 
-Checks the app a target declares against what the engine can drive, at config load. May return the app's identity, or null as upstream's `void`.
+Checks the app a target declares against what the engine can drive, at config load.
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Action&lt;EngineAppDeclaration, EngineValidateOptions&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 
 <a id="E2E_Engine_EngineSpec_Version_"></a>
 <a id="E2E_Engine_EngineSpec_Version"></a>

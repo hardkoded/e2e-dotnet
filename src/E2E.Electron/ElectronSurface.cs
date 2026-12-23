@@ -630,6 +630,8 @@ internal sealed partial class ElectronSurface
                 var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
                 var located = await InTargetAsync(operation.Screen, In(wait), async window =>
                     {
+                        // The agent reads no local file outside the app, before the read or after a navigation during it; a test's own
+                        // locators may (upstream's requireInsideApp).
                         if (operation.Origin == OperationOrigin.Agent)
                         {
                             RequireInsideApp(window);

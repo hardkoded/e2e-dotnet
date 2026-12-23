@@ -204,7 +204,6 @@ public sealed class E2EHost : IAsyncDisposable
                                     TargetApps.ResolveTargetApp(
                                         target.Name,
                                         target.App,
-                                        identity: target.Identity,
                                         environment: target.Environment
                                     )
                                 ),
@@ -391,14 +390,33 @@ public sealed class E2EHost : IAsyncDisposable
         var cacheMode = _config.Cache.Mode ?? CacheMode.ReadWrite;
         var effectiveApp = _declared.App.WithUrl(_target.App.Url ?? _declared.App.Url);
         var appIdentity =
-            _definition is not null ? TargetApps.ValidateIdentity(_declared.Name, _definition, effectiveApp)
-            : _handle is null ? TargetApps.ValidateIdentity(_declared.Name, _engine!, effectiveApp)
-            : TargetApps.ValidateIdentity(_declared.Name, _handle, effectiveApp);
+            _definition is not null
+                ? TargetApps.ResolveTargetIdentity(
+                    _declared.Name,
+                    _definition,
+                    _config.ProjectRoot,
+                    _target.AppIdentity,
+                    effectiveApp
+                )
+            : _handle is null
+                ? TargetApps.ResolveTargetIdentity(
+                    _declared.Name,
+                    _engine!,
+                    _config.ProjectRoot,
+                    _target.AppIdentity,
+                    effectiveApp
+                )
+            : TargetApps.ResolveTargetIdentity(
+                _declared.Name,
+                _handle,
+                _config.ProjectRoot,
+                _target.AppIdentity,
+                effectiveApp
+            );
         var resolvedApp = TargetApps.ResolveTargetApp(
             _target.Name,
             _declared.App,
             appIdentity: appIdentity,
-            identity: _target.Identity,
             environment: _target.Environment
         );
         var identity = (
@@ -424,6 +442,7 @@ public sealed class E2EHost : IAsyncDisposable
             Registry = _config.Secrets,
             Config = HostTestFilters.Resolve(_config, [], target: _target),
             AppIdentity = identity,
+            TargetAppIdentity = appIdentity,
             ReplayAppIdentity = replayIdentity,
             Model = agent.CreateModel(),
             Judge = agent.CreateJudge(),

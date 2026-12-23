@@ -21,6 +21,7 @@ public sealed class StartWorkerOnceTests
         var handle = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "slow-start",
                 Version = "1.0.0",
                 Platform = "web",
@@ -63,6 +64,7 @@ public sealed class StartWorkerOnceTests
         var handle = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fast-start",
                 Version = "1.0.0",
                 Platform = "web",

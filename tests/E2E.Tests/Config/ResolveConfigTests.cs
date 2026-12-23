@@ -70,6 +70,7 @@ public sealed class ResolveConfigTests
         var addedEngine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "added-engine",
                 Version = "1.0.0",
                 Platform = "web",
@@ -318,6 +319,7 @@ public sealed class ResolveConfigTests
         var ios = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake-ios",
                 Version = "1.0.0",
                 Platform = "ios",
@@ -1072,7 +1074,7 @@ public sealed class ResolveConfigTests
             .WithTarget("web", handle);
 
         Assert.Same(handle, held.Target.EngineHandle);
-        Assert.Equal("fake", ResolvedConfig.ResolveTarget(held.Target).Engine?.Name);
+        Assert.Equal("fake", ResolvedConfig.ResolveTarget(held.Target, Root).Engine?.Name);
         Assert.NotEqual(Digest(plain), Digest(held));
         Assert.Equal(Digest(held), HostTestFilters.Resolve(held, []).ConfigDigest);
         Assert.Single(held.Targets);
@@ -1347,61 +1349,49 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Keys_identity_on_the_targets_identity_else_the_URL_origin_and_path_else_the_validates_appIdentity_else_nothing()
+    public void Takes_a_non_empty_appIdentity_and_asks_the_engine_for_one_only_when_the_target_sets_none()
     {
-        // A target identity wins over the URL's origin and path.
-        var config = E2EConfig.Parse(
-            """{ "targets": [{ "identity": "checkout-app", "app": { "url": "https://app.test" } }] }""",
-            Root,
-            Env()
-        );
-        var target = config.Targets.Single();
-        var resolved = TargetApps.ResolveTargetApp(
-            target.Name,
-            target.App,
-            identity: target.Identity,
-            environment: target.Environment
-        );
-        Assert.Equal("checkout-app", resolved.Identity);
+        var asked = 0;
+        var engine = new Engine<object?>
+        {
+            Name = "web",
+            Version = "1.0.0",
+            Platform = "web",
+            AppIdentity = (_, projectRoot) =>
+            {
+                asked++;
+                return projectRoot + "/app";
+            },
+        };
+        TargetConfig Declare(string json) =>
+            E2EConfig.Parse($$"""{ "targets": [{{json}}] }""", Root, Env()).WithTarget("web", engine).Target;
 
-        // Without a target identity, the URL's origin and path keys it.
-        var config2 = AppOn("web", """{ "url": "https://app.test/shop/" }""");
-        var target2 = config2.Targets.Single();
-        var resolved2 = TargetApps.ResolveTargetApp(
-            target2.Name,
-            target2.App,
-            identity: target2.Identity,
-            environment: target2.Environment
-        );
-        Assert.Equal("https://app.test/shop/", resolved2.Identity);
+        var declared = ResolvedConfig.ResolveTarget(Declare("""{ "appIdentity": "shop" }"""), Root);
+        Assert.Equal("shop", declared.AppIdentity);
+        Assert.Equal(0, asked);
+        Assert.Equal(Root + "/app", ResolvedConfig.ResolveTarget(Declare("{}"), Root).AppIdentity);
+        foreach (var invalid in new[] { "\"\"", "\"  \"", "42" })
+        {
+            var error = Assert.Throws<ConfigurationException>(() =>
+                E2EConfig.Parse($$"""{ "targets": [{ "appIdentity": {{invalid}} }] }""", Root, Env())
+            );
+            Assert.Equal("target \"web\" appIdentity must be a non-empty string", error.Message);
+        }
+    }
 
-        // Without an engine's validate, a bundle id or build path alone keys nothing: naming the pinned app is the engine's to say.
-        Assert.Null(ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity);
-        Assert.Equal(
-            "dev.shop.app",
-            TargetApps
-                .ResolveTargetApp(
-                    "web",
-                    AppOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Target.App,
-                    appIdentity: "dev.shop.app"
-                )
-                .Identity
-        );
-        Assert.Equal(
-            "./build/shop.apk",
-            TargetApps
-                .ResolveTargetApp(
-                    "web",
-                    AppOn("android", """{ "appPath": "./build/shop.apk" }""").Target.App,
-                    appIdentity: "./build/shop.apk"
-                )
-                .Identity
-        );
-        Assert.Null(Resolved("{}").Identity);
+    [Theory]
+    [InlineData("identity", "appIdentity")]
+    [InlineData("appIdentity", "appIdentity")]
+    [InlineData("environment", "environment")]
+    public void Refuses_a_targets_key_declared_on_its_app_naming_where_it_belongs(string appKey, string targetKey)
+    {
         var error = Assert.Throws<ConfigurationException>(() =>
-            E2EConfig.Parse("""{ "targets": [{ "identity": "  " }] }""", Root, Env())
+            E2EConfig.Parse($$"""{ "targets": [{ "app": { "{{appKey}}": "test" } }] }""", Root, Env())
         );
-        Assert.Contains("target \"web\" identity must be a non-empty string", error.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "target \"web\" app." + appKey + " belongs on the target: targets: [{ \"" + targetKey + "\": ... }]",
+            error.Message
+        );
     }
 
     /// <summary>Partial: the port names the field as <c>targets[0].app.url</c>, not <c>target "web" app.url</c>, an <c>app</c> that is not an object likewise, and it has no engine to be missing, so "declares app without an engine" is not reachable.</summary>
@@ -1473,7 +1463,7 @@ public sealed class ResolveConfigTests
 
         // An engine that predates 'all' would read the string as a map of names.
         var refused = Assert.Throws<ConfigurationException>(() =>
-            ResolvedConfig.ResolveTarget(With(new AllPermissionsEngine(grants: false).Handle))
+            ResolvedConfig.ResolveTarget(With(new AllPermissionsEngine(grants: false).Handle), Root)
         );
         Assert.Equal("INVALID_CONFIG", refused.Code);
         Assert.Equal(
@@ -1482,13 +1472,13 @@ public sealed class ResolveConfigTests
         );
 
         var granting = new AllPermissionsEngine(grants: true);
-        ResolvedConfig.ResolveTarget(With(granting.Handle));
+        ResolvedConfig.ResolveTarget(With(granting.Handle), Root);
         var seen = Assert.IsType<EngineAppDeclaration>(Assert.Single(granting.Declared));
         Assert.Equal("dev.shop.app", seen.BundleId);
         Assert.True(seen.AllPermissions);
         Assert.Null(seen.Permissions);
 
-        var resolved = TargetApps.ResolveTargetApp("web", declared.App, Root);
+        var resolved = TargetApps.ResolveTargetApp("web", declared.App);
         Assert.True(resolved.AllPermissions);
         Assert.Null(resolved.Permissions);
         var info = TargetApps.EngineAppInfoOf(resolved);
@@ -1593,6 +1583,7 @@ public sealed class ResolveConfigTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "granting",
                     Version = "1.0.0",
                     Platform = "ios",
@@ -1607,7 +1598,6 @@ public sealed class ResolveConfigTests
                     Validate = (app, info) =>
                     {
                         Declared.Add(app);
-                        return null;
                     },
                 }
             );
@@ -1878,6 +1868,7 @@ public sealed class ResolveConfigTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "0",
                     Platform = platform,

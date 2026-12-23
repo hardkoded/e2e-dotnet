@@ -32,6 +32,7 @@ public sealed class EngineScreenshotBlobTests : IDisposable
                     EngineManifest.DefineEngine(
                         new EngineSpec
                         {
+                            AppIdentity = (_, _) => "test-app",
                             Name = "toy",
                             Version = "1",
                             Platform = "toy",

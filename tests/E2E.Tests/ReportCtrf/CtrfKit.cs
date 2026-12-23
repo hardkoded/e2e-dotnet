@@ -157,7 +157,7 @@ internal static class CtrfKit
             Status = ReportRunStatus.Passed,
             StartedAt = At,
             FinishedAt = At,
-            Project = new P.ReportProject { Id = "project", ConfigDigest = new string('0', 64) },
+            Project = new P.ReportProject { Id = "project", Digest = new string('0', 64) },
             Environment = new P.ReportEnvironment
             {
                 Os = "test",

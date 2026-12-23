@@ -1635,6 +1635,7 @@ internal sealed partial class AppProcess
 
         session.On("Runtime.consoleAPICalled", @event =>
         {
+            ConsoleTexts.ReleaseArguments(session, @event.GetProperty("args"));
             var text = ConsoleTexts.ConsoleText(@event.GetProperty("args").EnumerateArray());
             var location = ConsoleTexts.LocationOf(
                 @event.TryGetProperty("stackTrace", out var stackTrace) ? stackTrace : null
@@ -1656,6 +1657,11 @@ internal sealed partial class AppProcess
         session.On("Log.entryAdded", @event =>
         {
             var entry = @event.GetProperty("entry");
+            if (entry.TryGetProperty("args", out var args))
+            {
+                ConsoleTexts.ReleaseArguments(session, args);
+            }
+
             var text = entry.GetProperty("text").GetString() ?? "";
             var level = entry.GetProperty("level").GetString() ?? "info";
             if (!string.IsNullOrWhiteSpace(text))

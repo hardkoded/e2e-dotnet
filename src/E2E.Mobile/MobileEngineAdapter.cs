@@ -282,22 +282,33 @@ public sealed partial class MobileEngineAdapter
     /// (a website in the device's browser) is not supported yet, and a link as the bundle id is a mistake: a test opens
     /// one with <c>screen.navigate</c>.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         Runtime.Pool.LaunchDevice(options.Overrides);
-        return Validate(app, options, Options.Platform);
+        Validate(app, options, Options.Platform);
+    }
+
+    /// <summary>The bundle id, else the build path from the project root (upstream's <c>appIdentity</c> in <c>mobile/src/engine.ts</c>).</summary>
+    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) =>
+        AppIdentityOf(Options.App, app, projectRoot);
+
+    /// <summary>
+    /// <see cref="IEngine.AppIdentity"/> over the app the engine's options carry (an engine built in code), else the target's declaration.
+    /// </summary>
+    internal static string AppIdentityOf(MobileAppDeclaration? own, EngineAppDeclaration app, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var bundleId = own?.BundleId ?? app.BundleId;
+        var appPath = own?.AppPath ?? app.AppPath;
+        return bundleId ?? (appPath is null ? MobileEngine.Name : Paths.PortableAppPath(appPath, projectRoot));
     }
 
     /// <summary>The device-app checks of <see cref="IEngine.Validate"/>, over the declaration the harness checked and this platform: the handle's <c>validate</c> hook.</summary>
-    internal static EngineValidateResult? Validate(
-        EngineAppDeclaration app,
-        EngineValidateOptions options,
-        MobilePlatform platform
-    )
+    internal static void Validate(EngineAppDeclaration app, EngineValidateOptions options, MobilePlatform platform)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
-        return Validate(
+        Validate(
             new MobileAppDeclaration
             {
                 BundleId = app.BundleId,
@@ -321,15 +332,9 @@ public sealed partial class MobileEngineAdapter
     public bool GrantsAllPermissions => true;
 
     /// <summary>
-    /// The device-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
-    /// <c>/</c> separators on every OS, is the identity a saved session binds to. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
+    /// The device-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
     /// </summary>
-    internal static EngineValidateResult? Validate(
-        MobileAppDeclaration app,
-        string? url,
-        bool fileApp,
-        MobilePlatform platform
-    )
+    internal static void Validate(MobileAppDeclaration app, string? url, bool fileApp, MobilePlatform platform)
     {
         ArgumentNullException.ThrowIfNull(app);
         if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
@@ -384,11 +389,6 @@ public sealed partial class MobileEngineAdapter
                 app.LaunchArgumentValues
             )
         );
-        // The declared build path, relative and with `/`, names the same app on every machine and OS.
-        return new EngineValidateResult
-        {
-            AppIdentity = app.BundleId ?? TargetApps.PortableAppPath(app.AppPath, null)!,
-        };
     }
 
     /// <summary>

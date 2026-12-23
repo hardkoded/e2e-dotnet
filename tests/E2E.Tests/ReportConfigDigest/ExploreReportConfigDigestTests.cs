@@ -31,11 +31,7 @@ public sealed class ExploreReportConfigDigestTests
         using var report = JsonDocument.Parse(
             await File.ReadAllTextAsync(Assert.Single(Files(root), file => Path.GetFileName(file) == "report.json"))
         );
-        var digest = report
-            .RootElement.GetProperty("run")
-            .GetProperty("project")
-            .GetProperty("configDigest")
-            .GetString();
+        var digest = report.RootElement.GetProperty("run").GetProperty("project").GetProperty("digest").GetString();
         Assert.Equal(HostTestFilters.Resolve(config, [], options.Agents).ConfigDigest, digest);
         Assert.NotEqual(new string('0', 64), digest);
 

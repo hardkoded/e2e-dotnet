@@ -19,6 +19,7 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fixture",
                 Version = "1",
                 Platform = "fixture",

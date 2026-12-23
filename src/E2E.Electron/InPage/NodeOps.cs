@@ -228,12 +228,12 @@ public static class NodeOps
           const INTERACTIVE = 'a,button,input,select,textarea,summary,[contenteditable],[role="button"],[role="link"]';
           const FOLLOW_LABEL_STOPS = 'a, input, textarea, button, select, [role=link], [role=button], [role=checkbox], [role=switch], [role=radio]';
           const live = () => {
-            if (owner?.isConnected !== true) throw new Error('Node is detached: it is no longer in the document');
+            if (owner === null || !Reflect.get(Node.prototype, 'isConnected', owner)) throw new Error('Node is detached: it is no longer in the document');
             return owner;
           };
           // The box an element is drawn in: its own, or for one that lays out no box of its own (`display: contents`), the box around what it holds.
           const drawnBox = (element) => {
-            if (getComputedStyle(element).display !== 'contents') return element.getBoundingClientRect();
+            if (getComputedStyle(element).display !== 'contents') return Element.prototype.getBoundingClientRect.call(element);
             const range = document.createRange();
             range.selectNodeContents(element);
             return range.getBoundingClientRect();
@@ -250,56 +250,75 @@ public static class NodeOps
             }
             return null;
           };
+          const isContentEditable = (element) => element instanceof HTMLElement && Reflect.get(HTMLElement.prototype, 'isContentEditable', element);
           const labelled = () => {
             const element = live();
-            if (element.matches(FOLLOW_LABEL_STOPS) || (element instanceof HTMLElement && element.isContentEditable)) return element;
-            return element.closest('label')?.control ?? element;
+            if (Element.prototype.matches.call(element, FOLLOW_LABEL_STOPS) || isContentEditable(element)) return element;
+            const label = Element.prototype.closest.call(element, 'label');
+            return label instanceof HTMLLabelElement ? (label.control ?? element) : element;
           };
           const editingHost = (target) => {
+            if (!isContentEditable(target)) return target;
             let host = target;
-            if (target instanceof HTMLElement && target.isContentEditable) while (host.parentElement?.isContentEditable === true) host = host.parentElement;
-            return host;
+            while (true) {
+              const parent = Reflect.get(Node.prototype, 'parentElement', host);
+              if (parent === null || !isContentEditable(parent)) return host;
+              host = parent;
+            }
           };
           const stillThere = (element) => {
-            if (!element.isConnected) throw new Error('Node is detached: it is no longer in the document');
+            if (!Reflect.get(Node.prototype, 'isConnected', element)) throw new Error('Node is detached: it is no longer in the document');
           };
           const fileInput = (inDocument) => {
             if (inDocument) live();
             if (owner instanceof HTMLInputElement && owner.type === 'file') return owner;
-            throw new Error(`the input no longer takes files: it is ${owner instanceof HTMLInputElement ? `a ${owner.type} input` : owner === null ? 'no element' : `a <${owner.tagName.toLowerCase()}>`}`);
+            if (owner === null) throw new Error('the input no longer takes files: it is no element');
+            const description = owner instanceof HTMLInputElement ? `a ${owner.type} input` : `a <${Reflect.get(Element.prototype, 'tagName', owner).toLowerCase()}>`;
+            throw new Error(`the input no longer takes files: it is ${description}`);
           };
-          const typeOf = (target) => (target instanceof HTMLInputElement ? target.type : (target.getAttribute('type') ?? '').toLowerCase());
+          const typeOf = (target) => (target instanceof HTMLInputElement ? target.type : (Element.prototype.getAttribute.call(target, 'type') ?? '').toLowerCase());
+          const parentOf = (element) => {
+            const container = Reflect.get(Element.prototype, 'assignedSlot', element) ?? Reflect.get(Node.prototype, 'parentNode', element);
+            if (container instanceof ShadowRoot) return container.host;
+            return container instanceof Element ? container : null;
+          };
           const above = (target, selector) => {
-            for (let at = target; at !== null; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null) {
-              if (at.matches(selector)) return at;
+            for (let at = target; at !== null; at = parentOf(at)) {
+              if (Element.prototype.matches.call(at, selector)) return at;
             }
             return null;
           };
           const isDisabled = (target) => {
-            const control = target.closest('button, input, select, textarea, option, optgroup');
+            const control = Element.prototype.closest.call(target, 'button, input, select, textarea, option, optgroup');
             if (control?.matches(':disabled') === true) return true;
-            return above(target, '[aria-disabled]')?.getAttribute('aria-disabled')?.toLowerCase() === 'true';
+            const aria = above(target, '[aria-disabled]');
+            return aria !== null && Element.prototype.getAttribute.call(aria, 'aria-disabled')?.toLowerCase() === 'true';
           };
           const isInert = (target) => {
-            for (let at = target; at !== null; ) {
-              if (at.hasAttribute('inert')) return true;
-              if (at.matches('dialog:modal')) return false;
-              const root = at.getRootNode();
-              at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+            for (let at = target; at !== null; at = parentOf(at)) {
+              if (Element.prototype.hasAttribute.call(at, 'inert')) return true;
+              if (Element.prototype.matches.call(at, 'dialog:modal')) return false;
             }
             return false;
           };
           const holdsFocus = (target) => {
-            const root = target.getRootNode();
+            const root = Node.prototype.getRootNode.call(target);
             return (root instanceof Document || root instanceof ShadowRoot) && root.activeElement === target;
+          };
+          const optionIndex = (options, wanted) => {
+            if (wanted.index !== undefined) return wanted.index >= 0 && wanted.index < options.length ? wanted.index : -1;
+            if (wanted.value !== undefined) return options.findIndex((option) => option.value === wanted.value);
+            const { label } = wanted;
+            if (label === undefined) return -1;
+            const byLabel = options.findIndex((option) => option.label === label);
+            if (byLabel >= 0) return byLabel;
+            const normalize = (text) => text.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
+            const needle = normalize(label);
+            return options.findIndex((option) => normalize(option.label) === needle);
           };
           const findOption = (select, wanted) => {
             const options = [...select.options];
-            const byLabel = options.findIndex((option) => option.label === wanted.label);
-            let index;
-            if (wanted.index !== undefined) index = wanted.index >= 0 && wanted.index < options.length ? wanted.index : -1;
-            else if (wanted.value !== undefined) index = options.findIndex((option) => option.value === wanted.value);
-            else index = byLabel >= 0 ? byLabel : options.findIndex((option) => !option.hasAttribute('label') && option.text.trim() === wanted.label);
+            const index = optionIndex(options, wanted);
             const option = options[index];
             if (option === undefined) {
               const byValue = wanted.label !== undefined && options.some((each) => each.value === wanted.label) ? `; an option has the value ${JSON.stringify(wanted.label)}: pass { value: ${JSON.stringify(wanted.label)} }` : '';
@@ -327,15 +346,20 @@ public static class NodeOps
             },
             hitTest(x, y) {
               const element = live();
-              const root = element.getRootNode();
+              const root = Node.prototype.getRootNode.call(element);
               const hit = (root instanceof ShadowRoot ? root : document).elementFromPoint(x, y);
               if (hit === null) return { ok: false, reason: 'its centre is outside the window' };
-              for (let at = hit; at !== null; at = at instanceof Element && at.assignedSlot !== null ? at.assignedSlot : (at.parentNode ?? (at instanceof ShadowRoot ? at.host : null))) {
+              let at = hit;
+              while (at !== null) {
                 if (at === element) return { ok: true };
+                const slot = at instanceof Element ? Reflect.get(Element.prototype, 'assignedSlot', at) : null;
+                at = slot ?? Reflect.get(Node.prototype, 'parentNode', at) ?? (at instanceof ShadowRoot ? at.host : null);
               }
-              const label = hit.closest('label');
-              if (label !== null && label.control === element && !label.contains(hit.closest(INTERACTIVE))) return { ok: true };
-              return { ok: false, reason: `another element (${hit.tagName.toLowerCase()}${hit.id === '' ? '' : `#${hit.id}`}) would receive the click` };
+              const label = Element.prototype.closest.call(hit, 'label');
+              if (label instanceof HTMLLabelElement && label.control === element && !label.contains(Element.prototype.closest.call(hit, INTERACTIVE))) return { ok: true };
+              const tag = Reflect.get(Element.prototype, 'tagName', hit).toLowerCase();
+              const id = Reflect.get(Element.prototype, 'id', hit);
+              return { ok: false, reason: `another element (${tag}${id === '' ? '' : `#${id}`}) would receive the click` };
             },
             async checkStable() {
               const target = live();
@@ -349,11 +373,9 @@ public static class NodeOps
                 new Promise((resolve) => (document.visibilityState === 'hidden' ? setTimeout(() => resolve(box()), 16) : requestAnimationFrame(() => resolve(box()))));
               const starting = () => {
                 if (document.visibilityState === 'hidden') return false;
-                const { timeline } = element.ownerDocument;
-                for (let at = element; at !== null; ) {
-                  if (at.getAnimations().some((animation) => animation.pending && animation.timeline === timeline)) return true;
-                  const root = at.getRootNode();
-                  at = at.assignedSlot ?? at.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+                const { timeline } = Reflect.get(Element.prototype, 'ownerDocument', element);
+                for (let at = element; at !== null; at = parentOf(at)) {
+                  if (Element.prototype.getAnimations.call(at).some((animation) => animation.pending && animation.timeline === timeline)) return true;
                 }
                 return false;
               };
@@ -369,7 +391,7 @@ public static class NodeOps
               return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2) };
             },
             scrollIntoView() {
-              live().scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+              Element.prototype.scrollIntoView.call(live(), { block: 'center', inline: 'center', behavior: 'instant' });
             },
             focus() {
               const target = live();
@@ -377,30 +399,32 @@ public static class NodeOps
               const onFocus = () => {
                 took = true;
               };
-              target.addEventListener('focus', onFocus, { once: true });
-              if (target instanceof HTMLElement || target instanceof SVGElement) target.focus();
-              target.removeEventListener('focus', onFocus);
+              EventTarget.prototype.addEventListener.call(target, 'focus', onFocus, { once: true });
+              if (target instanceof HTMLElement) HTMLElement.prototype.focus.call(target);
+              else if (target instanceof SVGElement) target.focus();
+              EventTarget.prototype.removeEventListener.call(target, 'focus', onFocus);
               if (window.closed) return 'closed';
               if (holdsFocus(target)) return 'held';
-              const root = target.getRootNode();
+              const root = Node.prototype.getRootNode.call(target);
               const active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
-              if (took && active !== null && target.contains(active)) return 'held';
+              if (took && active !== null && Node.prototype.contains.call(target, active)) return 'held';
               return took ? 'moved' : 'none';
             },
             blur() {
               const target = live();
-              if (target instanceof HTMLElement || target instanceof SVGElement) target.blur();
+              if (target instanceof HTMLElement) HTMLElement.prototype.blur.call(target);
+              else if (target instanceof SVGElement) target.blur();
             },
             checkEditable() {
               const element = live();
               const type = typeOf(element);
               const field = element instanceof HTMLTextAreaElement || (element instanceof HTMLInputElement && (TEXT_INPUT_TYPES.has(type) || SET_VALUE_TYPES.has(type))) ? element : undefined;
-              if (field === undefined && !(element instanceof HTMLElement && element.isContentEditable)) return { ok: false, reason: 'it is not a text field' };
+              if (field === undefined && !isContentEditable(element)) return { ok: false, reason: 'it is not a text field' };
               if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
               if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
-              const readOnly = (at) => at.getAttribute('aria-readonly')?.toLowerCase() === 'true';
-              if (field?.readOnly === true || (field === undefined && readOnly(element))) return { ok: false, reason: 'it is read-only' };
-              if (!element.checkVisibility({ visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
+              const readOnly = (at) => Element.prototype.getAttribute.call(at, 'aria-readonly')?.toLowerCase() === 'true';
+              if (field?.readOnly === true || (field === undefined && (readOnly(element) || readOnly(editingHost(element))))) return { ok: false, reason: 'it is read-only' };
+              if (!Element.prototype.checkVisibility.call(element, { visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
               return { ok: true };
             },
             setValue(value) {
@@ -428,19 +452,20 @@ public static class NodeOps
             selectContents() {
               const target = live();
               const host = editingHost(target);
-              if (host instanceof HTMLElement) host.focus();
+              if (host instanceof HTMLElement) HTMLElement.prototype.focus.call(host);
               stillThere(target);
               if (!holdsFocus(host)) return 'moved';
               if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
                 target.select();
                 return 'selected';
               }
-              const range = target.ownerDocument.createRange();
+              const doc = Reflect.get(Element.prototype, 'ownerDocument', target);
+              const range = doc.createRange();
               range.selectNodeContents(target);
-              const selection = target.ownerDocument.getSelection();
+              const selection = doc.getSelection();
               selection?.removeAllRanges();
               selection?.addRange(range);
-              if (target.textContent === '' && target.firstElementChild === null) return 'empty';
+              if (Reflect.get(Node.prototype, 'textContent', target) === '' && Reflect.get(Element.prototype, 'firstElementChild', target) === null) return 'empty';
               return selection?.isCollapsed === false ? 'selected' : 'empty';
             },
             followLabel() {
@@ -453,8 +478,8 @@ public static class NodeOps
             readChecked() {
               const target = live();
               if (target instanceof HTMLInputElement && (target.type === 'checkbox' || target.type === 'radio')) return target.checked;
-              if (!CHECKED_ROLES.has(target.getAttribute('role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '')) return null;
-              const aria = target.getAttribute('aria-checked')?.toLowerCase();
+              if (!CHECKED_ROLES.has(Element.prototype.getAttribute.call(target, 'role')?.trim().split(/\s+/)[0]?.toLowerCase() ?? '')) return null;
+              const aria = Element.prototype.getAttribute.call(target, 'aria-checked')?.toLowerCase();
               return aria === 'true' ? true : aria === 'false' || aria === 'mixed' ? false : null;
             },
             readCheckedAsLeft() {
@@ -574,12 +599,14 @@ public static class NodeOps
             },
             takesText() {
               const active = live();
-              if (active.tagName === 'IFRAME' || active.tagName === 'WEBVIEW') return true;
-              if (active instanceof HTMLElement && active.isContentEditable) return true;
+              const tag = Reflect.get(Element.prototype, 'tagName', active);
+              if (tag === 'IFRAME' || tag === 'WEBVIEW') return true;
+              if (isContentEditable(active)) return true;
               if (active instanceof HTMLTextAreaElement) return !active.readOnly && !active.disabled;
-              if (TYPEAHEAD_ROLES.has(active.getAttribute('role') ?? '')) return true;
+              if (TYPEAHEAD_ROLES.has(Element.prototype.getAttribute.call(active, 'role') ?? '')) return true;
               if (active instanceof HTMLInputElement) return (TEXT_INPUT_TYPES.has(typeOf(active)) || TYPED_PICKER_TYPES.has(typeOf(active))) && !active.readOnly && !active.disabled;
-              if (active === active.ownerDocument.body || active === active.ownerDocument.documentElement) return false;
+              const doc = Reflect.get(Element.prototype, 'ownerDocument', active);
+              if (active === doc.body || active === doc.documentElement) return false;
               return !(active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
             },
           };
@@ -595,7 +622,11 @@ public static class NodeOps
     public const string ActiveUnder = """
         function activeUnder(root) {
           let active = root instanceof Document || root instanceof ShadowRoot ? root.activeElement : null;
-          while (active?.shadowRoot?.activeElement != null) active = active.shadowRoot.activeElement;
+          while (active !== null) {
+            const inner = Reflect.get(Element.prototype, 'shadowRoot', active)?.activeElement ?? null;
+            if (inner === null) break;
+            active = inner;
+          }
           return active;
         }
         """;
@@ -611,7 +642,7 @@ public static class NodeOps
           const visit = (root) => {
             found.push(...root.querySelectorAll(selector));
             for (const element of root.querySelectorAll('*')) {
-              const shadow = element.shadowRoot ?? closed?.get(element) ?? null;
+              const shadow = Reflect.get(Element.prototype, 'shadowRoot', element) ?? closed?.get(element) ?? null;
               if (shadow !== null) visit(shadow);
             }
           };
@@ -651,15 +682,14 @@ public static class NodeOps
           const rootStyle = getComputedStyle(document.documentElement);
           const bodyScrollsViewport = document.body !== null && rootStyle.overflowX === 'visible' && rootStyle.overflowY === 'visible' && !contained(rootStyle) && !contained(getComputedStyle(document.body));
           const parentOf = (element) => {
-            if (element.assignedSlot !== null) return element.assignedSlot;
-            if (element.parentElement !== null) return element.parentElement;
-            const parent = element.getRootNode();
-            return parent instanceof ShadowRoot ? parent.host : null;
+            const container = Reflect.get(Element.prototype, 'assignedSlot', element) ?? Reflect.get(Node.prototype, 'parentNode', element);
+            if (container instanceof ShadowRoot) return container.host;
+            return container instanceof Element ? container : null;
           };
           const hitAt = (x, y) => {
             let node = document.elementFromPoint(x, y);
-            while (node?.shadowRoot != null) {
-              const inner = node.shadowRoot.elementFromPoint(x, y);
+            while (node !== null) {
+              const inner = Reflect.get(Element.prototype, 'shadowRoot', node)?.elementFromPoint(x, y) ?? null;
               if (inner === null || inner === node) break;
               node = inner;
             }
@@ -677,17 +707,18 @@ public static class NodeOps
           // there, which takes the touch for its own document.
           const targetAt = (x, y) => {
             let node = hitAt(x, y);
-            const frame = node?.tagName === 'IFRAME' || node?.tagName === 'FRAME' ? node : null;
+            const tag = node === null ? null : Reflect.get(Element.prototype, 'tagName', node);
+            const frame = tag === 'IFRAME' || tag === 'FRAME' ? node : null;
             let blocked = false;
             while (node !== null && node !== document.documentElement) {
               const style = getComputedStyle(node);
               if (blocksPan(style.touchAction)) blocked = true;
-              const clientExtent = vertical ? node.clientHeight : node.clientWidth;
-              const scrollSize = vertical ? node.scrollHeight : node.scrollWidth;
+              const clientExtent = Reflect.get(Element.prototype, vertical ? 'clientHeight' : 'clientWidth', node);
+              const scrollSize = Reflect.get(Element.prototype, vertical ? 'scrollHeight' : 'scrollWidth', node);
               const scrolls = !(node === document.body && bodyScrollsViewport) && /auto|scroll|overlay/.test(style[axis]);
               if (scrollSize > clientExtent && scrolls && clientExtent > 0) {
                 // A right-to-left container's `scrollLeft` runs from 0 at its right edge to negative values, so its end is to the left.
-                const offset = Math.abs(vertical ? node.scrollTop : node.scrollLeft);
+                const offset = Math.abs(Reflect.get(Element.prototype, vertical ? 'scrollTop' : 'scrollLeft', node));
                 const towardEnd = (direction === 'down' || direction === 'right') !== (!vertical && style.direction === 'rtl');
                 const room = towardEnd ? scrollSize - clientExtent - offset : offset;
                 if (room > 1 || style[vertical ? 'overscrollBehaviorY' : 'overscrollBehaviorX'] !== 'auto') return { container: node, blocked, frame };
@@ -705,10 +736,10 @@ public static class NodeOps
           let extent = vertical ? innerHeight : innerWidth;
           let box;
           if (expected.container !== null) {
-            const rect = expected.container.getBoundingClientRect();
+            const rect = Element.prototype.getBoundingClientRect.call(expected.container);
             const x = Math.max(0, rect.left);
             const y = Math.max(0, rect.top);
-            extent = vertical ? expected.container.clientHeight : expected.container.clientWidth;
+            extent = Reflect.get(Element.prototype, vertical ? 'clientHeight' : 'clientWidth', expected.container);
             box = { x, y, width: Math.min(innerWidth, rect.right) - x, height: Math.min(innerHeight, rect.bottom) - y };
           }
           if (start === null) return { extent, start: { x: anchor.x, y: anchor.y }, hasContainer, inFrame, blocked };

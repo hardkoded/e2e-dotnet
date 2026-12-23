@@ -115,33 +115,6 @@ public sealed class ReportPartsTests
     }
 
     [Fact]
-    public void Reports_the_origin_of_an_http_app_url_without_credentials()
-    {
-        TargetConfig Target(string url) =>
-            new()
-            {
-                Name = "web",
-                Platform = "web",
-                App = new AppConfig { Url = url },
-            };
-        var provenance = BuildReport.DescribeTarget(null);
-
-        Assert.Equal(
-            "https://staging.example.com",
-            BuildReport.SerializeTarget(Target("https://user:secret@staging.example.com/app"), 0, provenance).BaseOrigin
-        );
-        Assert.Equal(
-            "http://localhost:3000",
-            BuildReport.SerializeTarget(Target("http://localhost:3000/x"), 0, provenance).BaseOrigin
-        );
-        Assert.Equal(
-            "http://[::1]:3000",
-            BuildReport.SerializeTarget(Target("http://[::1]:3000/x"), 0, provenance).BaseOrigin
-        );
-        Assert.Null(BuildReport.SerializeTarget(Target("file:///tmp/x.html"), 0, provenance).BaseOrigin);
-    }
-
-    [Fact]
     public void Names_the_test_file_for_a_result_with_no_recorded_declaration()
     {
         var result = ReportBuilders.Result(file: "tests/auth.e2e.ts") with

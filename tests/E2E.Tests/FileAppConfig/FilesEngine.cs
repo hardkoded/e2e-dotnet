@@ -10,7 +10,8 @@ namespace E2E.Tests.FileAppConfig;
 /// <summary>Upstream's <c>defineEngine({ name, version, spiVersion, start, validate })</c> of file-app-config.test.ts: an engine whose <c>validate</c> accepts any app, a file one included, unless it says otherwise.</summary>
 internal sealed class FilesEngine(
     string name,
-    Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? validate = null
+    Action<EngineAppDeclaration, EngineValidateOptions>? validate = null,
+    Func<EngineAppDeclaration, string, string>? appIdentity = null
 )
 {
     /// <summary>The handle of this engine.</summary>
@@ -19,6 +20,7 @@ internal sealed class FilesEngine(
             new EngineSpec
             {
                 Name = name,
+                AppIdentity = appIdentity ?? ((_, _) => "test-app"),
                 Version = "1.0.0",
                 Platform = "web",
                 Observe = (context, options) =>

@@ -20,6 +20,7 @@ internal sealed class FailingCloseEngine(Exception failure)
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "test",
                 Platform = "fake",

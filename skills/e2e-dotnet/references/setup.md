@@ -152,7 +152,7 @@ framework owns both).
 - `targets` holds one or more entries (several need `E2E_TARGET` to pick one for a run), each with `name`, `platform` (`web`, `ios`, `android`,
   `windows`, or `macos`), and `app`. A web `app` takes `url` or
   `service`; a device or Windows target takes `appPath` and `bundleId`; any
-  target takes `identity` and `environment`; a device target takes
+  target takes `appIdentity` and `environment`; a device target takes
   `linkBase`; `launchArguments` and `permissions` as the platform allows. A
   URL without a scheme gets `https://` (`http://` for localhost); plain HTTP
   is allowed on loopback hosts only, and userinfo, a query, or a fragment is
@@ -339,7 +339,8 @@ variables are internal: never set them by hand.
 
 ## App identity and environment
 
-`identity` is the stable name that keys the replay cache; `environment`
+`appIdentity` names the app under test and keys the replay cache and saved
+sessions (the engine names it when unset); `environment`
 is `test`, `staging`, or `production`. Defaults and when to declare them:
 docs/reference/config.mdx, "App identity and environment".
 

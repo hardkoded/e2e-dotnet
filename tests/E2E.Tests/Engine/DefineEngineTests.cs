@@ -17,6 +17,7 @@ public sealed class DefineEngineTests
     private static EngineSpec Toy() =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "toy",
             Version = "1.0.0",
             Platform = "toy",
@@ -27,6 +28,7 @@ public sealed class DefineEngineTests
     private static EngineSpec Bare() =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "toy",
             Version = "1",
             Platform = "toy",
@@ -550,7 +552,6 @@ public sealed class DefineEngineTests
             Validate = (_, _) =>
             {
                 bound.Add("validate");
-                return null;
             },
             Prepare = _ =>
             {

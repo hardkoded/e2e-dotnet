@@ -36,6 +36,22 @@ The body of one target under contract v2 (upstream's `Engine`, `engine/index.ts`
 
 ## Properties
 
+<a id="E2E_Engine_Engine_1_AppIdentity_"></a>
+<a id="E2E_Engine_Engine_1_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+public required Func<EngineAppDeclaration, string, string> AppIdentity { get; init; }
+```
+
+
+Names the app under test when the target or `launch()` sets no `appIdentity`, from the declared app and the project root; see
+`AppIdentity`. Upstream's `appIdentity`.
+
+**Value:** [Func&lt;EngineAppDeclaration, string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_Engine_1_Doctor_"></a>
 <a id="E2E_Engine_Engine_1_Doctor"></a>
 
@@ -171,14 +187,14 @@ nothing beside `Dispose`: an engine for tests that drive no UI ([StartEmpty()](/
 
 
 ```csharp
-public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+public Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; init; }
 ```
 
 
 Checks the app a target declares, at config load. Throw `INVALID_CONFIG` for a field the platform needs and the target left out, or one
-it cannot drive. May return a stable, non-secret [AppIdentity](/api/E2E.Engine/EngineValidateResult/#E2E_Engine_EngineValidateResult_AppIdentity), or null as upstream's `void`.
+it cannot drive.
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Action&lt;EngineAppDeclaration, EngineValidateOptions&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 
 <a id="E2E_Engine_Engine_1_Version_"></a>
 <a id="E2E_Engine_Engine_1_Version"></a>

@@ -44,6 +44,10 @@ public sealed partial class ElectronProcess
     private static int s_exitHookInstalled;
 
     private readonly List<string> _stderr = [];
+
+    // The line stderr has not ended yet: only its length and whether it holds more than space, which is all a failure shows.
+    private int _unfinished;
+    private bool _unfinishedShows;
     private readonly List<Action> _waitingHandlers = [];
     private readonly IElectronChild _child;
     private readonly TaskCompletionSource<ProcessExit> _exited = new(
@@ -151,7 +155,14 @@ public sealed partial class ElectronProcess
         lock (_gate)
         {
             var distinct = _stderr.Distinct(StringComparer.Ordinal).ToList();
-            return distinct.Skip(Math.Max(0, distinct.Count - count)).ToList();
+            var tail = distinct.Skip(Math.Max(0, distinct.Count - count)).ToList();
+            // Only the length: the run's redaction matches whole secrets, not a line cut short.
+            if (_unfinishedShows)
+            {
+                tail.Add($"(unfinished last line of {_unfinished} characters not shown)");
+            }
+
+            return tail;
         }
     }
 
@@ -384,14 +395,50 @@ public sealed partial class ElectronProcess
     {
         try
         {
-            using var reader = _child.StandardError;
-            string? line;
-            while ((line = await reader.ReadLineAsync().ConfigureAwait(false)) is not null)
+            // Bytes, not a StreamReader: it can wait for a second read of the pipe before it hands over a line it already holds.
+            using var stream = _child.StandardError;
+            var decoder = Encoding.UTF8.GetDecoder();
+            var bytes = new byte[4096];
+            var buffer = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
+            var partial = new StringBuilder();
+            var shows = false;
+            int count;
+            while ((count = await stream.ReadAsync(bytes.AsMemory()).ConfigureAwait(false)) > 0)
             {
-                ReadLine(line);
+                var read = decoder.GetChars(bytes, 0, count, buffer, 0, flush: false);
+                var start = 0;
+                int end;
+                while ((end = Array.IndexOf(buffer, '\n', start, read - start)) >= 0)
+                {
+                    partial.Append(buffer, start, end - start);
+                    ReadLine(partial.ToString());
+                    partial.Clear();
+                    shows = false;
+                    start = end + 1;
+                }
+
+                partial.Append(buffer, start, read - start);
+                shows = shows || !buffer.AsSpan(start, read - start).IsWhiteSpace();
+                lock (_gate)
+                {
+                    _unfinished = partial.Length;
+                    _unfinishedShows = shows;
+                }
+            }
+
+            // The pipe ended: what has no newline is the last line. A read that fails instead leaves it unfinished.
+            if (partial.Length > 0)
+            {
+                ReadLine(partial.ToString());
             }
         }
-        catch (Exception error) when (error is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception error)
+            when (error
+                    is IOException
+                        or ObjectDisposedException
+                        or InvalidOperationException
+                        or OperationCanceledException
+            )
         {
             // The pipe closed under the read: the process is gone.
             System.Diagnostics.Trace.TraceInformation($"Electron stderr read ended: {error.Message}");
@@ -432,13 +479,17 @@ public sealed partial class ElectronProcess
         }
 
         var trimmed = line.Trim();
-        if (trimmed.Length == 0 || InspectorNoise().IsMatch(line))
-        {
-            return;
-        }
-
+        var skipped = trimmed.Length == 0 || InspectorNoise().IsMatch(line);
         lock (_gate)
         {
+            // Under one lock with the add, so a failure never quotes a line twice or not at all.
+            _unfinished = 0;
+            _unfinishedShows = false;
+            if (skipped)
+            {
+                return;
+            }
+
             _stderr.Add(trimmed);
             if (_stderr.Count > StderrLines)
             {
@@ -493,6 +544,9 @@ public sealed partial class ElectronProcess
                     lock (_gate)
                     {
                         _childDisposed = true;
+                        // A helper outside the group can hold stderr open: the read is ended here, as upstream destroys the stream.
+                        _child.StandardError.Dispose();
+
                         _child.Dispose();
                     }
 
@@ -530,7 +584,7 @@ public sealed partial class ElectronProcess
 
         public Stream StandardOutput => Stream.Null;
 
-        public TextReader StandardError => TextReader.Null;
+        public Stream StandardError => Stream.Null;
 
         public int? ExitCode => null;
 
@@ -553,7 +607,7 @@ public sealed partial class ElectronProcess
 
         public Stream StandardOutput => process.StandardOutput.BaseStream;
 
-        public TextReader StandardError => process.StandardError;
+        public Stream StandardError => process.StandardError.BaseStream;
 
         public int? ExitCode => process.ExitCode;
 
@@ -623,7 +677,7 @@ internal interface IElectronChild : IDisposable
     Stream StandardOutput { get; }
 
     /// <summary>What the app writes to stderr.</summary>
-    TextReader StandardError { get; }
+    Stream StandardError { get; }
 
     /// <summary>The exit code, or null while the process runs or when it is not known.</summary>
     int? ExitCode { get; }

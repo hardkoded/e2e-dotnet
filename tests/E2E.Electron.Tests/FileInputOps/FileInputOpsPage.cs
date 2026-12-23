@@ -16,16 +16,18 @@ namespace E2E.Electron.Tests.FileInputOps;
 internal static class FileInputOpsPage
 {
     private const string Fakes = """
-        class FakeElement extends EventTarget {
-          constructor(isConnected) { super(); this.isConnected = isConnected; }
+        class FakeNode extends EventTarget {
+          constructor(isConnected) { super(); this.connected = isConnected; }
+          get isConnected() { return this.connected; }
         }
+        class FakeElement extends FakeNode {}
         class FakeInput extends FakeElement {
           constructor(isConnected) { super(isConnected); this.type = 'file'; this.files = null; this.value = ''; }
         }
         class FakeDataTransfer {
           constructor() { this.files = []; this.items = { add: (file) => this.files.push(file) }; }
         }
-        const run = new Function('Element', 'HTMLInputElement', 'DataTransfer', 'return (' + SOURCE + ')')(FakeElement, FakeInput, FakeDataTransfer);
+        const run = new Function('Node', 'Element', 'HTMLInputElement', 'DataTransfer', 'return (' + SOURCE + ')')(FakeNode, FakeElement, FakeInput, FakeDataTransfer);
         """;
 
     /// <summary>Runs <paramref name="scenario"/> (JavaScript with <c>input</c>, <c>run</c> and <c>fired</c> in scope) and answers what it returns, as JSON.</summary>

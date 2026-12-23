@@ -227,6 +227,8 @@ public sealed class VideoArtifactsTests : IDisposable
         string? stopFailure = null
     ) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         public int Started { get; private set; }
 
         public List<string> Operations { get; } = [];

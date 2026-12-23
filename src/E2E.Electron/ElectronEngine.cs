@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Electron;
 
@@ -70,6 +71,7 @@ public static class ElectronEngine
                     Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),
                     Press = (key, operation) => surface.PressKeyAsync(key, operation),
                 },
+                AppIdentity = (app, projectRoot) => AppIdentityOf(app, projectRoot, resolved.ExecutablePath),
                 Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
                 ReplayProfile = _ => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
                 // No `Open`: an Electron app loads its own pages, so the runner serves `app.open()` with `Restart`, a fresh launch.
@@ -120,15 +122,10 @@ public static class ElectronEngine
 
     /// <summary>
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
-    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
-    /// is the declared <c>appPath</c>, relative and with <c>/</c> separators; a packaged app gets none, so declare <c>identity</c> to tell
-    /// two packaged apps of one target apart. Upstream's <c>validate</c>.
+    /// <paramref name="executablePath"/> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's
+    /// <c>validate</c>.
     /// </summary>
-    public static EngineValidateResult? Validate(
-        EngineAppDeclaration app,
-        EngineValidateOptions options,
-        string? executablePath
-    )
+    public static void Validate(EngineAppDeclaration app, EngineValidateOptions options, string? executablePath)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -193,11 +190,12 @@ public static class ElectronEngine
                 "needs app.appPath, the Electron app's directory or main script, such as app: { appPath: '.' }; or name a packaged app with electron({ executablePath })"
             );
         }
+    }
 
-        // The declared path, relative and with `/`, names the same app on every machine and OS. A packaged app's executablePath is this
-        // machine's install location, so it names none.
-        return app.AppPath is null
-            ? null
-            : new EngineValidateResult { AppIdentity = TargetApps.PortableAppPath(app.AppPath, null)! };
+    /// <summary>The <c>appPath</c>, else <paramref name="executablePath"/>, from the project root (upstream's <c>appIdentity</c>).</summary>
+    internal static string AppIdentityOf(EngineAppDeclaration app, string projectRoot, string? executablePath)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return (app.AppPath ?? executablePath) is { } program ? Paths.PortableAppPath(program, projectRoot) : Name;
     }
 }

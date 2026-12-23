@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using E2E.Electron.Cdp;
 using E2E.Engine;
 
 namespace E2E.Electron;
@@ -18,6 +19,33 @@ public static class ConsoleTexts
 {
     /// <summary>A console call's arguments as one line, the way a terminal would print them. Upstream's <c>consoleText</c>.</summary>
     public static string ConsoleText(IEnumerable<JsonElement> args) => string.Join(" ", args.Select(ArgumentText));
+
+    /// <summary>
+    /// Releases the remote objects a console call's arguments hold, which otherwise stay in the app's memory for the rest of the run. A
+    /// release that fails is ignored: the window may be gone. Upstream's <c>releaseArguments</c>.
+    /// </summary>
+    internal static void ReleaseArguments(Session session, JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        foreach (var arg in args.EnumerateArray())
+        {
+            if (String(arg, "objectId") is { } objectId)
+            {
+                _ = session
+                    .SendAsync("Runtime.releaseObject", new { objectId })
+                    .ContinueWith(
+                        static sent => _ = sent.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted,
+                        TaskScheduler.Default
+                    );
+            }
+        }
+    }
 
     private static string ArgumentText(JsonElement arg)
     {
@@ -35,6 +63,11 @@ public static class ConsoleTexts
         if (type == "undefined")
         {
             return "undefined";
+        }
+
+        if (type == "symbol")
+        {
+            return String(arg, "description") ?? "Symbol()";
         }
 
         if (type != "object" && type != "function")

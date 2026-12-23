@@ -508,10 +508,16 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
     public IReadOnlyList<Secret>? Secrets { get; init; }
 
     /// <summary>
-    /// Checks the app a target declares, at config load. Throw <c>INVALID_CONFIG</c> for a field the platform needs and the target left out, or one
-    /// it cannot drive. May return a stable, non-secret <see cref="EngineValidateResult.AppIdentity"/>, or null as upstream's <c>void</c>.
+    /// Names the app under test when the target or <c>launch()</c> sets no <c>appIdentity</c>, from the declared app and the project root; see
+    /// <see cref="IEngine.AppIdentity"/>. Upstream's <c>appIdentity</c>.
     /// </summary>
-    public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; init; }
+    public required Func<EngineAppDeclaration, string, string> AppIdentity { get; init; }
+
+    /// <summary>
+    /// Checks the app a target declares, at config load. Throw <c>INVALID_CONFIG</c> for a field the platform needs and the target left out, or one
+    /// it cannot drive.
+    /// </summary>
+    public Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; init; }
 
     /// <summary>
     /// Read-only checks of this machine for <c>e2e doctor</c>: never install, launch, lease, or start anything a check could instead look up. A
@@ -560,6 +566,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
             Version = Version,
             Platform = Platform,
             Secrets = Secrets,
+            AppIdentity = AppIdentity,
             Validate = Validate,
             Doctor = Doctor,
             ReplayProfile = ReplayProfile,

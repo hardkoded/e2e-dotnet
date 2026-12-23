@@ -14,6 +14,8 @@ namespace E2E.Tests.AgentChangeWait;
 /// </summary>
 internal sealed class TabReplayEngine : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
     private const int DefaultTabs = 3;
 
     private readonly int? _initial;

@@ -23,7 +23,7 @@ public sealed class TraceCacheConfigTests
                 Root
             )
             .Target;
-        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App);
+        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App, appIdentity: "https://shop.test/");
         return (target, resolved);
     }
 

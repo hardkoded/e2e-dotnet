@@ -29,18 +29,18 @@ One target of the run (upstream's `ReportTarget`).
 
 ## Properties
 
-<a id="E2E_Reports_ReportTarget_BaseOrigin_"></a>
-<a id="E2E_Reports_ReportTarget_BaseOrigin"></a>
+<a id="E2E_Reports_ReportTarget_AppIdentity_"></a>
+<a id="E2E_Reports_ReportTarget_AppIdentity"></a>
 
-### BaseOrigin
+### AppIdentity
 
 
 ```csharp
-public string? BaseOrigin { get; init; }
+public string AppIdentity { get; init; }
 ```
 
 
-Origin of the target's declared app URL; null for a surface without one.
+The app the target ran against: its `appIdentity`, else its engine's default.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
