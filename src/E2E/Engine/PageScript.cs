@@ -239,6 +239,30 @@ internal static class PageScript
             }
             return true;
           };
+          // Upstream's walked and emittedOptions: what aria-owns lists under its owner is not listed again where it sits.
+          const walked = new Set();
+          const emittedOptions = new Set();
+          // Upstream's ownedTargetsOf.
+          const ownedTargetsOf = (owner) => {
+            const owned = [];
+            for (const id of (getAttr(owner, "aria-owns") ?? "").trim().split(/\s+/)) {
+              const target = id === "" ? null : referencedElementOf(owner, id);
+              if (target !== null && owned.indexOf(target) === -1 && !isInFlatTree(document.documentElement, target)) owned.push(target);
+            }
+            return owned;
+          };
+          // Upstream's isDroppedAbove: an element under one the tree drops stays where it is. aria-hidden drops it here too.
+          const isDroppedAbove = (target) => {
+            for (let at = flatParentOf(target); at !== null && at !== document.documentElement; at = flatParentOf(at)) {
+              const style = styleOf(at);
+              if (ariaHidden(at)) return true;
+              if (modal !== undefined && modal.placeOf(at) === "ancestor" ? hidesSubtreeOfModal(at, style) : hidesSubtree(at, style)) return true;
+            }
+            return false;
+          };
+          // Upstream's drawnByOwned: an owner with no box is listed, as shown, while something it owns is.
+          const isDrawnByOwned = (el, style, isHidden, childrenHidden) => isHidden && !childrenHidden && !hiddenAbove(el) &&
+            style.visibility === "visible" && ownedTargetsOf(el).some((target) => !hidden(target));
           // parentHidden is the verdict walk carries down: a hidden node is not listed, so it is not counted.
           const tally = (el, visible, parentHidden) => {
             // A datalist is display: none, so upstream's tree drops it with its options; Chrome has no node for them either.
@@ -256,7 +280,7 @@ internal static class PageScript
             if (isHidden && tagOf(el) === "SELECT") return 0;
             const childrenHidden = !!parentHidden || skipsContents(el, style) || (place === "ancestor" ? hidesSubtreeOfModal(el, style) : hidesSubtree(el, style));
             const role = roleOf(el);
-            if (place !== "ancestor" && listed(el, role) && !textOnly(el, role) && !isBoxlessUndrawn(el) && (!isHidden || isDrawnBoxless(el))) {
+            if (place !== "ancestor" && listed(el, role) && !textOnly(el, role) && !isBoxlessUndrawn(el) && (!isHidden || isDrawnBoxless(el) || isDrawnByOwned(el, style, isHidden, childrenHidden))) {
               const counted = !visible || inView(el);
               if (counted) n++;
               if (tagOf(el) === "SELECT") {
@@ -283,8 +307,12 @@ internal static class PageScript
           // A node under an ancestor that hides its subtree is hidden too.
           // parentHidden is that ancestor's verdict, not its own visibility.
           const walk = (el, into, parentHidden, offered) => {
+            if (!el || full) return;
+            // Each element is listed once; a select lists the options it offers even when an owner walked and dropped them.
+            if (walked.has(el) && !offered) return;
+            walked.add(el);
             // aria-hidden removes the node and everything under it from the tree, as upstream's walk does.
-            if (!el || skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el) || full) return;
+            if (skip.has(tagOf(el)) || tagOf(el) === "DATALIST" || ariaHidden(el)) return;
             // Outside an open modal dialog everything is inert; the dialog's ancestors are walked to reach it, inert ones
             // too, and list nothing of their own.
             const place = modal === undefined ? "inside" : modal.placeOf(el);
@@ -303,8 +331,9 @@ internal static class PageScript
             if (isBoxlessUndrawn(el)) return;
             // Upstream returns at a hidden iframe or select (the frame case is above).
             if (isHidden && tagOf(el) === "SELECT") return;
+            const drawnByOwned = isDrawnByOwned(el, style, isHidden, childrenHidden);
             // Upstream's walk lists a node only when it is not hidden; a select's offered options are listed on purpose, so not "hidden".
-            if (isHidden && !isFrame && !offered && !isDrawnBoxless(el)) { walkChildren(el, into, childrenHidden); return; }
+            if (isHidden && !isFrame && !offered && !drawnByOwned && !isDrawnBoxless(el)) { walkChildren(el, into, childrenHidden); return; }
             if (place !== "ancestor" && listed(el, role)) {
               const textNode = textOnly(el, role);
               if (textNode ? textCount >= max : count >= max) {
@@ -340,13 +369,15 @@ internal static class PageScript
                 inline: secure || isFrame || tagOf(el) === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
                 children: []
               };
+              if (drawnByOwned) node.hidden = false;
+              if (tagOf(el) === "OPTION") emittedOptions.add(el);
               into.push(node);
               if (tagOf(el) === "SELECT") {
                 // A closed select paints none of its options; they are what it offers.
                 let offered = 0;
                 for (const option of el.options) {
                   if (offered >= maxSelectOptions) break;
-                  if (!isOfferedOption(option)) continue;
+                  if (!isOfferedOption(option) || emittedOptions.has(option)) continue;
                   offered += 1;
                   const before = node.children.length;
                   walk(option, node.children, isHidden, true);
@@ -369,6 +400,14 @@ internal static class PageScript
             for (const child of childrenOf(el)) walk(child, into, parentHidden);
             const shadow = shadowOf(el);
             if (shadow) for (const child of childrenOf(shadow)) walk(child, into, parentHidden);
+            // What aria-owns names follows the owner's own children; an owner that hides its subtree moves nothing, and upstream
+            // returns at a frame or a select before reading it.
+            if (parentHidden || tagOf(el) === "IFRAME" || tagOf(el) === "SELECT") return;
+            for (const target of ownedTargetsOf(el)) {
+              // A closed select's options and groups have no box: upstream reads them as hidden, so they stay with their select.
+              if ((tagOf(target) === "OPTION" || tagOf(target) === "OPTGROUP") && boundingRectOf(target).height <= 0) continue;
+              if (!walked.has(target) && !isDroppedAbove(target)) walk(target, into, false);
+            }
           };
           // innerText applies CSS text-transform, but locators match the DOM
           // text, as Playwright's do. The walk runs with text-transform
