@@ -1495,7 +1495,6 @@ internal static class ReadSemantics
             } else if (control === "textarea" || control === "select") {
               value = String(valueOf(el) ?? "");
             } else if (control === "option") {
-              if (textLimit === null) value = String(valueOf(el) ?? "");
               selected = !!selectedOf(el);
             } else if (isEditingHost(el)) {
               const rendered = textOf(el).replace(/\uFEFF/g, "");
@@ -1517,7 +1516,7 @@ internal static class ReadSemantics
             let target = el;
             if (!elMatches(el, "input, textarea, select") && !editable(el)) {
               for (let at = el; at !== null; at = parentElOf(at)) {
-                if (widget(at)) { target = at; break; }
+                if (climbable(at)) { target = at; break; }
               }
             }
             if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || widget(target) || editable(target)) return target;

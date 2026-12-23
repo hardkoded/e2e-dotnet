@@ -105,15 +105,15 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         AssertNull(flag, "value");
         Assert.False(flag.GetProperty("checked").GetBoolean());
         var soldOut = await ReadAsync("sold-out");
-        AssertValue(soldOut, "value", "Sold out");
+        AssertNull(soldOut, "value");
         Assert.False(soldOut.GetProperty("checked").GetBoolean());
         AssertBool(soldOut, "disabled", true);
         AssertNull(soldOut, "readonly");
         var bluetooth = await ReadAsync("bluetooth");
         Assert.False(bluetooth.GetProperty("checked").GetBoolean());
-        AssertBool(bluetooth, "disabled", true);
+        AssertBool(bluetooth, "disabled", false);
         var switchNode = await ReadAsync("switch");
-        Assert.False(switchNode.GetProperty("checked").GetBoolean());
+        Assert.True(switchNode.GetProperty("checked").GetBoolean());
         var country = await ReadAsync("country");
         AssertValue(country, "value", "Japan");
 
