@@ -347,7 +347,7 @@ internal static class AppLog
     private static readonly TimeSpan ThrownValueWait = TimeSpan.FromSeconds(1);
 
     /// <summary>Errors a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
-    private const int MaxHeldThrows = 100;
+    private const int MaxHeldThrows = 500;
 
     /// <summary>Whether a context is offline, and the sessions the app log opened on its pages, which must be told too (upstream's <c>ThrownValueSessions</c>).</summary>
     private sealed class ThrownValueSessions
@@ -363,7 +363,7 @@ internal static class AppLog
         /// <summary>Orders the context's network changes and the emulation of a session attached meanwhile.</summary>
         public System.Threading.SemaphoreSlim Gate { get; } = new(1, 1);
 
-        public System.Collections.Concurrent.ConcurrentDictionary<ICDPSession, IPage> Sessions { get; } = new();
+        public System.Collections.Concurrent.ConcurrentDictionary<ThrownValueTarget, IPage> Sessions { get; } = new();
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
@@ -381,6 +381,11 @@ internal static class AppLog
         public ErrorParts Parts { get; } = parts;
 
         public System.Threading.Timer? Timer { get; set; }
+
+        /// <summary>Whether the wait is over, so it is reported once every error before it is.</summary>
+        public bool Resolved { get; set; }
+
+        public AppLogEntry? Told { get; set; }
     }
 
     // A persistent context has no browser of its own to name, and a context double may not say: a browser that refuses the session reports its errors as they come.
@@ -466,6 +471,12 @@ internal static class AppLog
         return $"{own ?? name}: {message}";
     }
 
+    /// <summary>Whether <paramref name="details"/> are a thrown object's with no preview, as <c>Runtime.enable</c> tells an earlier one.</summary>
+    private static bool HasNoPreview(JsonElement details) =>
+        details.TryGetProperty("exception", out var exception)
+        && exception.TryGetProperty("objectId", out _)
+        && !exception.TryGetProperty("preview", out _);
+
     /// <summary>Whether <paramref name="details"/> are an <c>Error</c>'s with no preview, as <c>Runtime.enable</c> tells an earlier one.</summary>
     private static bool IsErrorWithoutPreview(JsonElement details) =>
         details.TryGetProperty("exception", out var exception)
@@ -512,26 +523,15 @@ internal static class AppLog
         };
 
     /// <summary>
-    /// Has <paramref name="session"/> cut or restore its page's network, which a page that closed meanwhile needs no longer
+    /// Has <paramref name="target"/> cut or restore its page's network, which a page that closed meanwhile needs no longer
     /// (upstream's <c>emulateNetwork</c>).
     /// </summary>
     [SlopwatchSuppress("SW003", "The page closed first, so the session has nothing left to tell, as upstream ignores")]
-    private static async Task EmulateNetworkAsync(ICDPSession session, IPage page, bool offline)
+    private static async Task EmulateNetworkAsync(ThrownValueTarget target, IPage page, bool offline)
     {
         try
         {
-            await session
-                .SendAsync(
-                    "Network.emulateNetworkConditions",
-                    new Dictionary<string, object>
-                    {
-                        ["offline"] = offline,
-                        ["latency"] = 0,
-                        ["downloadThroughput"] = -1,
-                        ["uploadThroughput"] = -1,
-                    }
-                )
-                .ConfigureAwait(false);
+            await target.EmulateNetworkAsync(offline).ConfigureAwait(false);
         }
         catch (Exception) when (page.IsClosed)
         {
@@ -661,7 +661,7 @@ internal static class AppLog
         };
         // Chromium pages whose errors are read from Chromium itself, and the errors each holds until Chromium tells what was thrown.
         var thrown = new System.Collections.Concurrent.ConcurrentDictionary<IPage, List<HeldThrow>>();
-        var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ICDPSession>();
+        var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ThrownValueTarget>();
 
         void ReportError(IPage? page, ErrorParts parts) =>
             ReportFrom(
@@ -674,29 +674,31 @@ internal static class AppLog
                 )
             );
 
-        // Reports `held` as `told` has it, or as Playwright gave it, after every error still waiting before it, so they keep their order.
+        // Ends the wait of `held`, to be reported as `told` has it, or as Playwright gave it. Targets tell of their errors in no order among
+        // them, so it is reported once every error before it is, and they keep their order.
         void Release(IPage page, List<HeldThrow> list, HeldThrow held, AppLogEntry? told)
         {
             lock (list)
             {
-                var last = list.IndexOf(held);
-                if (last < 0)
+                if (held.Resolved || !list.Contains(held))
                 {
                     return;
                 }
 
-                var due = list.GetRange(0, last + 1);
-                list.RemoveRange(0, last + 1);
-                foreach (var each in due)
+                held.Resolved = true;
+                held.Told = told;
+                held.Timer?.Dispose();
+                while (list.Count > 0 && list[0].Resolved)
                 {
-                    each.Timer?.Dispose();
-                    if (each == held && told is not null)
+                    var due = list[0];
+                    list.RemoveAt(0);
+                    if (due.Told is { } entry)
                     {
-                        ReportFrom(page, told);
+                        ReportFrom(page, entry);
                     }
                     else
                     {
-                        ReportError(page, each.Parts);
+                        ReportError(page, due.Parts);
                     }
                 }
             }
@@ -718,61 +720,64 @@ internal static class AppLog
                 valueSessions.TryRemove(page, out _);
                 lock (held)
                 {
-                    if (held.Count > 0)
+                    foreach (var each in held.ToArray())
                     {
-                        Release(page, held, held[^1], null);
+                        Release(page, held, each, null);
                     }
                 }
             }
 
             page.Close += (_, _) => StopHolding();
-            ICDPSession? session = null;
-            try
-            {
-                session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
-                session.Event("Runtime.exceptionThrown")!.OnEvent += (_, details) =>
-                {
-                    if (details is not { } json || !json.TryGetProperty("exceptionDetails", out var exceptionDetails))
-                    {
-                        return;
-                    }
+            var record = SessionsOf(context);
 
-                    var parts = ErrorParts(PlaywrightText(exceptionDetails));
+            async Task<Action> ThrownAsync(ThrownValueTarget from, JsonElement exceptionDetails)
+            {
+                // One thrown before its session opened is told again with no preview, which its name is read from. Half the wait a held
+                // error has, so those told after it are still in time.
+                var details = HasNoPreview(exceptionDetails)
+                    ? await from.WithPreviewAsync(exceptionDetails, ThrownValueWait / 2).ConfigureAwait(false)
+                    : exceptionDetails;
+                return () =>
+                {
+                    var parts = ErrorParts(PlaywrightText(details));
                     lock (held)
                     {
-                        if (held.Find(each => each.Parts == parts) is { } match)
+                        if (held.Find(each => !each.Resolved && each.Parts == parts) is { } match)
                         {
-                            // An Error thrown before the session opened is told again with no preview, which its name is read from: what Playwright
-                            // gave, with the preview, is the better of the two.
-                            Release(
-                                page,
-                                held,
-                                match,
-                                IsErrorWithoutPreview(exceptionDetails) ? null : ThrownEntry(exceptionDetails)
-                            );
+                            // Of an Error still with no preview, what Playwright gave, with the preview, is the better of the two.
+                            Release(page, held, match, IsErrorWithoutPreview(details) ? null : ThrownEntry(details));
                         }
                     }
                 };
-                await session.SendAsync("Runtime.enable").ConfigureAwait(false);
+            }
+
+            ThrownValueTarget? target = null;
+            try
+            {
+                var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                target = ThrownValueTarget.Page(session, ThrownAsync, () => record.Offline);
+                await target.SendAsync("Runtime.enable").ConfigureAwait(false);
+                target.Follow(page);
                 if (thrown.ContainsKey(page))
                 {
-                    valueSessions[page] = session;
+                    valueSessions[page] = target;
                 }
             }
             catch (Exception)
             {
                 // A tab that closed first throws nothing more, and one Chromium refused a session reports its errors as they come.
-                session = null;
+                target = null;
                 StopHolding();
             }
 
-            if (session is null)
+            if (target is null)
             {
                 return;
             }
 
-            var opening = session;
-            var record = SessionsOf(context);
+            var opening = target;
+            page.Close += (_, _) => opening.Detached();
+            page.Crash += (_, _) => opening.Detached();
             await record.Gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -812,8 +817,8 @@ internal static class AppLog
                 return;
             }
 
-            // Right after this event Chromium tells the page's own session what was thrown, so each error waits for it. One that never comes,
-            // as from a frame in another process, is reported as Playwright gave it once that session answers, or the wait ends.
+            // Right after this event Chromium tells the app log's session on the target that threw what was thrown, so each error waits for it.
+            // One that never comes is reported as Playwright gave it once every session of the page answers, or the wait ends.
             var held = new HeldThrow(parts);
             lock (list)
             {
@@ -831,13 +836,11 @@ internal static class AppLog
                 );
             }
 
-            // The page's main thread tells the session the error before it answers a command sent after this event, so one not told by then
-            // never comes, as one a worker or a frame in another process throws. The wait still ends it while the page is too busy to answer.
-            if (valueSessions.TryGetValue(page, out var session))
+            // A target's thread tells its session the error before it answers a command sent after this event, so one not told by then never
+            // comes. The wait still ends it while a target is too busy to answer.
+            if (valueSessions.TryGetValue(page, out var target))
             {
-                _ = session
-                    .SendAsync("Runtime.getIsolateId")
-                    .ContinueWith(_ => Release(page, list, held, null), TaskScheduler.Default);
+                _ = target.AnswerAsync().ContinueWith(_ => Release(page, list, held, null), TaskScheduler.Default);
             }
         };
         var networkTrace = Network.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
