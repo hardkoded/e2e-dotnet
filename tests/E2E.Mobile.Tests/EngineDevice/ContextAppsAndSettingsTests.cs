@@ -1548,8 +1548,7 @@ public sealed class ContextAppsAndSettingsTests
         {
             var h = refusal.Android ? Android("com.example.app") : Harness.Create();
             var session = await OpenAttempt(h);
-            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
-                throw new AgentDeviceError(
+            h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
                     "UNSUPPORTED_OPERATION",
                     refusal.Message,
                     new Dictionary<string, object?>
@@ -1558,8 +1557,7 @@ public sealed class ContextAppsAndSettingsTests
                         ["dispatched"] = "no",
                         ["hint"] = refusal.Hint,
                     }
-                )
-            );
+                ));
             var failure = await Assert.ThrowsAsync<EngineException>(() =>
                 refusal.Lock ? session.Device.LockAsync() : session.Device.UnlockAsync()
             );
@@ -1690,8 +1688,7 @@ public sealed class ContextAppsAndSettingsTests
         var h = Harness.Create();
         var session = await OpenAttempt(h);
         var device = session.Device;
-        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ =>
-            throw new AgentDeviceError(
+        h.Fake.Respond(DeviceMethods.CommandLockScreen, _ => throw new AgentDeviceError(
                 "INVALID_ARGS",
                 "Session \"e2e-ios-0\" is already bound to iPhone 16e, but this request selected device=iPhone 17 Pro.",
                 new Dictionary<string, object?>
@@ -1700,8 +1697,7 @@ public sealed class ContextAppsAndSettingsTests
                     ["conflicts"] = new object[] { "device=iPhone 17 Pro" },
                     ["hint"] = "To use the selected device, open it with a different --session name.",
                 }
-            )
-        );
+            ));
         var conflict = await Assert.ThrowsAsync<EngineException>(() => device.IsLockedAsync());
         Assert.Equal("ENGINE_FAILURE", conflict.Code);
         Assert.Contains(
