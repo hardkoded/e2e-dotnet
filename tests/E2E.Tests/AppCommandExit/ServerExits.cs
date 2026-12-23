@@ -71,14 +71,10 @@ internal static class ServerExits
             await File.ReadAllTextAsync(Path.Combine(project.Dir, control + "pid")),
             CultureInfo.InvariantCulture
         );
-        try
+        using var process = Array.Find(Process.GetProcesses(), each => each.Id == pid);
+        if (process is not null)
         {
-            using var process = Process.GetProcessById(pid);
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-        }
-        catch (ArgumentException)
-        {
-            // Exited and reaped already.
         }
     }
 
