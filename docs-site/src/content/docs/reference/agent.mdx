@@ -124,7 +124,8 @@ reads the title from `context.Attempt.TitlePath`.
 
 Name the target as the screen names it; the agent picks the verb from its
 tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
-`drag`, `type`, `type_secret` (a `Secret` from `Params`, by name), `press`,
+`drag`, `type`, `type_param` (a `Values.Unique` value from `Params`, by its
+JSON Pointer), `type_secret` (a `Secret` from `Params`, by name), `press`,
 `select`, `check`, `upload`, `scroll`, `scroll_to`, `navigate`, `back`,
 `resize_viewport`, `switch_tab`, `close_tab`, `dismiss_keyboard`,
 `screenshot`, the point tools (`tap_at`, `hover_at`, `drag_at`, `swipe_at`,
@@ -161,6 +162,39 @@ tools: `observe`, `tap`, `double_tap`, `long_press`, `right_click`, `hover`,
   commit the step asks for. This is a model instruction, not a limit the tool
   enforces. A silent save can end the step as `failed`: say how to check it
   ("save the product, then confirm it appears in the product list").
+
+## Fresh inputs
+
+`Values.Unique(...)` marks a string that changes between runs. The agent sees
+the value and fills it with `type_param({ target, param })`, where `param` is
+its exact JSON Pointer in `Params`, such as `/owners/0/email`. The
+[replay cache](/features/caching/) stores that reference, not the value, and
+the replay fills the field with the current one.
+
+Use plain params for targets and decisions, such as which record to delete or
+how much to spend. Changing a plain param changes the cache key. A recording
+cannot tell how a different input would affect every decision.
+
+```csharp
+await Agent.ActAsync(
+    "Enter {name} and tap Create company",
+    new ActOptions { Params = new Dictionary<string, object?> { ["name"] = Values.Unique(name) } }
+);
+```
+
+The cache records simple forms where the agent fills each fresh input by
+reference. Other typed values must come from plain params. Name the form or
+dialog, fixed options, and the final button in the instruction or plain
+params. Replay checks alerts and status messages against the current input. If
+a confirmation repeats a fresh value that also appeared in the instruction or
+on the starting screen, the step is not recorded: if `Daily` is both the
+reminder name and a fixed frequency, `Saved Daily` could refer to either one.
+
+Re-record older steps that used `Values.Unique`. Steps that copy inputs, use
+the keyboard fallback, press Enter, navigate, upload, check a box, tap more
+than once, or call project tools run live. These steps and ambiguous targets
+fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
+`param-collision`, and the step detail says why.
 
 ## What a judgment sees
 

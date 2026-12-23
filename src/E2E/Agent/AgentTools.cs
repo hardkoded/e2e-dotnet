@@ -369,6 +369,22 @@ public static class AgentTools
             WithValue(Target, "name")
         );
 
+    /// <summary>
+    /// Upstream's <c>type_param</c> tool (<c>agent/primitives.ts</c>), offered when the step has fresh inputs. It lists their pointers, or,
+    /// when the list is empty, sends the agent to the step message, which lists them.
+    /// </summary>
+    private static ModelTool FillParam(IReadOnlyList<string> inputs) =>
+        Tool(
+            "type_param",
+            "Use this for fresh inputs. Pass the exact JSON Pointer as param without copying its value into type. "
+                + (
+                    inputs.Count == 0
+                        ? "The step message lists the available inputs."
+                        : "Available: " + JsonSerializer.Serialize(inputs, JsonDefaults.Options)
+                ),
+            WithValue(Target, "param")
+        );
+
     private static readonly ModelTool LongPress = Tool(
         "long_press",
         "Press one node and hold: only for a control with a long-press menu or action. Anything else takes tap.",
@@ -440,6 +456,7 @@ public static class AgentTools
         ["hover"] = [ExecutorVerb.Hover],
         ["drag"] = [ExecutorVerb.Drag],
         ["type"] = [ExecutorVerb.Type, ExecutorVerb.TypeText],
+        ["type_param"] = [ExecutorVerb.Type],
         ["type_secret"] = [ExecutorVerb.TypeSecret],
         ["press"] = [ExecutorVerb.Press, ExecutorVerb.PressKey],
         ["select"] = [ExecutorVerb.Select],
@@ -645,7 +662,8 @@ public static class AgentTools
                 host.Scope.Target.Verbs.Contains("dismissKeyboard"),
                 options?.Secrets ?? context.Step.Secrets,
                 options?.SecretsListedByCaller == true,
-                options?.SaveScreenshot is not null
+                options?.SaveScreenshot is not null,
+                options?.InputParams ?? context.Step.InputParams
             )
             .Where(definition => !asserting || AssertionOffers(definition.Name, project, context.Step.Vision))
             .Select(definition =>
@@ -1050,7 +1068,8 @@ public static class AgentTools
         bool dismissKeyboard = false,
         IReadOnlyList<ExecutorSecret>? secrets = null,
         bool secretsListedByCaller = false,
-        bool saveScreenshot = false
+        bool saveScreenshot = false,
+        IReadOnlyList<string>? inputParams = null
     ) =>
         GrammarToolDefinitions(
             ActContext.VerbsOf(capabilities, actionKinds, pointerKinds ?? [], dismissKeyboard),
@@ -1059,7 +1078,8 @@ public static class AgentTools
             project,
             secrets,
             secretsListedByCaller,
-            saveScreenshot
+            saveScreenshot,
+            inputParams
         );
 
     /// <summary>The same over the verbs the engine's declarations unlock (upstream's <c>verbs</c> of <c>createGrammarTools</c>): each tool is shaped by them.</summary>
@@ -1070,7 +1090,8 @@ public static class AgentTools
         IReadOnlyList<ModelTool>? project = null,
         IReadOnlyList<ExecutorSecret>? secrets = null,
         bool secretsListedByCaller = false,
-        bool saveScreenshot = false
+        bool saveScreenshot = false,
+        IReadOnlyList<string>? inputParams = null
     )
     {
         var tools = new List<ModelTool> { Observe };
@@ -1100,6 +1121,16 @@ public static class AgentTools
             grammar.Insert(
                 grammar.FindIndex(verb => verb.Name == "type") + 1,
                 FillSecret(secrets ?? [], secretsListedByCaller)
+            );
+        }
+
+        // Upstream offers type_param when the step has fresh inputs, after type and type_secret.
+        if (inputParams is not null && verbs.Contains(ExecutorVerb.Type))
+        {
+            var after = grammar.FindIndex(verb => verb.Name == "type_secret");
+            grammar.Insert(
+                (after >= 0 ? after : grammar.FindIndex(verb => verb.Name == "type")) + 1,
+                FillParam(inputParams)
             );
         }
 
@@ -1338,7 +1369,8 @@ public static class AgentTools
                 EngineActionKinds.Locator,
                 ["tap", "hover", "dragTo"],
                 dismissKeyboard: true,
-                secrets: [new ExecutorSecret("secret", "password")]
+                secrets: [new ExecutorSecret("secret", "password")],
+                inputParams: []
             )
             .Any(tool => string.Equals(tool.Name, name, StringComparison.Ordinal));
 
@@ -1497,6 +1529,12 @@ public sealed class GrammarToolsOptions
     /// (upstream's <c>listing</c> builds a context with a secret by <c>Object.create</c>, which the port has no counterpart of). .NET-only.
     /// </summary>
     internal IReadOnlyList<ExecutorSecret>? Secrets { get; init; }
+
+    /// <summary>
+    /// The inputs to offer <c>type_param</c> for, in place of the context's own: empty on the widest toolset an ACP session lists, as
+    /// upstream's <c>widestStep</c>. .NET-only.
+    /// </summary>
+    internal IReadOnlyList<string>? InputParams { get; init; }
 
     /// <summary>
     /// Offers <c>type_secret</c> on every step the surface can fill a secret on, with a description that names no secret, so every act step of

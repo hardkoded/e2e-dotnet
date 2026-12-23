@@ -22,8 +22,8 @@ public sealed class DeltaMismatchFailuresTests
                 Appeared = [saved, Anchor("link", "PB-Twin-Alpha")],
                 Gone = [Anchor("listitem", "Item A")],
             },
-            Project([Heading, Row, itemA, declined]),
-            Project([Heading, itemA])
+            NodeMap([Heading, Row, itemA, declined]),
+            NodeMap([Heading, itemA])
         );
 
         Assert.NotNull(mismatch);

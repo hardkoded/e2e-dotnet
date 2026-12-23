@@ -1,6 +1,6 @@
 ---
 title: "Values"
-description: "Wraps a fresh value so the replay cache can still match the step."
+description: "Marks a fresh string for a field. Use a plain param for a choice or a target, so changing it changes the cache key."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class Values
 ```
 
 
-Wraps a fresh value so the replay cache can still match the step.
+Marks a fresh string for a field. Use a plain param for a choice or a target, so changing it changes the cache key.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

@@ -30,7 +30,7 @@ public sealed class ARadioThePickReplacesWithItsSummaryTests
     [Fact]
     public void Holds_on_the_screen_it_was_recorded_on_so_a_faithful_replay_passes()
     {
-        Assert.Null(Anchors.Mismatch(Recorded, Project(End), Project(Start)));
+        Assert.Null(Anchors.Mismatch(Recorded, NodeMap(End), NodeMap(Start)));
     }
 
     [Fact]
@@ -45,12 +45,12 @@ public sealed class ARadioThePickReplacesWithItsSummaryTests
     [Fact]
     public void Still_fails_a_replay_whose_pick_left_the_radios_on_screen()
     {
-        Assert.NotNull(Anchors.Mismatch(Recorded, Project(Start), Project(Start)));
+        Assert.NotNull(Anchors.Mismatch(Recorded, NodeMap(Start), NodeMap(Start)));
         Assert.NotNull(
             Anchors.Mismatch(
                 Recorded,
-                Project([Heading, .. Picker, .. Summary, DeliveryState("Express")]),
-                Project(Start)
+                NodeMap([Heading, .. Picker, .. Summary, DeliveryState("Express")]),
+                NodeMap(Start)
             )
         );
     }

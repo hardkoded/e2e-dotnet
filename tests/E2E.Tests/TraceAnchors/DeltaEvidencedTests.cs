@@ -19,11 +19,11 @@ public sealed class DeltaEvidencedTests
             Gone = [Anchor("status", text: "Draft")],
         };
 
-        Assert.True(Anchors.Evidenced(delta, Project([Heading, Node("status", text: "Draft")]), []));
+        Assert.True(Anchors.Evidenced(delta, NodeMap([Heading, Node("status", text: "Draft")]), []));
         Assert.True(
             Anchors.Evidenced(
                 new CacheEntry { Appeared = [Anchor("status", text: "Submitted")] },
-                Project([Heading]),
+                NodeMap([Heading]),
                 []
             )
         );
@@ -38,7 +38,7 @@ public sealed class DeltaEvidencedTests
             Gone = [Anchor("status", text: "Draft")],
         };
 
-        Assert.False(Anchors.Evidenced(delta, Project([Heading, Node("status", text: "Submitted")]), []));
+        Assert.False(Anchors.Evidenced(delta, NodeMap([Heading, Node("status", text: "Submitted")]), []));
     }
 
     [Fact]
@@ -49,11 +49,11 @@ public sealed class DeltaEvidencedTests
             Appeared = [Anchor("box", testId: "rf__node-3f9c2a1b-7d4e-4c1a-9b2e-0a1b2c3d4e5f")],
         };
 
-        Assert.True(Anchors.Evidenced(added, Project([Heading]), []));
+        Assert.True(Anchors.Evidenced(added, NodeMap([Heading]), []));
         Assert.False(
             Anchors.Evidenced(
                 added,
-                Project([Heading, Node("box", testId: "rf__node-8e21d0c4-5b6a-4f3e-8d2c-1a0b9c8d7e6f")]),
+                NodeMap([Heading, Node("box", testId: "rf__node-8e21d0c4-5b6a-4f3e-8d2c-1a0b9c8d7e6f")]),
                 []
             )
         );
@@ -62,7 +62,7 @@ public sealed class DeltaEvidencedTests
     [Fact]
     public void Fails_for_a_recording_with_no_delta_unless_the_last_action_moved_the_route_leaving_no_baseline_on_the_end_route()
     {
-        Assert.False(Anchors.Evidenced(new CacheEntry(), Project([Heading]), []));
+        Assert.False(Anchors.Evidenced(new CacheEntry(), NodeMap([Heading]), []));
         Assert.True(Anchors.Evidenced(new CacheEntry(), null, []));
     }
 
@@ -75,13 +75,13 @@ public sealed class DeltaEvidencedTests
         var form = new CacheEntry { Appeared = [typed, Anchor("status", text: "You're subscribed")], Gone = [email] };
 
         // The page already read the outcome when the replay typed: the typed value alone proves nothing.
-        Assert.False(Anchors.Evidenced(form, Project([Heading, Node("textbox", "Email"), subscribed]), [email]));
-        Assert.True(Anchors.Evidenced(form, Project([Heading, Node("textbox", "Email")]), [email]));
+        Assert.False(Anchors.Evidenced(form, NodeMap([Heading, Node("textbox", "Email"), subscribed]), [email]));
+        Assert.True(Anchors.Evidenced(form, NodeMap([Heading, Node("textbox", "Email")]), [email]));
         // A step that only fills a field has nothing but the value to show.
         Assert.True(
             Anchors.Evidenced(
                 new CacheEntry { Appeared = [typed], Gone = [email] },
-                Project([Heading, Node("textbox", "Email")]),
+                NodeMap([Heading, Node("textbox", "Email")]),
                 [email]
             )
         );

@@ -331,6 +331,7 @@ internal static class AgentActions
                 + QuoteText(action.Value![8..^1])
                 + " into "
                 + where,
+            "fill" when action.Param is { } pointer => "type param " + Safe(pointer) + " into " + where,
             "fill" => "type " + Safe(action.Value ?? "") + " into " + where,
             "clear" => "type " + Safe("") + " into " + where,
             "press" => "press " + Safe(action.Key ?? "") + " on " + where,

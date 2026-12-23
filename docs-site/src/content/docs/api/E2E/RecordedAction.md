@@ -114,8 +114,7 @@ public JsonNode? Input { get; set; }
 ```
 
 
-Upstream's `input` of a `callTool`: the JSON the replay hands the tool, as the call had it, with a `unique()` value
-as its placeholder. Null on every other action. Never changed once recorded: a copy is mapped, not edited.
+Upstream's `input` of a `callTool`: the JSON the replay hands the tool, as the call had it. Null on every other action.
 
 **Value:** [JsonNode](https://learn.microsoft.com/dotnet/api/system.text.json.nodes.jsonnode)
 
@@ -199,8 +198,24 @@ public string? OutputDigest { get; set; }
 ```
 
 
-Upstream's `outputDigest` of a `callTool`: the SHA-256 of what the tool returned (`ToolOutputDigest`). A
+Upstream's `outputDigest` of a `callTool`: the SHA-256 of what the tool returned. A
 replay goes on only when the tool returns output that digests to it again. Null on every other action.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_Param_"></a>
+<a id="E2E_RecordedAction_Param"></a>
+
+### Param
+
+
+```csharp
+public string? Param { get; set; }
+```
+
+
+On a `fill` of a fresh input, the JSON Pointer of the `unique()` param it fills (upstream's `value: { param }`), in place of
+[Value](#E2E_RecordedAction_Value). Null on every other action.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

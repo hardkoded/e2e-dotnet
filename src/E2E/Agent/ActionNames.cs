@@ -72,6 +72,7 @@ internal static class ActionNames
             "right_click",
             "hover",
             "type",
+            "type_param",
             "type_secret",
             "press",
             "select",

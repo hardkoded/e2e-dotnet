@@ -19,6 +19,9 @@ public sealed class DecisionAction
 
     public string? Text { get; init; }
 
+    /// <summary>For a <see cref="Operation.Type"/>, the JSON Pointer of the fresh input to fill in place of <see cref="Text"/> (upstream's <c>typeParam</c> action).</summary>
+    public string? Path { get; init; }
+
     public string? Name { get; init; }
 
     public IReadOnlyList<string>? Paths { get; init; }
@@ -97,6 +100,9 @@ public static class Dispatch
                 return null;
             case Operation.Select:
                 await actions.SelectAsync(Node(target), target!.OptionLabel ?? "", signal).ConfigureAwait(false);
+                return null;
+            case Operation.Type when action.Path is { } path:
+                await actions.TypeParamAsync(Node(target), path, signal).ConfigureAwait(false);
                 return null;
             case Operation.Type:
                 await actions.TypeAsync(Node(target), action.Text!, signal).ConfigureAwait(false);

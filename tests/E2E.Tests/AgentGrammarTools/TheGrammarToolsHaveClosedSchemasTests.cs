@@ -42,6 +42,7 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
         ["drag_at"] = """{ "x": 10, "y": 20, "to_x": 30, "to_y": 40 }""",
         ["swipe_at"] = """{ "x": 10, "y": 20, "to_x": 30, "to_y": 40 }""",
         ["type_at"] = """{ "x": 10, "y": 20, "value": "ada", "replace": true }""",
+        ["type_param"] = """{ "target": "n1", "param": "/title" }""",
         ["press_at"] = """{ "x": 10, "y": 20, "key": "Enter" }""",
         ["select_at"] = """{ "x": 10, "y": 20, "value": "Pro" }""",
         ["dismiss_keyboard"] = "{}",
@@ -64,7 +65,8 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
             EngineActionKinds.Locator,
             ["tap", "hover", "dragTo"],
             dismissKeyboard: true,
-            secrets: [new ExecutorSecret("admin", "password")]
+            secrets: [new ExecutorSecret("admin", "password")],
+            inputParams: ["/title"]
         );
 
     // Upstream's wholeVocabularyContexts: the grammar without the bare drag, where swipe_at stands in for drag_at.
@@ -218,6 +220,25 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
 
     private static IReadOnlyList<ModelTool> OverVerbs(params ExecutorVerb[] verbs) =>
         AgentTools.GrammarToolDefinitions(new HashSet<ExecutorVerb>(verbs));
+
+    [Fact]
+    public void Offers_type_param_only_for_a_fresh_field_and_keeps_its_reference_separate_from_literal_text()
+    {
+        Assert.DoesNotContain(AgentTools.GrammarToolDefinitions(Everything, null, EngineActionKinds.Locator), tool =>
+            tool.Name == "type_param"
+        );
+        var tools = AgentTools.GrammarToolDefinitions(
+            Everything,
+            null,
+            EngineActionKinds.Locator,
+            inputParams: ["/title"]
+        );
+        var typeParam = tools.Single(tool => tool.Name == "type_param");
+        Assert.Contains("/title", typeParam.Description, StringComparison.Ordinal);
+        const string mixed = """{ "target": "n1", "value": "Daily", "param": "/title" }""";
+        Assert.False(SchemaOf(tools.Single(tool => tool.Name == "type")).IsValid(Input(mixed)));
+        Assert.False(SchemaOf(typeParam).IsValid(Input(mixed)));
+    }
 
     [Fact]
     public void Scroll_to_takes_a_listed_node_a_text_to_reach_or_a_text_with_the_list_to_page_never_nothing_a_device_gets_the_text_form_alone()

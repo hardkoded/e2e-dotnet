@@ -53,9 +53,7 @@ public sealed class CollapsedSecretCutTests
             (new Observation { Route = "/", Roots = [tree] }).ToSession(),
             new PrepareObservationOptions { Redactor = redactor, MaxBytes = 16_384 }
         );
-        var anchors = Anchors
-            .Describe([], Anchors.Project(prepared.Nodes, value => value, value => value), false)
-            .Appeared;
+        var anchors = Anchors.Describe(new Dictionary<string, SemanticNode>(), prepared.Nodes, false).Appeared;
         Assert.True(
             string.Join(' ', anchors.Select(anchor => anchor.Name ?? anchor.Text))
                 .Contains("<secret:multi>", StringComparison.Ordinal),

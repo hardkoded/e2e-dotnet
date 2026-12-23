@@ -226,11 +226,14 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         return new Played(results, stored);
     }
 
+    // A run whose steps record nothing creates no cache directory.
     private static string ReadCache(string cacheDir) =>
         string.Join(
             '\n',
             Directory
-                .EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)
+                .CreateDirectory(cacheDir)
+                .EnumerateFiles("*.json", SearchOption.AllDirectories)
+                .Select(file => file.FullName)
                 .Order(StringComparer.Ordinal)
                 .Select(File.ReadAllText)
         );
@@ -1016,7 +1019,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Runs_a_tool_again_with_the_unique_value_of_each_run_in_the_keys_of_its_input_too()
+    public async Task Runs_a_tool_live_when_its_input_keys_come_from_a_fresh_param()
     {
         static string Account(int round) => $"acct-{round}{round}{round}";
         var seen = new List<string>();
@@ -1042,8 +1045,8 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             parameters: round => new Dictionary<string, object?> { ["account"] = Values.Unique(Account(round)) }
         );
 
-        Assert.Equal(0, played.Results[1].ModelCalls);
-        AssertCache(played.Results[1], "self-finalized");
+        AssertCache(played.Results[1], "missed", "no-entry");
+        Assert.Equal(0, played.Results[1].Cache!.ReplayedActions);
         Assert.Equal(["acct-111", "acct-222"], seen);
     }
 
@@ -1082,7 +1085,8 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             parameters: round => new Dictionary<string, object?> { ["id"] = Values.Unique(Id(round)) }
         );
 
-        AssertCache(played.Results[1], "missed", "gap", total: 1);
+        AssertCache(played.Results[1], "missed", "no-entry");
+        Assert.Equal(0, played.Results[1].Cache!.ReplayedActions);
         Assert.Equal([11_111_111L, 22_222_222L], seen);
     }
 

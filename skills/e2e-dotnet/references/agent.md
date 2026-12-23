@@ -127,10 +127,15 @@ An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `Ex
 `ActOptions`:
 
 - `Params`: values the instruction names as `{placeholders}`. The runner fills
-  a `Secret`, at any depth. Wrap a run-unique value in `Values.Unique(...)` so
-  the replay cache still hits on the next run; it cannot contain `{{param:`,
-  and a step is not recorded when a `Values.Unique` value equals another param
-  (`Cache.NotRecorded` `param-collision`).
+  a `Secret`, at any depth. Use `Values.Unique(...)` for a fresh value the
+  agent enters into a field, and plain values for choices and targets. The
+  agent fills it with `type_param` by its JSON Pointer, and the replay fills
+  that field with the current value. It cannot contain `{{param:`. Only simple
+  forms record: fills, fixed selections, and one final button tap, with the
+  form, options, and button named in the instruction or plain params. Other
+  steps run live (`Cache.NotRecorded` `param-collision`, reason in the detail)
+  and fail under `cache.strict`. A custom executor passes a pointer from
+  `context.Step.InputParams` to `context.Actions.TypeParamAsync`.
 - `Timeout`: 30 s by default (`StepTimeout` on the fixture).
 - `MaxSteps` and `MaxModelCalls` (default 25 each) may only lower the agent's
   limits, else `INVALID_ARGUMENT`.

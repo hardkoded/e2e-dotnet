@@ -371,6 +371,8 @@ internal static class Helpers
 
         public IReadOnlyList<ExecutorSecret>? Secrets { get; init; }
 
+        public IReadOnlyList<string>? InputParams { get; init; }
+
         public VisionMode? Vision { get; init; }
     }
 
@@ -484,6 +486,16 @@ internal static class Helpers
         public Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default) =>
             Record("type", target.Id, value);
 
+        public async Task<TypeParamResult> TypeParamAsync(
+            ExecutorTarget target,
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await Record("typeParam", target.Id, path);
+            return TypeParamResult.Filled;
+        }
+
         public Task TypeSecretAsync(
             ExecutorTarget target,
             string secretName,
@@ -593,6 +605,7 @@ internal static class Helpers
                 Index = 0,
                 Instruction = "Do the thing",
                 Params = options.Params,
+                InputParams = options.InputParams,
                 Secrets = options.Secrets ?? [new ExecutorSecret("password", "password")],
                 Vision = options.Vision,
             };

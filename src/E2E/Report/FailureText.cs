@@ -768,7 +768,7 @@ internal static partial class FailureText
 
         if (cache.NotRecorded == CacheNotRecorded.ParamCollision)
         {
-            parts.Add("nothing recorded: a unique() value collides with another param");
+            parts.Add("nothing recorded: a fresh param overlaps another value or has no safe fill binding");
         }
 
         var entry =

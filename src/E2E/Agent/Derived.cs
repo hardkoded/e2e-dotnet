@@ -166,7 +166,7 @@ internal static partial class Derived
     private static bool IsDataShaped(string needle) => !Whitespace().IsMatch(needle) && Number().IsMatch(needle);
 
     // Whether the text carries the value as a whole token: "123" inside "n20123" is not the screen showing it.
-    private static bool HasWord(string text, string needle)
+    internal static bool HasWord(string text, string needle)
     {
         var from = 0;
         while (true)

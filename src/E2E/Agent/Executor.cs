@@ -200,6 +200,12 @@ public sealed class ExecutorStep
     /// </summary>
     public IReadOnlyDictionary<string, JsonElement>? Params { get; init; }
 
+    /// <summary>
+    /// Act only: JSON Pointers to the fresh <c>unique()</c> strings of the params, filled with
+    /// <see cref="IExecutorActions.TypeParamAsync"/>. Null when the call passed none. Upstream's <c>inputParams</c>.
+    /// </summary>
+    public IReadOnlyList<string>? InputParams { get; init; }
+
     /// <summary>The secrets declared in the params, which <see cref="IExecutorActions.TypeSecretAsync"/> may fill.</summary>
     public IReadOnlyList<ExecutorSecret> Secrets { get; init; } = [];
 
@@ -215,6 +221,16 @@ public sealed class ExecutorStep
     /// step's accounting.
     /// </summary>
     public IReadOnlyDictionary<string, AgentTool>? Tools { get; init; }
+}
+
+/// <summary>How <see cref="IExecutorActions.TypeParamAsync"/> entered the value. Upstream's <c>'filled' | 'keyboard'</c>.</summary>
+public enum TypeParamResult
+{
+    /// <summary>The node took the value as a fill.</summary>
+    Filled,
+
+    /// <summary>The node was no input, so it was tapped and the value typed through the keyboard.</summary>
+    Keyboard,
 }
 
 /// <summary>Upstream's <c>ExecutorStep.kind</c>.</summary>
@@ -525,7 +541,19 @@ public interface IExecutorActions
     /// </summary>
     Task DragAsync(ExecutorTarget source, ExecutorTarget destination, CancellationToken cancellationToken = default);
 
+    /// <summary>Fills a literal string.</summary>
     Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Fills a fresh input by its JSON Pointer from <see cref="ExecutorStep.InputParams"/>. Requires <see cref="ExecutorVerb.Type"/>. A live
+    /// keyboard fallback returns <see cref="TypeParamResult.Keyboard"/> and leaves the step uncached. A path the step does not list is
+    /// <c>INVALID_ARGUMENT</c>. Upstream's <c>typeParam</c>.
+    /// </summary>
+    Task<TypeParamResult> TypeParamAsync(
+        ExecutorTarget target,
+        string path,
+        CancellationToken cancellationToken = default
+    );
 
     /// <summary>
     /// Fills one secret declared in the step's params into an input. The runtime authorizes the fill (a secret the step

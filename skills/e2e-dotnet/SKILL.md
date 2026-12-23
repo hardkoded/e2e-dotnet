@@ -257,7 +257,8 @@ targets run on one engine object, and its worker shuts down after its tests.
   and never chain tests across shared state.
 - **List mutations:** add two items, act on the second shown, check the first.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
-  in `Params`, `Values.Unique(...)` for run-unique values) and end every test
+  in `Params`, `Values.Unique(...)` for fresh field inputs and plain values
+  for choices and targets) and end every test
   that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
   one confirms the acts that finished before it started, across all clients,
   for the replay cache (await concurrent `ActAsync` calls before the final

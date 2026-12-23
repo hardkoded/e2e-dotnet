@@ -4,6 +4,7 @@
 
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json;
 using E2E.Cache;
 using E2E.Internal;
 
@@ -178,6 +179,14 @@ public static class DefaultAgent
     internal static ScreenPresenter PresenterFor(StepExecutorContext context) =>
         Presenters.GetValue(context, static _ => new ScreenPresenter());
 
+    // The step's fresh inputs, which type_param fills, when the surface can fill one.
+    private static string? InputParamsLine(StepExecutorContext context) =>
+        !context.Target.Verbs.Contains(ExecutorVerb.Type) || context.Step.InputParams is not { Count: > 0 } inputs
+            ? null
+            : "For listed fields, use type_param with the exact JSON Pointer as param for these fresh inputs: "
+                + JsonSerializer.Serialize(inputs, JsonDefaults.Options)
+                + ".";
+
     // Upstream's secretsLine: the step's declared secrets, which type_secret fills, when the surface can fill one. They are listed here rather than
     // in the tool's description, so the tools stay the same across steps and a provider's prompt cache serves them.
     private static string? SecretsLine(StepExecutorContext context) =>
@@ -246,6 +255,11 @@ public static class DefaultAgent
         }
 
         // An assertion has no replay behind it, no secrets to fill, and no prior steps to continue from.
+        if (!asserting && InputParamsLine(context) is { } inputs)
+        {
+            builder.Append(inputs).Append("\n\n");
+        }
+
         if (!asserting && SecretsLine(context) is { } secrets)
         {
             builder.Append(secrets).Append("\n\n");

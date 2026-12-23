@@ -66,6 +66,21 @@ public required string Goal { get; init; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Decision_FieldInput_InputParams_"></a>
+<a id="E2E_Decision_FieldInput_InputParams"></a>
+
+### InputParams
+
+
+```csharp
+public IReadOnlyList<string>? InputParams { get; init; }
+```
+
+
+The pointers of the step's fresh inputs, for a fill (upstream's `inputParams`).
+
+**Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
+
 <a id="E2E_Decision_FieldInput_Page_"></a>
 <a id="E2E_Decision_FieldInput_Page"></a>
 
