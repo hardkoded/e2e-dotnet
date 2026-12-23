@@ -284,7 +284,8 @@ public sealed class ProjectExpressionTests
             Disabled = false,
         };
         Assert.Equal(
-            [Roots, "locator(internal:role=checkbox[checked=true][disabled=false])"],
+            // .NET: checked is filtered after the role selector, through the native getter.
+            [Roots, "locator(internal:role=checkbox[disabled=false])", "locator(e2e-state={\"checked\":true})"],
             Chain(Project(checkbox).Locator)
         );
     }

@@ -23,7 +23,11 @@ internal readonly record struct TextPattern(TextMatch Match, bool Exact);
 /// Whether a role query also matches hidden nodes (<see cref="LocatorExpression.IncludeHidden"/>, which <c>toBeAttached</c> and
 /// <c>waitFor</c> set). .NET-only: upstream's engines have no such switch.
 /// </param>
-internal sealed record ProjectionOptions(string TestIdAttribute, bool FrameHidden, bool IncludeHidden = false);
+internal sealed record ProjectionOptions(string TestIdAttribute, bool FrameHidden, bool IncludeHidden = false)
+{
+    // .NET-only: set by ProjectExpression when the expression holds a semantic query, which moves its selectors to the page's main world.
+    public bool MainWorld { get; init; }
+}
 
 /// <summary>
 /// One step a display-value projection applies after its candidates are value-filtered, in expression order: a position among the matches,
@@ -363,9 +367,18 @@ internal static partial class WebLocators
             }
         }
 
-        Add("checked", query.Checked);
+        // A state the role takes is left to e2e-state (NativeStates), which reads it past getters the page defines.
+        if (!ReadSelector.RoleTakesState(role, "checked"))
+        {
+            Add("checked", query.Checked);
+        }
+
         Add("disabled", query.Disabled);
-        Add("selected", query.Selected);
+        if (!ReadSelector.RoleTakesState(role, "selected"))
+        {
+            Add("selected", query.Selected);
+        }
+
         Add("expanded", query.Expanded);
         if (includeHidden)
         {
@@ -400,6 +413,25 @@ internal static partial class WebLocators
         return selector.ToString();
     }
 
+    // The checked and selected filters of a role query, applied to the role selector's matches through the native getters: Playwright's
+    // role selector runs here in the page's main world, where it reads getters the page may define on a control. .NET-only.
+    private static ILocator WithNativeStates(ILocator matches, LocatorExpression query)
+    {
+        var role = AriaRoleByContractRole.GetValueOrDefault(query.Role!, query.Role!);
+        var states = new Dictionary<string, object>(StringComparer.Ordinal);
+        if (query.Checked is bool isChecked && ReadSelector.RoleTakesState(role, "checked"))
+        {
+            states["checked"] = isChecked;
+        }
+
+        if (query.Selected is bool isSelected && ReadSelector.RoleTakesState(role, "selected"))
+        {
+            states["selected"] = isSelected;
+        }
+
+        return states.Count == 0 ? matches : matches.Locator(ReadSelector.NativeStateSelector(states));
+    }
+
     /// <summary>
     /// Playwright's <c>escapeForAttributeSelector</c> for a string role name: a quoted value with the <c>s</c> (whole and case-sensitive) or
     /// <c>i</c> (substring, comparing upper-cased text) flag.
@@ -429,10 +461,13 @@ internal static partial class WebLocators
                             RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, stringName: true)
                         );
                         var glyph = roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden));
-                        return upper.Or(glyph);
+                        return WithNativeStates(upper.Or(glyph), query);
                     })
                     : new Candidates.Playwright(roots =>
-                        roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden))
+                        WithNativeStates(
+                            roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden)),
+                            query
+                        )
                     );
             case "label":
                 return query.Value!.Pattern is null && query.Exact
@@ -637,7 +672,7 @@ internal static partial class WebLocators
                 var inner = expression.Parent is null
                     ? scope
                     : PwScope.Of(RequireComposable(Project(scope, expression.Parent, options)));
-                return Plain(inner.Locator(selector));
+                return Plain(inner.Locator(options.MainWorld ? ReadSelector.WithNativeState(selector) : selector));
             }
             default:
             {
@@ -672,7 +707,7 @@ internal static partial class WebLocators
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(options);
-        return Project(PwScope.Of(page), expression, options);
+        return Project(PwScope.Of(page), expression, options with { MainWorld = ReadSelector.HasQuery(expression) });
     }
 
     /// <summary>
