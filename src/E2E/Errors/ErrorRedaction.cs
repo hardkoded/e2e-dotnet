@@ -95,8 +95,17 @@ internal static class ErrorRedaction
 
         Exception rebuilt = cause switch
         {
-            EngineException engine => new EngineException(engine.Code, message, engine.Retryable, inner)
+            // Not the constructor that takes `retryable`: it is for engines, and drops the claim of a retryable ENGINE_FAILURE (a busy resource).
+            EngineException engine when inner is null => new EngineException(engine.Code, message)
             {
+                Mapped = engine.Mapped,
+                Retryable = engine.Retryable,
+                Details = redactedDetails,
+            },
+            EngineException engine => new EngineException(engine.Code, message, inner)
+            {
+                Mapped = engine.Mapped,
+                Retryable = engine.Retryable,
                 Details = redactedDetails,
             },
             AgentException agent when inner is null => new AgentException(agent.Code, message, agent.Blocked)
