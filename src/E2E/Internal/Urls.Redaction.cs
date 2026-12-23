@@ -220,8 +220,8 @@ public static partial class Urls
         }
 
         var trimmed = input.Trim();
-        // A first segment that holds userinfo is not a URL, with or without a base.
-        if (FirstSegmentHasUserinfo(trimmed))
+        // Without a base, a string that looks like a first segment with userinfo is not a URL at all.
+        if (baseHref is null && !HasSchemeWithBase(trimmed) && TrailingUserinfo(trimmed))
         {
             return "";
         }
@@ -243,14 +243,26 @@ public static partial class Urls
         return cut < 0 ? trimmed : trimmed[..cut];
     }
 
-    // A first segment that looks like userinfo ('user:secret@host') is not a URL, with or without a base.
-    internal static bool FirstSegmentHasUserinfo(string input)
+    // Upstream pattern: the first at comes before any path, query, or fragment separator.
+    private static bool TrailingUserinfo(string input)
     {
-        return !HasSchemeWithBase(input) && FirstSegmentUserinfo().IsMatch(input);
-    }
+        var start = input.Length > 0 && input[0] == '/' ? 1 : 0;
+        var at = input.IndexOf('@', start);
+        if (at < 0)
+        {
+            return false;
+        }
 
-    [GeneratedRegex(@"^/?[^/?#]*:[^/?#]*@", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex FirstSegmentUserinfo();
+        for (var i = start; i < at; i++)
+        {
+            if (input[i] is '/' or '?' or '#')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     // Upstream pattern: a scheme, then colon and two slashes.
     private static bool HasSchemeWithBase(string input)

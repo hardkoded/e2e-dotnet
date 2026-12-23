@@ -444,12 +444,6 @@ internal sealed partial class AppLogRoute
             return labeled;
         }
 
-        // The shared labeler declined the input: a first segment with userinfo is never shown.
-        if (Urls.FirstSegmentHasUserinfo(trimmed))
-        {
-            return "";
-        }
-
         var end = trimmed.AsSpan().IndexOfAny('?', '#');
         var withoutQuery = end < 0 ? trimmed : trimmed[..end];
         if (SlashUserinfo().IsMatch(withoutQuery))
