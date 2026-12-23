@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using static E2E.Electron.Tests.LaunchApp;
 
@@ -321,6 +322,46 @@ public sealed class TheAppLogTests : IAsyncDisposable
         Assert.DoesNotContain(Snapshot(launched), entry =>
             entry.Source != AppLogSource.System && !entry.TraceOnly && entry.ScreenId is not null
         );
+    }
+
+    [Fact]
+    public async Task Lets_the_app_collect_an_object_it_logged_in_a_window_or_the_main_process_once_the_console_history_drops_it()
+    {
+        await using var app = await PublicApp.LaunchAsync(
+            $$"""
+            app.commandLine.appendSwitch('js-flags', '--expose-gc');
+            require('node:v8').setFlagsFromString('--expose-gc');
+            globalThis.collect = require('node:vm').runInNewContext('gc');
+            app.whenReady().then(() => { {{LaunchApp.Loaded}}; });
+            """
+        );
+        await app.App.OpenAsync();
+        const string logRecord = """
+            () => {
+              const record = { id: 1 };
+              console.log('record', record);
+              Reflect.set(globalThis, 'logged', new WeakRef(record));
+              for (let line = 0; line < 1000; line += 1) console.log('filler');
+              console.log('logged');
+            }
+            """;
+        const string collected = "() => Reflect.get(globalThis, 'logged').deref() === undefined";
+
+        await app.ScreenEvaluateAsync<object>(logRecord);
+        await DomReads.PollUntilAsync(
+            async () => (await app.Screen.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            texts => texts.Contains("logged")
+        );
+        await app.ScreenEvaluateAsync<object>("() => Reflect.get(globalThis, 'gc')()");
+        Assert.True(await app.ScreenEvaluateAsync<bool>(collected));
+
+        await app.EvaluateAsync<object>(logRecord);
+        await DomReads.PollUntilAsync(
+            async () => (await app.App.Logs.SnapshotAsync()).Select(entry => entry.Text).ToList(),
+            texts => texts.Contains("[main] logged")
+        );
+        await app.EvaluateAsync<object>("() => Reflect.get(globalThis, 'collect')()");
+        Assert.True(await app.EvaluateAsync<bool>(collected));
     }
 
     [Fact]
