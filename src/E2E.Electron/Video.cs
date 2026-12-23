@@ -368,6 +368,7 @@ internal sealed class FrameEncoder
     private Task _writing = Task.CompletedTask;
     private string _stderr = "";
     private Exception? _failure;
+    private volatile bool _killed;
 
     /// <summary>Starts ffmpeg writing <paramref name="output"/>.</summary>
     public FrameEncoder(string ffmpeg, FrameSize size, string output)
@@ -514,13 +515,16 @@ internal sealed class FrameEncoder
         }
 
         var exitCode = _process.ExitCode;
-        // .NET-only: a process killed by a signal reports 128 + the signal as its exit code; upstream tells the two apart.
         if (exitCode != 0)
         {
             var tail = _stderr.Trim();
-            throw new InvalidOperationException(
-                $"ffmpeg exited with {exitCode.ToString(CultureInfo.InvariantCulture)}{(tail == "" ? "" : $": {tail}")}"
-            );
+            // .NET-only: a killed process reports only an exit code, where Node names the signal, so the encoder keeps that it killed it.
+            // An ffmpeg that exited by itself as the kill was sent keeps its own code: on Unix a killed one reports 128 + 9.
+            var ended =
+                _killed && (OperatingSystem.IsWindows() || exitCode == 128 + 9)
+                    ? "was killed (SIGKILL)"
+                    : $"exited with {exitCode.ToString(CultureInfo.InvariantCulture)}";
+            throw new InvalidOperationException($"ffmpeg {ended}{(tail == "" ? "" : $": {tail}")}");
         }
     }
 
@@ -596,7 +600,11 @@ internal sealed class FrameEncoder
         catch (Exception cause) when (cause is IOException or ObjectDisposedException or InvalidOperationException)
 #pragma warning restore CA1031
         {
-            _failure ??= cause;
+            // A write the kill cut short is not the failure: the kill is. .NET-only: Node's destroyed stream reports no error.
+            if (!_killed)
+            {
+                _failure ??= cause;
+            }
         }
     }
 
@@ -685,6 +693,7 @@ internal sealed class FrameEncoder
         {
             if (HasStarted() && !_process.HasExited)
             {
+                _killed = true;
                 _process.Kill(entireProcessTree: true);
             }
         }

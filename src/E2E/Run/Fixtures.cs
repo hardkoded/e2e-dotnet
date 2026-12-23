@@ -552,7 +552,7 @@ public class App
     /// named <c>001-&lt;name&gt;.&lt;ext&gt;</c>, or a link when a hosted browser or device keeps the recording. There is one video, except on
     /// the web when the page was replaced while it recorded (<c>app.RestartAsync()</c>, <c>context.Storage.ClearAsync()</c>): then one per page.
     /// The step links each video in the trace. Never empty. Upstream's <c>screen.stopRecording</c>. Throws <c>INVALID_ARGUMENT</c> when no
-    /// recording is running and <c>ENGINE_FAILURE</c> when the engine wrote no video.
+    /// recording is running and <c>ACTION_FAILED</c> when nothing was shown while recording.
     /// </summary>
     /// <param name="cancellationToken">Cancels the stop.</param>
     internal async Task<IReadOnlyList<RecordedVideo>> StopRecordingAsync(CancellationToken cancellationToken = default)
