@@ -128,6 +128,9 @@ public static partial class DeviceSupport
     /// <summary>Maximum fraction of the box one drag covers, ending 10% before the far edge. Upstream's <c>MAX_SINGLE_DRAG</c>.</summary>
     private const double MaxSingleDrag = 0.65;
 
+    /// <summary>The slack a dp box can lose to the division from pixels, so a box ending at its container's edge still counts as at it. Upstream's <c>PX_TO_DP_ROUNDING</c>.</summary>
+    private const double PxToDpRounding = 0.01;
+
     /// <summary>
     /// Minimum vertical distance for a centring drag, roughly 1.5x platform touch slop (11 to 12 pt on iOS, 8 dp or 21 to 28 px on
     /// Android). Shorter drags register as taps or barely move the list while still paying a full pan. Upstream's <c>MIN_CENTRING_MOVE</c>.
@@ -186,8 +189,8 @@ public static partial class DeviceSupport
         var top = container.Y;
         var bottom = container.Y + container.Height;
         var end = rect.Y + rect.Height;
-        var cutAbove = rect.Y < top - 1 || (container.HiddenAbove && rect.Y <= top);
-        var cutBelow = end > bottom + 1 || (container.HiddenBelow && end >= bottom);
+        var cutAbove = rect.Y < top - 1 || (container.HiddenAbove && rect.Y <= top + PxToDpRounding);
+        var cutBelow = end > bottom + 1 || (container.HiddenBelow && end >= bottom - PxToDpRounding);
         if (!cutAbove && !cutBelow)
         {
             return [];

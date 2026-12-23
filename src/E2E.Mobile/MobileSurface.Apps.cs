@@ -129,7 +129,7 @@ internal sealed partial class MobileSurface
         if (all)
         {
             // 'all' is one agent-device `all` grant on either platform (upstream's presetPermissions).
-            await SetAllPermissionsAsync(app, cancellationToken).ConfigureAwait(false);
+            await SetAllPermissionsAsync(app, PermissionState.Grant, cancellationToken).ConfigureAwait(false);
         }
         else if (permissions is not null)
         {
@@ -382,6 +382,7 @@ internal sealed partial class MobileSurface
         _appSession = true;
         _launching = true;
         ScreenReplaced();
+        _launchRestUntil = Options.Platform == MobilePlatform.Android ? DateTimeOffset.MaxValue : null;
     }
 
     /// <summary>
@@ -491,20 +492,24 @@ internal sealed partial class MobileSurface
         }
     }
 
-    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileAppDeclaration.AllPermissions"/> says what it grants on each platform.</summary>
-    private async Task SetAllPermissionsAsync(string app, CancellationToken cancellationToken)
+    /// <summary>
+    /// One <c>all</c> change on <paramref name="app"/>: the grant of <c>app.permissions: 'all'</c> (<see cref="MobileAppDeclaration.AllPermissions"/>
+    /// says what it grants on each platform), or the reset of an iOS storage clear.
+    /// </summary>
+    private async Task SetAllPermissionsAsync(string app, PermissionState state, CancellationToken cancellationToken)
     {
+        var label = $"permission all {state.WireName()}";
         try
         {
             await DeviceCommandAsync(
-                    "permission all grant",
+                    label,
                     (client, token) =>
                         client.CallAsync(
                             DeviceMethods.SettingsUpdate,
                             Selection.ToArgs(
                                 ("setting", JsonValue.Create("permission")),
                                 ("permission", JsonValue.Create("all")),
-                                ("state", JsonValue.Create(PermissionState.Grant.WireName())),
+                                ("state", JsonValue.Create(state.WireName())),
                                 ("app", JsonValue.Create(app))
                             ),
                             token
@@ -515,7 +520,7 @@ internal sealed partial class MobileSurface
         }
         catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
         {
-            throw DeviceErrors.AppNotInstalled(error, app, _where, "permission all grant for");
+            throw DeviceErrors.AppNotInstalled(error, app, _where, $"{label} for");
         }
     }
 

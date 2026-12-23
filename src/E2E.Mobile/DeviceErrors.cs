@@ -515,6 +515,10 @@ public static partial class DeviceErrors
         return PrivacyRefusal().IsMatch(text) && text.Contains("operation not permitted", StringComparison.Ordinal);
     }
 
+    /// <summary>True for a translated failure a device provider refused. Upstream's <c>isProviderRefusal</c>.</summary>
+    public static bool IsProviderRefusal(Exception? error) =>
+        error?.InnerException is { } cause && Details(cause).GetValueOrDefault("reason") is "provider-refused";
+
     /// <summary>
     /// True for a translated failure agent-device refused as <c>APP_NOT_INSTALLED</c> (an <c>open</c>, or the <c>settings.update</c> of a
     /// permission or clear-state wrap), or the <c>TEST_SETUP_FAILED</c> that <see cref="AppNotInstalled"/> builds from one (it keeps that error as its inner exception).

@@ -1012,6 +1012,22 @@ internal sealed partial class MobileSurface
         _appIdentity = null;
         _launching = false;
         ScreenReplaced();
+        if (Options.Platform != MobilePlatform.Ios)
+        {
+            return;
+        }
+
+        try
+        {
+            await SetAllPermissionsAsync(app, PermissionState.Reset, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception cause)
+            when (cause is EngineException { Code: EngineErrorCodes.UnsupportedCapability }
+                || DeviceErrors.IsProviderRefusal(cause)
+            )
+        {
+            // A simulator whose runtime or provider cannot reset permissions keeps them; the data is cleared either way.
+        }
     }
 
     public Task BackAsync(CancellationToken cancellationToken) => BackAsync(DefaultContext, cancellationToken);
@@ -1721,7 +1737,7 @@ internal sealed partial class MobileSurface
         catch (EngineException cause)
             when (_worker.Client is not null && !ManagesApp && cause.Code == EngineErrorCodes.InvalidState)
         {
-            return RawSnapshot.Empty;
+            return RawSnapshot.Empty with { StartedAt = _runtime.Clock.GetUtcNow(), Action = _actions };
         }
     }
 
@@ -1732,14 +1748,13 @@ internal sealed partial class MobileSurface
     )
     {
         var held = Held;
-        var last = RawSnapshot.Empty;
-        var captured = TimeSpan.Zero;
+        var last = RawSnapshot.Empty with { StartedAt = _runtime.Clock.GetUtcNow(), Action = _actions };
         foreach (var backoff in SparseRetryBackoffMilliseconds)
         {
             if (backoff > 0)
             {
                 // A sparse capture is still the screen: a retry the budget cannot fit returns it instead of timing out.
-                if (budget is not null && budget.Remaining <= TimeSpan.FromMilliseconds(backoff) + captured)
+                if (budget is not null && budget.Remaining <= TimeSpan.FromMilliseconds(backoff) + last.Duration)
                 {
                     return last;
                 }
@@ -1751,9 +1766,16 @@ internal sealed partial class MobileSurface
             cancellationToken.ThrowIfCancellationRequested();
             var startedAt = _runtime.Clock.GetTimestamp();
             var startedAtUtc = _runtime.Clock.GetUtcNow();
+            var action = _actions;
             try
             {
-                last = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+                var raw = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+                last = raw with
+                {
+                    StartedAt = startedAtUtc,
+                    Duration = _runtime.Clock.GetElapsedTime(startedAt),
+                    Action = action,
+                };
             }
             catch (EngineException timedOut)
                 when (timedOut.Code == EngineErrorCodes.OperationTimeout
@@ -1766,7 +1788,6 @@ internal sealed partial class MobileSurface
                 return last;
             }
 
-            captured = _runtime.Clock.GetElapsedTime(startedAt);
             AssertHandleOpen(held);
             _launching = false;
             if ((last.AppBundleId ?? last.AppName) is { } identity)
@@ -1899,7 +1920,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>Projects a snapshot and learns its screen (see <see cref="LearnScreen"/>).</summary>
-    private ProjectedSnapshot Project(RawSnapshot raw)
+    private ProjectedSnapshot Project(RawSnapshot raw, bool keyboardCheck = false)
     {
         var projected = SnapshotProjection.ProjectSnapshot(
             raw.Nodes,
@@ -1915,13 +1936,26 @@ internal sealed partial class MobileSurface
             )
         );
         var (screen, reported) = LearnScreen(projected.Viewport, raw.Viewport is not null);
-        projected.KeyboardVisible = KeyboardShowing(raw);
+        var keyboardOn = _knownViewport ?? screen;
+        projected.Read = new ScreenRead(
+            raw.StartedAt,
+            raw.Duration,
+            raw.Action,
+            !IsTruncated(raw),
+            LayoutOf(projected.Index),
+            KeyboardShowing(raw),
+            keyboardOn is { } size ? KeyboardTop(raw, size) : null
+        );
         projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
         projected.Screen = screen;
         projected.ScreenReported = reported;
         projected.Density = raw.Coordinates is { Unit: "dp" } label ? label.PixelDensity : null;
         _latestScreen = projected;
-        _observedSinceAction = true;
+        if (!keyboardCheck)
+        {
+            _screenReadAction = raw.Action;
+        }
+
         _unchangedCapture = (raw, projected, _runtime.Clock.GetUtcNow());
 
         return projected;
@@ -2049,6 +2083,13 @@ internal sealed partial class MobileSurface
     )
     {
         public static RawSnapshot Empty { get; } = new([], false, null, null, false);
+
+        /// <summary>When the capture started, how long it took, and the number of actions sent before it. Upstream's <c>Capture</c>.</summary>
+        public DateTimeOffset StartedAt { get; init; }
+
+        public TimeSpan Duration { get; init; }
+
+        public int Action { get; init; }
 
         public static RawSnapshot Read(JsonNode? response)
         {

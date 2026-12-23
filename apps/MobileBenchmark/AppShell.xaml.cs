@@ -5,6 +5,28 @@ public partial class AppShell : Shell
     public AppShell()
     {
         InitializeComponent();
+        // Upstream's Stack Transitions: a tab bar whose tabs each hold a stack, reached by the absolute route //StackTransitions.
+        Items.Add(
+            new TabBar
+            {
+                Route = "StackTransitions",
+                Items =
+                {
+                    new ShellContent
+                    {
+                        Title = "Steps",
+                        Route = "Steps",
+                        ContentTemplate = new DataTemplate(() => new StackStepOne("stack")),
+                    },
+                    new ShellContent
+                    {
+                        Title = "Plain",
+                        Route = "Plain",
+                        ContentTemplate = new DataTemplate(() => new StackStepOne("plain")),
+                    },
+                },
+            }
+        );
         Routing.RegisterRoute(nameof(ControlInventory), typeof(ControlInventory));
         Routing.RegisterRoute(nameof(LoginForm), typeof(LoginForm));
         Routing.RegisterRoute(nameof(SequentialOnboarding), typeof(SequentialOnboarding));

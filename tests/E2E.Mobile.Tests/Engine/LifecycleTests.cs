@@ -346,6 +346,74 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Opens_another_app_for_one_call_and_guards_launch_options_per_app()
+    {
+        var h = Harness.Create();
+        // As a device does, the session and its captures name the app that was opened last.
+        var opened = "Settings";
+        h.Fake.Respond(DeviceMethods.AppsOpen, args =>
+        {
+            opened = (string)args!["app"]!;
+            return new JsonObject { ["session"] = "s", ["appBundleId"] = opened };
+        });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appBundleId"] = opened;
+            return snapshot;
+        });
+        var session = await h.Boot();
+        const string app = "com.example.other";
+        Task Open(MobileAppOpenOptions options) =>
+            session.Surface.OpenRequestedAppAsync(options, OperationContext.Test, CancellationToken.None);
+        void Sent(string method, params (string Key, string Value)[] expected)
+        {
+            var args = h.Fake.LastArgs(method)!;
+            foreach (var (key, value) in expected)
+            {
+                Assert.Equal(value, args[key]?.ToJsonString());
+            }
+        }
+
+        await Open(new MobileAppOpenOptions());
+        await Open(new MobileAppOpenOptions { App = app });
+        Sent("apps.open", ("app", "\"com.example.other\""), ("relaunch", "true"));
+        var permissions = await Assert.ThrowsAsync<TestException>(() =>
+            Open(new MobileAppOpenOptions { App = app, AllPermissions = true })
+        );
+        Assert.Equal("INVALID_ARGUMENT", permissions.Code);
+        var arguments = await Assert.ThrowsAsync<TestException>(() =>
+            Open(new MobileAppOpenOptions { App = app, LaunchArguments = ["-flag"] })
+        );
+        Assert.Equal("INVALID_ARGUMENT", arguments.Code);
+        await Open(
+            new MobileAppOpenOptions
+            {
+                App = app,
+                Restart = true,
+                AllPermissions = true,
+                LaunchArguments = ["-flag"],
+            }
+        );
+        Sent("settings.update", ("app", "\"com.example.other\""), ("permission", "\"all\""), ("state", "\"grant\""));
+        Sent("apps.open", ("app", "\"com.example.other\""), ("relaunch", "true"), ("launchArgs", "[\"-flag\"]"));
+        await session.Device.CloseAppAsync();
+        Sent("apps.close", ("app", "\"Settings\""));
+        await Open(new MobileAppOpenOptions());
+        Sent("apps.open", ("app", "\"Settings\""), ("relaunch", "true"));
+        await Open(new MobileAppOpenOptions { App = app });
+        await session.ClearStateAsync(CancellationToken.None);
+        var reset = h.Fake.Calls.TakeLast(2).Select(call => call.Args!).ToList();
+        Assert.Equal("clear-app-state", reset[0]["setting"]!.GetValue<string>());
+        Assert.Equal("Settings", reset[0]["app"]!.GetValue<string>());
+        Assert.Equal("permission", reset[1]["setting"]!.GetValue<string>());
+        Assert.Equal("all", reset[1]["permission"]!.GetValue<string>());
+        Assert.Equal("reset", reset[1]["state"]!.GetValue<string>());
+        Assert.Equal("Settings", reset[1]["app"]!.GetValue<string>());
+        await session.DisposeAsync();
+    }
+
+    [Fact]
     public async Task Leaves_the_app_closed_after_a_storage_clear_so_app_open_launches_it_fresh_again()
     {
         var h = Harness.Create();
@@ -353,7 +421,7 @@ public sealed class LifecycleTests
         await session.RestartAsync(CancellationToken.None);
         await session.ClearStateAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"Settings"}""",
+            """{"platform":"ios","setting":"permission","permission":"all","state":"reset","app":"Settings"}""",
             h.Fake.LastArgs("settings.update")
         );
         var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
@@ -1335,7 +1403,7 @@ public sealed class LifecycleTests
         );
         await session.ClearStateAsync(CancellationToken.None);
         JsonAssert.Args(
-            """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}""",
+            """{"platform":"ios","setting":"permission","permission":"all","state":"reset","app":"com.example.app"}""",
             h.Fake.LastArgs("settings.update")
         );
         Assert.Single(Methods(h, "apps.install"));

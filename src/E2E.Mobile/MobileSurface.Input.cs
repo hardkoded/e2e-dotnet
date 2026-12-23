@@ -35,10 +35,10 @@ internal sealed partial class MobileSurface
         );
 
         // A test's point has no control to check for movement, so it waits out the remaining transition budget, as a screen swipe does:
-        // the point may belong to a modal still sliding in.
-        if (context.Origin == OperationOrigin.Test)
+        // the point may belong to a modal still sliding in. A point placed from a read after the last action is current.
+        if (context.Origin == OperationOrigin.Test && _screenReadAction != _actions)
         {
-            await WaitOutTransitionAtPointAsync(input, cancellationToken).ConfigureAwait(false);
+            await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
         }
 
         var before = _latestScreen;

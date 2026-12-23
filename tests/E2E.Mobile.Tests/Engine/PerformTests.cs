@@ -31,10 +31,14 @@ public sealed class PerformTests
         await session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.DoubleTap(), CancellationToken.None);
         await session.PerformAsync(about, new LocatorAction.MultiTap(3), CancellationToken.None);
-        await session.Surface.LongPressAsync(about, TimeSpan.FromMilliseconds(900));
-        await session.Surface.LongPressAsync(about);
+        await session.PerformAsync(
+            about,
+            new LocatorAction.LongPress(TimeSpan.FromMilliseconds(900)),
+            CancellationToken.None
+        );
+        await session.PerformAsync(about, new LocatorAction.LongPress(), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Focus(), CancellationToken.None);
-        await session.Surface.HoverAsync(about);
+        await session.PerformAsync(about, new LocatorAction.Hover(), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Fill("blue"), CancellationToken.None);
         await session.PerformAsync(search, new LocatorAction.Clear(), CancellationToken.None);
         await session.PerformAsync(toggle, new LocatorAction.Uncheck(), CancellationToken.None);
@@ -51,16 +55,16 @@ public sealed class PerformTests
             root,
             new LocatorAction.Swipe(ScrollDirection.Up, 0.65, TimeSpan.FromMilliseconds(150))
         );
-        await session.Surface.DragToAsync(about, back);
+        await session.PerformAsync(about, new LocatorAction.DragTo(back.Ref), CancellationToken.None);
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
             ("interactions.press", """{"ref":"@e4","settle":true,"settleQuietMs":150}"""),
             ("interactions.press", """{"ref":"@e4","count":2,"settle":true,"settleQuietMs":150}"""),
             ("interactions.press", """{"ref":"@e4","count":3,"settle":true,"settleQuietMs":150}"""),
-            ("interactions.longPress", """{"ref":"@e4","durationMs":900}"""),
+            ("interactions.longPress", """{"ref":"@e4","settle":true,"settleQuietMs":150,"durationMs":900}"""),
             // No duration named: the engine's one-second hold, past a Pressable's delayLongPress.
-            ("interactions.longPress", """{"ref":"@e4","durationMs":1000}"""),
+            ("interactions.longPress", """{"ref":"@e4","settle":true,"settleQuietMs":150,"durationMs":1000}"""),
             ("interactions.press", """{"ref":"@e7","settle":true,"settleQuietMs":150}"""),
             ("interactions.hover", """{"ref":"@e4"}"""),
             // A fill or clear reads the field again before typing into it.
