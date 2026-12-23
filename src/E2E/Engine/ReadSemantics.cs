@@ -1201,6 +1201,19 @@ internal static class ReadSemantics
               const block = tagOf(child) === "BR" || style.display !== "inline";
               out += block ? " " + token + " " : token;
             }
+            const owns = getAttr(el, "aria-owns");
+            if (owns !== null && owns.trim() !== "") {
+              const root = rootNodeOf(el);
+              const lookup = root instanceof Document || root instanceof ShadowRoot ? root : ownerDocOf(el);
+              for (const id of owns.trim().split(/\s+/)) {
+                const owned = lookup.getElementById(id);
+                if (owned === null || walk.visited.has(owned) || (!walk.hiddenAllowed && isHiddenForAria(owned))) continue;
+                const style = styleOf(owned);
+                const token = contentNameOf(owned, style, walk);
+                const block = tagOf(owned) === "BR" || style.display !== "inline";
+                out += block ? " " + token + " " : token;
+              }
+            }
             return walk.accessible ? out + generatedOf(el, "::after") : out;
           };
           // A slot reads what is assigned to it; a host reads its shadow tree,
