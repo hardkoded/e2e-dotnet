@@ -57,9 +57,10 @@ The first run on a machine installs the `argent-cloud` client from npm and downl
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `Device` | A booted iPhone, else the first iPhone on the newest iOS | Simulator to lease by name, such as `"iPhone 17 Pro"`. |
-| `AcquireTimeout` | `600` | Seconds to wait for a free machine. |
-| `ReversePorts` | None | Local ports the simulator reaches, such as Metro's `8081`. |
+| `Device` | A booted iPhone, else the first iPhone on the newest iOS | Simulator to lease by name, such as `"iPhone 17 Pro"`; on Android, a preset id, such as `"pixel_tablet"`. |
+| `ApiLevel` | Argent Cloud's default for the device | Android API level to lease, such as `36`. Android only. |
+| `AcquireTimeout` | `600` | Seconds to wait for a free machine or emulator. |
+| `ReversePorts` | None | Local ports the device reaches, such as Metro's `8081`. |
 | `ArgentCloud` | `ARGENT_CLOUD_BIN`, then the client the package installs | Path to an `argent-cloud` executable, resolved against the project root. |
 
 ## Run in CI
