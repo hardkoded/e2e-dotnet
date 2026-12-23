@@ -377,7 +377,7 @@ internal static partial class TargetApps
     /// <summary>
     /// A declared build path as an app identity: with <paramref name="projectRoot"/>, a path inside the project, relative or absolute,
     /// becomes relative to it, so checkouts in different directories agree (upstream's <c>portableAppPath</c>); without it the path is
-    /// only normalized. A path outside the project stays as declared.
+    /// only normalized, as before. A path outside the project stays as declared.
     /// </summary>
     internal static string? PortableAppPath(string? appPath, string? projectRoot)
     {
