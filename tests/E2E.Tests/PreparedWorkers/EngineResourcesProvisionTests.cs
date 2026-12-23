@@ -278,14 +278,19 @@ public sealed class EngineResourcesProvisionTests : IDisposable
     {
         var engines = new PreparedEngines();
         var notices = new List<string>();
-        var options = Options("web") with { MaxWorkers = 2, OnNotice = notices.Add };
+        var options = Options("web") with { MaxWorkers = 2 };
 
-        var allocation = await Resources.ProvisionResourcesAsync(engines, Limited(null, 3), options);
+        var allocation = await Resources.ProvisionResourcesAsync(engines, Limited(null, 3), options, (line, level) =>
+            notices.Add($"{level} {options.TargetName}: {line}")
+        );
 
         Assert.Equal(2, allocation.Workers);
         Assert.Null(allocation.Limit);
         Assert.Equal(["device-0", "device-1"], allocation.Resources);
-        Assert.Equal(["engine fake provisioned 3 resources for a demand of 2. Using the first 2"], notices);
+        Assert.Equal(
+            ["Warning web: engine fake provisioned 3 resources for a demand of 2. Using the first 2"],
+            notices
+        );
         await engines.DisposeAsync(Scope());
     }
 }

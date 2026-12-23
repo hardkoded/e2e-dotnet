@@ -62,7 +62,7 @@ public sealed class FilterRecordsAndFilterSummaryTests
             records
         );
         Assert.Equal(
-            ["areas kept 3 of 4 tests, left out 1 (src/todos changed)", "jev kept 2 of 3 tests, left out 1", null],
+            ["kept 3 of 4 tests, left out 1 (src/todos changed)", "kept 2 of 3 tests, left out 1", null],
             records.Select(Filters.FilterSummary)
         );
         Assert.Null(Filters.FilterSummary(new ReportFilter("slow", 2, 0, Outcome: FilterOutcome.TimedOut)));

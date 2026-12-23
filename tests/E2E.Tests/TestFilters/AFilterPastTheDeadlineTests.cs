@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Reports;
 using static E2E.Tests.TestFilters.TestFiltersKit;
 using Filters = E2E.TestFilters;
 
@@ -43,7 +44,16 @@ public sealed class AFilterPastTheDeadlineTests
         Assert.Equal(candidates, laterGot);
         Assert.Equal(["slow", "later"], steps);
         Assert.Equal(["slow: timed-out", "later: answered"], ended);
-        Assert.Equal([$"warning: slow did not finish within {Deadline}ms, so it leaves nothing out"], notices);
+        Assert.Equal(
+            [
+                new RunNotice(
+                    new FilterNoticeSource("slow"),
+                    NoticeLevel.Warning,
+                    $"did not finish within {Deadline}ms, so it leaves nothing out"
+                ),
+            ],
+            notices
+        );
         Assert.Equal(
             new FilterDecision(
                 "slow",
@@ -78,7 +88,16 @@ public sealed class AFilterPastTheDeadlineTests
             ],
             applied.Decisions
         );
-        Assert.Equal(["warning: jev did not finish within 20ms, so it leaves nothing out"], notices);
+        Assert.Equal(
+            [
+                new RunNotice(
+                    new FilterNoticeSource("jev"),
+                    NoticeLevel.Warning,
+                    "did not finish within 20ms, so it leaves nothing out"
+                ),
+            ],
+            notices
+        );
     }
 
     /// <summary>Partial: the port records no work left behind (upstream's <c>leaveWorkBehind</c>), and a result is always typed, so only the warning at the end of the call, before the next filter is called, is checked.</summary>
@@ -88,14 +107,18 @@ public sealed class AFilterPastTheDeadlineTests
         var candidates = CandidatesOf("a", "b");
         var (scope, notices, _) = Scope(timeout: TimeSpan.FromMilliseconds(Deadline));
         var (slow, _) = Hanging("slow");
-        List<string>? seenByNext = null;
+        List<RunNotice>? seenByNext = null;
         var next = FilterOf.Of("next", _ =>
         {
             seenByNext = [.. notices];
             return Excluding();
         });
         await Filters.ApplyTestFilters([slow, next], candidates, scope);
-        var Warning = $"warning: slow did not finish within {Deadline}ms, so it leaves nothing out";
+        var Warning = new RunNotice(
+            new FilterNoticeSource("slow"),
+            NoticeLevel.Warning,
+            $"did not finish within {Deadline}ms, so it leaves nothing out"
+        );
         Assert.Equal([Warning], seenByNext);
         Assert.Equal([Warning], notices);
     }

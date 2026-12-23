@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Reports;
+
 namespace E2E.Tests.TestFilters;
 
 /// <summary>A filter named <c>name</c> deciding with <c>decide</c> (upstream's <c>filterOf</c>, <c>tests/unit/test-filters.test.ts</c>).</summary>
@@ -31,7 +33,7 @@ internal static class TestFiltersKit
     public static readonly TestFilterChanges ChangeSet = new(new string('a', 40), Root, ["src/app.ts"]);
 
     /// <summary>A scope that records its notices and the filter names it wrapped as steps.</summary>
-    public static (TestFilterScope Scope, List<string> Notices, List<string> Steps) Scope(
+    public static (TestFilterScope Scope, List<RunNotice> Notices, List<string> Steps) Scope(
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default,
         IReadOnlySet<string>? collectedIds = null,
@@ -39,7 +41,7 @@ internal static class TestFiltersKit
         Func<string, Func<Task<FilterCall>>, List<string>, Task<FilterCall>>? step = null
     )
     {
-        var notices = new List<string>();
+        var notices = new List<RunNotice>();
         var steps = new List<string>();
         var value = new TestFilterScope
         {

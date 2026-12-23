@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.RegularExpressions;
+using E2E.Reports;
 using static E2E.Tests.TestFilters.TestFiltersKit;
 using Filters = E2E.TestFilters;
 
@@ -63,8 +64,16 @@ public sealed class ApplyTestFiltersScoresOfAFilterThatFailsTests
         );
         Assert.Equal(
             [
-                "warning: throws failed, so it leaves nothing out: no key",
-                "warning: rejects failed, so it leaves nothing out: offline",
+                new RunNotice(
+                    new FilterNoticeSource("throws"),
+                    NoticeLevel.Warning,
+                    "failed, so it leaves nothing out: no key"
+                ),
+                new RunNotice(
+                    new FilterNoticeSource("rejects"),
+                    NoticeLevel.Warning,
+                    "failed, so it leaves nothing out: offline"
+                ),
             ],
             notices
         );
@@ -104,7 +113,7 @@ public sealed class ApplyTestFiltersScoresOfAFilterThatFailsTests
             $"failed, ignoring its relevance ({string.Format(System.Globalization.CultureInfo.InvariantCulture, issue, a)}), so it leaves nothing out: no key";
         Assert.Empty(applied.Relevance);
         Assert.Equal([new FilterDecision("areas", 2, note, FilterOutcome.Failed)], applied.Decisions);
-        Assert.Equal([$"warning: areas {note}"], notices);
+        Assert.Equal([new RunNotice(new FilterNoticeSource("areas"), NoticeLevel.Warning, note)], notices);
     }
 
     [Fact]

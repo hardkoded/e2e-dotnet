@@ -21,6 +21,7 @@ Public types in the `E2E.Reports` namespace.
 | [AttemptStartedEvent](/api/E2E.Reports/AttemptStartedEvent/) | Upstream's attempt-started fact: an attempt of an ordinary or setup test began, the first or a retry, after test-started. A serial group's members report through SerialGroupEvent instead. Index is counted from 0, as the attempt's Index in the result. |
 | [CacheRecordedBy](/api/E2E.Reports/CacheRecordedBy/) | The model that recorded a cache entry. |
 | [CiInfo](/api/E2E.Reports/CiInfo/) | The CI run the tests ran in (upstream's CiInfo, internal/ci.ts): present in CI mode or when a provider names its run, empty when none does. The jobs of one CI run share RunId. |
+| [CollectNoticeSource](/api/E2E.Reports/CollectNoticeSource/) | A test file the run skipped because it failed to load (upstream's { kind: 'collect' }). |
 | [CollectSetupStep](/api/E2E.Reports/CollectSetupStep/) | Upstream's { kind: 'collect' } step. |
 | [CtrfReport](/api/E2E.Reports/CtrfReport/) | The report-1 document as .e2e/ctrf.json, in the Common Test Report Format (https://ctrf.io), so any CTRF consumer reads e2e results without knowing e2e. It reads the document only, as the JUnit report does: no test source, no app output, and no CI variable but CI_PROJECT_DIR, which the JUnit report resolves artifact paths against too. Upstream's report/ctrf.ts. A serial member answers from its group's attempts. |
 | [CtrfReporter](/api/E2E.Reports/CtrfReporter/) | The built-in ctrf reporter: the report in the Common Test Report Format in ctrf.json beside report.json, for any CTRF consumer. Writes nothing when the report itself was not written. Upstream's ctrf() (report/ctrf.ts); list it in reporters as ctrf (upstream's built-in id) or by its type name, with { "outputFile": "..." } as its options. |
@@ -29,6 +30,7 @@ Public types in the `E2E.Reports` namespace.
 | [ExpectedFailureRecord](/api/E2E.Reports/ExpectedFailureRecord/) | Why an attempt or a test was expected to fail (upstream's inline expectedFailure object of ReportAttempt and ReportResult, report/build.ts). Error is the failure that made the attempt pass, kept on the attempt only. |
 | [ExploreEvent](/api/E2E.Reports/ExploreEvent/) | Upstream's explore fact: one moment of an e2e explore run, the exploration starting as its test begins, the step in progress, each finding the moment it is reported, and the end. The record is run.explore in the report. |
 | [FailureEvidence](/api/E2E.Reports/FailureEvidence/) | What the runner saw when a failure landed (upstream's FailureEvidence). |
+| [FilterNoticeSource](/api/E2E.Reports/FilterNoticeSource/) | A test filter (upstream's { kind: 'filter', name? }). Name is null when the line is about the filters as a whole, such as the count of changed files. |
 | [FilterSetupStep](/api/E2E.Reports/FilterSetupStep/) | Upstream's { kind: 'filter' } step. |
 | [FinishedRun](/api/E2E.Reports/FinishedRun/) | What a reporter receives once the run is over and its report is on disk (upstream's FinishedRun, types.ts). |
 | [GitInfo](/api/E2E.Reports/GitInfo/) | Where the code under test came from (upstream's GitInfo, internal/git-info.ts). |
@@ -36,10 +38,12 @@ Public types in the `E2E.Reports` namespace.
 | [MachineInfo](/api/E2E.Reports/MachineInfo/) | The machine and runtime a run executes on (upstream's MachineInfo, report/run-context.ts). |
 | [MarkdownReport](/api/E2E.Reports/MarkdownReport/) | The Report as one markdown page, laid out for a pull request: a headline with the counts and what the run spent, the run-level errors, one block per test that failed with the step it went wrong at and the agent's last word, the flaky tests folded away with the same block each, what the run's test filters left out, folded away with each reason, and every test folded away under that as one table, a row per file with its counts and time above the rows of its tests. A green run is the headline, the folds, and the footer: nothing to read unless the reader opens it. An e2e explore run renders its record instead: the goal, every finding with its evidence, and the assessment. Upstream's report/markdown.ts. Everything a test or the agent wrote (titles, labels, error messages, findings) is untrusted text on its way into markdown a renderer trusts, so it is escaped and clipped, and the whole body never outgrows what GitHub accepts. A reporter that posts the page elsewhere (such as the GitHub comment) renders FinishedRun.Report with it; upstream's markdownReporter (the summary.md writer) is not here. |
 | [MarkdownReportOptions](/api/E2E.Reports/MarkdownReportOptions/) | What a markdown page links to and how it names itself (upstream's MarkdownReportOptions). |
-| [NoticeEvent](/api/E2E.Reports/NoticeEvent/) | Upstream's notice fact: one line of run-level progress outside any test. |
+| [NoticeEvent](/api/E2E.Reports/NoticeEvent/) | Upstream's notice fact: one line of run-level progress or a warning from outside the tests. Target is the target the line is about, service for a service and filter for a test filter. Source says where the line came from, and Message is the line without that name or its Level in front. |
+| [NoticeSource](/api/E2E.Reports/NoticeSource/) | Where a NoticeEvent came from (upstream's NoticeSource). |
 | [OutputEvent](/api/E2E.Reports/OutputEvent/) | Upstream's output fact: text a test wrote to stdout or stderr, as one write on Target. Pair is the test executing at the time, or null for output between tests. The list reporter prints it above its live window. The port's test framework captures stdout, so nothing in the port emits it yet. |
 | [OutputPair](/api/E2E.Reports/OutputPair/) | The test executing when output was written (upstream's inline pair of the output fact): its id, agent, and repeat. |
 | [PlanEvent](/api/E2E.Reports/PlanEvent/) | Upstream's plan fact: what the run will execute, emitted once collection, selection, and every target's setup are done. From here the run executes, so the list reporter's clock starts with it. Files is upstream's inline { file, target, tests } list, one tuple per test file on one target. |
+| [PrepareNoticeSource](/api/E2E.Reports/PrepareNoticeSource/) | An engine getting Target ready before the tests (upstream's { kind: 'prepare', target }). |
 | [PrepareSetupStep](/api/E2E.Reports/PrepareSetupStep/) | Upstream's { kind: 'prepare' } step. |
 | [Report](/api/E2E.Reports/Report/) | The report-1 document, the shape Report() returns and report.json holds (upstream's Report, an alias of Report1Document, report/build.ts). A report is a record of what happened. Changing it changes nothing, and a caller that wants the document as JSON reads report.json. |
 | [ReportAttempt](/api/E2E.Reports/ReportAttempt/) | One attempt of a test (upstream's ReportAttempt). |
@@ -72,9 +76,11 @@ Public types in the `E2E.Reports` namespace.
 | [RunEventResult](/api/E2E.Reports/RunEventResult/) | Upstream's RunEventResult: a test's result with its target's identity. The attempts are the report's. |
 | [RunFinishedEvent](/api/E2E.Reports/RunFinishedEvent/) | Upstream's run-finished fact. |
 | [RunInterruptedEvent](/api/E2E.Reports/RunInterruptedEvent/) | Upstream's run-interrupted fact. |
+| [RunNoticeSource](/api/E2E.Reports/RunNoticeSource/) | The run itself (upstream's { kind: 'run' }). |
 | [RunStartedEvent](/api/E2E.Reports/RunStartedEvent/) | Upstream's run-started fact. |
 | [RunStoppedEvent](/api/E2E.Reports/RunStoppedEvent/) | Upstream's run-stopped fact: the run reached its failure limit. |
 | [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. Member results carry SerialGroupId and no attempts of their own: their steps, durations, and errors live in the group record. |
+| [ServiceNoticeSource](/api/E2E.Reports/ServiceNoticeSource/) | A service, by its name (upstream's { kind: 'service', name }). |
 | [ServiceSetupStep](/api/E2E.Reports/ServiceSetupStep/) | Upstream's { kind: 'service' } step. |
 | [SetupEvent](/api/E2E.Reports/SetupEvent/) | Upstream's setup fact: the work before the tests start. Upstream has two members of one type, started and finished; here DurationMs and Outcome are set only when State is Finished. |
 | [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres"). |
@@ -95,6 +101,7 @@ Public types in the `E2E.Reports` namespace.
 | [TestIdentity](/api/E2E.Reports/TestIdentity/) | Who a test is (upstream's TestIdentity, collect/collect.ts). |
 | [TestStartedEvent](/api/E2E.Reports/TestStartedEvent/) | Upstream's test-started fact: a test began executing. A test that runs as several agents, on several targets, or under repeat-each starts once per pair. SerialId is the test's serial group, null for a test outside one; each member of a serial group starts on its own with the group's id, and the list reporter reads it to hold a member's group. |
 | [ViewportSize](/api/E2E.Reports/ViewportSize/) | The size of a viewport in pixels (upstream's inline FailureEvidence['viewport']). |
+| [WorkerNoticeSource](/api/E2E.Reports/WorkerNoticeSource/) | A worker while tests run (upstream's { kind: 'worker', target }). |
 
 ## Interfaces
 
@@ -122,6 +129,7 @@ Public types in the `E2E.Reports` namespace.
 | [ErrorPhase](/api/E2E.Reports/ErrorPhase/) | The part of a run an error came from. |
 | [FilterOutcome](/api/E2E.Reports/FilterOutcome/) | Why a filter left nothing out without answering (upstream's FilterOutcome). |
 | [InterruptMode](/api/E2E.Reports/InterruptMode/) | How an interrupt landed: the running test is interrupted and its teardown runs, or (a second interrupt) every worker is torn down at once. |
+| [NoticeLevel](/api/E2E.Reports/NoticeLevel/) | Severity of a NoticeEvent (upstream's NoticeLevel). |
 | [OutputStream](/api/E2E.Reports/OutputStream/) | Which stream a test wrote to (upstream's stream of the output fact). |
 | [PolicyDecision](/api/E2E.Reports/PolicyDecision/) | Whether a policy allowed a proposal. |
 | [ResultKind](/api/E2E.Reports/ResultKind/) | Whether a result is a test or a setup. |

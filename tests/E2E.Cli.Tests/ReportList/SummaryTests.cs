@@ -159,7 +159,14 @@ public sealed class SummaryTests
         var output = new Capture();
         var reporter = PlainReporter(output, time);
         reporter.Handle(RunStarted());
-        reporter.Handle(new NoticeEvent("web", "Downloading missing Playwright browsers (first run): chromium..."));
+        reporter.Handle(
+            new NoticeEvent(
+                "web",
+                NoticeLevel.Info,
+                new PrepareNoticeSource("web"),
+                "Downloading missing Playwright browsers (first run): chromium..."
+            )
+        );
         time.Advance(TimeSpan.FromSeconds(15));
         var executionStart = time.GetLocalNow();
         reporter.Handle(Plan(("tests/a.e2e.ts", 1)));

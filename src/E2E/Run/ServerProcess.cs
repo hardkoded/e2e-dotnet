@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -101,7 +102,7 @@ internal static class ServerProcess
             {
                 Ci = context.Ci ?? E2EConfig.IsCi(name => context.Env.GetValueOrDefault(name)),
                 Env = context.Env,
-                Notice = context.Notice,
+                Notice = (message, level) => Say(context, message, level),
                 // An exit seen before the service is published waits for that, then is reported in order.
                 Exited = () =>
                     reported = published.Task.ContinueWith(
@@ -137,10 +138,12 @@ internal static class ServerProcess
             }
             else if (spec.EnvFunction is not null)
             {
-                context.Notice(
+                Say(
+                    context,
                     "the process at "
                         + Urls.PrintableUrl(readyUrl)
-                        + " didn't get the variables from its env function. Restart it with them, or give fixed ports to the services it uses"
+                        + " didn't get the variables from its env function. Restart it with them, or give fixed ports to the services it uses",
+                    NoticeLevel.Warning
                 );
             }
 
@@ -159,6 +162,18 @@ internal static class ServerProcess
             await Task.WhenAny(Reported(server.ExitReport), Task.Delay(TimeSpan.FromSeconds(5), CancellationToken.None))
                 .ConfigureAwait(false);
         }
+    }
+
+    // Upstream's `ServerStartContext.notice(message, level?)`: a context the runner made carries the level.
+    private static void Say(ServiceStartContext context, string message, NoticeLevel level)
+    {
+        if (context.LeveledNotice is { } leveled && leveled.For == context.Notice)
+        {
+            leveled.Say(message, level);
+            return;
+        }
+
+        context.Notice(message);
     }
 
     private static string ReadyPathUrl(string readyPath, string url)

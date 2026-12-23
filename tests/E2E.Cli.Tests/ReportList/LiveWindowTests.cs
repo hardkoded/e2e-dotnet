@@ -583,7 +583,14 @@ public sealed partial class LiveWindowTests
         var output = new LiveCapture();
         var reporter = Live(output);
         reporter.Handle(RunStarted());
-        reporter.Handle(new NoticeEvent("web", "Downloading missing Playwright browsers (first run): chromium..."));
+        reporter.Handle(
+            new NoticeEvent(
+                "web",
+                NoticeLevel.Info,
+                new PrepareNoticeSource("web"),
+                "Downloading missing Playwright browsers (first run): chromium..."
+            )
+        );
         Assert.Contains("ℹ Downloading missing Playwright browsers (first run): chromium...", output.Lines);
 
         // The window is erased before the notice prints and repainted after it,
@@ -685,7 +692,7 @@ public sealed partial class LiveWindowTests
         reporter.Handle(TestStarted("t1", "signs in", "chromium"));
         var t1 = new OutputPair("t1", "default", 0);
         reporter.Handle(new OutputEvent("chromium", t1, OutputStream.Stdout, "one\n"));
-        reporter.Handle(new NoticeEvent("chromium", "between"));
+        reporter.Handle(new NoticeEvent("chromium", NoticeLevel.Info, new WorkerNoticeSource("chromium"), "between"));
         reporter.Handle(new OutputEvent("chromium", t1, OutputStream.Stdout, "two\n"));
         Assert.Equal(2, output.Lines.Count(line => line.StartsWith("stdout |", StringComparison.Ordinal)));
         Assert.Equal("two", output.Lines[^1]);
@@ -736,7 +743,9 @@ public sealed partial class LiveWindowTests
         Assert.Matches(@"Duration {2}\d+m?s\n\n$", Frame(output.Chunks[^1]));
 
         // A permanent notice above the block takes one row from it: no scroll.
-        reporter.Handle(new NoticeEvent("chromium", "one more line"));
+        reporter.Handle(
+            new NoticeEvent("chromium", NoticeLevel.Info, new WorkerNoticeSource("chromium"), "one more line")
+        );
         Assert.Equal(60 - 1 - above - 1, Painted(output.Chunks[^1]));
     }
 
@@ -751,7 +760,9 @@ public sealed partial class LiveWindowTests
         reporter.Handle(TestStarted("t1", "signs in", "chromium"));
         for (var i = 0; i < 40; i++)
         {
-            reporter.Handle(new NoticeEvent("chromium", $"line {i}"));
+            reporter.Handle(
+                new NoticeEvent("chromium", NoticeLevel.Info, new WorkerNoticeSource("chromium"), $"line {i}")
+            );
         }
 
         var rows = Painted(output.Chunks[^1]);
@@ -771,7 +782,9 @@ public sealed partial class LiveWindowTests
         reporter.Handle(RunStarted());
         reporter.Handle(TestStarted("t1", "signs in", "chromium"));
         var before = Painted(output.Chunks[^1]);
-        reporter.Handle(new NoticeEvent("chromium", new string('x', 70)));
+        reporter.Handle(
+            new NoticeEvent("chromium", NoticeLevel.Info, new WorkerNoticeSource("chromium"), new string('x', 70))
+        );
         Assert.Contains(new string('x', 70), output.Lines[^1], StringComparison.Ordinal);
 
         // Seventy-two visible characters on a forty-column terminal wrap onto two rows.

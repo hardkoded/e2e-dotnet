@@ -198,8 +198,18 @@ internal sealed partial class ListReporter
                 Plan(plan);
                 break;
             case NoticeEvent notice:
-                _inFlight?.Narrated = true;
-                Print(_pc.Dim("ℹ") + " " + Format.Bounded(notice.Message));
+                if (_inFlight is { } running && Narrates(notice.Source, running.Step))
+                {
+                    running.Narrated = true;
+                }
+
+                Print(
+                    _pc.Dim("ℹ")
+                        + " "
+                        + Format.Bounded(
+                            ReportFormat.NoticeLine(new RunNotice(notice.Source, notice.Level, notice.Message))
+                        )
+                );
                 break;
             case SetupEvent setup:
                 Setup(setup);
@@ -542,7 +552,7 @@ internal sealed partial class ListReporter
         var (verb, subject, done) = SetupWording(setup.Step);
         if (setup.State == SetupState.Started)
         {
-            _inFlight = new SetupInFlight(verb, subject, NowMs());
+            _inFlight = new SetupInFlight(setup.Step, verb, subject, NowMs());
             _window.Redraw();
             return;
         }
@@ -572,6 +582,16 @@ internal sealed partial class ListReporter
 
         Print($" {_pc.Green(Format.Check)} {subject} {_pc.Dim($"{done} {time}")}");
     }
+
+    // Whether a notice from this source narrates the step in flight, which then prints a done line (upstream's `narrates`).
+    private static bool Narrates(NoticeSource source, SetupStep step) =>
+        step switch
+        {
+            PrepareSetupStep prepare => source is PrepareNoticeSource from && from.Target == prepare.Target,
+            FilterSetupStep filter => source is FilterNoticeSource from
+                && (from.Name is null || from.Name == filter.Name),
+            _ => true,
+        };
 
     /// <summary>How one setup step is phrased (upstream's <c>setupWording</c>): the verb and subject while it runs, and the word for its completion.</summary>
     private static (string Verb, string Subject, string Done) SetupWording(SetupStep step) =>

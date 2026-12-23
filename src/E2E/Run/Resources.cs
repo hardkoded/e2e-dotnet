@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -27,13 +28,14 @@ internal static class Resources
     public static async Task<TargetAllocation> ProvisionResourcesAsync<TWorkerData>(
         PreparedEngines engines,
         Engine<TWorkerData> engine,
-        EnginePrepareOptions options
+        EnginePrepareOptions options,
+        Action<string, NoticeLevel>? notice = null
     )
     {
         ArgumentNullException.ThrowIfNull(engines);
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(options);
-        var prepared = await engines.PrepareWorkersAsync(engine, options).ConfigureAwait(false);
+        var prepared = await engines.PrepareWorkersAsync(engine, options, notice).ConfigureAwait(false);
         // An engine without a prepare hook, or a hook that returns nothing, records no allocation: the run keeps its own slots.
         var allocation = engines.AllocationOf(options.TargetName)
             ?? new TargetAllocation(Math.Max(options.MaxWorkers, 0), null);

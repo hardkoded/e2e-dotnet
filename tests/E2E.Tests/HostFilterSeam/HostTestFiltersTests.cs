@@ -161,7 +161,7 @@ public sealed class HostTestFiltersTests : IDisposable
         Assert.All(second.Excluded.Values, reason =>
             Assert.Equal("no file changed since the test last passed", reason)
         );
-        Assert.Equal(["since-last-run left out all 2 tests"], notices);
+        Assert.Equal(["since-last-run: left out all 2 tests"], notices);
         Assert.Equal([new ReportFilter("since-last-run", 2, 2)], second.Filters);
         Assert.Null(second.Changes);
 
@@ -284,9 +284,18 @@ public sealed class HostTestFiltersTests : IDisposable
         var finished = heard.OfType<SetupEvent>().Last();
         Assert.Equal((step, SetupState.Finished, null), (finished.Step, finished.State, finished.Outcome));
         Assert.True(heard.IndexOf(finished) > heard.IndexOf(heard.OfType<SetupEvent>().First()));
+        // The host hears each line with its filter's name in front; the event carries the name in its source.
         Assert.Equal(
             notices,
-            heard.OfType<NoticeEvent>().Where(notice => notice.Target == "filter").Select(notice => notice.Message)
+            heard
+                .OfType<NoticeEvent>()
+                .Where(notice => notice.Target == "filter")
+                .Select(notice =>
+                    E2E.ReportFormat.NoticeLine(new E2E.Reports.RunNotice(notice.Source, notice.Level, notice.Message))
+                )
+        );
+        Assert.Contains(heard.OfType<NoticeEvent>(), notice =>
+            notice.Source is FilterNoticeSource { Name: "changed-files" } && notice.Level == NoticeLevel.Info
         );
     }
 
