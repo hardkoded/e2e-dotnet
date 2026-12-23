@@ -11,7 +11,7 @@
 
 `E2EHost` (upstream's `openHost`) is for a test runner that is not NUnit or
 xUnit and wants isolated per-test sessions: it loads the config, starts the
-target's app command, prepares the engine, and opens one `E2ESession` at a
+target's services, prepares the engine, and opens one `E2ESession` at a
 time. The NUnit and xUnit v3 base classes do not need it.
 
 ## Open a host and a session

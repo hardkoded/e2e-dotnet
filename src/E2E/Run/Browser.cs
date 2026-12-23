@@ -387,7 +387,9 @@ internal sealed class Browser
     /// <c>rect.toJSON()</c> or the fields you need. An object the result reaches more than once deserializes as equal, separate copies.
     /// A result of more than 268,435,456 values fails with <c>INVALID_ARGUMENT</c>, and so does one that holds a shared object and,
     /// written out at each place, takes more than 536,870,912 bytes of JSON or 67,108,864 tokens (values, keys, and closing
-    /// brackets). A throwing script fails with <c>EVALUATE_FAILED</c>, and so does a page that replaced
+    /// brackets). A result that nests deeper than 512 levels is read without a depth limit when the target is a
+    /// <c>JsonElement</c>, <c>object</c>, or <c>JsonNode</c>; a typed target is bounded at 512 levels, so a result nested
+    /// deeper fails with <c>EVALUATE_FAILED</c>. A throwing script fails with <c>EVALUATE_FAILED</c>, and so does a page that replaced
     /// a JavaScript built-in (such as <c>Map</c>) that the engine's in-page code needs. A script that does not finish within the action
     /// timeout fails with <c>OPERATION_TIMEOUT</c>.
     /// </summary>
@@ -1081,7 +1083,7 @@ internal sealed class Browser
 
         try
         {
-            return element.Deserialize<T>(Evaluation.ResultOptions);
+            return element.Deserialize<T>(Evaluation.OptionsFor(typeof(T)));
         }
         catch (JsonException ex)
         {

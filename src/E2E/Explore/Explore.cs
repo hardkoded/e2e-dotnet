@@ -343,10 +343,10 @@ public static class Explore
             notice(message);
         }
 
-        // The exploration is a run of one test on one target: its start is announced before the app command's setup, its plan after it.
+        // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
 
-        // The target's app command starts before the session opens, and the URL is on the port it was started on.
+        // The target's services start before the session opens, and a served app's URL is the service's.
         var acquisition = await RunApps.AcquireAsync(config, target, notice, cancellationToken).ConfigureAwait(false);
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
@@ -472,7 +472,7 @@ public static class Explore
             }
             finally
             {
-                // The app command stops once the engine is done with it, even when closing the attempt throws; its failure joins the cleanup errors the same way.
+                // A service stops once the engine is done with it, even when closing the attempt throws; its failure joins the cleanup errors the same way.
                 await appProcesses.StopAsync(appFailures.Add).ConfigureAwait(false);
             }
 

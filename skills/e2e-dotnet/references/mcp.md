@@ -357,21 +357,13 @@ The loop is:
   writes no trace page, and `e2e mcp` takes no `--trace`, `--video`, `--debug`,
   or `--ai-trace`, as upstream. The test is the file you write as you walk.
 - On the web, a session can stay open while `dotnet test` runs, as long as
-  both reach the app. `app.command` starts the app once for the process that
-  needs it, so a session and a `dotnet test` run in another process each start
-  their own (point both at a fixed port with `reuseExisting`, or start the app
-  yourself). On mobile, close the session before each run: a session and a run
-  on one device fight over it. It can stay open only on a device no run uses.
+  both reach the app. `e2e mcp` starts no app from the config file, so start
+  the app yourself. On mobile, close the session before each run: a session and
+  a run on one device fight over it. It can stay open only on a device no run
+  uses.
 - Parallel agents (subagents) share one server: each opens its own session
   and passes its session id to every `tools`, `call`, and `close_session`.
   A call may leave `session` out only while one session is open.
-- Sessions on one app command share its process. When that process exits on its
-  own (exit code `0` included), the server logs a warning (with the command's
-  recent output when the command sets `log`) and starts the command again for
-  the next session. Sessions already open are not restarted: close and reopen
-  them to reach the restarted app. On macOS and Linux the server stops the
-  children the command had when it became ready; one it started later is not
-  found.
 - Session errors (`NO_SESSION`, `SESSION_REQUIRED`, `SESSION_OPEN`,
   `CONFIG_IN_USE`, `UNKNOWN_TOOL`) say what to pass or close in their message;
   the full list is in docs/coding-agents.mdx ("Server flags and session errors").

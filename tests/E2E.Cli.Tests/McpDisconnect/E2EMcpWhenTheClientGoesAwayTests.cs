@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net.Sockets;
-using System.Text.Json;
 using E2E.Cli.Tests.Helpers;
 
 namespace E2E.Cli.Tests.McpDisconnect;
@@ -75,7 +74,7 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Kills_the_app_and_exits_at_once_on_a_second_signal_while_the_sessions_close()
+    public async Task Partial_Kills_the_app_and_exits_at_once_on_a_second_signal_while_the_sessions_close()
     {
         // On Windows a SIGINT ends the server outright, so no handler runs to be interrupted.
         if (OperatingSystem.IsWindows())
@@ -83,31 +82,35 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
             return;
         }
 
-        // An app command that notes SIGTERM and keeps running, so stopping it waits out its shutdownTimeout (the program's serve-hold).
+        // A server() app that notes SIGTERM and keeps running, so stopping it waits out its shutdownTimeout (the program's
+        // serve-events-hold). A JSON config cannot declare one, so the server is the CLI's own over a code config (McpServicesHost).
         var port = FreePort();
-        var executable = Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App");
-        await File.WriteAllTextAsync(
-            Path.Combine(_project.Directory, "e2e.config.json"),
-            $$"""
-            { "targets": [{ "name": "web", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
-              "command": { "executable": {{JsonSerializer.Serialize(executable)}}, "args": ["serve-hold", "{{port}}"],
-                "shutdownTimeout": 60000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
-            """
+        var events = Path.Combine(_project.Directory, "events.log");
+        _server.Dispose();
+        _server = RawServer.Start(
+            _project.Directory,
+            [
+                Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
+                "mcp-services",
+                _project.Directory,
+                port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "held",
+            ]
         );
-        await OpenSessionAsync();
+        await _server.InitializeAsync();
+        await OpenSessionAsync(new { target = "fake" });
         Assert.True(await Answers(port));
 
         _server.Interrupt();
 
         // The first signal has the server stopping the app, which waits out its shutdownTimeout.
-        var stopping = Path.Combine(_project.Directory, "stopping");
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!File.Exists(stopping) && DateTime.UtcNow < deadline)
+        while (!Stopping(events) && DateTime.UtcNow < deadline)
         {
             await Task.Delay(50);
         }
 
-        Assert.True(File.Exists(stopping), _server.Stderr);
+        Assert.True(Stopping(events), _server.Stderr);
         _server.Interrupt();
         Assert.Equal(130, await _server.ExitWithinAsync(TimeSpan.FromSeconds(5)));
         deadline = DateTime.UtcNow.AddSeconds(2);
@@ -118,6 +121,9 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
 
         Assert.False(await Answers(port));
     }
+
+    private static bool Stopping(string events) =>
+        File.Exists(events) && File.ReadAllText(events).Contains("app stopping", StringComparison.Ordinal);
 
     private static int FreePort()
     {
@@ -147,7 +153,7 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
         }
     }
 
-    private async Task OpenSessionAsync()
+    private async Task OpenSessionAsync(object? arguments = null)
     {
         await _server.SendAsync(
             new
@@ -155,7 +161,7 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
                 jsonrpc = "2.0",
                 id = 2,
                 method = "tools/call",
-                @params = new { name = "open_session", arguments = new { } },
+                @params = new { name = "open_session", arguments = arguments ?? new { } },
             }
         );
         var opened = await _server.ResponseAsync(2);

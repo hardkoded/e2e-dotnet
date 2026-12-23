@@ -132,13 +132,17 @@ public sealed class ContextCreateTests
                         ["other"] = new(Engine: other),
                         ["managed"] = new(Engine: managed),
                     },
+                    Services = new Dictionary<string, Service>(StringComparer.Ordinal)
+                    {
+                        ["backend"] = Define.DefineService<object>(_ => Backend()),
+                    },
                     Config = """
                     {
                       "cache": "off",
                       "targets": [
                         { "name": "site", "app": { "url": "https://counter.test" } },
                         { "name": "other", "app": { "url": "https://counter.test" } },
-                        { "name": "managed", "app": { "url": "https://counter.test", "command": { "executable": "node", "args": ["unused.js"] } } }
+                        { "name": "managed", "app": { "service": "backend" } }
                       ]
                     }
                     """,
@@ -156,6 +160,13 @@ public sealed class ContextCreateTests
         {
             project.Cleanup();
         }
+    }
+
+    // Upstream's `backend` service, which the destination target needs.
+    private static async IAsyncEnumerable<object> Backend()
+    {
+        await Task.Yield();
+        yield return new object();
     }
 
     [Fact]

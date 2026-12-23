@@ -1,6 +1,6 @@
 ---
 title: "E2ERunFixture"
-description: "A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; TUnit has no such owner). Derive a public, no..."
+description: "A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; TUnit has no such owner). Derive a public, non-a..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public abstract class E2ERunFixture
 ```
 
 
-A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; TUnit has no such owner). Derive a
-public, non-abstract class with a public parameterless constructor from it in the test project, and the app commands that the targets declare stop
+A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; TUnit has no such owner). Derive a
+public, non-abstract class with a public parameterless constructor from it in the test project, and the services the tests started stop
 when the last test of the run is done, not when the test process exits, and the reporters run (see `E2E.Reports.Reporter`):
 
 

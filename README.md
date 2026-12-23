@@ -70,7 +70,7 @@ See [Caching and self-healing](https://www.hardkoded.com/e2e-dotnet/features/cac
 
    Or use an API key, for example `"provider": "openai", "model": "gpt-4.1-mini"` with `OPENAI_API_KEY` set. See [Authentication](https://www.hardkoded.com/e2e-dotnet/features/signing-in/).
 
-3. **Point at your app.** Name the app in `e2e.config.json`. Add `app.command` to let E2E start the app and stop it when the run ends. The `agents.default` entry below is a Copilot example; keep the provider and model you chose in step 2.
+3. **Point at your app.** Name the app in `e2e.config.json`. Start the app before the tests, or declare a [`server()` service](docs-site/src/content/docs/docs/services.mdx) in code to let E2E start and stop it. The `agents.default` entry below is a Copilot example; keep the provider and model you chose in step 2.
 
    ```json
    {

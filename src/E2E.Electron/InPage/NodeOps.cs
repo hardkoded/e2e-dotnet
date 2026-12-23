@@ -399,7 +399,7 @@ public static class NodeOps
               if (isDisabled(element)) return { ok: false, reason: 'it is disabled' };
               if (isInert(element)) return { ok: false, reason: 'it is inert (a modal or the app blocks it)' };
               const readOnly = (at) => at.getAttribute('aria-readonly')?.toLowerCase() === 'true';
-              if (field?.readOnly === true || (field === undefined && (readOnly(element) || readOnly(editingHost(element))))) return { ok: false, reason: 'it is read-only' };
+              if (field?.readOnly === true || (field === undefined && readOnly(element))) return { ok: false, reason: 'it is read-only' };
               if (!element.checkVisibility({ visibilityProperty: true })) return { ok: false, reason: 'it is not visible' };
               return { ok: true };
             },

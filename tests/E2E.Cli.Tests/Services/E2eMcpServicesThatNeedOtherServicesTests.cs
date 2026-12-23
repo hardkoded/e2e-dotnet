@@ -383,7 +383,7 @@ public sealed partial class E2eMcpTests
             var web = SessionId(opening);
 
             Assert.Equal(["start a", "start b", "start c"], EventLines());
-            Assert.Contains("Services: b, c.", opening, StringComparison.Ordinal);
+            Assert.Contains("Services: b; c.", opening, StringComparison.Ordinal);
 
             await host.CloseAsync("done", web);
 
@@ -871,101 +871,6 @@ public sealed partial class E2eMcpTests
     }
 
     [Fact]
-    public async Task Stops_the_services_an_app_command_read_after_the_command_when_the_last_session_using_it_closes()
-    {
-        var port = FreePort();
-        var load = 0;
-        CommandEnv firstEnv = (services, _) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["ALPHA_URL"] = services.ContainsKey("x") ? "x" : "none",
-                }
-            );
-        // The edited config returns the same variables without reading x, so its session shares the command the first one started.
-        CommandEnv editedEnv = (_, _) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["ALPHA_URL"] = "x",
-                }
-            );
-        var host = HostWithLog(
-            _ =>
-                load++ == 0
-                    ? ConfigFor([("web", [], AppProperty(port))], ("x", Needing("x", autoStart: true)))
-                        .WithCommandEnv("web", firstEnv)
-                    : ConfigFor([("web", [], AppProperty(port))], ("y", Needing("y", autoStart: true)))
-                        .WithCommandEnv("web", editedEnv),
-            (_, _) => { }
-        );
-        try
-        {
-            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
-
-            await host.CloseAsync("done", first);
-
-            Assert.Equal(["start x", $"app start {port} x", "start y"], EventLines());
-
-            await host.CloseAsync("done", second);
-
-            Assert.Equal(["app stop", "stop x", "stop y"], EventLines()[3..]);
-        }
-        finally
-        {
-            await host.CloseAllAsync("done");
-        }
-    }
-
-    [Fact]
-    public async Task Keeps_an_app_command_and_the_services_it_read_with_the_ones_they_need_until_the_command_stops_after_an_edited_config_drops_them()
-    {
-        var port = FreePort();
-        var load = 0;
-        var host = HostWithLog(
-            _ =>
-            {
-                var first = load++ == 0;
-                var backend = Needing("backend");
-                var seed = Needing("seed", Needs(("backend", backend)));
-                CommandEnv env = (services, _) =>
-                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                        new Dictionary<string, string?>
-                        {
-                            ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                            ["ALPHA_URL"] = !first || services.ContainsKey("seed") ? "seeded" : "none",
-                        }
-                    );
-                var config = first
-                    ? ConfigFor([("web", ["seed"], AppProperty(port))], ("backend", backend), ("seed", seed))
-                    : ConfigFor([("web", [], AppProperty(port))]);
-                return config.WithCommandEnv("web", env);
-            },
-            (_, _) => { }
-        );
-        try
-        {
-            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
-            var second = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
-
-            await host.CloseAsync("done", first);
-
-            Assert.Equal(["start backend", "start seed", $"app start {port} seeded"], EventLines());
-
-            await host.CloseAsync("done", second);
-
-            Assert.Equal(["app stop", "stop seed", "stop backend"], EventLines()[3..]);
-        }
-        finally
-        {
-            await host.CloseAllAsync("done");
-        }
-    }
-
-    [Fact]
     public async Task Stops_the_services_of_every_session_when_a_session_fails_to_close_as_the_server_shuts_down_and_reports_that_failure()
     {
         var ends = 0;
@@ -1155,63 +1060,6 @@ public sealed partial class E2eMcpTests
         finally
         {
             stopping.TrySetResult();
-            await host.CloseAllAsync("done");
-        }
-    }
-
-    [Fact]
-    public async Task Stops_and_starts_again_the_services_of_one_session_while_an_app_command_of_another_session_stops_slowly()
-    {
-        var port = FreePort();
-        var host = HostWithLog(
-            _ =>
-            {
-                var y = Needing("y");
-                return ConfigFor(
-                    [
-                        (
-                            "shop",
-                            [],
-                            AppProperty(
-                                port,
-                                "serve-events-hold",
-                                new Dictionary<string, string>
-                                {
-                                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                                },
-                                shutdownTimeout: 10_000
-                            )
-                        ),
-                        ("web", ["y"], null),
-                    ],
-                    ("y", y)
-                );
-            },
-            (_, _) => { },
-            maxSessions: 3
-        );
-        try
-        {
-            var shop = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "shop" }));
-            var web = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
-            var shopClosing = host.CloseAsync("done", shop);
-
-            await WaitForAsync(() => EventLines().Contains("app stopping"));
-            await host.CloseAsync("done", web);
-
-            Assert.Contains("stop y", EventLines());
-
-            await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
-
-            Assert.Equal(2, EventLines().Count(line => line == "start y"));
-            Assert.DoesNotContain("app stop", EventLines());
-
-            Release();
-            await shopClosing;
-        }
-        finally
-        {
-            Release();
             await host.CloseAllAsync("done");
         }
     }

@@ -7,11 +7,31 @@ using E2E.XUnit.V3;
 namespace E2E.XUnit.V3.Sample;
 
 /// <summary>
-/// The tests of <c>samples/E2E.Sample</c>, written for xUnit v3. They drive the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5198.
+/// The tests of <c>samples/E2E.Sample</c>, written for xUnit v3. They drive the Ledger demo in <c>site/server.cs</c>, which <see cref="Config"/> starts on http://localhost:5198.
 /// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
 public sealed class LedgerTests : E2ETest
 {
+    // The site is a server() service, which code declares. To drive it with the e2e CLI, start it yourself first:
+    // dotnet run --file site/server.cs --urls http://localhost:5198
+    private static readonly E2EConfig Ledger = E2EConfig
+        .Discover()
+        .WithService(
+            "ledger",
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "dotnet",
+                    Args = ["run", "--file", "site/server.cs", "--urls", "http://localhost:5198"],
+                    Host = "localhost",
+                    Port = 5198,
+                    ReuseExisting = true,
+                }
+            )
+        );
+
+    protected override E2EConfig Config => Ledger;
+
     [Fact]
     public async Task The_dashboard_links_to_the_transaction_register()
     {

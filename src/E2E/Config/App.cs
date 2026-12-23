@@ -2,36 +2,23 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections.ObjectModel;
-using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
 
 /// <summary>
-/// A declared URL with port 0 asks the run for a free port on its loopback host (upstream's <c>PortRequest</c>).
-/// <see cref="Port"/> is the one the run assigned, null until it did: a config resolved outside a run keeps the <c>:0</c> URL.
-/// </summary>
-/// <param name="Host">The hostname to bind, as the URL spelled it.</param>
-/// <param name="Port">The port the run assigned, or null.</param>
-internal sealed record PortRequest(string Host, int? Port);
-
-/// <summary>
 /// The app one target drives, as <see cref="TargetApps.ResolveTargetApp"/> resolved the target's <c>app</c> declaration (upstream's
 /// <c>ResolvedApp</c>). Navigation policy, cache and session identity, the report's target record, and the app process all read from here.
 /// </summary>
-/// <param name="Base">The normalized base URL on the run's port, or null without a URL.</param>
-/// <param name="PortRequest">The free-port request the declared URL made, or null when it names a port or there is no URL.</param>
+/// <param name="Base">The normalized base URL, or null without a URL.</param>
 /// <param name="Site">The site of the base URL, as <see cref="Urls.SiteOf"/> reads it. Null without a URL, which is no policy at all.</param>
 /// <param name="Environment"><c>test</c>, <c>staging</c>, or <c>production</c>.</param>
 /// <param name="Identity">
-/// Stable identity keying cache and session entries: the declared identity, else the base URL's origin and path as declared (a free
-/// port still 0), else the identity the engine's <c>validate</c> returned. Null when there is none of them, so entries key on the target
+/// Stable identity keying cache and session entries: the declared identity, else the base URL's origin and path, else the identity the engine's <c>validate</c> returned. Null when there is none of them, so entries key on the target
 /// and environment alone.
 /// </param>
 /// <param name="AppIdentity">The identity the engine's <c>validate</c> returned: the app it pins, such as a bundle id or a build path; null when it returned none, or the app was resolved without an engine.</param>
@@ -42,13 +29,10 @@ internal sealed record PortRequest(string Host, int? Port);
 /// <param name="LaunchArgumentValues"><c>app.launchArguments</c> as an object of argument name to value, with a null value left out; the engine checks it.</param>
 /// <param name="Permissions"><c>app.permissions</c> as a map of permission name to state.</param>
 /// <param name="AllPermissions"><c>app.permissions: 'all'</c>.</param>
-/// <param name="Command"><c>app.command</c> with <c>{port}</c> expanded to the port the app is served on.</param>
-/// <param name="ReadyUrl">Readiness probe for <paramref name="Command"/>; set whenever the command is.</param>
 /// <param name="BasicAuth">The target's <c>app.basicAuth</c>, as declared: a plain password the config registers as a secret, or a <c>Secrets.Get</c> handle.</param>
-/// <param name="UnreachableHint">The hint an <c>APP_UNREACHABLE</c> error words, from <paramref name="Command"/> (<c>unreachableHint</c>); null when the target has neither a base nor a command.</param>
+/// <param name="UnreachableHint">The hint an <c>APP_UNREACHABLE</c> error words (<c>unreachableHint</c>); null when the target has neither a base nor a service.</param>
 internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
-    PortRequest? PortRequest,
     string? Site,
     string Environment,
     string? Identity,
@@ -59,26 +43,20 @@ internal sealed record ResolvedApp(
     IReadOnlyDictionary<string, LaunchArgumentValue>? LaunchArgumentValues,
     IReadOnlyDictionary<string, AppPermissionState>? Permissions,
     bool AllPermissions,
-    CommandConfig? Command,
-    string? ReadyUrl,
     EngineBasicAuth? BasicAuth,
     string? AppIdentity = null,
     string? UnreachableHint = null
 );
 
-/// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved on the port the run assigned when <c>app.url</c> asked for a free one.</summary>
-internal static partial class TargetApps
+/// <summary>Per-target app resolution (upstream's <c>config/app.ts</c>): the declared <c>app</c> checked, then resolved.</summary>
+internal static class TargetApps
 {
-    /// <summary>The token a command or a readiness URL writes where the app's port goes.</summary>
-    private const string PortToken = "{port}";
-
     /// <summary>
     /// Config load: checks the target's app against the engine that will drive it (upstream's <c>checkTargetApp</c>, run once per target):
-    /// core checks the fields it reads itself (<c>url</c>, <c>basicAuth</c>, <c>identity</c>, <c>environment</c>, <c>command</c>,
-    /// <c>readyUrl</c>) where the error can name the target, and hands every other field to the engine's <see cref="IEngine.Validate"/>,
+    /// core checks the fields it reads itself (<c>url</c>, <c>basicAuth</c>, <c>identity</c>, <c>environment</c>) where the error can name the target, and hands every other field to the engine's <see cref="IEngine.Validate"/>,
     /// told that the app is a file by the harness's one reading of the URL. Core accepts a <c>file:</c> app for any engine: refusing one
     /// is the engine's <c>validate</c>'s to say. Returns the <c>appIdentity</c> the validate gave (upstream's <c>validateApp</c>), or null
-    /// when it gave none: the caller hands it to <see cref="ResolveTargetApp(string, AppConfig, string, int?, string?, string?, string)"/>, whose identity
+    /// when it gave none: the caller hands it to <see cref="ResolveTargetApp(string, AppConfig, string?, string?, string)"/>, whose identity
     /// falls back to it. An empty one is refused here.
     /// </summary>
     public static string? CheckTargetApp(TargetConfig target, IEngine engine)
@@ -618,19 +596,13 @@ internal static partial class TargetApps
     }
 
     /// <summary>
-    /// Resolves one target's app from its declaration. <paramref name="port"/> is the free port the run assigned to a URL declared with
-    /// port 0: it replaces the 0 in the base URL and the default readiness probe. <c>{port}</c> in the command and its readiness URL
-    /// expands to the port the app is served on, assigned or fixed; while a requested port is unassigned that is 0, so the config resolves
-    /// the same way before and after assignment. A free port nothing starts on, and <c>reuseExisting</c> on a free port, are refused: what
-    /// already answers cannot serve a port the run assigns. <paramref name="appIdentity"/> is the identity the engine's validate returned
+    /// Resolves one target's app from its declaration. <paramref name="appIdentity"/> is the identity the engine's validate returned
     /// (<see cref="CheckTargetApp(TargetConfig, IEngine)"/>); the resolved identity falls back to it after the declared identity and the URL,
     /// and never to the raw <c>bundleId</c> or <c>appPath</c>: naming the pinned app is the engine's to say.
     /// </summary>
     public static ResolvedApp ResolveTargetApp(
         string targetName,
         AppConfig app,
-        string projectRoot,
-        int? port = null,
         string? appIdentity = null,
         string? identity = null,
         string environment = "test"
@@ -639,76 +611,26 @@ internal static partial class TargetApps
         var where = "target \"" + targetName + "\"";
         CheckService(app, where + " app");
         var service = app.Service ?? app.ServedBy;
-        var declaredBase = app.Url is null ? null : Urls.NormalizeBaseUrl(app.Url);
-        var portRequest =
-            declaredBase is null || !Urls.RequestsFreePort(declaredBase)
-                ? null
-                : new PortRequest(new Uri(declaredBase.Href).Host, port);
-        var baseUrl =
-            declaredBase is not null && portRequest?.Port is { } assigned
-                ? Urls.WithPort(declaredBase, assigned)
-                : declaredBase;
-        int? appPort = baseUrl is null ? null : Urls.PortOf(baseUrl);
-        // A file has no host: no site to read frames on, no origin, and nothing to poll.
+        var baseUrl = app.Url is null ? null : Urls.NormalizeBaseUrl(app.Url);
+        // A file has no host: no site to read frames on, and no origin.
         var file = baseUrl is not null && Urls.IsFileBase(baseUrl);
         var basicAuth = CheckBasicAuth(app.BasicAuth, app.Url, file, where + " app", app.Service is not null);
-
-        if (app.Command is null && portRequest is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + " app.url asks for a free port (port 0), but nothing starts on it: add app.command to start the app there on "
-                    + PortToken
-            );
-        }
-
-        var command = app.Command is null ? null : ExpandCommandPort(app.Command, where + " app.command", appPort);
-        if (command is not null)
-        {
-            Command.CheckLog(command, where + " app.command", projectRoot);
-        }
-
-        if (command?.ReuseExisting == true && portRequest is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + " app.command.reuseExisting cannot find an app already running on a free port: port 0 is a new port every run; give the app a fixed port, or drop reuseExisting"
-            );
-        }
-
-        var readyUrl = app.ReadyUrl is null
-            ? (file ? null : baseUrl?.Href)
-            : HttpUrl(ExpandPort(app.ReadyUrl, appPort, where + " app.readyUrl"), where + " app.readyUrl");
-        if (command is not null && readyUrl is null)
-        {
-            throw new ConfigurationException(
-                "APP_URL_REQUIRED",
-                file
-                    ? where
-                        + " declares app.command beside a file app.url, and a file answers no readiness poll: declare app.readyUrl, the http(s) URL the command serves once it is ready"
-                    : where + " declares app.command without a URL to poll: declare app.url or app.readyUrl beside it"
-            );
-        }
-
         var hostname = baseUrl is null || file ? null : new Uri(baseUrl.Href).Host;
-        // A target that has neither a base URL nor a command has no app to open, so no hint; upstream's unreachableHint is set when the target has a base or a command.
+        // A target with no base URL and no service has no app to open, so no hint.
         var unreachableHint =
             service is not null ? ServiceUnreachableHint(service)
-            : command is not null || baseUrl is not null ? UnreachableHint(command)
+            : baseUrl is not null ? UnreachableHint
             : null;
         return new ResolvedApp(
             baseUrl,
-            portRequest,
             hostname is null ? null : Urls.SiteOf(hostname),
             environment,
             identity
                 ?? (service is null ? null : "service:" + service)
                 ?? (
-                    declaredBase is null ? null
-                    : file ? declaredBase.Href
-                    : declaredBase.Origin + declaredBase.BasePath
+                    baseUrl is null ? null
+                    : file ? baseUrl.Href
+                    : baseUrl.Origin + baseUrl.BasePath
                 )
                 ?? appIdentity,
             app.BundleId,
@@ -718,8 +640,6 @@ internal static partial class TargetApps
             LaunchArgumentsJson.WithoutNulls(app.LaunchArgumentValues),
             app.Permissions,
             app.AllPermissions,
-            command,
-            command is null ? null : readyUrl,
             basicAuth,
             appIdentity,
             unreachableHint
@@ -730,8 +650,7 @@ internal static partial class TargetApps
     internal static string ServiceUnreachableHint(string service) =>
         $"check that service \"{service}\" still serves the app. Set log on its server() to keep its output; with reuseExisting the runner may use a process it did not start";
 
-    // An app names its URL or the service that serves it (upstream's `validateWebApp` in `web/src/definition.ts`). The port's
-    // `app.command` starts the app at `app.url`, so it does not go beside a service.
+    // An app names its URL or the service that serves it (upstream's `validateWebApp` in `web/src/definition.ts`).
     private static void CheckService(AppConfig app, string where)
     {
         if (app.Service is null)
@@ -747,17 +666,6 @@ internal static partial class TargetApps
         if (app.Url is not null)
         {
             throw new ConfigurationException("INVALID_CONFIG", where + ": needs exactly one of app.url or app.service");
-        }
-
-        if (app.Command is not null || app.ReadyUrl is not null)
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + ".service names a service that serves the app, so it takes no "
-                    + (app.Command is not null ? "app.command" : "app.readyUrl")
-                    + " beside it"
-            );
         }
     }
 
@@ -830,21 +738,9 @@ internal static partial class TargetApps
                 ?.GetValue(value) as string,
         };
 
-    /// <summary>A reused process may have no output in the command log. Upstream's <c>unreachableHint</c>: the hint an <c>APP_UNREACHABLE</c> error words, which the target's app command decides (a target with a base but no command gets the no-command hint).</summary>
-    internal static string UnreachableHint(CommandConfig? command)
-    {
-        if (command is null)
-        {
-            return "start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it";
-        }
-
-        if (command.ReuseExisting == true)
-        {
-            return "check that the process serving the target's app.url still runs. With reuseExisting the runner may use a process it did not start, and app.command.log captures only a command the runner started";
-        }
-
-        return "check the target's app.command output and app.url. Set app.command.log if output is not captured";
-    }
+    /// <summary>The <c>APP_UNREACHABLE</c> hint of an app at a fixed URL (upstream's <c>unreachableHint</c>).</summary>
+    internal const string UnreachableHint =
+        "start the app there, point the target's app.url at where it runs, or serve it from a server() service so the runner starts it";
 
     /// <summary>
     /// The target's app as the engine reads it at config load (upstream's <c>EngineAppDeclaration</c>): the declaration, and the site its URL
@@ -877,14 +773,12 @@ internal static partial class TargetApps
 
     /// <summary>
     /// The app as an engine receives it: its base URL, origin, and site policy, and what a device launches (upstream's <c>engineApp</c>, the
-    /// port's <c>engineAppInfo</c> before it). A free port the run has not assigned yet (<c>e2e doctor</c> assigns none) leaves the base and
-    /// origin out rather than report them on port <c>0</c>.
+    /// port's <c>engineAppInfo</c> before it).
     /// </summary>
     public static EngineAppInfo EngineAppInfoOf(ResolvedApp app)
     {
         ArgumentNullException.ThrowIfNull(app);
-        var unassigned = app.PortRequest is { Port: null };
-        var resolvable = unassigned ? null : app.Base;
+        var resolvable = app.Base;
         return new EngineAppInfo
         {
             Base = resolvable,
@@ -901,9 +795,8 @@ internal static partial class TargetApps
     }
 
     /// <summary>
-    /// A target's app as it enters the config digest (upstream's <c>digestTargetApp</c>): the declaration, with the command's env values
-    /// reduced to their names and <paramref name="appIdentity"/> (the identity its engine's validate returned) folded in. The run's port
-    /// never enters it, so a worker handed the port reads the same digest.
+    /// A target's app as it enters the config digest (upstream's <c>digestTargetApp</c>): the declaration, with
+    /// <paramref name="appIdentity"/> (the identity its engine's validate returned) folded in.
     /// </summary>
     public static JsonObject DigestTargetApp(AppConfig app, string? appIdentity = null)
     {
@@ -963,8 +856,6 @@ internal static partial class TargetApps
                     )
                 )
         );
-        Add("command", app.Command is null ? null : Command.DigestCommand(app.Command));
-        Add("readyUrl", app.ReadyUrl);
         // A basic-auth password as its secret's name: a plain one digests as 'plain', a handle by the name it holds.
         Add(
             "basicAuth",
@@ -981,74 +872,4 @@ internal static partial class TargetApps
         );
         return digest;
     }
-
-    /// <summary>A present value that must be an http(s) URL (upstream's <c>httpUrl</c>).</summary>
-    public static string HttpUrl(string value, string label) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var parsed) && parsed.Scheme is "http" or "https"
-            ? value
-            : throw new ConfigurationException("INVALID_CONFIG", label + " must be an http(s) URL");
-
-    /// <summary>Substitutes <c>{port}</c> in one configured string. A target without a URL has no port to offer, so the token there is a config error naming the field.</summary>
-    private static string ExpandPort(string value, int? port, string label)
-    {
-        if (!value.Contains(PortToken, StringComparison.Ordinal))
-        {
-            return value;
-        }
-
-        return port is { } number
-            ? value.Replace(PortToken, number.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-            : throw new ConfigurationException(
-                "INVALID_CONFIG",
-                label + " uses " + PortToken + ", but the target declares no url to take the port from"
-            );
-    }
-
-    /// <summary>
-    /// Checks what an <c>app.command.env</c> function returned like an <c>env</c> object at config load, drops the null entries, and expands
-    /// <c>{port}</c> to the target URL's port (upstream's <c>returnedEnv</c>). <paramref name="label"/> names the command in errors
-    /// (<c>target "web" app.command</c>).
-    /// </summary>
-    internal static IReadOnlyDictionary<string, string> ReturnedEnv(
-        IReadOnlyDictionary<string, string?>? returned,
-        string label,
-        int? port
-    ) =>
-        returned is null
-            ? throw new ConfigurationException(
-                "INVALID_CONFIG",
-                label + ".env must return an object of variable names to strings, like { PORT = \"3000\" }, got null"
-            )
-            : new ReadOnlyDictionary<string, string>(
-                returned
-                    .Where(entry => entry.Value is not null)
-                    .ToDictionary(
-                        entry => entry.Key,
-                        entry => ExpandPort(entry.Value!, port, label + ".env." + entry.Key),
-                        StringComparer.Ordinal
-                    )
-            );
-
-    /// <summary>The command with <c>{port}</c> expanded in every <c>args</c> entry and <c>env</c> value.</summary>
-    private static CommandConfig ExpandCommandPort(CommandConfig command, string label, int? port) =>
-        new()
-        {
-            Executable = command.Executable,
-            Args = command.Args?.Select(arg => ExpandPort(arg, port, label + ".args")).ToList().AsReadOnly(),
-            Cwd = command.Cwd,
-            Env = command.Env is null
-                ? null
-                : new ReadOnlyDictionary<string, string>(
-                    command.Env.ToDictionary(
-                        pair => pair.Key,
-                        pair => ExpandPort(pair.Value, port, label + ".env." + pair.Key),
-                        StringComparer.Ordinal
-                    )
-                ),
-            InheritEnv = command.InheritEnv,
-            StartupTimeout = command.StartupTimeout,
-            ShutdownTimeout = command.ShutdownTimeout,
-            Log = command.Log,
-            ReuseExisting = command.ReuseExisting,
-        };
 }

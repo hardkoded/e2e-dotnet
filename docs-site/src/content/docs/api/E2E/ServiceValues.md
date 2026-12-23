@@ -1,6 +1,6 @@
 ---
 title: "ServiceValues"
-description: "The values the configured services yielded, keyed by name (upstream's ServiceValues, types/services.ts): what the services fixture holds and what an app.comm..."
+description: "The values the configured services yielded, keyed by name (upstream's ServiceValues, types/services.ts): what the services fixture holds and what a server()..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>, IReadOn
 
 
 The values the configured services yielded, keyed by name (upstream's `ServiceValues`, `types/services.ts`): what the
-`services` fixture holds and what an `app.command.env` function receives. A service the config sets to nothing has no entry.
+`services` fixture holds and what a `server()` function receives. A service the config sets to nothing has no entry.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

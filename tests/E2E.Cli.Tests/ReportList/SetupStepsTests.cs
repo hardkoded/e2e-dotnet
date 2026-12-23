@@ -21,12 +21,12 @@ public sealed class SetupStepsTests
         reporter.Handle(
             new SetupEvent(new ServiceSetupStep("compose", "service \"compose\""), SetupState.Finished, 41_200)
         );
-        var app = new AppSetupStep("target \"chromium\" command", "http://127.0.0.1:4310/");
+        var app = new ServiceSetupStep("app", "service \"app\"");
         reporter.Handle(new SetupEvent(app, SetupState.Started));
-        reporter.Handle(new SetupEvent(app, SetupState.Finished, 1_800, SetupOutcome.Reused));
+        reporter.Handle(new SetupEvent(app, SetupState.Finished, 1_800));
         reporter.Handle(RunFinished(reportPath: "r.json"));
         Assert.Contains(" ✓ service \"compose\" ready 41.20s", output.Lines);
-        Assert.Contains(" ✓ target \"chromium\" command at http://127.0.0.1:4310/ reused 1.80s", output.Lines);
+        Assert.Contains(" ✓ service \"app\" ready 1.80s", output.Lines);
         Assert.Matches(
             @"^   Duration  \S+ \(startup 43\.00s\)\z",
             output.Lines.Single(line => line.Contains("Duration", StringComparison.Ordinal))
@@ -114,16 +114,16 @@ public sealed class SetupStepsTests
         var output = new LiveCapture();
         var reporter = PlainReporter(output, live: true);
         reporter.Handle(RunStarted());
-        var app = new AppSetupStep("target \"chromium\" command", "http://127.0.0.1:4310/");
+        var app = new ServiceSetupStep("app", "service \"app\"");
         reporter.Handle(new SetupEvent(app, SetupState.Started));
-        Assert.Contains("starting target \"chromium\" command", output.Chunks[^1], StringComparison.Ordinal);
+        Assert.Contains("starting service \"app\"", output.Chunks[^1], StringComparison.Ordinal);
         reporter.Handle(
             new RunErrorEvent(
                 new global::E2E.Reports.ReportError
                 {
                     Category = ErrorCategory.Infrastructure,
                     Code = "APP_UNREACHABLE",
-                    Message = "the app command exited with code 1",
+                    Message = "service \"app\" exited with code 1",
                     Retryable = false,
                     Phase = ErrorPhase.Launch,
                 }

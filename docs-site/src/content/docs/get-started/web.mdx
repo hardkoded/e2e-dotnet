@@ -61,53 +61,71 @@ For a Next.js app, see [Next.js](/frameworks/nextjs/). Start your app at that ad
 
 ### Let the runner start it
 
-Add `app.command` and e2e starts your dev server, waits until `app.url` responds, and shuts it down when the run ends (even on failures or Ctrl+C):
+Declare a [`server()` service](/docs/services/#run-a-server-as-a-service) and e2e starts your dev server, waits until it answers, and shuts it down when the run ends (even on failures or Ctrl+C). A service is code, so set it on the config in a test base class:
 
 ```json
 {
-  "targets": [{
-    "name": "web",
-    "platform": "web",
-    "app": {
-      "url": "http://localhost:3000",
-      "command": {
-        "executable": "npm",
-        "args": ["run", "dev"],
-        "reuseExisting": true,
-        "log": ".e2e/logs/app.log"
-      }
-    }
-  }]
+  "targets": [{ "name": "web", "platform": "web", "app": { "url": "http://localhost:3000" } }]
+}
+```
+
+```csharp
+using E2E.NUnit;
+
+public abstract class WebTest : E2ETest
+{
+    private static readonly E2EConfig WebConfig = E2EConfig
+        .Discover()
+        .WithService(
+            "app",
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "npm",
+                    Args = ["run", "dev"],
+                    Host = "localhost",
+                    Port = 3000,
+                    ReuseExisting = true,
+                    Log = ".e2e/logs/app.log",
+                }
+            )
+        );
+
+    protected override E2EConfig Config => WebConfig;
 }
 ```
 
 | Option | Purpose |
 | --- | --- |
-| `reuseExisting: true` | Reuse a server on a fixed port, such as one started by an [MCP session](/reference/mcp/). In CI, e2e ignores this option and fails if the readiness URL already answers. For multiple checkouts, [let the runner pick the port](#let-the-runner-pick-the-port). |
-| `log` | Save stdout and stderr to a project-relative file. On a startup timeout or unexpected exit, e2e quotes recent output with limited redaction. The saved file is unredacted. |
-| `env` | Pass variables to the app, or return them from a function that reads your [services](/docs/services/). |
-| `inheritEnv` | e2e doesn't pass the full host environment. Copy set variables by name or prefix: `["DATABASE_URL", "STRIPE_*"]`. `env` wins. |
-| `startupTimeout` | Increase how long e2e waits for a slow app to respond. |
-| `app.readyUrl` | Set beside `command` to probe a health endpoint instead of `app.url`. |
+| `ReuseExisting = true` | Reuse a server on a fixed port, such as one you started yourself. In CI, e2e ignores this option and fails if the readiness URL already answers. |
+| `Log` | Save stdout and stderr to a project-relative file. On a startup timeout or unexpected exit, e2e quotes recent output with limited redaction. The saved file is unredacted. |
+| `Env`, `EnvFunction` | Pass variables to the app. The function reads your [services](/docs/services/). |
+| `InheritEnv` | e2e doesn't pass the full host environment. Copy set variables by name or prefix: `["DATABASE_URL", "STRIPE_*"]`. `Env` wins. |
+| `StartupTimeout` | Increase how long e2e waits for a slow app to respond. |
+| `ReadyPath` | The path to probe, such as a health endpoint. Default `/`. |
 
-See the [Config reference](/reference/config/) for execution rules, the default environment and timeouts, and what log excerpts include and redact. To start a database, an API mock, or another dependency before the app, add it as a [service](/docs/services/).
+The CLI (`e2e explore`, `e2e mcp`, `e2e session`) runs no code from the config, so start your app yourself before you use it.
+
+See the [Config reference](/reference/config/) for the default environment and timeouts. To start a database, an API mock, or another dependency before the app, add it as a [service](/docs/services/).
 
 ### Let the runner pick the port
 
-Use port `0` to run multiple checkouts without port conflicts. e2e picks an open port and substitutes `{port}` in `args` and `env`:
+Leave out `Port` and each run takes a free one, so multiple checkouts don't conflict. Pass the picked port to the app with `ArgsFunction` or `EnvFunction`, and open the served app with `"app": { "service": "app" }` in place of `url`:
 
-```json
-"app": {
-  "url": "http://127.0.0.1:0",
-  "command": { "executable": "pnpm", "args": ["dev", "--port", "{port}"], "env": { "PORT": "{port}" } }
+```csharp
+new ServerOptions
+{
+    Executable = "pnpm",
+    ArgsFunction = (context, _) =>
+        Task.FromResult<IReadOnlyList<string>>(["dev", "--port", context.Port.ToString()]),
 }
 ```
 
-- Write `127.0.0.1` or `[::1]`, the address the command binds. `localhost:0` is rejected.
 - Tests read the URL with the real port from `App.BaseUrl`.
-- Cache entries stay valid when the port changes.
-- `reuseExisting` doesn't work with port `0`.
+- Cache entries stay valid when the port changes: they key on `service:app`.
+- `ReuseExisting` needs a fixed `Port`.
 - A Next.js dev server needs an `allowedDevOrigins` entry for the host. See [Next.js](/frameworks/nextjs/#the-page-renders-but-never-hydrates).
+- A config that names `app.service` runs only where code declares the service, so the CLI refuses it.
 
 
 ## 3. Write a test

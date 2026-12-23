@@ -161,7 +161,7 @@ public class App
     }
 
     /// <summary>
-    /// The resolved base URL of the target's app, with the port the run allocated when <c>app.url</c> declared port 0 and no trailing
+    /// The resolved base URL of the target's app, with no trailing
     /// slash, so <c>$"{BaseUrl}/api/users"</c> joins with one slash; null when the test declares none. <see cref="OpenAsync"/> still
     /// resolves a relative URL against <c>app.url</c> as declared: a base path that ends in <c>/</c> is kept, and one without it is replaced.
     /// </summary>
@@ -642,7 +642,7 @@ public class App
 
         var reason = engine.Message.Trim();
         var detail = BareToken.IsMatch(reason) ? reason : "";
-        var effectiveHint = hint ?? TargetApps.UnreachableHint(null);
+        var effectiveHint = hint ?? TargetApps.UnreachableHint;
         return new EngineException(
             EngineErrorCodes.AppUnreachable,
             detail.Length == 0

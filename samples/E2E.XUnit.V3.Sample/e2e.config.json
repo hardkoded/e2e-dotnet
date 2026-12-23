@@ -3,8 +3,7 @@
       "name": "ledger",
       "platform": "web",
       "app": {
-        "url": "http://localhost:5198",
-        "command": { "executable": "dotnet", "args": ["run", "--file", "site/server.cs", "--urls", "http://localhost:5198"], "reuseExisting": true }
+        "url": "http://localhost:5198"
       }
     }],
   "actionTimeout": 15000,

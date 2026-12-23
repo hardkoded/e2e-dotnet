@@ -455,7 +455,6 @@ internal static partial class Doctor
             var app = TargetApps.ResolveTargetApp(
                 target.Name,
                 target.App,
-                projectRoot,
                 identity: target.Identity,
                 environment: target.Environment
             );

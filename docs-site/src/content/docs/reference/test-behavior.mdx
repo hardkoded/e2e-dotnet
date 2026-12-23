@@ -256,7 +256,9 @@ A task the test body starts and never awaits fails the test when it faults, as u
   `switch` is not a `checkbox`.
 - `Screen.TreeAsync()` returns the whole screen as the agent reads it (secrets
   redacted) and `Screen.DebugAsync()` prints it to the test's output. Use them
-  to write a locator. A locator does not have them.
+  to write a locator. A locator does not have them. On the web the tree lists
+  what `aria-owns` names under its owner, unless that element sits in a hidden,
+  inert, or `aria-hidden` part of the page.
 - `Screen.ScrollUntilVisibleAsync(locator, ...)` scrolls the viewport until
   the locator resolves visibly, else `LOCATOR_NOT_FOUND`; its `Timeout` is its
   own default of 30 seconds. `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls
@@ -514,12 +516,18 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   at each place, is `INVALID_ARGUMENT`. So is one that holds a shared object and,
   written out that way, takes more than 536,870,912 bytes of JSON or 67,108,864
   tokens (values, keys, and closing brackets).
+  A result that nests
+  deeper than 512 levels is read without a depth limit when the target is a
+  `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
+  levels, so a result nested deeper fails with `EVALUATE_FAILED`.
 - **`Locator("css or xpath")`:** a locator from a raw selector, for a control no
   role, label, or test-id query names. Not portable: a last resort.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
-  state, not a getter the page defines on it. `GetByRole` with `Checked` or
-  `Selected`, and such a selector under a role query or a `visible` query, still
-  see the page's getter.
+  state, not a getter the page defines on it. So do `GetByRole` with `Checked`
+  or `Selected`, and a raw selector under a role locator or a `visible` query.
+  There, a page that replaces or deletes the browser's own prototype getters, or
+  a filter quoted inside another selector (`internal:has="..."`), can still
+  decide the match.
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe

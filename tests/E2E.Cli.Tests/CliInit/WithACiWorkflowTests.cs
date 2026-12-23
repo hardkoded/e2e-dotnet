@@ -45,9 +45,9 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
         );
         Assert.Contains($"Created {Workflow} (GitHub Actions)", Output, StringComparison.Ordinal);
         Assert.Contains("add it with gh secret set AI_GATEWAY_API_KEY", Output, StringComparison.Ordinal);
-        // The new config sets no app.command, so nothing would start the app on the runner.
+        // The new config declares no server(), so nothing would start the app on the runner.
         Assert.Contains(
-            "Nothing starts the app in CI: set app.command in e2e.config.json",
+            "Nothing starts the app in CI: add a step that starts it before the tests",
             Output,
             StringComparison.Ordinal
         );
@@ -311,7 +311,7 @@ public sealed class WithACiWorkflowTests : CliInitTestBase
             """
             {
               "agents": { "default": { "provider": "openrouter", "model": "openai/gpt-6-luna-fast" } },
-              "targets": [{ "platform": "web", "app": { "url": "http://localhost:3100", "command": { "executable": "npm", "args": ["run", "dev"] } } }]
+              "targets": [{ "platform": "web", "app": { "service": "app" } }]
             }
             """
         );

@@ -199,7 +199,7 @@ public static class EngineErrorCodes
 
     /// <summary>
     /// Nothing answered at the navigation target: a browser's refused connection, an unresolved host, or a timed-out connection. The runner attaches its
-    /// <c>app.url</c> / <c>app.command</c> recovery hint to it, so an engine does not word that hint itself.
+    /// <c>app.url</c> or service recovery hint to it, so an engine does not word that hint itself.
     /// </summary>
     public const string AppUnreachable = "APP_UNREACHABLE";
 
