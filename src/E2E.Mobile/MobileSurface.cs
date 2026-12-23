@@ -29,6 +29,59 @@ internal sealed partial class MobileSurface
 
     private static readonly JsonSerializerOptions NodeJson = new() { PropertyNameCaseInsensitive = true };
 
+    /// <summary>Reads the snapshot's nodes as <see cref="RawNode"/>s; a node whose <c>checked</c> is the string <c>"mixed"</c> is read with <see cref="RawNode.CheckedIsMixed"/> set and no checked state.</summary>
+    private static List<RawNode> ReadRawNodes(JsonArray array)
+    {
+        if (
+            array.All(item =>
+                item is not JsonObject { } node
+                || node["checked"] is not JsonValue { } flag
+                || !flag.TryGetValue<string>(out var text)
+                || text != "mixed"
+            )
+        )
+        {
+            return array.Deserialize<List<RawNode>>(NodeJson) ?? [];
+        }
+
+        var copy = new JsonArray();
+        var mixed = new HashSet<int>();
+        for (var index = 0; index < array.Count; index++)
+        {
+            if (
+                array[index] is JsonObject node
+                && node["checked"] is JsonValue { } flag
+                && flag.TryGetValue<string>(out var text)
+                && text == "mixed"
+            )
+            {
+                var withoutChecked = new JsonObject();
+                foreach (var entry in node)
+                {
+                    withoutChecked[entry.Key] = entry.Value;
+                }
+
+                withoutChecked.Remove("checked");
+                mixed.Add(index);
+                copy.Add(withoutChecked);
+                continue;
+            }
+
+            copy.Add(array[index]);
+        }
+
+        var nodes = copy.Deserialize<List<RawNode>>(NodeJson) ?? [];
+        for (var index = 0; index < nodes.Count; index++)
+        {
+            if (mixed.Contains(index))
+            {
+                nodes[index] = nodes[index] with { CheckedIsMixed = true };
+            }
+        }
+
+        return nodes;
+    }
+
     /// <inheritdoc />
     public IReadOnlyCollection<string> ActionKinds => DeviceActions.NodeActionKinds;
 
@@ -2105,7 +2158,7 @@ internal sealed partial class MobileSurface
             IReadOnlyList<RawNode> nodes;
             try
             {
-                nodes = data["nodes"] is JsonArray array ? array.Deserialize<List<RawNode>>(NodeJson) ?? [] : [];
+                nodes = data["nodes"] is JsonArray array ? ReadRawNodes(array) : [];
             }
             catch (JsonException cause)
             {

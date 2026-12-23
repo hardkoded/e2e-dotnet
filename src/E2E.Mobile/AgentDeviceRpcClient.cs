@@ -127,7 +127,7 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
         && platformName == "ios";
 
     /// <summary>
-    /// The privacy services agent-device 0.22.6 sets for an iOS simulator <c>all</c> grant, in its order; <c>photos-add</c> joins on
+    /// The privacy services agent-device 0.22.9 sets for an iOS simulator <c>all</c> grant, in its order; <c>photos-add</c> joins on
     /// revoke, and <c>reset</c> stays one simctl call.
     /// </summary>
     private static readonly string[] IosAllPermissions =
@@ -149,7 +149,7 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
 
     /// <summary>
     /// Grants or denies each iOS simulator privacy service one <c>settings.update</c> at a time, skipping a service the runtime refuses
-    /// (<c>notifications</c> on current runtimes), as agent-device 0.22.6 does for <c>all</c>. Resolves to the same
+    /// (<c>notifications</c> on current runtimes), as agent-device 0.22.9 does for <c>all</c>. Resolves to the same
     /// <c>{ permission: 'all', permissions, warnings }</c> shape its daemon returns.
     /// </summary>
     private async Task<JsonNode?> GrantOrDenyAllIosPermissionsAsync(
@@ -194,7 +194,7 @@ public sealed class AgentDeviceRpcClient : IDeviceClient
             }
             catch (AgentDeviceError error) when (granted.Count > 0)
             {
-                // The services already changed stay applied, as agent-device 0.22.6 reports on a partial failure.
+                // The services already changed stay applied, as agent-device 0.22.9 reports on a partial failure.
                 var details = error.Details is null
                     ? new Dictionary<string, object?>(StringComparer.Ordinal)
                     : new Dictionary<string, object?>(error.Details, StringComparer.Ordinal);

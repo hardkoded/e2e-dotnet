@@ -186,9 +186,9 @@ internal sealed class LeaseDaemon : ILeaseHost
     /// Throws unless <c>daemon stop --json</c> reports every session ended. A forced stop or a lost shutdown report comes back as
     /// <c>status: "unknown"</c> with <c>pending: null</c>: the session may still be running, and billed.
     /// <para>
-    /// A granted lease also needs the report to list it as released. A daemon that is not running reports nothing pending
-    /// (<c>mode: "not-running"</c>), and so does one started after the granting daemon died, while the session may still be open.
-    /// Without <paramref name="leaseId"/>, before anything was granted, such a report means there is nothing to release.
+    /// A granted lease also needs the report to list it as released. A daemon that is not running (<c>mode: "not-running"</c>)
+    /// reports nothing pending and ends nothing: without a granted <paramref name="leaseId"/> and without
+    /// <see cref="StopDriverOptions.SessionEnded"/> it is accepted, and with a granted <paramref name="leaseId"/> it throws.
     /// Unless <see cref="StopDriverOptions.SessionEnded"/> confirms an earlier <c>leases.release</c> already ended the session.
     /// </para>
     /// </summary>
@@ -211,7 +211,20 @@ internal sealed class LeaseDaemon : ILeaseHost
             );
         }
 
+        var sessionEnded = options?.SessionEnded == true;
         var data = Field(report, "data");
+        if (Text(Field(data, "mode")) == "not-running")
+        {
+            if (leaseId is null || sessionEnded)
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"agent-device found no daemon running for lease {leaseId}, so nothing confirms its {label} session ended"
+            );
+        }
+
         var releases = Field(data, "providerReleases");
         var pending = Field(releases, "pending") as JsonArray;
         if (pending is { Count: > 0 })
@@ -221,7 +234,6 @@ internal sealed class LeaseDaemon : ILeaseHost
             );
         }
 
-        var sessionEnded = options?.SessionEnded == true;
         var status = Text(Field(releases, "status"));
         var reportComplete = status == "completed" && pending is not null;
 
@@ -249,11 +261,9 @@ internal sealed class LeaseDaemon : ILeaseHost
             return;
         }
 
-        var what =
-            Text(Field(data, "mode")) == "not-running"
-                ? $"found no daemon running for lease {leaseId}"
-                : $"stopped without listing lease {leaseId} as released";
-        throw new InvalidOperationException($"agent-device {what}, so nothing confirms its {label} session ended");
+        throw new InvalidOperationException(
+            $"agent-device stopped without listing lease {leaseId} as released, so nothing confirms its {label} session ended"
+        );
     }
 
     /// <summary>A property of a parsed JSON value, or null when the value is not an object.</summary>

@@ -342,7 +342,7 @@ public static partial class AgentDeviceDaemon
     }
 
     /// <summary>
-    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.22.6</c>) in the agent-device home
+    /// Installs the npm provider plugin <paramref name="package"/> (<c>@agent-device/revyl@0.22.9</c>) in the agent-device home
     /// <paramref name="home"/>, as <c>agent-device plugins add</c> does, so the daemon started with that home loads it. .NET-only:
     /// upstream links the plugin its integration package installed, and this port has no npm install to link.
     /// </summary>

@@ -495,7 +495,7 @@ public static partial class DeviceErrors
 
     /// <summary>
     /// True when an iOS simulator refused a privacy change because the runtime does not let <c>simctl privacy</c> set that
-    /// service (notifications, on current runtimes). agent-device 0.22.6 skips such a service while setting every permission
+    /// service (notifications, on current runtimes). agent-device 0.22.9 skips such a service while setting every permission
     /// (<c>all</c>); the pinned 0.21.36 daemon hands <c>all</c> to simctl in one call, which leaves some services unchanged, so the
     /// port's RPC client sets them one by one and skips the same refusal.
     /// </summary>

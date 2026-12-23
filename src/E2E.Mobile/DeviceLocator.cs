@@ -302,6 +302,13 @@ internal static partial class DeviceLocator
                 }
 
                 var states = node.States ?? new SemanticNodeStates();
+                // A node agent-device reported with a mixed checked state has no checked state, so a query that
+                // asks for one cannot match it, not even for the opposite value.
+                if (query.Checked is not null && states.Checked is null && entry.Raw.CheckedIsMixed)
+                {
+                    return false;
+                }
+
                 if (
                     !StateIs(query.Checked, states.Checked ?? false)
                     || !StateIs(query.Disabled, states.Disabled ?? false)

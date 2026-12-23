@@ -32,7 +32,7 @@ public sealed class DevFlowAgentsTests
             TargetName = "mobileapp",
             Slot = 0,
             Slots = 1,
-            AgentDeviceVersion = "0.22.6",
+            AgentDeviceVersion = "0.22.9",
             App = app,
             ProjectRoot = "/work",
             Env = new Dictionary<string, string?>(),

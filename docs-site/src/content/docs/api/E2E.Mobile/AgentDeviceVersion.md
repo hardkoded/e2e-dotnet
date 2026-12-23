@@ -47,11 +47,11 @@ The oldest Node the agent-device daemon runs on.
 
 
 ```csharp
-public const string Pinned = "0.22.6"
+public const string Pinned = "0.22.9"
 ```
 
 
-The agent-device release this client runs against. The wire format was read from 0.21.22 and rechecked in part on 0.21.25 and 0.21.29; 0.22.6 was read from its code and its daemon was started on Linux (see COMPATIBILITY.md).
+The agent-device release this client runs against. The wire format was read from 0.21.22 and rechecked in part on 0.21.25 and 0.21.29; 0.22.9 was read from its code and its daemon was started on Linux (see COMPATIBILITY.md).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

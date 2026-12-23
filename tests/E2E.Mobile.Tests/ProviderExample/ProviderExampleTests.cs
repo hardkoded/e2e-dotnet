@@ -35,7 +35,7 @@ public sealed class ProviderExampleTests
             TargetName = "ios",
             Slot = 0,
             Slots = 1,
-            AgentDeviceVersion = "0.22.6",
+            AgentDeviceVersion = "0.22.9",
             ProjectRoot = "/project",
             Env = new Dictionary<string, string?>(),
             Log = _ => { },
@@ -62,7 +62,7 @@ public sealed class ProviderExampleTests
             host.Starts[0].Request.Allocate
         );
         var stateDirectory = Path.Combine(StateDir, "run-1");
-        Assert.Equal(["0.22.6"], plugin.Versions);
+        Assert.Equal(["0.22.9"], plugin.Versions);
         Assert.Single(plugin.Homes);
         Assert.Equal("allocated-lease", lease.Id);
         JsonAssert.Args(
