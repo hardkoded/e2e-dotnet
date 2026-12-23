@@ -1,9 +1,9 @@
 ---
-title: Check email delivery with Humanless
-description: "Submit a demo signup form and check that a new sandbox inbox receives an email, without a permanent API key."
+title: Isolate browser tests with Humanless identities
+description: "Check identity lifetime, TOTP provisioning and the signup challenge in NUnit."
 ---
 
-This is the .NET version of the [Humanless community example](https://github.com/usehumanless/integrations/tree/627c53faaa09d0c89c2a2d6511840b1b6b77a7ad/e2e). Use it to try an email assertion without setting up a mail provider. The sandbox only accepts mail from the Humanless demo. It doesn't test your own app's outbound mail.
+This is the .NET version of the [Humanless community example](https://github.com/usehumanless/integrations/tree/a1c47579d03895b4f75dd344a3d565d571d91c07/e2e). Give each parallel worker a fresh identity. Check that it is active and has the TOTP channel before submitting the form. A welcome email alone must not pass the verification assertion. The sandbox only accepts mail from the Humanless demo. It doesn't test your own app's outbound mail.
 
 ## Run the example
 
@@ -23,7 +23,7 @@ using NUnit.Framework;
 public sealed class DeliveryTests : E2ETest
 {
     [Test]
-    public async Task SignupDeliversEmail()
+    public async Task SignupSendsChallengeToIsolatedIdentity()
     {
         using var api = new HttpClient { BaseAddress = new Uri("https://api.usehumanless.com/v1/") };
         using var session = await api.PostAsJsonAsync("sandbox/keys", new { starter = false });
@@ -36,11 +36,16 @@ public sealed class DeliveryTests : E2ETest
 
         using var created = await api.PostAsJsonAsync(
             "identities",
-            new { channels = new[] { "email" }, ttl_seconds = 900 }
+            new { channels = new[] { "email", "totp" }, ttl_seconds = 900 }
         );
         created.EnsureSuccessStatusCode();
         var inbox = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = inbox.GetProperty("identity_id").GetGuid();
+
+        Assert.That(inbox.GetProperty("status").GetString(), Is.EqualTo("active"));
+        Assert.That(inbox.GetProperty("expires_at").GetDateTimeOffset(), Is.GreaterThan(System.DateTimeOffset.UtcNow));
+        var channels = inbox.GetProperty("channels").Deserialize<string[]>();
+        Assert.That(channels, Does.Contain("totp"));
 
         await Screen.NavigateAsync("/demo/acme");
         await Screen.GetByRole("textbox", "Work email").FillAsync(inbox.GetProperty("email").GetString()!);
@@ -50,8 +55,9 @@ public sealed class DeliveryTests : E2ETest
         Assert.That(receipt.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         var message = await receipt.Content.ReadFromJsonAsync<JsonElement>();
         Assert.That(message.GetProperty("channel").GetString(), Is.EqualTo("email"));
+        Assert.That(message.GetProperty("type").GetString(), Is.EqualTo("otp"));
     }
 }
 ```
 
-The wait lasts up to 20 seconds. The test checks the channel without printing the response body or entering a code. The inbox expires after 15 minutes. If you hit the sandbox rate limit (HTTP 429), wait before running the test again.
+The wait lasts up to 20 seconds. The test checks the channel without printing the response body or entering a code. The test requests a 15-minute identity. Provisioning TOTP leaves enrollment with the app to a separate step. Never dump the identity response because it can contain a seed. If you hit the sandbox rate limit (HTTP 429), wait before running the test again.
