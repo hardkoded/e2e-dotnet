@@ -46,7 +46,8 @@ internal static partial class ReadSelector
 
     /// <summary>
     /// Whether <paramref name="expression"/> filters on <c>checked</c> or <c>selected</c> with a raw <c>role=</c> selector that Playwright
-    /// can match away from the page's main world. Such a locator must not end in <c>e2e-read</c>: a main-world engine in a chain moves the
+    /// can match away from the page's main world, in a part or inside a quoted nested selector body. Such a locator must not end in
+    /// <c>e2e-read</c>: a main-world engine in a chain moves the
     /// whole query there, where Playwright's role selector reads those states through getters the page may define on a control. An
     /// expression that needs a main-world engine anyway, a semantic query, keeps <c>e2e-read</c> and filters those states through
     /// <see cref="NativeStateSelector"/> instead. .NET-only: upstream's Chromium engine matches these selectors itself, through the native
@@ -59,8 +60,17 @@ internal static partial class ReadSelector
         (
             expression is { Kind: "custom", Type: "selector" }
             && expression.CustomValue?.AsString() is { } selector
-            && WebLocators.SelectorParts(selector).Any(part => NativeStateRoleSelector().IsMatch(BlankValues(part)))
+            && HasStateRoleSelectorInSelector(selector)
         ) || Children(expression).Any(HasStateRoleSelector);
+
+    // Whether a selector string holds a raw role= state filter, in one of its parts or inside a quoted nested selector body.
+    private static bool HasStateRoleSelectorInSelector(string selector) =>
+        WebLocators.SelectorParts(selector).Any(HasStateRoleSelectorInPart);
+
+    // Whether a selector part is a raw role= state filter, or holds one inside a quoted nested selector body.
+    private static bool HasStateRoleSelectorInPart(string part) =>
+        NativeStateRoleSelector().IsMatch(BlankValues(part))
+        || QuotedValues(part).Any(quoted => HasStateRoleSelectorInSelector(quoted.Content));
 
     /// <summary>
     /// Whether <paramref name="expression"/> holds a semantic query, which is composed onto a main-world engine of ours, so Playwright's
@@ -106,6 +116,52 @@ internal static partial class ReadSelector
     )]
     private static partial Regex QuotedValue();
 
+    // A quoted value of a selector part: its span in the part, its quote, and its content without the quotes.
+    private sealed record QuotedValueSpan(int Index, int Length, string Quote, string Content);
+
+    private static IEnumerable<QuotedValueSpan> QuotedValues(string part)
+    {
+        foreach (Match match in QuotedValue().Matches(part))
+        {
+            if (match.Value[0] != '/' && BracketDepth(part, match.Index) == 0)
+            {
+                yield return new QuotedValueSpan(match.Index, match.Length, match.Value[..1], match.Value[1..^1]);
+            }
+        }
+    }
+
+    // The attribute-bracket depth of a position in a selector part, counting brackets outside quoted values.
+    private static int BracketDepth(string part, int index)
+    {
+        var depth = 0;
+        var quote = '\0';
+        for (var i = 0; i < index; i++)
+        {
+            var c = part[i];
+            if (quote != '\0')
+            {
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '[')
+            {
+                depth++;
+            }
+            else if (c == ']' && depth > 0)
+            {
+                depth--;
+            }
+        }
+
+        return depth;
+    }
+
     /// <summary>Playwright selector engine name of <see cref="NativeStateSelectorEngineSource"/>. .NET-only.</summary>
     public const string NativeStateSelectorEngine = "e2e-state";
 
@@ -135,8 +191,9 @@ internal static partial class ReadSelector
 
     /// <summary>
     /// <paramref name="selector"/> with the <c>checked</c> and <c>selected</c> filters of each raw <c>role=</c> part moved into a
-    /// <see cref="NativeStateSelector"/> part after it, for a selector that matches in the page's main world. A filter Playwright would
-    /// refuse (another role, another value) stays where it is. .NET-only.
+    /// <see cref="NativeStateSelector"/> part after it, for a selector that matches in the page's main world; a state filter inside a
+    /// quoted nested selector body is rewritten the same way, inside the quotes. A filter Playwright would refuse (another role,
+    /// another value) stays where it is. .NET-only.
     /// </summary>
     public static string WithNativeState(string selector)
     {
@@ -144,7 +201,14 @@ internal static partial class ReadSelector
         var changed = false;
         for (var i = 0; i < parts.Count; i++)
         {
-            var part = parts[i];
+            // A quoted nested selector body is rewritten as well: its own raw role state filters move into e2e-state.
+            var part = WithNativeStateQuoted(parts[i]);
+            if (part != parts[i])
+            {
+                parts[i] = part;
+                changed = true;
+            }
+
             var blanked = BlankValues(part);
             var head = RoleSelectorHead().Match(blanked);
             if (!head.Success)
@@ -189,6 +253,29 @@ internal static partial class ReadSelector
         }
 
         return changed ? string.Join(">>", parts) : selector;
+    }
+
+    // A part with each quoted value that is a nested selector rewritten by <see cref="WithNativeState"/>.
+    private static string WithNativeStateQuoted(string part)
+    {
+        var quoted = QuotedValues(part).ToList();
+        if (quoted.Count == 0)
+        {
+            return part;
+        }
+
+        var result = new StringBuilder();
+        var copied = 0;
+        foreach (var value in quoted)
+        {
+            result.Append(part, copied, value.Index - copied);
+            var rewritten = WithNativeState(value.Content);
+            result.Append(value.Quote).Append(rewritten).Append(value.Quote);
+            copied = value.Index + value.Length;
+        }
+
+        result.Append(part, copied, part.Length - copied);
+        return result.ToString();
     }
 
     [GeneratedRegex(
