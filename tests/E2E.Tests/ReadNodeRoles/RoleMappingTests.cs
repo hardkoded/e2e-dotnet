@@ -479,6 +479,52 @@ public sealed class RoleMappingTests
     }
 
     [Fact]
+    public async Task Lists_what_aria_owns_names_under_its_owner_the_way_Playwright_ariaSnapshot_does()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <div role="tree" aria-label="Pinned guides" aria-owns="pinned" data-testid="tree"></div>
+                <div role="group" aria-label="A" id="a" aria-owns="b" data-testid="a"><button>In A</button></div>
+                <div role="group" aria-label="B" id="b" aria-owns="a" data-testid="b"><button>In B</button></div>
+                <div role="treeitem" id="pinned" aria-level="1" tabindex="0" data-testid="pinned">Deployment</div>
+                <div role="group" aria-label="Actions"><button id="first">First</button><button>Second</button></div>
+                <div hidden aria-owns="first"></div>
+                <div role="group" aria-label="G" aria-owns="covered"><button>Own</button></div>
+                <div aria-hidden="true"><button id="covered">Covered</button></div>
+                <div role="group" aria-label="Picked" aria-owns="picked"><button>Clear</button></div>
+                <select size="2" aria-label="Choices"><option id="picked">One</option><option>Two</option></select>
+                <select size="2" aria-label="Late"><option id="late">Three</option><option>Four</option></select>
+                <div role="group" aria-label="Later" aria-owns="late"><button>Reset</button></div>
+                <button id="early">Early</button>
+                <div role="tree" aria-label="Late tree" aria-owns="early"></div>
+                """
+            )
+        );
+        await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        var roots = (await engine.ObserveAsync(CancellationToken.None)).Roots;
+
+        static string Shape(SemanticNode node) =>
+            $"{node.Name}({string.Join(",", (node.Children ?? []).Select(Shape))})";
+        Assert.Equal(
+            [
+                "Pinned guides(Deployment())",
+                "A(In A(),B(In B()))",
+                "Actions(First(),Second())",
+                "G(Own())",
+                "Picked(Clear(),One())",
+                "Choices(Two())",
+                "Late(Three(),Four())",
+                "Later(Reset())",
+                "Early()",
+                "Late tree()",
+            ],
+            roots.Select(Shape)
+        );
+        Assert.NotEqual(true, roots[0].States?.Hidden);
+    }
+
+    [Fact]
     public async Task Derives_the_vocabulary_roles_from_HTML_semantics_the_way_HTML_AAM_does()
     {
         using var site = await TinySite.StartAsync(
