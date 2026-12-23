@@ -409,7 +409,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
   `Pressed`, and `Level`. A `Checked` or `Pressed` query skips a mixed node
   (an indeterminate checkbox or radio under a checked role, or
-  `aria-checked`/`aria-pressed` of `mixed`) for either value.
+  `aria-checked`/`aria-pressed` of `mixed`) for either value. On the web and in
+  Electron, `Checked` and `Disabled` read the matched element's own state: an
+  icon inside a disabled button matches `Disabled = false`, though
+  `IsDisabledAsync()` on it reads the button. A meter inside a radio keeps its
+  own value in `InputValueAsync()`.
 - Narrow with `Filter(text)` (a case-insensitive substring, unlike a query),
   `Filter(locator)`, or `Filter(hasText:, hasNotText:, has:, hasNot:)`, which
   needs at least one (an empty `Filter()` is `INVALID_LOCATOR`). Pick with

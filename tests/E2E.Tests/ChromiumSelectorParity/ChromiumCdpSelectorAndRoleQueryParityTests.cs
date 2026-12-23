@@ -81,6 +81,65 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         );
 
     [Fact]
+    public async Task Filters_icons_by_their_own_disabled_state_before_reading_the_surrounding_control()
+    {
+        await SetContentAsync(
+            """
+            <label for="q"><span role="img" aria-label="Info" data-testid="label">i</span></label><input id="q" disabled>
+            <button disabled><span role="img" aria-label="Save" data-testid="button">icon</span></button>
+            """
+        );
+        foreach (var disabled in new[] { false, true })
+        {
+            var matches = await LocateNodesAsync(
+                LocatorExpression.ForRole("image", null, new RoleOptions { Disabled = disabled })
+            );
+            var ids = await _page
+                .GetByRole(AriaRole.Img, new PageGetByRoleOptions { Disabled = disabled })
+                .EvaluateAllAsync<string[]>("icons => icons.map(icon => icon.getAttribute('data-testid'))");
+            Assert.Equal(disabled ? [] : ["label", "button"], ids);
+            Assert.Equal(ids, matches.Select(node => node.TestId!));
+            Assert.All(matches, node => Assert.True(node.States?.Disabled));
+        }
+    }
+
+    [Fact]
+    public async Task Filters_implicit_text_roles_by_their_own_disabled_state()
+    {
+        await SetContentAsync("<button disabled><strong>Save</strong></button>");
+        foreach (var disabled in new[] { false, true })
+        {
+            var matches = await LocateNodesAsync(
+                LocatorExpression.ForRole("strong", null, new RoleOptions { Disabled = disabled })
+            );
+            var count = await _page
+                .GetByRole(AriaRole.Strong, new PageGetByRoleOptions { Disabled = disabled })
+                .CountAsync();
+            Assert.Equal(disabled ? 0 : 1, count);
+            Assert.Equal(count, matches.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Matches_the_checked_state_of_a_menu_item_inside_a_checked_control_label()
+    {
+        await SetContentAsync(
+            """
+            <label for="gift"><span role="menuitemcheckbox" aria-checked="false">Wrap</span></label>
+            <input type="checkbox" id="gift" checked>
+            """
+        );
+        var matches = await LocateNodesAsync(
+            LocatorExpression.ForRole("menuitemcheckbox", null, new RoleOptions { Checked = false })
+        );
+        Assert.Equal(
+            1,
+            await _page.GetByRole(AriaRole.Menuitemcheckbox, new PageGetByRoleOptions { Checked = false }).CountAsync()
+        );
+        Assert.Single(matches);
+    }
+
+    [Fact]
     public async Task Partial_Aligns_raw_role_disabled_states_for_native_controls_options_optgroups_and_shadow_isolated_fieldsets()
     {
         await SetContentAsync(
