@@ -31,11 +31,11 @@ public sealed class ManagedProcessReuseExistingTests : IDisposable
             ServerApp(true),
             _dir,
             new Readiness(running.Url),
-            new ManagedProcessHooks { Ci = false, Notice = notices.Add }
+            new ManagedProcessHooks { Ci = false, Notice = (message, level) => notices.Add($"{level}: {message}") }
         );
         await app.StartAsync();
         Assert.False(app.Spawned);
-        Assert.Equal([$"app.command: reusing the process already serving {running.Url}"], notices);
+        Assert.Equal([$"Info: app.command: reusing the process already serving {running.Url}"], notices);
         await app.StopAsync();
         Assert.True(await AppProgram.IsReachable(running.Url));
     }
@@ -50,7 +50,7 @@ public sealed class ManagedProcessReuseExistingTests : IDisposable
             ServerApp(true),
             _dir,
             new Readiness(running.Url),
-            new ManagedProcessHooks { Ci = true, Notice = notices.Add }
+            new ManagedProcessHooks { Ci = true, Notice = (message, level) => notices.Add($"{level}: {message}") }
         );
         var failure = await Assert.ThrowsAsync<EngineException>(() => app.StartAsync());
         Assert.Equal("APP_ALREADY_RUNNING", failure.Code);
@@ -59,7 +59,7 @@ public sealed class ManagedProcessReuseExistingTests : IDisposable
             failure.Message
         );
         Assert.False(app.Spawned);
-        Assert.Equal(["app.command: reuseExisting is ignored in CI, starting the command"], notices);
+        Assert.Equal(["Warning: app.command: reuseExisting is ignored in CI, starting the command"], notices);
         await app.StopAsync();
         Assert.True(await AppProgram.IsReachable(running.Url));
     }
@@ -74,7 +74,7 @@ public sealed class ManagedProcessReuseExistingTests : IDisposable
             ServerApp(false),
             _dir,
             new Readiness(running.Url),
-            new ManagedProcessHooks { Ci = false, Notice = notices.Add }
+            new ManagedProcessHooks { Ci = false, Notice = (message, level) => notices.Add($"{level}: {message}") }
         );
         var failure = await Assert.ThrowsAsync<EngineException>(() => app.StartAsync());
         Assert.Equal("APP_ALREADY_RUNNING", failure.Code);

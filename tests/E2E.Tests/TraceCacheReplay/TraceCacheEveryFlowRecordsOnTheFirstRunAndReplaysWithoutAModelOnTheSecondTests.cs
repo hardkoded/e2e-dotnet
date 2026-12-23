@@ -89,7 +89,8 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
     {
         var entry = Assert.Single(EntriesFor(runs.Directory, "creates a company"));
         Assert.Equal(["fill", "tap"], entry.Actions.Select(action => action.Kind));
-        Assert.Equal("{{param:/name}}", entry.Actions[0].Value);
+        Assert.Equal("/name", entry.Actions[0].Param);
+        Assert.Null(entry.Actions[0].Value);
         Assert.Equal("/companies/new", entry.Route);
         Assert.Equal("/companies/{{param:/name|uri}}", entry.EndRoute);
         Assert.Contains(entry.Appeared, anchor => anchor is { Role: "heading", Name: "{{param:/name}}" });

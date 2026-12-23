@@ -134,7 +134,9 @@ public sealed class TemplateTextAndExpandTextTests
         );
         Assert.True(
             JsonNode.DeepEquals(
-                JsonNode.Parse("{\"a}b\":\"{{param:/a}b}}\",\"a~3\":\"{{param:/a~03}}\",\"a}\":\"{{param:/a~3}}\"}"),
+                JsonNode.Parse(
+                    "{\"a}b\":\"{{param:fill:/a}b}}\",\"a~3\":\"{{param:fill:/a~03}}\",\"a}\":\"{{param:fill:/a~3}}\"}"
+                ),
                 CacheKeys.TemplateParams(projected, templates)
             )
         );

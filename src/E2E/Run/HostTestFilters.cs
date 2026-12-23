@@ -155,10 +155,10 @@ internal static class HostTestFilters
         var resolved = Resolve(config, filters);
 
         // Each line also goes to the run's events (upstream's runner emits the filter's notices as `notice` events with target `filter`).
-        void Say(string message)
+        void Say(RunNotice said)
         {
-            notice(message);
-            RunEvents.Emit(new NoticeEvent("filter", message));
+            notice(ReportFormat.NoticeLine(said));
+            RunEvents.Emit(new NoticeEvent("filter", said.Level, said.Source, said.Message));
         }
 
         // With no filter nothing judges a file, so the tree is not walked.
@@ -203,7 +203,7 @@ internal static class HostTestFilters
         // The notice follows the filters' own summaries, and only a framework that orders its tests by relevance says it (upstream's runner always does).
         if (ordered && TestFilters.RankingNotice(filtered.Selection, filtered.Relevance) is { } ranking)
         {
-            Say(ranking);
+            Say(new RunNotice(new FilterNoticeSource(), NoticeLevel.Info, ranking));
         }
 
         var relevance = new Dictionary<string, double>(StringComparer.Ordinal);

@@ -347,7 +347,9 @@ public static class Explore
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
 
         // The target's services start before the session opens, and a served app's URL is the service's.
-        var acquisition = await RunApps.AcquireAsync(config, target, notice, cancellationToken).ConfigureAwait(false);
+        var acquisition = await RunApps
+            .AcquireAsync(config, target, (line, _) => notice(line), cancellationToken)
+            .ConfigureAwait(false);
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));

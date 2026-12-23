@@ -364,7 +364,8 @@ internal static class PageScript
                 ...fields,
                 // A node that lists its children shows the snapshot only the
                 // text it owns, read as a line: its inline words stay in place.
-                ownText: secure || !ownsChildren ? null : cut(lineTextOf(el), textLimit),
+                // A select's options are nodes of their own, so it reads the same way, as upstream's tree read does.
+                ownText: secure || !(ownsChildren || tagOf(el) === "SELECT") ? null : cut(lineTextOf(el), textLimit),
                 // A leaf lists no children, but a text query still finds the words it holds in an inline element.
                 inline: secure || isFrame || tagOf(el) === "SELECT" || lineTextOf(el) === "" ? null : inlineNodesOf(el, isHidden),
                 children: []

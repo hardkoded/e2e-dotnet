@@ -50,12 +50,34 @@ public sealed class SetupStepsTests
         reporter.Handle(new SetupEvent(silent, SetupState.Finished, 300, outcome));
         var jev = new FilterSetupStep("jev");
         reporter.Handle(new SetupEvent(jev, SetupState.Started));
-        reporter.Handle(new NoticeEvent("filter", "jev: asking Jev about 4 tests in tests/todos.e2e.ts"));
+        reporter.Handle(
+            new NoticeEvent(
+                "filter",
+                NoticeLevel.Info,
+                new FilterNoticeSource("jev"),
+                "asking Jev about 4 tests in tests/todos.e2e.ts"
+            )
+        );
         reporter.Handle(new SetupEvent(jev, SetupState.Finished, 1_200));
         var areas = new FilterSetupStep("areas");
         reporter.Handle(new SetupEvent(areas, SetupState.Started));
-        reporter.Handle(new NoticeEvent("filter", "areas: asking the model about 3 tests"));
+        reporter.Handle(
+            new NoticeEvent(
+                "filter",
+                NoticeLevel.Info,
+                new FilterNoticeSource("areas"),
+                "asking the model about 3 tests"
+            )
+        );
         reporter.Handle(new SetupEvent(areas, SetupState.Finished, 302, outcome));
+        reporter.Handle(
+            new NoticeEvent(
+                "filter",
+                NoticeLevel.Warning,
+                new FilterNoticeSource("areas"),
+                "did not finish within 5 minutes, so it leaves nothing out"
+            )
+        );
         reporter.Handle(new SetupEvent(new FilterSetupStep("slow"), SetupState.Started));
         reporter.Handle(new RunInterruptedEvent(InterruptMode.Graceful));
         reporter.Handle(RunFinished(ReportRunStatus.Interrupted, 130));
@@ -65,6 +87,7 @@ public sealed class SetupStepsTests
                 " ✓ filter \"jev\" done 1.20s",
                 "ℹ areas: asking the model about 3 tests",
                 $" × filter \"areas\" {word} 302ms",
+                "ℹ warning: areas did not finish within 5 minutes, so it leaves nothing out",
                 "interrupted while running filter \"slow\": tearing down (interrupt again to force)",
             ],
             output.Lines.Where(line => System.Text.RegularExpressions.Regex.IsMatch(line, "jev|areas|silent|slow"))
@@ -74,7 +97,14 @@ public sealed class SetupStepsTests
         var colored = new global::E2E.Cli.Report.ListReporter(chunks, new ListReporterOptions { Colors = true });
         colored.Handle(RunStarted());
         colored.Handle(new SetupEvent(areas, SetupState.Started));
-        colored.Handle(new NoticeEvent("filter", "areas: asking the model about 3 tests"));
+        colored.Handle(
+            new NoticeEvent(
+                "filter",
+                NoticeLevel.Info,
+                new FilterNoticeSource("areas"),
+                "asking the model about 3 tests"
+            )
+        );
         colored.Handle(new SetupEvent(areas, SetupState.Finished, 302, outcome));
         Assert.Equal($" \u001b[33m×\u001b[39m filter \"areas\" \u001b[33m{word} 302ms\u001b[39m", chunks.Lines[^1]);
     }
@@ -91,7 +121,14 @@ public sealed class SetupStepsTests
         reporter.Handle(new SetupEvent(prepare, SetupState.Started));
         reporter.Handle(new SetupEvent(prepare, SetupState.Finished, 2));
         reporter.Handle(new SetupEvent(prepare, SetupState.Started));
-        reporter.Handle(new NoticeEvent("web", "Downloading missing Playwright browsers (first run): chromium..."));
+        reporter.Handle(
+            new NoticeEvent(
+                "web",
+                NoticeLevel.Info,
+                new PrepareNoticeSource("web"),
+                "Downloading missing Playwright browsers (first run): chromium..."
+            )
+        );
         reporter.Handle(new SetupEvent(prepare, SetupState.Finished, 13_200));
         reporter.Handle(RunFinished(reportPath: "r.json"));
         Assert.DoesNotContain(output.Lines, line => line.Contains("collected", StringComparison.Ordinal));

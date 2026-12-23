@@ -210,7 +210,7 @@ public static partial class Urls
 
     /// <summary>
     /// Shared redaction rule for HTTP(S) URLs and custom-scheme deep links: strips credentials, query strings, and fragments; keeps
-    /// relative paths as written unless joined to a bare custom-scheme base or carrying userinfo. Upstream's <c>navigationLabel</c>.
+    /// relative paths as written unless they carry userinfo. Upstream's <c>navigationLabel</c>.
     /// </summary>
     internal static string NavigationLabel(string? input, string? baseHref = null)
     {
@@ -220,36 +220,65 @@ public static partial class Urls
         }
 
         var trimmed = input.Trim();
-        // A device without an HTTP base may join the first segment onto a bare scheme as userinfo.
-        if (baseHref is null && TrailingUserinfo().IsMatch(trimmed))
+        // Without a base, a string that looks like a first segment with userinfo is not a URL at all.
+        if (baseHref is null && !HasSchemeWithBase(trimmed) && TrailingUserinfo(trimmed))
         {
             return "";
         }
 
-        var bareSchemeBase = baseHref is not null && baseHref.EndsWith("://", StringComparison.Ordinal);
-        var joined = bareSchemeBase && !SchemePrefix().IsMatch(trimmed) ? baseHref + trimmed.TrimStart('/') : trimmed;
-        var parsed = WhatwgUrl.Parse(
-            joined,
-            baseHref is not null && !bareSchemeBase ? baseHref : "https://example.invalid/"
-        );
+        var parsed = baseHref is null ? WhatwgUrl.Parse(trimmed) : null;
+        parsed ??= WhatwgUrl.Parse(trimmed, baseHref ?? "https://example.invalid/");
         if (parsed is null)
         {
             return "";
         }
 
-        if (parsed.Username != "" || parsed.Password != "" || bareSchemeBase)
+        if (parsed.Username != "" || parsed.Password != "")
         {
             parsed.ClearSensitiveParts();
             return parsed.Href;
         }
 
-        var cut = joined.AsSpan().IndexOfAny('?', '#');
-        return cut < 0 ? joined : joined[..cut];
+        var cut = trimmed.AsSpan().IndexOfAny('?', '#');
+        return cut < 0 ? trimmed : trimmed[..cut];
     }
 
-    [GeneratedRegex(@"^/[^/?#]*:[^/?#]*@", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex TrailingUserinfo();
+    // Upstream pattern: the first at comes before any path, query, or fragment separator.
+    private static bool TrailingUserinfo(string input)
+    {
+        var start = input.Length > 0 && input[0] == '/' ? 1 : 0;
+        var at = input.IndexOf('@', start);
+        if (at < 0)
+        {
+            return false;
+        }
 
-    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9+.-]*:", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex SchemePrefix();
+        for (var i = start; i < at; i++)
+        {
+            if (input[i] is '/' or '?' or '#')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Upstream pattern: a scheme, then colon and two slashes.
+    private static bool HasSchemeWithBase(string input)
+    {
+        var index = 0;
+        if (index >= input.Length || !char.IsAsciiLetter(input[index]))
+        {
+            return false;
+        }
+
+        index++;
+        while (index < input.Length && (char.IsAsciiLetterOrDigit(input[index]) || input[index] is '-' or '+' or '.'))
+        {
+            index++;
+        }
+
+        return index + 2 < input.Length && input[index] == ':' && input[index + 1] == '/' && input[index + 2] == '/';
+    }
 }

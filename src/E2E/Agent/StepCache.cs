@@ -40,8 +40,8 @@ internal sealed record ClaimedKey(string Key, CacheEntry Step);
 
 /// <summary>
 /// Upstream's <c>StepCacheOptions</c>, with the cache context (<c>AgentCacheContext</c>) it holds folded in: the store, the
-/// mode, and the claimed key. The port has no params templates, redaction functions, or executor to pass: its
-/// act reads params as they are, redacts through the host, and records the agent's configured model, not the executor.
+/// mode, and the claimed key. The port has no redaction functions or executor to pass: its
+/// act redacts through the host, and records the agent's configured model, not the executor.
 /// </summary>
 internal sealed class StepCacheOptions
 {
@@ -70,6 +70,9 @@ internal sealed class StepCacheOptions
     public required string Instruction { get; init; }
 
     public IReadOnlyDictionary<string, object?>? Params { get; init; }
+
+    /// <summary>Upstream's <c>templates</c>, <c>instruction</c> and <c>params</c> as the cache binds them: the fresh inputs, redacted.</summary>
+    public required StepInputs Inputs { get; init; }
 
     /// <summary>The step's recorder, which the step's budget also holds.</summary>
     public required TraceRecorder Recorder { get; init; }
@@ -117,8 +120,6 @@ internal sealed class StepTraceSession
     // How many actions the replay recorded before it stopped: the gap a replayed tool that returned what no recording keeps adds is not one of them.
     private int? _replayedCount;
 
-    // The step's unique() values, which a recorded tool output digest holds as placeholders.
-    private readonly IReadOnlyList<ParamTemplate> _templates;
     private long _startedMs;
     private long? _handedOffMs;
     private long? _executorCompletedMs;
@@ -131,12 +132,9 @@ internal sealed class StepTraceSession
         _host = host;
         _options = options;
         _recorder = options.Recorder;
-        var (projected, templates) = ActParams.ValidateParams(options.Params, "agent.act");
-        _templates = templates;
         Pending = new PendingAct
         {
             Key = options.Claim.Key,
-            ParamCollision = CacheKeys.TemplatesCollide(projected, templates),
             // Upstream's StepTraceSession claims the whole step and records its provenance itself (recordedProvenance).
             Step = TraceRecorder.RecordedProvenance(options.Claim.Step, host.Redact.Redact),
             Completion = options.Step,
@@ -273,7 +271,7 @@ internal sealed class StepTraceSession
                 await CaptureStartAsync().ConfigureAwait(false);
             }
 
-            _info = Missed(read.Reason!, 0);
+            _info = Missed(read.Reason!, 0, read.Detail);
             var unlisted = string.Equals(read.Reason, "no-entry", StringComparison.Ordinal) && FailIfRekeyed();
             FailIfStrict(Pending.ReadFailed || unlisted);
             return null;
@@ -353,22 +351,6 @@ internal sealed class StepTraceSession
             // A step that read an entry and recorded nothing evicts it at the settlement instead.
             Pending.Decided = CacheWrite.NoChange;
         }
-
-        if (_info is not null && Pending.ParamCollision && Pending.Entry is not null)
-        {
-            // The recording cannot be templated safely, so it is not written, and the result says why.
-            _info = new CacheInfo
-            {
-                Mode = _info.Mode,
-                Reason = _info.Reason,
-                Derived = _info.Derived,
-                ReplayedActions = _info.ReplayedActions,
-                TotalActions = _info.TotalActions,
-                Detail = _info.Detail,
-                NotRecorded = "param-collision",
-                Entry = _info.Entry,
-            };
-        }
     }
 
     /// <summary>
@@ -402,14 +384,16 @@ internal sealed class StepTraceSession
         Pending.ReadEntry = true;
 
         // Any store can return a hit, so its shape is checked here, at the one read site, by TraceRead.ReadTraceEntry (upstream's readTraceEntry).
-        // The stored recording has a placeholder for each unique() value; this call's values fill it (upstream's expandTrace). One this call
-        // cannot fill is an entry recorded for another shape, which the key should have kept apart.
-        if (
-            TraceRead.ReadTraceEntry(entry) is not { } valid
-            || CacheKeys.ExpandTrace(valid, CacheKeys.TemplatesOf(_options.Params)) is not { } expanded
-        )
+        if (TraceRead.ReadTraceEntry(entry) is not { } valid)
         {
             return new EntryRead(null, "invalid-entry");
+        }
+
+        // The evidence is filled with this call's values (upstream's expandTrace); a recording this call cannot bind is a miss that says why.
+        var (expanded, detail) = CacheKeys.ExpandTrace(valid, _options.Inputs);
+        if (expanded is null)
+        {
+            return new EntryRead(null, "invalid-entry", detail);
         }
 
         // The replay runs the expanded entry, and a passing replay keeps the entry as stored, with its placeholders, for the next run.
@@ -458,6 +442,11 @@ internal sealed class StepTraceSession
         }
 
         var reason = _info?.Reason ?? "no-entry";
+        if (reason == "invalid-entry" && _info?.Detail is { } unbound)
+        {
+            throw new AgentException("REPLAY_STALE", _host.Redact.Redact(unbound));
+        }
+
         if (string.Equals(reason, "gap", StringComparison.Ordinal) && _toolStop is { } stop)
         {
             var toolStop = ToolStops[stop.Kind];
@@ -580,7 +569,6 @@ internal sealed class StepTraceSession
                         Initial = _start,
                         LooksBeforeFree = () =>
                             screens.Count == 0 || !CacheRoute.Same(ScreenPath(screens[^1]), endRoute),
-                        Templates = _templates,
                     }
                 )
             )
@@ -770,7 +758,7 @@ internal sealed class StepTraceSession
             : actedOn is null ? screens
             : [actedOn, .. screens.Skip(1)];
         var baseline = Baseline(stretch, entry.EndRoute);
-        var baselineAnchors = baseline is null ? null : ProjectAgain(baseline);
+        var baselineNodes = baseline is null ? null : RedactAgain(baseline);
         var inputTargets = entry
             .Actions.Where(HasTarget)
             .Select(action => new RecordedTarget
@@ -779,7 +767,7 @@ internal sealed class StepTraceSession
                 Name = action.Name,
                 TestId = action.TestId,
             });
-        if (!Anchors.Evidenced(entry, baselineAnchors, inputTargets))
+        if (!Anchors.Evidenced(entry, baselineNodes, inputTargets, _options.Inputs.Templates, _host.Redact))
         {
             // A recording with no delta fails the evidence too, but nothing of it showed before the replay
             // acted: that is the generic detail.
@@ -788,7 +776,8 @@ internal sealed class StepTraceSession
                 : new EndStateCheck(false);
         }
 
-        var before = baselineAnchors ?? (actedOn is null ? [] : ProjectAgain(actedOn));
+        var before = baselineNodes
+            ?? (actedOn is null ? new Dictionary<string, SemanticNode>(StringComparer.Ordinal) : RedactAgain(actedOn));
         var endRoute = entry.EndRoute;
 
         // The last action may start a navigation, so the end route gets the replay timeout to show up. A route that never matches is
@@ -809,7 +798,7 @@ internal sealed class StepTraceSession
                 return false;
             }
 
-            mismatch = Anchors.Mismatch(entry, Project(screen.Nodes), before);
+            mismatch = Anchors.Mismatch(entry, screen.Nodes, before, _options.Inputs.Templates, _host.Redact);
             return mismatch is null;
         }
 
@@ -872,7 +861,15 @@ internal sealed class StepTraceSession
     )
     {
         var routeMoved = !CacheRoute.Same(ScreenPath(baseline), ScreenPath(end));
-        var (appeared, gone) = Anchors.Describe(ProjectAgain(baseline), Project(end.Nodes), routeMoved);
+        var startNodes = RedactAgain(baseline);
+        var delta = Anchors.Describe(startNodes, end.Nodes, routeMoved, _options.Inputs.Templates, _host.Redact);
+        if (delta.Incomplete)
+        {
+            SkipBinding("Too many confirmations to verify. Split the step into smaller goals.");
+            return null;
+        }
+
+        var (appeared, gone) = (delta.Appeared, delta.Gone);
         if (appeared.Count == 0 && gone.Count == 0 && !routeMoved)
         {
             _changedNothing = true;
@@ -893,9 +890,41 @@ internal sealed class StepTraceSession
             verdictSummary
         );
 
-        // Stored with a placeholder where each unique() value appeared, so the next run's values, a fresh timestamped name, replay the
-        // same flow. A recording that cannot be templated safely is not written at all (upstream's templateTrace).
-        return entry is null ? null : CacheKeys.TemplateTrace(entry, CacheKeys.TemplatesOf(_options.Params));
+        if (entry is null)
+        {
+            return null;
+        }
+
+        // Stored with the fresh inputs bound to the fills by reference and to the evidence they produced, so the next run's values, a fresh
+        // timestamped name, replay the same flow. A recording that cannot be bound is not written (upstream's templateTrace).
+        var (templated, detail) = CacheKeys.TemplateTrace(entry, _options.Inputs, startNodes);
+        if (templated is null)
+        {
+            SkipBinding(detail!);
+        }
+
+        return templated;
+    }
+
+    // Upstream's skipBinding: says in the report why a step with fresh inputs was not recorded.
+    private void SkipBinding(string detail)
+    {
+        if (_info is null || _options.Inputs.Templates.Count == 0)
+        {
+            return;
+        }
+
+        _info = new CacheInfo
+        {
+            Mode = _info.Mode,
+            Reason = _info.Reason,
+            Derived = _info.Derived,
+            ReplayedActions = _info.ReplayedActions,
+            TotalActions = _info.TotalActions,
+            Detail = _info.Detail ?? _host.Redact.Redact(detail),
+            NotRecorded = "param-collision",
+            Entry = _info.Entry,
+        };
     }
 
     // One cache capture, settled as far as mode asks, or null when the surface cannot be observed right now, which is the
@@ -937,17 +966,10 @@ internal sealed class StepTraceSession
         }
     }
 
-    // Anchors as the recording records them: every field has secrets redacted.
-    private List<AnchorNode> Project(IReadOnlyDictionary<string, SemanticNode> nodes)
-    {
-        var redactor = _host.Redact;
-        return Anchors.Project(nodes, redactor.Redact, redactor.Redact);
-    }
-
-    // An earlier capture's anchors, its nodes redacted again through the redactor as it is now (upstream's redactNodesAgain): a capture
-    // may predate a secret the replay resolved, and an unchanged node is no change.
-    private List<AnchorNode> ProjectAgain(PreparedObservation observation) =>
-        Project(AgentObservation.RedactNodesAgain(observation.Nodes, _host.Redact));
+    // An earlier capture's nodes redacted again through the redactor as it is now (upstream's redactNodesAgain): a capture may predate a
+    // secret the replay resolved, and an unchanged node is no change.
+    private IReadOnlyDictionary<string, SemanticNode> RedactAgain(PreparedObservation observation) =>
+        AgentObservation.RedactNodesAgain(observation.Nodes, _host.Redact);
 
     // The first screen of the replay's last stretch on the end route, or null when its last screen before the end
     // was on another route, so the last action moved it.
@@ -1022,7 +1044,7 @@ internal sealed class StepTraceSession
     }
 
     /// <summary>One store read: an entry, or why none was read.</summary>
-    private readonly record struct EntryRead(CacheEntry? Entry, string? Reason);
+    private readonly record struct EntryRead(CacheEntry? Entry, string? Reason, string? Detail = null);
 
     /// <summary>
     /// The replay host, watched: every look the replay takes is kept, in order, for the end check. The port's replay also needs

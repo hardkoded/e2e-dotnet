@@ -514,6 +514,13 @@ public static class AcpExecutor
                 parts.Add($"Parameters: {JsonSerializer.Serialize(parameters)}");
             }
 
+            if (step.InputParams is { Count: > 0 } inputs && context.Target.Verbs.Contains(ExecutorVerb.Type))
+            {
+                parts.Add(
+                    $"For listed fields, fill these fresh inputs with type_param using target and the exact JSON Pointer as param: {JsonSerializer.Serialize(inputs)}"
+                );
+            }
+
             if (step.Secrets.Count > 0)
             {
                 parts.Add(

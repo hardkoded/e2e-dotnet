@@ -39,7 +39,7 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
 
     public TraceRecorder Recorder =>
         LazyInitializer.EnsureInitialized(ref _recorder, () =>
-            new TraceRecorder(() => _scope?.Redactor ?? Redactor.None, maxActions: maxActions, templates: Templates)
+            new TraceRecorder(() => _scope?.Redactor ?? Redactor.None, maxActions: maxActions)
         );
 
     /// <summary>The one queue the step's observations and actions run in, in call order.</summary>
@@ -311,9 +311,6 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>Whether the step records its trace, so its tool calls need the checks a recording takes (upstream's <c>trace.recording</c>).</summary>
     public bool TraceRecording { get; set; }
 
-    /// <summary>The step's <c>unique()</c> values, which a recorded tool output holds as placeholders (upstream's <c>templates</c> option of the recorder). Set before the first action is recorded.</summary>
-    public IReadOnlyList<ParamTemplate> Templates { get; set; } = [];
-
     /// <summary>Tells the cache session a project tool was called, a gap or a call alike (upstream's <c>calledStopTool</c> in <c>StepTraceSession.recordGap</c> and <c>recordToolCall</c>).</summary>
     public Action<string>? ToolCalled { get; set; }
 
@@ -361,21 +358,12 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>
     /// Upstream's <c>StepTraceSession.recordToolCall</c>: records a read-only project-tool call that has ended, a replayable call when
     /// <paramref name="completed"/> is given, else a gap, with the rule that made its input this run's data when one did. A read-only call
-    /// changes nothing, so it is no repair after an end-mismatch. An input number that spells a <c>unique()</c> value is a gap: a number holds
-    /// no placeholder, so it would replay last run's value.
+    /// changes nothing, so it is no repair after an end-mismatch.
     /// </summary>
     internal void RecordToolCall(string toolName, CompletedToolCall? completed, DerivedReason? derived)
     {
         ToolCalled?.Invoke(toolName);
-        var spellsUnique =
-            completed is not null
-            && ToolCall
-                .JsonWords(completed.Input, keys: false)
-                .Any(word =>
-                    word.IsNumber
-                    && !string.Equals(CacheKeys.TemplateText(word.Text, Templates), word.Text, StringComparison.Ordinal)
-                );
-        Recorder.RecordToolCall(toolName, spellsUnique ? null : completed, derived);
+        Recorder.RecordToolCall(toolName, completed, derived);
     }
 
     /// <summary>

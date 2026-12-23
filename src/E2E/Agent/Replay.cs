@@ -140,9 +140,6 @@ internal sealed class ReplayOptions
     /// action left goes unseen.
     /// </summary>
     public Func<bool>? LooksBeforeFree { get; init; }
-
-    /// <summary>The step's <c>unique()</c> values, which a recorded tool output digest holds as placeholders (<see cref="CacheKeys.ToolOutputDigest"/>).</summary>
-    public IReadOnlyList<ParamTemplate>? Templates { get; init; }
 }
 
 /// <summary>Upstream's options of <c>verifyEndState</c>.</summary>
@@ -336,16 +333,7 @@ internal static class Replay
                         : Stop(ReplayHandOffReason.ActionFailed, null, result.Why);
                 }
 
-                var outputDigest = CacheKeys.ToolOutputDigest(result.Output, options?.Templates ?? []);
-                if (outputDigest is null)
-                {
-                    return Stop(
-                        ReplayHandOffReason.Gap,
-                        null,
-                        "tool output cannot be cached",
-                        toolStop: new ToolStop(called, ToolStopKind.Uncacheable)
-                    );
-                }
+                var outputDigest = Ids.CanonicalDigest(result.Output);
 
                 // The call ran either way: it is recorded, and the executor is handed what it returned.
                 host.CommitReplayedTool(new CompletedToolCall(called, action.Input!, result.Output));
@@ -858,6 +846,8 @@ internal static class Replay
                     && value.StartsWith("<secret:", StringComparison.Ordinal)
                     && value.EndsWith('>'):
                 return actions.TypeSecretAsync(target, value["<secret:".Length..^1], token);
+            case "fill" when action.Param is { } param:
+                return actions.TypeParamAsync(target, param, token);
             case "fill":
                 return actions.TypeAsync(target, action.Value ?? "", token);
             case "press":

@@ -15,7 +15,6 @@ namespace E2E.Tests.StepCache;
 /// screen has a route), and "takes the step for the live progress" (no live progress). The three tests of an observation that loses
 /// semantic evidence are ported through <c>StepHost.TraceEligible</c>: the port reads no pixel-only screens, so the host flips the
 /// flag where upstream's look returns pixels.
-/// "keys on the params with each unique() value as a placeholder" is the dispatcher's and the attempt's key claim in the port.
 /// </summary>
 public sealed class StepTraceSessionTests
 {
@@ -225,38 +224,53 @@ public sealed class StepTraceSessionTests
         Assert.Equal("/storage", staged.EndRoute);
     }
 
-    /// <summary>Partial port of "records nothing when a unique() value is spelled by another param, and says so in the step detail": the slot in the staged action is the dispatcher's.</summary>
+    [Fact]
+    public async Task Misses_before_any_action_on_an_old_recording_with_an_implicit_or_unused_dynamic_input()
+    {
+        var actions = new List<string>();
+        var host = MakeHost(["/companies"]);
+        host.OnNavigate = actions.Add;
+        foreach (var url in (string[])["/companies/{{param:/name}}", "/companies/old"])
+        {
+            var session = MakeSession(
+                EntryContext(startPath: "/companies", actions: [Navigate(url)]),
+                host,
+                new Dictionary<string, object?> { ["name"] = Values.Unique("new") }
+            );
+
+            Assert.Null(await session.BeginAsync());
+            Assert.Equal(("missed", "invalid-entry"), (session.CacheInfo?.Mode, session.CacheInfo?.Reason));
+            Assert.Contains("simple forms", session.CacheInfo?.Detail, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(actions);
+    }
+
     [Fact]
     public async Task Records_nothing_and_says_so_when_a_unique_value_is_spelled_by_another_param()
     {
-        var spelled = NoEntry();
+        var context = NoEntry();
         var session = MakeSession(
-            spelled,
+            context,
             MakeHost(["/reminders", "/reminders/7"]),
             new Dictionary<string, object?> { ["title"] = Values.Unique("Daily"), ["frequency"] = "Daily" }
         );
         await session.BeginAsync();
-        session.Record(Navigate("/reminders/new?title=Daily&frequency=Daily"));
-        await session.ConcludeAsync(StepOutcome.Passed);
-        Settle(spelled, session, verified: true);
-
-        Assert.Empty(spelled.Written);
-        Assert.Equal(("missed", "param-collision"), (session.CacheInfo?.Mode, session.CacheInfo?.NotRecorded));
-
-        // The same call with a title of its own records, and the detail carries no such note.
-        var clean = NoEntry();
-        var other = MakeSession(
-            clean,
-            MakeHost(["/reminders", "/reminders/8"]),
-            new Dictionary<string, object?> { ["title"] = Values.Unique("Water plants"), ["frequency"] = "Daily" }
+        session.Record(
+            new RecordedAction
+            {
+                Kind = "fill",
+                Role = "textbox",
+                Name = "Title",
+                Param = "/title",
+            }
         );
-        await other.BeginAsync();
-        other.Record(Navigate("/reminders/new?title=Water+plants&frequency=Daily"));
-        await other.ConcludeAsync(StepOutcome.Passed);
-        Settle(clean, other, verified: true);
+        await session.ConcludeAsync(StepOutcome.Passed, "created the Daily reminder");
+        Settle(context, session, verified: true);
 
-        Assert.Single(clean.Written);
-        Assert.Null(other.CacheInfo?.NotRecorded);
+        Assert.Empty(context.Written);
+        Assert.Equal(("missed", "param-collision"), (session.CacheInfo?.Mode, session.CacheInfo?.NotRecorded));
+        Assert.Contains("overlaps", session.CacheInfo?.Detail, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -63,6 +63,40 @@ The run ends when the run fixture is torn down (`E2ERunFixture`, see the setup r
 
 A reporter can also watch the run as it happens. Override `OnEvent(RunEvent)`: it gets `RunStartedEvent`, `PlanEvent`, `NoticeEvent`, `SetupEvent`, `TestStartedEvent`, `AttemptStartedEvent`, `AttemptFinishedEvent`, `StepProgressEvent`, `OutputEvent`, `TestFinishedEvent`, `SerialGroupEvent`, `ExploreEvent`, `RunErrorEvent`, and `RunFinishedEvent`, each in a `RunEvent` with a `Seq` and an `At` time. The `End` progress of an `Agent.ActAsync` step carries `Cache`, the replay cache's `Mode` and `Reason`; the list reporter ends the line of a step with a `truncated` recording with `not replayed: truncated`. `StepProgressEvent.Progress.Identity.Actor` names the session a step ran on when it is not the test's own: one the test made with [`context.CreateAsync`](/reference/context/#create), by its name. Events arrive in `Seq` order, from any thread, so keep `OnEvent` quick and do not throw: a throw is one line on standard error, and that reporter gets no more events. A test that retries emits a start and a finish for each attempt. `RunStartedEvent` describes the run before its first test with what the report records under the same names in `run`: `Runner` (`Version` is the e2e version, which says which events to expect), `Environment` (`Os`, `Arch`, `Runtime`), `Git` (the checkout's `Commit`, and its `Branch` and `Dirty` when git says; absent outside git, except on GitHub Actions, which names the commit and branch itself), and `Ci`. `Ci` is present when [`CI`](/reference/environment/) turns on CI mode, or when GitHub Actions, GitLab CI, CircleCI, or Buildkite names its run. On those providers it holds `Provider` (`github-actions`, `gitlab`, `circleci`, or `buildkite`) and the run's `RunId`, and when the provider sets them, `Attempt`, `Job`, `Url` (the run's page), and `PullRequest`. In CI mode without a run id from one of them, it is an empty `CiInfo`. `Provider` is a plain string, and later versions may add names, so do not treat the list as closed. The jobs of one CI run share `RunId`. A GitHub rerun of failed jobs raises `Attempt` on those jobs only, so group jobs by `RunId` and keep the newest attempt of each; a CircleCI rerun starts a new `RunId`. A provider key or a secret with a fixed value in the config, quoted in `Git.Branch`, `Ci.Job`, or `Ci.Url`, is replaced by its marker. `PullRequest` on GitHub Actions comes from a `pull_request` or `pull_request_target` run's event, otherwise from a `refs/pull/N/*` ref; an `issue_comment` run checks out the default branch, so it has none. Each attempt of an ordinary test emits an `AttemptStartedEvent`, then an `AttemptFinishedEvent` with its outcome (`Id`, `Index` from 0, `Status`, `StartedAt`, `DurationMs`, `Error`), before the next retry and before the `TestFinishedEvent`; a member of a `[Serial]` fixture reports through its `SerialGroupEvent` instead, and an attempt the test never reported has no `AttemptFinishedEvent`. Ordinary tests emit a `TestStartedEvent` for each attempt; each member of a `[Serial]` fixture emits its own `TestStartedEvent` as it begins, with the group's `SerialId`, so key running state by test id, target, and agent together. The port defines `OutputEvent` (a test's console output) but does not emit it. A `[Serial]` fixture emits a `SerialGroupEvent` before the `TestFinishedEvent` of its members: a member's result carries no attempts, so its steps, durations, and errors are in the group. An exploration (`Explore.ExploreAsync`) emits a `RunStartedEvent`, a `PlanEvent` of its one test, and an `ExploreEvent` for each of its moments, beside the events of that test. `e2e explore` prints them through the list reporter, as upstream's `e2e explore` does: the `RUN` header, each finding and step as it happens, then the `Findings` section, the `Assessment`, and the summary rows (`Findings`, `Steps`, `AI`, `Start at`, `Duration`). It has no live window.
 
+### Notices
+
+A `NoticeEvent` is one line of progress or a warning from outside the tests. `Level` is `NoticeLevel.Info` or `NoticeLevel.Warning`, `Source` says where the line came from, and `Message` is the text alone. Add the name or a `warning:` label yourself if you print one:
+
+```csharp
+public override void OnEvent(RunEvent runEvent)
+{
+    if (runEvent.Fact is not NoticeEvent notice)
+    {
+        return;
+    }
+
+    var from = notice.Source switch
+    {
+        ServiceNoticeSource service => service.Name + ": ",
+        FilterNoticeSource { Name: { } name } => name + ": ",
+        _ => "",
+    };
+    var warning = notice.Level == NoticeLevel.Warning ? "warning: " : "";
+    Console.WriteLine(warning + from + notice.Message);
+}
+```
+
+| `Source` | Where the line came from | `Target` |
+| --- | --- | --- |
+| `ServiceNoticeSource(Name)` | A [service](/docs/services/), by its name. | `service` |
+| `FilterNoticeSource(Name)` | A [test filter](/docs/test-filters/). `Name` is null when the line is about the filters as a whole, such as the count of changed files. | `filter` |
+| `PrepareNoticeSource(Target)` | An engine getting a target ready before the tests. | the target |
+| `CollectNoticeSource` | A test file the run skipped because it failed to load. | `collect` |
+| `WorkerNoticeSource(Target)` | A worker while tests run. | the target |
+| `RunNoticeSource` | The run itself. | `run` |
+
+The port emits the service and filter sources. It prints engine preparation lines to standard error and does not emit them as events yet.
+
 ### Rendering the report as markdown
 
 `MarkdownReport.RenderMarkdownReport` turns the report a reporter receives into one markdown page, for a pull request comment or a job summary (upstream's `renderMarkdownReport`). The page has a headline with the counts and what the run spent, a block for each failed test with the step it went wrong at and the line to look at, the flaky tests and what the test filters left out folded away, and every test as one table. A green run is the headline, the folds, and a footer.

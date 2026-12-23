@@ -694,6 +694,8 @@ Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellati
 ```
 
 
+Fills a literal string.
+
 **Parameters**
 
 | Name | Type | Description |
@@ -703,6 +705,31 @@ Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellati
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_IExecutorActions_TypeParamAsync_"></a>
+<a id="E2E_IExecutorActions_TypeParamAsync_E2E_ExecutorTarget_System_String_System_Threading_CancellationToken_"></a>
+
+### TypeParamAsync(ExecutorTarget, string, CancellationToken)
+
+
+```csharp
+Task<TypeParamResult> TypeParamAsync(ExecutorTarget target, string path, CancellationToken cancellationToken = default)
+```
+
+
+Fills a fresh input by its JSON Pointer from [InputParams](/api/E2E/ExecutorStep/#E2E_ExecutorStep_InputParams). Requires [Type](/api/E2E/ExecutorVerb/#E2E_ExecutorVerb_Type). A live
+keyboard fallback returns [Keyboard](/api/E2E/TypeParamResult/#E2E_TypeParamResult_Keyboard) and leaves the step uncached. A path the step does not list is
+`INVALID_ARGUMENT`. Upstream's `typeParam`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `target` | [ExecutorTarget](/api/E2E/ExecutorTarget/) |  |
+| `path` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task&lt;TypeParamResult&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_IExecutorActions_TypeSecretAsync_"></a>
 <a id="E2E_IExecutorActions_TypeSecretAsync_E2E_ExecutorTarget_System_String_System_Threading_CancellationToken_"></a>

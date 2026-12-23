@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -74,8 +75,8 @@ internal sealed class TestFilterScope
     /// <summary>The run's interrupt.</summary>
     public CancellationToken CancellationToken { get; init; }
 
-    /// <summary>One line, already prefixed and redacted.</summary>
-    public required Action<string> Notice { get; init; }
+    /// <summary>One line, already redacted, with its source and level.</summary>
+    public required Action<RunNotice> Notice { get; init; }
 
     /// <summary>The host wraps each call in the <c>filter</c> setup step, which ends failed or timed out for a call that did not answer; a bare host calls it directly.</summary>
     public Func<string, Func<Task<FilterCall>>, Task<FilterCall>> Step { get; init; } = (_, work) => work();
@@ -101,7 +102,7 @@ internal sealed class FilterSelectionOptions
     public CancellationToken CancellationToken { get; init; }
 
     /// <summary>One line about what the filters judge and what each decided.</summary>
-    public required Action<string> Notice { get; init; }
+    public required Action<RunNotice> Notice { get; init; }
 
     public required Collection Collection { get; init; }
 
@@ -151,7 +152,7 @@ internal static class TestFilters
     private static readonly IReadOnlyDictionary<string, double> NoRelevance = new Dictionary<string, double>();
 
     /// <summary>What <c>--changed-since</c> says when the config has no test filter for it to run.</summary>
-    private const string NoFilters = "warning: --changed-since: the config has no filters, so every test runs";
+    private const string NoFilters = "--changed-since: the config has no filters, so every test runs";
 
     /// <summary>What a <c>--last-failed</c> rerun says of the filters it does not call.</summary>
     private const string LastFailed = "--last-failed: the tests the last run owes run without filters";
@@ -206,15 +207,19 @@ internal static class TestFilters
         return FilterSinceLastRun(first, options, measured) with { SinceLastRun = measured };
     }
 
+    // A line about the filters as a whole.
+    private static RunNotice FiltersNotice(NoticeLevel level, string message) =>
+        new(new FilterNoticeSource(), level, message);
+
     /// <summary><paramref name="first"/> as it stands, for <c>record.Skipped</c>, said as <paramref name="message"/> or <c>&lt;why&gt;, so no filter ran</c> (upstream's <c>keepFirst</c>).</summary>
     private static FilteredSelection KeepFirst(
         Selection first,
-        Action<string> notice,
+        Action<RunNotice> notice,
         ReportChanges record,
         string? message = null
     )
     {
-        notice(message ?? $"{record.Skipped}, so no filter ran");
+        notice(FiltersNotice(NoticeLevel.Info, message ?? $"{record.Skipped}, so no filter ran"));
         return new FilteredSelection(first, [], record, NoRelevance);
     }
 
@@ -233,7 +238,7 @@ internal static class TestFilters
         {
             if (!options.CancellationToken.IsCancellationRequested)
             {
-                notice(NoFilters);
+                notice(FiltersNotice(NoticeLevel.Warning, NoFilters));
             }
 
             return new FilteredSelection(first, [], null, NoRelevance);
@@ -270,7 +275,10 @@ internal static class TestFilters
         }
 
         notice(
-            $"judging {MarkdownText.Plural(changes.Files.Count, "file")} changed since {ReportFormat.ShortCommit(changes.Base)}"
+            FiltersNotice(
+                NoticeLevel.Info,
+                $"judging {MarkdownText.Plural(changes.Files.Count, "file")} changed since {ReportFormat.ShortCommit(changes.Base)}"
+            )
         );
         var applied = await ApplyTestFilters(config.Filters, candidates, FilterScope(options, changes))
             .ConfigureAwait(false);
@@ -292,7 +300,7 @@ internal static class TestFilters
         var (selectionFilters, notice) = (options.SelectionFilters, options.Notice);
         FilteredSelection Stands(string message)
         {
-            notice(message);
+            notice(FiltersNotice(NoticeLevel.Info, message));
             return new FilteredSelection(first, [], null, NoRelevance);
         }
 
@@ -385,7 +393,7 @@ internal static class TestFilters
         {
             if (FilterSummary(record) is { } summary)
             {
-                notice(summary);
+                notice(new RunNotice(new FilterNoticeSource(record.Name), NoticeLevel.Info, summary));
             }
         }
 
@@ -516,7 +524,7 @@ internal static class TestFilters
             var name = filter.Name;
             if (remaining.Count == 0)
             {
-                scope.Notice($"{name}: no tests left to judge");
+                scope.Notice(new RunNotice(new FilterNoticeSource(name), NoticeLevel.Info, "no tests left to judge"));
                 continue;
             }
 
@@ -530,7 +538,7 @@ internal static class TestFilters
             if (call.Outcome is { } outcome)
             {
                 // Said now, not with the summaries: an interrupt during a later filter would drop them.
-                scope.Notice($"warning: {name} {call.Note}");
+                scope.Notice(new RunNotice(new FilterNoticeSource(name), NoticeLevel.Warning, call.Note!));
                 decisions.Add(new FilterDecision(name, input.Count, call.Note, outcome));
                 continue;
             }
@@ -589,7 +597,9 @@ internal static class TestFilters
             {
                 if (Volatile.Read(ref live))
                 {
-                    scope.Notice($"{name}: {Cut(redactor.Redact(line))}");
+                    scope.Notice(
+                        new RunNotice(new FilterNoticeSource(name), NoticeLevel.Info, Cut(redactor.Redact(line)))
+                    );
                 }
             },
             Redact = text => redactor.RedactFragments(text),
@@ -721,7 +731,7 @@ internal static class TestFilters
         }
 
         var note = record.Note is null ? "" : $" ({record.Note})";
-        return $"{record.Name} {ReportFormat.FilterDecision(record.Candidates, record.Excluded)}{note}";
+        return $"{ReportFormat.FilterDecision(record.Candidates, record.Excluded)}{note}";
     }
 
     /// <summary>The text as one line of at most 1024 code points, the last of them an ellipsis when it was longer.</summary>

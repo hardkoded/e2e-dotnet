@@ -114,18 +114,66 @@ public sealed class DescribeDeltaTests
         Assert.Equal("listitem|~Row 0", Shape(appeared[0]));
         Assert.Equal("listitem|~Row " + (Anchors.Max - 1), Shape(appeared[^1]));
         Assert.Equal(Shapes(appeared), Shapes(Describe(end, []).Gone));
+
+        List<ParamTemplate> inputs = [new("/name", "Row")];
+        Assert.True(Anchors.Describe(NodeMap([]), NodeMap(end), false, inputs).Incomplete);
+        var full = list.Take(Anchors.Max).Append(SavedMarker).ToList();
+        Assert.True(Anchors.Describe(NodeMap([]), NodeMap(full), false, inputs).Incomplete);
+    }
+
+    [Fact]
+    public void Ignores_ticking_announcements_on_both_sides_of_a_fresh_fill()
+    {
+        static Dictionary<string, SemanticNode> Screen(string time) =>
+            NodeMap([Node("alert", text: "Last sync " + time), Node("status", text: "Viewing Alpha at " + time)]);
+
+        var (appeared, gone) = Anchors.Describe(Screen("12:01"), Screen("12:02"), false, [new("/name", "Alpha")]);
+
+        Assert.Empty(appeared);
+        Assert.Empty(gone);
+    }
+
+    [Fact]
+    public void Rejects_a_visible_error_behind_the_same_accessible_success_label()
+    {
+        static Dictionary<string, SemanticNode> Message(string text) => NodeMap([Node("status", "Saved", text)]);
+        List<ParamTemplate> inputs = [new("/name", "Beta")];
+        var appeared = Anchors.Describe(NodeMap([]), Message("Saved"), false, inputs).Appeared;
+
+        var failed = Anchors.Mismatch(
+            new CacheEntry { Appeared = appeared },
+            Message("Failed to save Beta"),
+            NodeMap([]),
+            inputs
+        );
+
+        Assert.Equal(appeared, failed!.Missing);
+        Assert.Single(failed.UnrecordedAlerts);
+    }
+
+    [Fact]
+    public void Keeps_an_empty_search_field_scoped_when_a_sibling_form_has_the_same_field()
+    {
+        static SemanticNode Form(string name, string? value = null) =>
+            Node("group", name, children: [Node(text: name), Node("searchbox", "Search", value: value)]);
+        var start = NodeMap([Form("People"), Form("Orders")]);
+        var end = NodeMap([Form("People", "Alpha"), Form("Orders")]);
+
+        var gone = Anchors.Describe(start, end, false, [new("/name", "Alpha")]).Gone;
+
+        var anchor = Assert.Single(gone);
+        Assert.Equal(("searchbox", "Search", "People"), (anchor.Role, anchor.Name, anchor.Within));
     }
 
     [Fact]
     public void Records_the_value_a_step_typed_into_a_field_redacted_and_never_a_secure_fields()
     {
-        static string Redact(string value) =>
-            value.Replace("tok_9f8e7d6c5b4a3210", "<secret:token>", StringComparison.Ordinal);
+        var redactor = Redactor.For([("token", "tok_9f8e7d6c5b4a3210")]);
         var empty = Node("textbox", "Email");
         var typed = Node("textbox", "Email", value: "ada@example.test");
         var leaked = Node("textbox", "Key", value: "tok_9f8e7d6c5b4a3210");
 
-        var (appeared, gone) = Anchors.Describe(Project([empty], Redact), Project([typed, leaked], Redact), false);
+        var (appeared, gone) = Anchors.Describe(NodeMap([empty]), NodeMap([typed, leaked]), false, redactor: redactor);
 
         Assert.Equal(["textbox|Email=ada@example.test", "textbox|Key=<secret:token>"], Shapes(appeared));
         Assert.Equal(["textbox|Email"], Shapes(gone));
@@ -134,11 +182,11 @@ public sealed class DescribeDeltaTests
     [Fact]
     public void Never_carries_a_secure_value_or_secret_plaintext()
     {
-        static string Redact(string value) => value.Replace("hunter2", "<secret:password>", StringComparison.Ordinal);
+        var redactor = Redactor.For([("password", "hunter2")]);
         var password = Node("textbox", "Password", value: "hunter2", states: new SemanticNodeStates(Secure: true));
         var echo = Node(text: "you typed hunter2");
 
-        var (appeared, _) = Anchors.Describe(Project([], Redact), Project([password, echo], Redact), false);
+        var (appeared, _) = Anchors.Describe(NodeMap([]), NodeMap([password, echo]), false, redactor: redactor);
 
         Assert.DoesNotContain("hunter2", JsonSerializer.Serialize(appeared), StringComparison.Ordinal);
         Assert.Equal(["textbox|Password", "|~you typed <secret:password>"], Shapes(appeared));

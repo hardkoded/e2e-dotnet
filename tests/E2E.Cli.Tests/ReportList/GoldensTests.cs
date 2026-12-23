@@ -338,7 +338,12 @@ public sealed partial class GoldensTests
 
         reporter.Handle(RunStarted());
         reporter.Handle(
-            new NoticeEvent("chromium", "Downloading missing Playwright browsers (first run): chromium...")
+            new NoticeEvent(
+                "chromium",
+                NoticeLevel.Info,
+                new PrepareNoticeSource("chromium"),
+                "Downloading missing Playwright browsers (first run): chromium..."
+            )
         );
         Snap("before the plan, no clock");
         reporter.Handle(Service("service \"compose\"", SetupState.Started));

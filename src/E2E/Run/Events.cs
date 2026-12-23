@@ -64,8 +64,49 @@ public sealed record RunStartedEvent : RunEventFact
 /// </summary>
 public sealed record PlanEvent(int Total, IReadOnlyList<(string File, string Target, int Tests)> Files) : RunEventFact;
 
-/// <summary>Upstream's <c>notice</c> fact: one line of run-level progress outside any test.</summary>
-public sealed record NoticeEvent(string Target, string Message) : RunEventFact;
+/// <summary>Severity of a <see cref="NoticeEvent"/> (upstream's <c>NoticeLevel</c>).</summary>
+public enum NoticeLevel
+{
+    Info,
+    Warning,
+}
+
+/// <summary>Where a <see cref="NoticeEvent"/> came from (upstream's <c>NoticeSource</c>).</summary>
+public abstract record NoticeSource
+{
+    private protected NoticeSource() { }
+}
+
+/// <summary>A service, by its name (upstream's <c>{ kind: 'service', name }</c>).</summary>
+public sealed record ServiceNoticeSource(string Name) : NoticeSource;
+
+/// <summary>
+/// A test filter (upstream's <c>{ kind: 'filter', name? }</c>). <paramref name="Name"/> is null when the line is about the filters as a whole, such
+/// as the count of changed files.
+/// </summary>
+public sealed record FilterNoticeSource(string? Name = null) : NoticeSource;
+
+/// <summary>An engine getting <paramref name="Target"/> ready before the tests (upstream's <c>{ kind: 'prepare', target }</c>).</summary>
+public sealed record PrepareNoticeSource(string Target) : NoticeSource;
+
+/// <summary>A test file the run skipped because it failed to load (upstream's <c>{ kind: 'collect' }</c>).</summary>
+public sealed record CollectNoticeSource : NoticeSource;
+
+/// <summary>A worker while tests run (upstream's <c>{ kind: 'worker', target }</c>).</summary>
+public sealed record WorkerNoticeSource(string Target) : NoticeSource;
+
+/// <summary>The run itself (upstream's <c>{ kind: 'run' }</c>).</summary>
+public sealed record RunNoticeSource : NoticeSource;
+
+/// <summary>
+/// Upstream's <c>notice</c> fact: one line of run-level progress or a warning from outside the tests. <paramref name="Target"/> is the target the
+/// line is about, <c>service</c> for a service and <c>filter</c> for a test filter. <paramref name="Source"/> says where the line came from, and
+/// <paramref name="Message"/> is the line without that name or its <paramref name="Level"/> in front.
+/// </summary>
+public sealed record NoticeEvent(string Target, NoticeLevel Level, NoticeSource Source, string Message) : RunEventFact;
+
+/// <summary>A notice before it is an event (upstream's <c>RunNotice</c>).</summary>
+internal sealed record RunNotice(NoticeSource Source, NoticeLevel Level, string Message);
 
 /// <summary>Which stream a test wrote to (upstream's <c>stream</c> of the <c>output</c> fact).</summary>
 public enum OutputStream

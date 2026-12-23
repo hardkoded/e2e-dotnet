@@ -37,7 +37,7 @@ public sealed class TheStartContextOfAServiceTests
 
         Assert.Empty(RunErrors(outcome));
         Assert.Contains(
-            $"service: service \"seed\": seeded {config.ProjectRoot} with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
+            $"service:service(seed):Info: seeded {config.ProjectRoot} with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
             notices
         );
     }

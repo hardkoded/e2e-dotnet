@@ -177,7 +177,9 @@ public sealed class UniqueValue
     public override string ToString() => Value;
 }
 
-/// <summary>Wraps a fresh value so the replay cache can still match the step.</summary>
+/// <summary>
+/// Marks a fresh string for a field. Use a plain param for a choice or a target, so changing it changes the cache key.
+/// </summary>
 public static class Values
 {
     public static UniqueValue Unique(string value) => new(value);

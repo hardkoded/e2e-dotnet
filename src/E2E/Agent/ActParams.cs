@@ -103,6 +103,20 @@ internal static class ActParams
     }
 
     /// <summary>
+    /// The params and their <c>unique()</c> templates as the step reads them (upstream's <c>redactSpec</c>): validated, then redacted, so a
+    /// template's pointer follows the redacted keys.
+    /// </summary>
+    public static (JsonObject Params, List<ParamTemplate> Templates) RedactedInputs(
+        IReadOnlyDictionary<string, object?>? parameters,
+        Func<string, string> redact,
+        string api
+    )
+    {
+        var (projected, templates) = ValidateParams(parameters, api);
+        return RedactParams(projected ?? [], templates, redact, api);
+    }
+
+    /// <summary>
     /// Upstream's <c>redactParams</c>: the projected params with <paramref name="redact"/> applied to every string in them, object keys
     /// included, and their <c>unique()</c> templates moved with their leaves: a template's pointer follows the redacted keys and its
     /// value is redacted as the leaf is, so the trace cache slots what the params hold. Two keys of one object that redact alike
