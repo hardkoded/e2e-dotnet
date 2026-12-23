@@ -62,7 +62,7 @@ public sealed class RenderCtrfReportTests
                 40
             )}}", "branchName": "main", "osPlatform": "darwin", "osRelease": "25.1.0" }
               },
-              "extra": { "{{Key}}": { "runId": "{{RunId}}", "status": "passed", "exitCode": 0, "configDigest": "{{new string(
+              "extra": { "{{Key}}": { "runId": "{{RunId}}", "status": "passed", "exitCode": 0, "projectDigest": "{{new string(
                 '0',
                 64
             )}}", "usage": { "modelTokens": 10, "modelCachedTokens": 4, "estimatedCostUsd": 0.5 } } }

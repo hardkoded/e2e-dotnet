@@ -4,6 +4,7 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 
 namespace E2E.Desktop;
@@ -81,6 +82,7 @@ public static partial class DesktopEngine
                 Platform = platform,
                 // One worker per target: two would share one screen and one app.
                 Workers = 1,
+                AppIdentity = AppIdentityOf,
                 Validate = (app, options) => Validate(app, options, platform),
                 Prepare = info =>
                 {
@@ -243,11 +245,7 @@ public static partial class DesktopEngine
     /// <param name="app">The target's declared <c>app</c>.</param>
     /// <param name="options">The engine contract's validate options.</param>
     /// <param name="platform">The OS the engine drives: <c>macos</c> or <c>windows</c>.</param>
-    public static EngineValidateResult? Validate(
-        EngineAppDeclaration app,
-        EngineValidateOptions options,
-        string platform
-    )
+    public static void Validate(EngineAppDeclaration app, EngineValidateOptions options, string platform)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -321,18 +319,13 @@ public static partial class DesktopEngine
                 "app.launchArguments is an object, which only a macOS app reads, as user defaults; a Windows desktop() target takes a list of command-line arguments, such as ['--profile', 'test']"
             );
         }
+    }
 
-        if (app.BundleId is not null)
-        {
-            return new EngineValidateResult { AppIdentity = app.BundleId };
-        }
-
-        // The declared build path, relative and with `/`, names the same app on every machine and OS: `./build/App.app/` is `build/App.app`.
-        var identity = TargetApps.PortableAppPath(app.AppPath, null)!;
-        return new EngineValidateResult
-        {
-            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
-        };
+    /// <summary>The bundle id, else the build path from the project root (upstream's <c>appIdentity</c> in <c>desktop/src/engine.ts</c>).</summary>
+    internal static string AppIdentityOf(EngineAppDeclaration app, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.BundleId ?? (app.AppPath is null ? Name : Paths.PortableAppPath(app.AppPath, projectRoot));
     }
 
     /// <summary>

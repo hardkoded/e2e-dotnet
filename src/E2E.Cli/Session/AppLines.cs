@@ -36,7 +36,7 @@ internal static class AppLines
         {
             lines.Add($"App: {appBase.Href}{(servedBy is null ? "" : $" (served by service \"{servedBy}\")")}.");
         }
-        else if (launchesPinnedApp && (app.AppIdentity ?? app.BundleId ?? app.AppPath) is { } pinned)
+        else if (launchesPinnedApp && app.AppIdentity is { } pinned)
         {
             lines.Add($"App: {pinned}{HowOpened(opened ?? [])}");
         }

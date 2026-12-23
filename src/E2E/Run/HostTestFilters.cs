@@ -373,7 +373,10 @@ internal static class HostTestFilters
                 config.Target.Name,
                 0,
                 config.Target.Platform,
-                BuildReport.DescribeTarget(null)
+                BuildReport.DescribeTarget(null),
+                Redactor
+                    .For(config.AllSecrets)
+                    .Redact(TargetApps.DeclaredAppIdentity(config.Target, config.ProjectRoot))
             );
             await ReportFile
                 .WriteLeftOutAsync(
@@ -402,16 +405,16 @@ internal static class HostTestFilters
         TargetConfig? target = null
     )
     {
-        ResolvedTarget[] targets = [ResolvedConfig.ResolveTarget(target ?? config.Target)];
+        ResolvedTarget[] targets = [ResolvedConfig.ResolveTarget(target ?? config.Target, config.ProjectRoot)];
 
         // Upstream's resolve checks every target's engine secrets at load, so a typo fails before a run starts, even in a target the run does not use.
         ResolvedConfig.CheckEngineSecrets(
-            [.. config.Targets.Select(ResolvedConfig.ResolveTarget)],
+            [.. config.Targets.Select(each => ResolvedConfig.ResolveTarget(each, config.ProjectRoot))],
             config.Secrets,
             config.Credentials
         );
         ResolvedConfig.CheckBasicAuthSecrets(
-            [.. config.Targets.Select(ResolvedConfig.ResolveTarget)],
+            [.. config.Targets.Select(each => ResolvedConfig.ResolveTarget(each, config.ProjectRoot))],
             config.Secrets,
             config.Credentials
         );

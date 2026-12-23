@@ -864,7 +864,7 @@ internal static partial class ReportWire
             ("id", target.Id),
             ("index", Math.Max(0, target.Index)),
             ("platform", target.Platform),
-            ("baseOrigin", target.BaseOrigin),
+            ("appIdentity", Clip(target.AppIdentity, 4096)),
             ("environment", target.Environment),
             ("engine", Compose(("name", target.Engine.Name), ("version", target.Engine.Version)))
         );
@@ -976,10 +976,7 @@ internal static partial class ReportWire
             ("startedAt", Timestamp(run.StartedAt ?? DateTimeOffset.UnixEpoch)),
             ("finishedAt", run.FinishedAt is { } finished ? Timestamp(finished) : null),
             ("durationMs", run.DurationMs),
-            (
-                "project",
-                new JsonObject { ["id"] = Clip(run.Project.Id, 256), ["configDigest"] = run.Project.ConfigDigest }
-            ),
+            ("project", new JsonObject { ["id"] = Clip(run.Project.Id, 256), ["digest"] = run.Project.Digest }),
             (
                 "environment",
                 run.Environment is { } environment

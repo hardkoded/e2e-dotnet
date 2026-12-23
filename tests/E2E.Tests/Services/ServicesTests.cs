@@ -1795,6 +1795,7 @@ public sealed class ServicesTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "shadow",
                     Version = "1.0.0",
                     Platform = "shadow",

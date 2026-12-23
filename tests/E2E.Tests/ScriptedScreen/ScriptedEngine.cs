@@ -22,6 +22,7 @@ internal sealed class ScriptedEngine(ScriptedScene scene)
         _handle ??= EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "scripted",
                 Version = "1",
                 Platform = "scripted",

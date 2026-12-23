@@ -574,6 +574,7 @@ public sealed class TracesTests : IDisposable
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "document",
                     Version = "test",
                     Platform = "document",

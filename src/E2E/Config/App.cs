@@ -17,11 +17,11 @@ namespace E2E;
 /// <param name="Base">The normalized base URL, or null without a URL.</param>
 /// <param name="Site">The site of the base URL, as <see cref="Urls.SiteOf"/> reads it. Null without a URL, which is no policy at all.</param>
 /// <param name="Environment"><c>test</c>, <c>staging</c>, or <c>production</c>.</param>
-/// <param name="Identity">
-/// Stable identity keying cache and session entries: the declared identity, else the base URL's origin and path, else the identity the engine's <c>validate</c> returned. Null when there is none of them, so entries key on the target
-/// and environment alone.
+/// <param name="AppIdentity">
+/// Names the app under test, keying cache and session entries (upstream's <c>appIdentity</c> of a <c>ResolvedTarget</c>): the target's, else
+/// the engine's (<see cref="TargetApps.ResolveTargetIdentity(string, IEngine, string, string, AppConfig)"/>). Null only on an app resolved for
+/// what an engine is told (<see cref="TargetApps.EngineAppInfoOf"/>), which keys nothing.
 /// </param>
-/// <param name="AppIdentity">The identity the engine's <c>validate</c> returned: the app it pins, such as a bundle id or a build path; null when it returned none, or the app was resolved without an engine.</param>
 /// <param name="BundleId"><c>app.bundleId</c>.</param>
 /// <param name="AppPath"><c>app.appPath</c>.</param>
 /// <param name="LinkBase">The link base <c>Screen.NavigateAsync(path)</c> joins on a device target; see <see cref="AppConfig.LinkBase"/>.</param>
@@ -35,7 +35,7 @@ internal sealed record ResolvedApp(
     NormalizedBaseUrl? Base,
     string? Site,
     string Environment,
-    string? Identity,
+    string? AppIdentity,
     string? BundleId,
     string? AppPath,
     string? LinkBase,
@@ -44,7 +44,6 @@ internal sealed record ResolvedApp(
     IReadOnlyDictionary<string, AppPermissionState>? Permissions,
     bool AllPermissions,
     EngineBasicAuth? BasicAuth,
-    string? AppIdentity = null,
     string? UnreachableHint = null
 );
 
@@ -53,13 +52,11 @@ internal static class TargetApps
 {
     /// <summary>
     /// Config load: checks the target's app against the engine that will drive it (upstream's <c>checkTargetApp</c>, run once per target):
-    /// core checks the fields it reads itself (<c>url</c>, <c>basicAuth</c>, <c>identity</c>, <c>environment</c>) where the error can name the target, and hands every other field to the engine's <see cref="IEngine.Validate"/>,
+    /// core checks the fields it reads itself (<c>url</c>, <c>basicAuth</c>, <c>appIdentity</c>, <c>environment</c>) where the error can name the target, and hands every other field to the engine's <see cref="IEngine.Validate"/>,
     /// told that the app is a file by the harness's one reading of the URL. Core accepts a <c>file:</c> app for any engine: refusing one
-    /// is the engine's <c>validate</c>'s to say. Returns the <c>appIdentity</c> the validate gave (upstream's <c>validateApp</c>), or null
-    /// when it gave none: the caller hands it to <see cref="ResolveTargetApp(string, AppConfig, string?, string?, string)"/>, whose identity
-    /// falls back to it. An empty one is refused here.
+    /// is the engine's <c>validate</c>'s to say.
     /// </summary>
-    public static string? CheckTargetApp(TargetConfig target, IEngine engine)
+    public static void CheckTargetApp(TargetConfig target, IEngine engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
@@ -67,24 +64,22 @@ internal static class TargetApps
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
-        return Validate(target.Name, engine, target.App);
+        Validate(target.Name, engine, target.App);
     }
 
     /// <summary>
-    /// Runs the engine's <see cref="IEngine.Validate"/> on the declaration and returns the <c>appIdentity</c> it gave (upstream's
-    /// <c>validateApp</c> in <c>config/app.ts</c>): the declaration as <see cref="EngineAppDeclarationOf"/> reads it, told whether the app is
-    /// a file by the harness's one reading of the URL. A throw is rethrown as a config error prefixed with the target's name, keeping a
+    /// Runs the engine's <see cref="IEngine.Validate"/> on the declaration (upstream's <c>validateApp</c> in <c>config/app.ts</c>): the
+    /// declaration as <see cref="EngineAppDeclarationOf"/> reads it, told whether the app is a file by the harness's one reading of the URL. A throw is rethrown as a config error prefixed with the target's name, keeping a
     /// runner error's code.
     /// </summary>
-    internal static string? Validate(string targetName, IEngine engine, AppConfig app, object? overrides = null)
+    internal static void Validate(string targetName, IEngine engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
         var declared = EngineAppDeclarationOf(targetName, app);
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate(
+            engine.Validate(
                 declared,
                 new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
@@ -97,20 +92,17 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
     }
 
     /// <summary><see cref="Validate(string, IEngine, AppConfig, object?)"/> for an engine handle, whose validate a handle may leave out.</summary>
-    internal static string? Validate(string targetName, EngineHandle engine, AppConfig app, object? overrides = null)
+    internal static void Validate(string targetName, EngineHandle engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
         var declared = EngineAppDeclarationOf(targetName, app);
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(
+            engine.Validate?.Invoke(
                 declared,
                 new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
@@ -123,78 +115,132 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
     }
 
     /// <summary>
-    /// The identity a session road reads from the engine's validate without refusing the session for it (.NET-only): a direct session's
-    /// engine may carry its app in its options rather than the target's declaration (a mobile engine started in code), so a validate
-    /// refusal there leaves the identity null and the engine's own start refuses the app, as it did before identity threading existed.
-    /// A target declared in config was already validated at config load (<see cref="CheckTargetApp(TargetConfig, IEngine)"/>).
+    /// Names the app under test (upstream's <c>resolveTargetIdentity</c>): the target's <paramref name="declared"/> <c>appIdentity</c>, else
+    /// the engine's <see cref="IEngine.AppIdentity"/>. A blank one from either is <c>INVALID_CONFIG</c>, and the engine is asked only when the
+    /// target sets none. <paramref name="targetName"/> null is <c>launch()</c>.
     /// </summary>
-    internal static string? ValidateIdentity(string targetName, IEngine engine, AppConfig app)
+    internal static string ResolveTargetIdentity(
+        string? targetName,
+        IEngine engine,
+        string projectRoot,
+        string? declared,
+        AppConfig app
+    )
     {
-        try
-        {
-            return Validate(targetName, engine, app);
-        }
-        catch (ConfigurationException)
-        {
-            return null;
-        }
+        ArgumentNullException.ThrowIfNull(engine);
+        return ResolveTargetIdentity(targetName, engine.Name, engine.AppIdentity, projectRoot, declared, app);
     }
 
-    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for an engine handle.</summary>
-    internal static string? ValidateIdentity(string targetName, EngineHandle engine, AppConfig app)
+    /// <summary><see cref="ResolveTargetIdentity(string, IEngine, string, string, AppConfig)"/> for an engine handle.</summary>
+    internal static string ResolveTargetIdentity(
+        string? targetName,
+        EngineHandle engine,
+        string projectRoot,
+        string? declared,
+        AppConfig app
+    )
     {
-        try
-        {
-            return Validate(targetName, engine, app);
-        }
-        catch (ConfigurationException)
-        {
-            return null;
-        }
+        ArgumentNullException.ThrowIfNull(engine);
+        return ResolveTargetIdentity(targetName, engine.Name, engine.AppIdentity, projectRoot, declared, app);
     }
 
-    /// <summary><see cref="ValidateIdentity(string, IEngine, AppConfig)"/> for a v2 engine definition.</summary>
-    internal static string? ValidateIdentity(string targetName, IEngineDefinition engine, AppConfig app)
+    /// <summary><see cref="ResolveTargetIdentity(string, IEngine, string, string, AppConfig)"/> for a v2 engine.</summary>
+    internal static string ResolveTargetIdentity(
+        string? targetName,
+        IEngineDefinition engine,
+        string projectRoot,
+        string? declared,
+        AppConfig app
+    )
     {
-        try
-        {
-            return Validate(targetName, engine, app);
-        }
-        catch (ConfigurationException)
-        {
-            return null;
-        }
+        ArgumentNullException.ThrowIfNull(engine);
+        return ResolveTargetIdentity(targetName, engine.Name, engine.AppIdentity, projectRoot, declared, app);
     }
 
     /// <summary>
-    /// The <c>appIdentity</c> a validate result carries, refused when it is present but empty (upstream's <c>validateApp</c> in
-    /// <c>config/app.ts</c>): a result that returns none, or no result at all, gives null.
+    /// The name a config target's app goes by where no engine instance is at hand to give it: the target's own, else its engine's, else what
+    /// the built-in engine of its platform would say. .NET-only: a JSON target holds no engine until the run creates one, and a report names
+    /// every target, ran or not.
     /// </summary>
-    internal static string? AppIdentityOf(string targetName, string engineName, EngineValidateResult? result)
+    internal static string DeclaredAppIdentity(TargetConfig target, string projectRoot)
     {
-        var appIdentity = result?.AppIdentity;
-        if (appIdentity is not null && appIdentity.Length == 0)
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.AppIdentity is { } declared)
+        {
+            return declared;
+        }
+
+        if (target.Engine is { } definition)
+        {
+            return ResolveTargetIdentity(target.Name, definition, projectRoot, null, target.App);
+        }
+
+        if (target.EngineHandle is { } handle)
+        {
+            return ResolveTargetIdentity(target.Name, handle, projectRoot, null, target.App);
+        }
+
+        var app = target.App;
+        return app.BundleId
+            ?? WebEngine.AppIdentityOf(app.Url, app.Service ?? app.ServedBy, projectRoot)
+            ?? (app.AppPath is null ? target.Platform : Paths.PortableAppPath(app.AppPath, projectRoot));
+    }
+
+    private static string ResolveTargetIdentity(
+        string? targetName,
+        string engineName,
+        Func<EngineAppDeclaration, string, string> appIdentity,
+        string projectRoot,
+        string? declared,
+        AppConfig app
+    )
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var where = targetName is null ? "launch" : $"target \"{targetName}\"";
+        if (declared is not null)
+        {
+            return string.IsNullOrWhiteSpace(declared)
+                ? throw new ConfigurationException("INVALID_CONFIG", $"{where} appIdentity must be a non-empty string")
+                : declared;
+        }
+
+        // A served app the run resolved has its URL in place of its service; the engine names it by the service all the same.
+        var declaration = EngineAppDeclarationOf(targetName ?? engineName, app);
+        if (app.ServedBy is { } servedBy)
+        {
+            declaration = declaration with { Service = servedBy };
+        }
+
+        string? identity;
+        try
+        {
+            identity = appIdentity(declaration, projectRoot);
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
         {
             throw new ConfigurationException(
-                "INVALID_CONFIG",
-                $"target \"{targetName}\": engine \"{engineName}\" validate returned an appIdentity that is not a non-empty string"
+                cause is E2EException error ? error.Code : "INVALID_CONFIG",
+                $"{where}: {cause.Message}",
+                cause
             );
         }
 
-        return appIdentity;
+        return string.IsNullOrWhiteSpace(identity)
+            ? throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"{where} engine \"{engineName}\": AppIdentity() must return a non-empty string"
+            )
+            : identity;
     }
 
     /// <summary>
     /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for an engine handle, the form upstream's <c>checkTargetApp</c> takes: the same
-    /// checks against what the handle declares, then its <see cref="EngineHandle.Validate"/>, which a handle may leave out. Returns the
-    /// <c>appIdentity</c> it gave, or null when it gave none.
+    /// checks against what the handle declares, then its <see cref="EngineHandle.Validate"/>, which a handle may leave out.
     /// </summary>
-    public static string? CheckTargetApp(TargetConfig target, EngineHandle engine)
+    public static void CheckTargetApp(TargetConfig target, EngineHandle engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
@@ -202,15 +248,15 @@ internal static class TargetApps
         CheckAllPermissions(target.App.AllPermissions, engine, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
-        return Validate(target.Name, engine, target.App);
+        Validate(target.Name, engine, target.App);
     }
 
     /// <summary>
     /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for a v2 engine definition, the form upstream's <c>checkTargetApp</c> takes for
     /// an engine target: the same checks, then the definition's <see cref="IEngineDefinition.Validate"/>, which a definition may leave
-    /// out. Returns the <c>appIdentity</c> it gave, or null when it gave none.
+    /// out.
     /// </summary>
-    public static string? CheckTargetApp(TargetConfig target, IEngineDefinition engine)
+    public static void CheckTargetApp(TargetConfig target, IEngineDefinition engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
@@ -218,24 +264,18 @@ internal static class TargetApps
         CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
-        return Validate(target.Name, engine, target.App);
+        Validate(target.Name, engine, target.App);
     }
 
     /// <summary><see cref="Validate(string, IEngineDefinition, AppConfig, object?)"/> for a v2 engine definition, whose validate a definition may leave out.</summary>
-    internal static string? Validate(
-        string targetName,
-        IEngineDefinition engine,
-        AppConfig app,
-        object? overrides = null
-    )
+    internal static void Validate(string targetName, IEngineDefinition engine, AppConfig app, object? overrides = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(app);
         var declared = EngineAppDeclarationOf(targetName, app);
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(
+            engine.Validate?.Invoke(
                 declared,
                 new EngineValidateOptions { FileApp = app.Url is { } url && Urls.NamesFile(url), Overrides = overrides }
             );
@@ -248,16 +288,14 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
     }
 
     /// <summary>
     /// A <c>file:</c> app URL against the engine that will open it, for a session started with a base URL and no target config: the engine's
     /// own <see cref="IEngine.Validate"/> is told <see cref="EngineValidateOptions.FileApp"/>, and refusing the file is its to say. Any other
-    /// URL passes without a validate. Returns the <c>appIdentity</c> the validate gave, or null when the URL is no file or it gave none.
+    /// URL passes without a validate.
     /// </summary>
-    public static string? CheckFileAppUrl(
+    public static void CheckFileAppUrl(
         EngineAppDeclaration app,
         IEngine engine,
         string targetName,
@@ -268,13 +306,12 @@ internal static class TargetApps
         ArgumentNullException.ThrowIfNull(engine);
         if (app.Url is not { } url || !Urls.NamesFile(url))
         {
-            return null;
+            return;
         }
 
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
+            engine.Validate(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -284,12 +321,10 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
     }
 
     /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for an engine handle, whose validate it may leave out.</summary>
-    public static string? CheckFileAppUrl(
+    public static void CheckFileAppUrl(
         EngineAppDeclaration app,
         EngineHandle engine,
         string targetName,
@@ -300,13 +335,12 @@ internal static class TargetApps
         ArgumentNullException.ThrowIfNull(engine);
         if (app.Url is not { } url || !Urls.NamesFile(url))
         {
-            return null;
+            return;
         }
 
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
+            engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -316,12 +350,10 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
     }
 
     /// <summary><see cref="CheckFileAppUrl(EngineAppDeclaration, IEngine, string, object?)"/> for a v2 engine definition, whose validate may leave out.</summary>
-    internal static string? CheckFileAppUrl(
+    internal static void CheckFileAppUrl(
         EngineAppDeclaration app,
         IEngineDefinition engine,
         string targetName,
@@ -332,13 +364,12 @@ internal static class TargetApps
         ArgumentNullException.ThrowIfNull(engine);
         if (app.Url is not { } url || !Urls.NamesFile(url))
         {
-            return null;
+            return;
         }
 
-        EngineValidateResult? result;
         try
         {
-            result = engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
+            engine.Validate?.Invoke(app, new EngineValidateOptions { FileApp = true, Overrides = overrides });
         }
         catch (Exception cause)
         {
@@ -348,134 +379,6 @@ internal static class TargetApps
                 cause
             );
         }
-
-        return AppIdentityOf(targetName, engine.Name, result);
-    }
-
-    /// <summary>
-    /// A declared build path as an app identity: with <paramref name="projectRoot"/>, a path inside the project, relative or absolute,
-    /// becomes relative to it, so checkouts in different directories agree (upstream's <c>portableAppPath</c>); without it the path is
-    /// only normalized, as before. A path outside the project stays as declared.
-    /// </summary>
-    internal static string? PortableAppPath(string? appPath, string? projectRoot)
-    {
-        if (appPath is null)
-        {
-            return null;
-        }
-
-        // Without a project root the path is keyed as before (upstream's portableAppPath without its projectRoot argument is
-        // the no-projectRoot normalization the port's engines have always used).
-        if (projectRoot is null)
-        {
-            return NormalizeAppPath(appPath);
-        }
-
-        string? relative = Path.GetRelativePath(projectRoot, Path.Combine(projectRoot, appPath));
-        string posix;
-        if (
-            relative is not null
-            && !Path.IsPathRooted(relative)
-            && relative != ".."
-            && !relative.StartsWith(".." + Path.DirectorySeparatorChar)
-        )
-        {
-            posix = relative.Replace('\\', '/');
-        }
-        else
-        {
-            posix = appPath.Replace('\\', '/');
-        }
-
-        return NormalizePosixPath(posix);
-    }
-
-    /// <summary>Collapses <c>.</c> and empty segments and resolves <c>..</c>, like <c>path.posix.normalize</c>.</summary>
-    private static string NormalizePosixPath(string posix)
-    {
-        var stack = new List<string>();
-        foreach (var segment in posix.Split('/'))
-        {
-            if (segment.Length == 0 || segment == ".")
-            {
-                continue;
-            }
-
-            if (segment == "..")
-            {
-                if (stack.Count > 0 && stack[^1] != "..")
-                {
-                    stack.RemoveAt(stack.Count - 1);
-                }
-                else
-                {
-                    stack.Add("..");
-                }
-            }
-            else
-            {
-                stack.Add(segment);
-            }
-        }
-
-        var normalized = string.Join('/', stack);
-        if (posix.StartsWith('/'))
-        {
-            normalized = "/" + normalized;
-        }
-
-        if (normalized.Length > 1 && normalized.EndsWith("/"))
-        {
-            normalized = normalized.TrimEnd('/');
-        }
-
-        return normalized;
-    }
-
-    /// <summary>
-    /// A declared build path as an app identity: relative and with <c>/</c> separators on every OS, so the same build names the same app
-    /// on every machine (upstream's <c>path.posix.normalize(appPath.split(path.sep).join('/'))</c> in each engine's validate, kept as the
-    /// port's one such road: <c>\</c> is a separator here whatever the OS declares paths with). A trailing <c>/</c> stays, as
-    /// <c>path.posix.normalize</c> keeps it; an engine that drops it does so itself. .NET-only name for upstream's inline call.
-    /// </summary>
-    internal static string NormalizeAppPath(string appPath)
-    {
-        ArgumentNullException.ThrowIfNull(appPath);
-        var slash = appPath.Replace('\\', '/');
-        var absolute = slash.StartsWith('/');
-        var trailingSlash = slash.EndsWith('/');
-        var segments = new List<string>();
-        foreach (var segment in slash.Split('/'))
-        {
-            if (segment.Length == 0 || segment == ".")
-            {
-                continue;
-            }
-
-            if (segment == "..")
-            {
-                if (segments.Count > 0 && segments[^1] != "..")
-                {
-                    segments.RemoveAt(segments.Count - 1);
-                }
-                else if (!absolute)
-                {
-                    segments.Add(segment);
-                }
-
-                continue;
-            }
-
-            segments.Add(segment);
-        }
-
-        var result = (absolute ? "/" : "") + string.Join("/", segments);
-        if (result.Length == 0)
-        {
-            result = ".";
-        }
-
-        return trailingSlash && result != "/" ? result + "/" : result;
     }
 
     /// <summary>
@@ -596,15 +499,13 @@ internal static class TargetApps
     }
 
     /// <summary>
-    /// Resolves one target's app from its declaration. <paramref name="appIdentity"/> is the identity the engine's validate returned
-    /// (<see cref="CheckTargetApp(TargetConfig, IEngine)"/>); the resolved identity falls back to it after the declared identity and the URL,
-    /// and never to the raw <c>bundleId</c> or <c>appPath</c>: naming the pinned app is the engine's to say.
+    /// Resolves one target's app from its declaration. <paramref name="appIdentity"/> is the app's name as
+    /// <see cref="ResolveTargetIdentity(string, IEngine, string, string, AppConfig)"/> gave it, null for a resolution that keys nothing.
     /// </summary>
     public static ResolvedApp ResolveTargetApp(
         string targetName,
         AppConfig app,
         string? appIdentity = null,
-        string? identity = null,
         string environment = "test"
     )
     {
@@ -625,14 +526,7 @@ internal static class TargetApps
             baseUrl,
             hostname is null ? null : Urls.SiteOf(hostname),
             environment,
-            identity
-                ?? (service is null ? null : "service:" + service)
-                ?? (
-                    baseUrl is null ? null
-                    : file ? baseUrl.Href
-                    : baseUrl.Origin + baseUrl.BasePath
-                )
-                ?? appIdentity,
+            appIdentity,
             app.BundleId,
             app.AppPath,
             app.LinkBase,
@@ -641,7 +535,6 @@ internal static class TargetApps
             app.Permissions,
             app.AllPermissions,
             basicAuth,
-            appIdentity,
             unreachableHint
         );
     }
@@ -795,10 +688,9 @@ internal static class TargetApps
     }
 
     /// <summary>
-    /// A target's app as it enters the config digest (upstream's <c>digestTargetApp</c>): the declaration, with
-    /// <paramref name="appIdentity"/> (the identity its engine's validate returned) folded in.
+    /// A target's app declaration as it enters the config digest (upstream's <c>digestTargetApp</c>).
     /// </summary>
-    public static JsonObject DigestTargetApp(AppConfig app, string? appIdentity = null)
+    public static JsonObject DigestTargetApp(AppConfig app)
     {
         // A key the app leaves out stays out, as upstream's obj() drops an undefined one.
         var digest = new JsonObject();
@@ -812,7 +704,6 @@ internal static class TargetApps
 
         Add("url", app.Url);
         Add("service", app.Service);
-        Add("appIdentity", appIdentity);
         Add("bundleId", app.BundleId);
         Add("appPath", app.AppPath);
         Add("linkBase", app.LinkBase);

@@ -41,6 +41,7 @@ internal static class FailOnAppErrorEngine
         return EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "test",
                 Platform = "web",

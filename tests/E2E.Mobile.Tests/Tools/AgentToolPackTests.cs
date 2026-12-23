@@ -11,6 +11,8 @@ public sealed class AgentToolPackTests
 {
     private sealed class ForeignEngine : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         public string Platform => "other";
 
         public string Version => "1";

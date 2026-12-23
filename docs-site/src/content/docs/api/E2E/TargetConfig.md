@@ -40,6 +40,22 @@ public required AppConfig App { get; init; }
 
 **Value:** [AppConfig](/api/E2E/AppConfig/)
 
+<a id="E2E_TargetConfig_AppIdentity_"></a>
+<a id="E2E_TargetConfig_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+public string? AppIdentity { get; init; }
+```
+
+
+Names the app under test (upstream's `appIdentity`): recordings and saved sessions are reused only for the same app. Unset, the
+engine names it: the URL's origin and path, `service:<name>`, or a bundle id or build path. Never share one across apps.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_TargetConfig_Engine_"></a>
 <a id="E2E_TargetConfig_Engine"></a>
 
@@ -105,21 +121,6 @@ Whether a test on this target fails when the app threw an error nothing caught (
 own, else the config's, else false. A test's or group's own wins over it.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
-<a id="E2E_TargetConfig_Identity_"></a>
-<a id="E2E_TargetConfig_Identity"></a>
-
-### Identity
-
-
-```csharp
-public string? Identity { get; init; }
-```
-
-
-The target's identity (upstream's `identity`): keys the replay cache and saved session entries. Null when unset.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_TargetConfig_Name_"></a>
 <a id="E2E_TargetConfig_Name"></a>

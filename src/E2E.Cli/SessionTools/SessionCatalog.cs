@@ -1161,6 +1161,14 @@ internal sealed class SessionCatalog
                 );
         }
 
+        if (context.Session.Scope.IsFileApp)
+        {
+            throw new ConfigurationException(
+                "POLICY_DENIED",
+                "the screenshot tool takes no screenshot of an app opened from a file"
+            );
+        }
+
         var destination = found.OnDisk;
         var label = Path.GetFileNameWithoutExtension(destination);
         if (token.IsCancellationRequested)
@@ -1234,8 +1242,21 @@ internal sealed class SessionCatalog
                         Exact = args.TryGetProperty("exact", out var exact) ? exact.GetBoolean() : null,
                     }
                 );
+                // A file app can be on a local file outside its directory, which the look at the screen refuses before and after the read
+                // (upstream's locate tool checks the screen for a file app).
+                var fileApp = context.Session.Scope.IsFileApp;
+                if (fileApp)
+                {
+                    await context.Session.Agent.ObserveForToolAsync(null, token).ConfigureAwait(false);
+                }
+
                 // The engine resolves the query itself, as the web engine does text and label queries as Playwright's engines read them.
                 var matches = await LineResolver(context.Session)(query.Query, token).ConfigureAwait(false);
+                if (fileApp)
+                {
+                    await context.Session.Agent.ObserveForToolAsync(null, token).ConfigureAwait(false);
+                }
+
                 return DescribeLocate(
                     query,
                     matches.Count,

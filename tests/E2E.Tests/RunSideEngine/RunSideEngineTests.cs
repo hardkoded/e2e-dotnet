@@ -77,6 +77,7 @@ public sealed class RunSideEngineTests : IDisposable
     private static Engine<string> Recorded(List<string> calls) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "recorded",
             Version = "1.0.0",
             Platform = "web",

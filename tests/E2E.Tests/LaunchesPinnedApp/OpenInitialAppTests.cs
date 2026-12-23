@@ -8,7 +8,7 @@ namespace E2E.Tests.LaunchesPinnedApp;
 
 /// <summary>
 /// Upstream's <c>describe('openInitialApp')</c> (<c>launches-pinned-app.test.ts</c>): the unified initial app startup, which opens the app whenever
-/// the engine can, treats <c>APP_URL_REQUIRED</c> without <c>app.url</c> as nothing to open yet, and opens the URL otherwise. The port's
+/// the engine can, fails with what the engine throws opening it, and opens the URL otherwise. The port's
 /// <c>openApp</c> is <c>App.OpenAsync</c>, which opens the base URL through the engine's <c>Open</c> (upstream's <c>navigate</c>) or launches a pinned app
 /// through its <c>Restart</c>, so the tests count those calls. The port's <c>OpenInitialAsync</c> is upstream's <c>openInitialApp</c>.
 /// </summary>
@@ -21,22 +21,6 @@ public sealed class OpenInitialAppTests
         await using var session = await StartAsync(calls, "https://app.example.com", open: true, restart: false);
         Assert.True(await session.App.OpenInitialAsync());
         Assert.Equal(["open https://app.example.com/"], calls);
-        session.Complete();
-    }
-
-    [Fact]
-    public async Task Treats_APP_URL_REQUIRED_without_app_url_as_nothing_to_open_yet()
-    {
-        var calls = new List<string>();
-        await using var session = await StartAsync(
-            calls,
-            baseUrl: null,
-            open: true,
-            restart: false,
-            openFailure: new ConfigurationException("APP_URL_REQUIRED", "no app.url configured")
-        );
-        Assert.False(await session.App.OpenInitialAsync());
-        Assert.Equal(["open "], calls);
         session.Complete();
     }
 
@@ -56,8 +40,10 @@ public sealed class OpenInitialAppTests
         session.Complete();
     }
 
-    [Fact]
-    public async Task Treats_UNSUPPORTED_CAPABILITY_without_app_url_or_pinned_app_identity_as_nothing_to_open_yet()
+    [Theory]
+    [InlineData("APP_URL_REQUIRED")]
+    [InlineData("UNSUPPORTED_CAPABILITY")]
+    public async Task Fails_with_the_code_an_engine_throws_when_it_opens_the_app(string code)
     {
         var calls = new List<string>();
         await using var session = await StartAsync(
@@ -65,12 +51,10 @@ public sealed class OpenInitialAppTests
             baseUrl: null,
             open: false,
             restart: true,
-            restartFailure: new ConfigurationException(
-                "UNSUPPORTED_CAPABILITY",
-                "mobile() needs app.bundleId or app.appPath"
-            )
+            restartFailure: new ConfigurationException(code, "cannot open")
         );
-        Assert.False(await session.App.OpenInitialAsync());
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => session.App.OpenInitialAsync());
+        Assert.Equal(code, error.Code);
         Assert.Equal(["restart"], calls);
         session.Complete();
     }
@@ -142,6 +126,7 @@ public sealed class OpenInitialAppTests
                 EngineHandle = EngineManifest.DefineEngine(
                     new EngineSpec
                     {
+                        AppIdentity = (_, _) => "test-app",
                         Name = "probe",
                         Version = "1.0.0",
                         Platform = "kiosk",

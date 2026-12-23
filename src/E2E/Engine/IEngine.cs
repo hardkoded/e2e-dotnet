@@ -552,15 +552,24 @@ public interface IEngine
     Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Names the app under test when the target or <c>launch()</c> sets no <c>appIdentity</c>: a stable, non-empty name without credentials,
+    /// a query, or a fragment, such as a bundle id, a URL's origin and path, or <c>service:&lt;name&gt;</c>. Replay recordings, saved sessions,
+    /// and storage key on it, and the report shows it. Return the same value in every process and checkout, and a constant for an engine that
+    /// drives no app. Upstream's <c>appIdentity({ projectRoot })</c>; the port's engines do not own their app settings yet, so they are handed
+    /// the declaration.
+    /// </summary>
+    /// <param name="app">The app the target declares, as <see cref="Validate"/> reads it.</param>
+    /// <param name="projectRoot">The directory relative paths in the config resolve against.</param>
+    string AppIdentity(EngineAppDeclaration app, string projectRoot);
+
+    /// <summary>
     /// Checks the app a target declares against what this engine can drive, at config load, synchronously: throw <c>INVALID_CONFIG</c>
     /// for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the
-    /// target's name. Core checks <c>url</c>, <c>basicAuth</c>, <c>identity</c>, and <c>environment</c> and passes every other field through
+    /// target's name. Core checks <c>url</c>, <c>basicAuth</c>, <c>appIdentity</c>, and <c>environment</c> and passes every other field through
     /// as written (<c>linkBase</c> among them), so this is the only check they get. <c>basicAuth.password</c> arrives as a placeholder: the
-    /// password itself reaches the engine's start. May return a stable, non-secret <see cref="EngineValidateResult.AppIdentity"/> (a bundle
-    /// id, a resolved build path) that binds saved sessions when the app has no <c>url</c>, and names the pinned app <c>app.open()</c> launches.
-    /// Upstream's optional <c>validate</c>; the default checks nothing and returns null, as upstream's <c>void</c>.
+    /// password itself reaches the engine's start. Upstream's optional <c>validate</c>; the default checks nothing.
     /// </summary>
-    EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options) => null;
+    void Validate(EngineAppDeclaration app, EngineValidateOptions options) { }
 
     /// <summary>
     /// The engine grants <c>app.permissions: 'all'</c>, which reaches it as <see cref="EngineStartOptions.AllPermissions"/>. Without it the harness
@@ -1339,16 +1348,6 @@ public sealed record EngineValidateOptions
     /// The engine-specific settings of the client being validated, as upstream's <c>EngineValidateOptions.overrides</c>.
     /// </summary>
     public object? Overrides { get; init; }
-}
-
-/// <summary>What <see cref="IEngine.Validate"/> may return. Upstream's <c>EngineValidateResult</c>.</summary>
-public sealed record EngineValidateResult
-{
-    /// <summary>
-    /// Stable, non-secret identity of the app (a bundle id, a resolved build path) that binds saved sessions when the app has no <c>url</c>,
-    /// and names the pinned app <c>app.open()</c> launches. Null when the validate names none, as upstream's empty result.
-    /// </summary>
-    public string? AppIdentity { get; init; }
 }
 
 /// <summary>

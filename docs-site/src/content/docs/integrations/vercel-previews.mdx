@@ -38,7 +38,7 @@ public abstract class VercelTest : E2ETest
               "targets": [{
                 "name": "web",
                 "platform": "web",
-                "identity": "my-app",
+                "appIdentity": "my-app",
                 "environment": "{{AppEnvironment}}",
                 "app": { "url": "{{url}}" }
               }],
@@ -83,7 +83,7 @@ public abstract class VercelTest : E2ETest
 Derive your test classes from `VercelTest`, and use `App.OpenAsync()` so navigation follows the configured URL.
 
 - `Headers` goes to the app's origin only. See [`WebEngineOptions.Headers`](/api/E2E.Engine/WebEngineOptions/) for the origins that receive it.
-- The `identity` is fixed and the `environment` is `test` for a preview, so local and preview runs share [recordings](#reuse-agent-recordings) across URLs. Production has its own cache entries.
+- The `appIdentity` is fixed and the `environment` is `test` for a preview, so local and preview runs share [recordings](#reuse-agent-recordings) across URLs. Production has its own cache entries.
 
 ### Enable events and deployment access
 
@@ -176,7 +176,7 @@ Future production builds wait for the check before Vercel assigns their producti
 
 ## Reuse agent recordings
 
-[Commit the replay cache](/features/caching/) to replay recorded `ActAsync` steps in CI. The config's fixed `identity` and `test` environment let local and preview runs share recordings across URLs. Production uses its own cache entries because its environment differs.
+[Commit the replay cache](/features/caching/) to replay recorded `ActAsync` steps in CI. The config's fixed `appIdentity` and `test` environment let local and preview runs share recordings across URLs. Production uses its own cache entries because its environment differs.
 
 CI reads recordings by default and calls the model on a cache miss. `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run live, so recordings do not remove the need for a model key.
 

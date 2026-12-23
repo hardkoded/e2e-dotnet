@@ -22,6 +22,7 @@ internal sealed class FallbackEngine
         _handle ??= EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fixture",
                 Version = "1",
                 Platform = "fixture",

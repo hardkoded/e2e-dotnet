@@ -85,6 +85,7 @@ public sealed class HostEngineHandleTests : IDisposable
         var hang = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "hanging",
                 Version = "1.0.0",
                 Platform = "web",

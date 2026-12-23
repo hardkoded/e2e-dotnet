@@ -23,6 +23,7 @@ public sealed class EngineTargetsInConfigTests
                 EngineManifest.DefineEngine(
                     new EngineSpec
                     {
+                        AppIdentity = (_, _) => "test-app",
                         Name = "x",
                         Version = "1",
                         Platform = platform,
@@ -46,7 +47,7 @@ public sealed class EngineTargetsInConfigTests
         Assert.Equal("toy", target.Engine?.Name);
         Assert.Equal("ios", target.Platform);
         Assert.Null(target.App.Url);
-        Assert.Null(target.Identity);
+        Assert.Equal("test-app", target.AppIdentity);
     }
 
     [Fact]
@@ -85,6 +86,7 @@ public sealed class EngineTargetsInConfigTests
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "toy",
                 Version = "1.0.0",
                 Platform = platform,

@@ -13,6 +13,8 @@ namespace E2E.XUnit.V3.Tests.EngineContract;
 /// </summary>
 internal sealed class StateSpyEngine(IEngine inner, bool state = true, bool failRestore = false) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
     public List<EngineStorageData> Captured { get; } = [];
 
     public List<EngineStorageData> Restored { get; } = [];

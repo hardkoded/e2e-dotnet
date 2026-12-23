@@ -155,6 +155,7 @@ public static class EngineHandleAdapter
             Platform = engine.Platform,
             GrantsAllPermissions = engine.GrantsAllPermissions ? true : null,
             Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
+            AppIdentity = engine.AppIdentity,
             Validate = engine.Validate,
             Fixtures = engine.FixtureName is { } fixture
                 ? new Dictionary<string, Delegate> { [fixture] = holder.FixtureFactory() }

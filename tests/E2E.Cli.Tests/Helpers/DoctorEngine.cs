@@ -17,6 +17,7 @@ internal sealed class DoctorEngine(
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = name,
                 Version = "1.0.0",
                 Platform = "web",

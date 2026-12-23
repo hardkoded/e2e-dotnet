@@ -18,6 +18,7 @@ public sealed class PreparedEnginesPrepareTests
     private static Engine<object?> Preparing(IReadOnlyList<object?> workers) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",
@@ -119,6 +120,7 @@ public sealed class PreparedEnginesPrepareTests
         var disposed = new List<string>();
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",

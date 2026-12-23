@@ -36,6 +36,7 @@ public sealed class EngineExtensionMembersTests
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "fake",

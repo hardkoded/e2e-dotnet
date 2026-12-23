@@ -43,6 +43,7 @@ public sealed class E2ESessionCleanupTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "document",
                     Version = "test",
                     Platform = "document",

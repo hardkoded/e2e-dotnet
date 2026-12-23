@@ -37,23 +37,23 @@ public sealed class ReportConfigDigestTests
     {
         var document = Build(Config(Digest));
 
-        Assert.Equal(Digest, document.Run.Project.ConfigDigest);
+        Assert.Equal(Digest, document.Run.Project.Digest);
         Assert.Equal(
             Digest,
-            ReportWire.Document(document, "results")["run"]!["project"]!["configDigest"]!.GetValue<string>()
+            ReportWire.Document(document, "results")["run"]!["project"]!["digest"]!.GetValue<string>()
         );
     }
 
     [Fact]
     public void Reports_the_zero_digest_when_the_run_failed_before_the_config_resolved()
     {
-        Assert.Equal(new string('0', 64), Build(null).Run.Project.ConfigDigest);
+        Assert.Equal(new string('0', 64), Build(null).Run.Project.Digest);
     }
 
     [Fact]
     public void Reports_the_zero_digest_when_the_resolver_computed_none()
     {
-        Assert.Equal(new string('0', 64), Build(Config("")).Run.Project.ConfigDigest);
+        Assert.Equal(new string('0', 64), Build(Config("")).Run.Project.Digest);
     }
 
     [Fact]

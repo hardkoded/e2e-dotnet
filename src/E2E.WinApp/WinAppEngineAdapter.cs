@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.WinApp;
 
@@ -125,7 +126,17 @@ public sealed class WinAppEngineAdapter : IEngine
     /// A Windows target launches an executable or attaches to a running app: one of the build path and the app name is required.
     /// A URL is a website, which a desktop app engine cannot open.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) => AppIdentityOf(app, projectRoot);
+
+    /// <summary>The bundle id, else the build path from the project root (upstream's desktop <c>appIdentity</c>).</summary>
+    internal static string AppIdentityOf(EngineAppDeclaration app, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return app.BundleId
+            ?? (app.AppPath is null ? WinAppEngine.Name : Paths.PortableAppPath(app.AppPath, projectRoot));
+    }
+
+    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -137,7 +148,7 @@ public sealed class WinAppEngineAdapter : IEngine
             );
         }
 
-        return Validate(
+        Validate(
             new WinAppApp
             {
                 BundleId = app.BundleId,
@@ -150,10 +161,9 @@ public sealed class WinAppEngineAdapter : IEngine
     }
 
     /// <summary>
-    /// The desktop-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL: the bundle id, else the build path with
-    /// <c>/</c> separators and no trailing <c>/</c>, as upstream's desktop validate names a Windows build.
+    /// The desktop-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL.
     /// </summary>
-    internal static EngineValidateResult? Validate(WinAppApp app, string? url, bool fileApp)
+    internal static void Validate(WinAppApp app, string? url, bool fileApp)
     {
         ArgumentNullException.ThrowIfNull(app);
         if (fileApp)
@@ -212,17 +222,6 @@ public sealed class WinAppEngineAdapter : IEngine
                 "a windows target needs app.appPath or app.bundleId: it launches an executable, such as app: { appPath: 'bin/MyApp.exe' }"
             );
         }
-
-        if (app.BundleId is not null)
-        {
-            return new EngineValidateResult { AppIdentity = app.BundleId };
-        }
-
-        var identity = TargetApps.PortableAppPath(app.AppPath, null)!;
-        return new EngineValidateResult
-        {
-            AppIdentity = identity.Length > 1 && identity[^1] == '/' ? identity[..^1] : identity,
-        };
     }
 
     /// <summary>Starts one attempt: a session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>

@@ -103,6 +103,8 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
     /// <summary>The document engine whose navigation to <c>/slow</c> never answers. Upstream's <c>onNavigate</c> of the test.</summary>
     private sealed class HangingNavigation(IEngine inner) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
         public string Platform => inner.Platform;
 
         public string Version => inner.Version;

@@ -104,7 +104,7 @@ Creates one desktop engine. Its platform label is the OS it runs on (`macos` or 
 
 
 ```csharp
-public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options, string platform)
+public static void Validate(EngineAppDeclaration app, EngineValidateOptions options, string platform)
 ```
 
 
@@ -120,5 +120,3 @@ Windows), or `appPath` names a built `.app` bundle or `.exe`. Either extension p
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) | The target's declared `app`. |
 | `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) | The engine contract's validate options. |
 | `platform` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The OS the engine drives: `macos` or `windows`. |
-
-**Returns:** [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)

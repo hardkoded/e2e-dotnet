@@ -39,9 +39,6 @@ internal sealed record ResolvedTarget(
     EngineHandle? EngineHandle = null
 )
 {
-    /// <summary>The target's identity (upstream's <c>identity</c>): keys the replay cache and saved session entries. Null when unset.</summary>
-    public string? Identity { get; init; }
-
     /// <summary>What the target is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>environment</c>).</summary>
     public string Environment { get; init; } = "test";
 
@@ -57,7 +54,10 @@ internal sealed record ResolvedTarget(
     /// <summary>The target's <c>video</c> mode and where it was set (upstream's <c>video</c>).</summary>
     public ResolvedRecording Video { get; init; } = new(RecordingMode.Off, RecordingSource.Default);
 
-    /// <summary>The identity the target engine's <c>validate</c> returned for its app, when the target holds an engine handle or a v2 engine; null when it returned none, or the target holds none.</summary>
+    /// <summary>
+    /// Names the app under test (upstream's <c>appIdentity</c>): the target's, else its engine's. Null only for a JSON target that declares
+    /// none, whose engine its platform chooses once the run creates it.
+    /// </summary>
     public string? AppIdentity { get; init; }
 
     /// <summary>
@@ -267,7 +267,7 @@ internal sealed record ResolvedConfig
         }
 
         // Targets enter as resolved: see DigestTargets.
-        sanitized["targets"] = DigestTargets(config.Targets);
+        sanitized["targets"] = DigestTargets(config.Targets, config.ProjectRoot);
         if (config.ServiceEntries.Count > 0)
         {
             sanitized["services"] = DigestServices(config.ServiceEntries);
@@ -321,28 +321,40 @@ internal sealed record ResolvedConfig
     /// Differences: a JSON target has no engine, so none enters for it, and an engine has no
     /// <c>workers</c>; a target's platform is always its own, since the port requires one.
     /// </summary>
-    internal static JsonArray DigestTargets(IReadOnlyList<TargetConfig> targets) =>
+    internal static JsonArray DigestTargets(IReadOnlyList<TargetConfig> targets, string projectRoot) =>
         new([
             .. targets.Select(target =>
             {
-                // The identity the engine's validate returned folds in, as upstream's digestTargetApp folds its facts: an engine target
-                // was already validated at resolve, and validate is a pure check, so reading it again here names the same app.
-                string? appIdentity = null;
-                if (target.Engine is { } engineForIdentity)
-                {
-                    appIdentity = TargetApps.Validate(target.Name, engineForIdentity, target.App);
-                }
-                else if (target.EngineHandle is { } handleForIdentity)
-                {
-                    appIdentity = TargetApps.Validate(target.Name, handleForIdentity, target.App);
-                }
-
                 var digest = new JsonObject
                 {
                     ["name"] = target.Name,
                     ["platform"] = target.Platform,
-                    ["app"] = TargetApps.DigestTargetApp(target.App, appIdentity),
+                    ["app"] = TargetApps.DigestTargetApp(target.App),
                 };
+                // Upstream's digestTargets takes the target's appIdentity, its own or its engine's; a JSON target's engine comes later.
+                var appIdentity =
+                    target.Engine is { } definition
+                        ? TargetApps.ResolveTargetIdentity(
+                            target.Name,
+                            definition,
+                            projectRoot,
+                            target.AppIdentity,
+                            target.App
+                        )
+                    : target.EngineHandle is { } declared
+                        ? TargetApps.ResolveTargetIdentity(
+                            target.Name,
+                            declared,
+                            projectRoot,
+                            target.AppIdentity,
+                            target.App
+                        )
+                    : target.AppIdentity;
+                if (appIdentity is not null)
+                {
+                    digest["identity"] = appIdentity;
+                }
+
                 if (target.Engine is { } engine)
                 {
                     var declaration = new JsonObject { ["name"] = engine.Name };
@@ -511,7 +523,7 @@ internal sealed record ResolvedConfig
         var targets = new List<ResolvedTarget>(config.Targets.Count);
         foreach (var target in config.Targets)
         {
-            targets.Add(ResolveTarget(target));
+            targets.Add(ResolveTarget(target, config.ProjectRoot));
         }
 
         // Upstream's resolveTargets: the scope of an engine fixture is shared by every target.
@@ -604,14 +616,21 @@ internal sealed record ResolvedConfig
     }
 
     /// <summary>The resolved form of one target: its engine, when it holds one, reduced to what selection and the secret check read.</summary>
-    internal static ResolvedTarget ResolveTarget(TargetConfig target)
+    internal static ResolvedTarget ResolveTarget(TargetConfig target, string projectRoot)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (target.Engine is { } engine)
         {
             // A v2 engine target: its definition's validate checks the app, and the slice it feeds selection and the secret check reads
             // carries what the definition declares (its name, version, platform, and secrets).
-            var appIdentity = TargetApps.CheckTargetApp(target, engine);
+            TargetApps.CheckTargetApp(target, engine);
+            var appIdentity = TargetApps.ResolveTargetIdentity(
+                target.Name,
+                engine,
+                projectRoot,
+                target.AppIdentity,
+                target.App
+            );
             return new ResolvedTarget(
                 target.Name,
                 target.Platform,
@@ -619,7 +638,6 @@ internal sealed record ResolvedConfig
                 new ResolvedEngine(engine.Name, NoCapabilities(), engine.Secrets, null, null)
             )
             {
-                Identity = target.Identity,
                 Environment = target.Environment,
                 AppIdentity = appIdentity,
                 EngineDefinition = engine,
@@ -629,7 +647,14 @@ internal sealed record ResolvedConfig
 
         if (target.EngineHandle is { } declared)
         {
-            var appIdentity = TargetApps.CheckTargetApp(target, declared);
+            TargetApps.CheckTargetApp(target, declared);
+            var appIdentity = TargetApps.ResolveTargetIdentity(
+                target.Name,
+                declared,
+                projectRoot,
+                target.AppIdentity,
+                target.App
+            );
             return new ResolvedTarget(
                 target.Name,
                 target.Platform,
@@ -644,7 +669,6 @@ internal sealed record ResolvedConfig
                 declared
             )
             {
-                Identity = target.Identity,
                 Environment = target.Environment,
                 AppIdentity = appIdentity,
                 FailOnAppError = target.FailOnAppError,
@@ -653,7 +677,7 @@ internal sealed record ResolvedConfig
 
         return new ResolvedTarget(target.Name, target.Platform, target.App, null)
         {
-            Identity = target.Identity,
+            AppIdentity = target.AppIdentity,
             Environment = target.Environment,
             FailOnAppError = target.FailOnAppError,
         };

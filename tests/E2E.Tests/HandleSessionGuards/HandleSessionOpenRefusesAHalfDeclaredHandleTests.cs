@@ -142,6 +142,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
     private static Engine<object?> ToyEngine(EngineSessionHandle members, List<string> disposed) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "toy",
             Version = "1.0.0",
             Platform = "toy",
@@ -257,6 +258,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
         var empty = await EngineManifest.StartAsync(
             new Engine<object?>
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "toy",
                 Version = "1",
                 Platform = "none",

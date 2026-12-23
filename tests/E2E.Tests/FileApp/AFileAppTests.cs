@@ -92,10 +92,10 @@ public sealed class AFileAppTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Reports_no_origin_for_the_target()
+    public void Reports_the_app_by_its_identity()
     {
         var target = Assert.Single(_outcome.Report.Run.Targets);
-        Assert.Null(target.BaseOrigin);
+        Assert.NotEmpty(target.AppIdentity);
     }
 
     [Fact]

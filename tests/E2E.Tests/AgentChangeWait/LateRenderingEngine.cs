@@ -22,6 +22,8 @@ internal sealed record Field(
 /// </summary>
 internal sealed class LateRenderingEngine : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
     /// <summary>How long after an action the fake app renders its effect: well inside the change wait, well past a held-still look.</summary>
     public static readonly TimeSpan RenderDelay = TimeSpan.FromMilliseconds(400);
 

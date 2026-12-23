@@ -202,7 +202,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             Cached(brain, cacheDir) with
             {
                 App = new LaunchApp { Url = FakeApp.Url },
-                Identity = "shop",
+                AppIdentity = "shop",
                 Cwd = _dir,
                 Env = new Dictionary<string, string?>(),
             }
@@ -230,7 +230,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             new PrepareOptions
             {
                 App = preview,
-                Identity = "shop",
+                AppIdentity = "shop",
                 Environment = "test",
                 Cwd = readOnly.Cwd,
                 Env = readOnly.Env,

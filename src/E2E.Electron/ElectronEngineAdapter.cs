@@ -142,8 +142,11 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
     /// An Electron target names the app the Electron binary runs, <c>app.appPath</c> (its directory or main script), unless
     /// <c>ExecutablePath</c> names a packaged app that knows its own. It has no URL: the app loads its own pages. Upstream's <c>validate</c>.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
+    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         ElectronEngine.Validate(app, options, Options.ExecutablePath);
+
+    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) =>
+        ElectronEngine.AppIdentityOf(app, projectRoot, Options.ExecutablePath);
 
     /// <summary>Only a touchscreen changes what the agent sees, so only it joins the profile. Upstream's <c>replayProfile</c>.</summary>
     JsonObject? IEngine.ReplayProfile(object? overrides) =>
