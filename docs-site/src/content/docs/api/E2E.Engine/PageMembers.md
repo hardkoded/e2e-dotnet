@@ -70,7 +70,7 @@ public Task<T?> EvaluateAsync<T>(string expression, CancellationToken cancellati
 ```
 
 
-Evaluates trusted test code in the tab: an expression, or a function source that is called. The result is plain JSON, deserialized to `T`. Upstream's `evaluate`.
+Evaluates trusted test code in the tab: an expression, or a function source that is called. The result is plain JSON, deserialized to `T`. A result that nests deeper than 512 levels is read without a depth limit when the target is a `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512 levels, so a result nested deeper fails with `EVALUATE_FAILED`. Upstream's `evaluate`.
 
 **Type parameters**
 

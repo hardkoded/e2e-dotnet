@@ -514,6 +514,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   at each place, is `INVALID_ARGUMENT`. So is one that holds a shared object and,
   written out that way, takes more than 536,870,912 bytes of JSON or 67,108,864
   tokens (values, keys, and closing brackets).
+  A result that nests
+  deeper than 512 levels is read without a depth limit when the target is a
+  `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
+  levels, so a result nested deeper fails with `EVALUATE_FAILED`.
 - **`Locator("css or xpath")`:** a locator from a raw selector, for a control no
   role, label, or test-id query names. Not portable: a last resort.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
