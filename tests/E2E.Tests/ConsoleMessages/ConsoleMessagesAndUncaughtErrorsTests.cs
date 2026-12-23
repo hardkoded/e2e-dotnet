@@ -72,6 +72,33 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         </html>
         """;
 
+    // Each target throws an Error whose own name is empty, and a plain object with a name, which Playwright for .NET reports by another name.
+    private const string NamedThrows = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture Named Throws</title></head>
+        <body><script>
+          class Unnamed extends Error { name = ''; }
+          throw new Unnamed('early');
+        </script><script>
+          const nested = "class Unnamed extends Error { name = ''; }\nsetTimeout(() => { throw new Unnamed('nested worker'); });";
+          const source = "class Unnamed extends Error { name = ''; }\nsetTimeout(() => { throw new Unnamed('worker'); });\nsetTimeout(() => { throw { name: 'Named' }; });\nnew Worker(URL.createObjectURL(new Blob([" + JSON.stringify(nested) + "])));";
+          new Worker(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+          const frame = document.createElement('iframe');
+          frame.src = 'http://localhost:' + location.port + '/named-frame';
+          document.body.append(frame);
+        </script></body>
+        </html>
+        """;
+
+    private const string NamedFrame = """
+        <!doctype html>
+        <script>
+          class Unnamed extends Error { name = ''; }
+          setTimeout(() => { throw new Unnamed('other process'); });
+        </script>
+        """;
+
     private const string ThrownBurst = """
         <!doctype html>
         <html>
@@ -116,6 +143,8 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         ["/thrown-values"] = ThrownValues,
         ["/thrown-burst"] = ThrownBurst,
         ["/worker-throws"] = WorkerThrows,
+        ["/named-throws"] = NamedThrows,
+        ["/named-frame"] = NamedFrame,
         ["/console-ticks"] = ConsoleTicks,
         ["/nested-console"] = NestedConsole,
     };
@@ -426,6 +455,44 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         );
     }
 
+    // .NET-only: upstream's engine attaches to these targets itself, and no upstream it asserts their names. A popup's first document throws
+    // before the session on it opens.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reports_the_name_of_an_error_thrown_by_a_worker_by_a_frame_in_another_process_and_before_the_session_opened(
+        bool popup
+    )
+    {
+        await using var opened = await StartAsync();
+        await opened.GotoAsync(popup ? "/" : "/named-throws");
+        if (popup)
+        {
+            await opened.Session.EvaluateAsync(
+                "(window.open('/named-throws'), null)",
+                null,
+                false,
+                CancellationToken.None
+            );
+        }
+
+        await PollAsync(() => opened.Errors.Count >= 6);
+        Assert.Equal(
+            [
+                ("", "Object"),
+                ("", "early"),
+                ("", "nested worker"),
+                // Chromium tells a worker's own parent that one of its workers threw, with no value.
+                ("", "null"),
+                ("", "other process"),
+                ("", "worker"),
+            ],
+            opened
+                .Errors.Select(entry => (entry.Error!.Name, entry.Error.Message))
+                .OrderBy(error => error.Message, StringComparer.Ordinal)
+        );
+    }
+
     [Fact]
     public async Task Reports_the_values_a_worker_throws_and_rejects_with_in_Chromium_at_once()
     {
@@ -718,7 +785,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     }
 
     [Fact]
-    public async Task Reports_the_values_a_frame_in_another_process_throws_as_Playwright_split_them_at_once()
+    public async Task Reports_the_values_a_frame_in_another_process_throws_without_splitting_strings()
     {
         // The remote Chrome puts each site in its own process, where the Chromium Playwright launches here does not.
         await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
@@ -733,7 +800,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         );
 
         await PollAsync(() => opened.Errors.Count == 101, 500);
-        Assert.Equal(new ErrorParts("burst", "", ""), opened.Errors[1].Error);
+        Assert.Equal(new ErrorParts("", "burst:1", ""), opened.Errors[1].Error);
     }
 
     [Fact]
