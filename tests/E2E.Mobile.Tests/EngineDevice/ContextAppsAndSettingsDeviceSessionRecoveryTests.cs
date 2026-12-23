@@ -337,13 +337,11 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
         await Eventually(() => h.Fake.Calls.Skip(before).Count(call => call.Method == DeviceMethods.AppsOpen) == 1);
         // Both concurrent device calls must have been dispatched (and refused for the missing session) before the
         // single recovery open is released, so they share that open instead of opening a second one.
-        await Eventually(
-            () =>
-            {
-                var methods = h.Fake.Calls.Skip(before).Select(call => call.Method).ToList();
-                return methods.Contains(DeviceMethods.CommandOrientation) && methods.Contains(DeviceMethods.CommandHome);
-            }
-        );
+        await Eventually(() =>
+        {
+            var methods = h.Fake.Calls.Skip(before).Select(call => call.Method).ToList();
+            return methods.Contains(DeviceMethods.CommandOrientation) && methods.Contains(DeviceMethods.CommandHome);
+        });
         openGate.SetResult(new JsonObject { ["session"] = "s", ["identifiers"] = new JsonObject() });
         await Task.WhenAll(first, second);
 
