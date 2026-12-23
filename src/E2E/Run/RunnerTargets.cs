@@ -30,6 +30,7 @@ internal static partial class Runner
         var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
         var services = new List<IAppProcesses>();
+        var serviceFailures = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         try
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
@@ -59,6 +60,7 @@ internal static partial class Runner
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
                     SharedServices = services,
+                    SharedServiceFailures = serviceFailures,
                     SharedReservations = reservations,
                 };
                 var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
@@ -118,6 +120,22 @@ internal static partial class Runner
         var runErrors = models.SelectMany(model => model.Run.Errors).ToList();
         var first = models[0];
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        // What no target's run saw: a service that ended between two of them.
+        foreach (var cause in serviceFailures)
+        {
+            var configured = Redactor.For(config.AllSecrets);
+            var error = ReportError.Of(
+                ErrorSerializer.Serialize(cause, config.ProjectRoot, text =>
+                    Secrecy.RedactError(configured.Redact(text))
+                )
+            );
+            if (!runErrors.Any(known => known.Code == error.Code && known.Message == error.Message))
+            {
+                runErrors.Add(error);
+                finishCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category));
+            }
+        }
+
         if (
             await ReportFile.WriteAiTraceAsync(resultsRoot, CancellationToken.None).ConfigureAwait(false) is
             { } traceFailure

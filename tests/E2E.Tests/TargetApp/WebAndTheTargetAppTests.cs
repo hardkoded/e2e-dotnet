@@ -92,19 +92,13 @@ public sealed class WebAndTheTargetAppTests
 
     // Partial: upstream also reads the started worker's credential scope, which the port's engine keeps to itself (#4276).
     [Fact]
-    public void Partial_Resolves_each_service_URL_at_startup_and_scopes_credentials_to_its_origin()
+    public async Task Partial_Resolves_each_service_URL_at_startup_and_scopes_credentials_to_its_origin()
     {
-        var target = E2EConfig
-            .Parse(
-                """{ "targets": [{ "name": "web", "platform": "web", "app": { "service": "frontend" } }] }""",
-                Path.GetTempPath(),
-                _ => null
-            )
-            .Target;
+        var config = ServedConfig();
         foreach (var port in new[] { 3000, 4000 })
         {
             var origin = $"http://localhost:{port}";
-            var served = TargetApps.ServedTarget(target, Services(new { url = $"{origin}/store" }));
+            var served = await StartAsync(config, Services(new { url = $"{origin}/store" }));
             var app = TargetApps.EngineAppInfoOf(TargetApps.ResolveTargetApp("web", served.App, Path.GetTempPath()));
             Assert.Equal(origin, app.Origin);
             Assert.Equal("localhost", app.Site);
@@ -121,15 +115,26 @@ public sealed class WebAndTheTargetAppTests
     [InlineData("""{ "url": " " }""")]
     [InlineData("""{ "url": "ftp://shop.test" }""")]
     [InlineData("""{ "url": "file:///tmp/index.html" }""")]
-    public void Rejects_service_result_when_the_worker_starts(string? frontend)
+    public async Task Rejects_service_result_when_the_worker_starts(string? frontend)
     {
         var services = frontend is null
             ? ServiceValues.Empty
             : Services(System.Text.Json.Nodes.JsonNode.Parse(frontend)!);
-        var error = Assert.Throws<ConfigurationException>(() => TargetApps.ServiceApp("frontend", services));
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() => StartAsync(ServedConfig(), services));
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("frontend", error.Message, StringComparison.Ordinal);
     }
+
+    private static E2EConfig ServedConfig() =>
+        E2EConfig.Parse(
+            """{ "targets": [{ "name": "web", "platform": "web", "app": { "service": "frontend" } }] }""",
+            Path.GetTempPath(),
+            _ => null
+        );
+
+    // The run's start of the target over services that already run, where upstream starts the engine's worker over them.
+    private static Task<TargetConfig> StartAsync(E2EConfig config, ServiceValues services) =>
+        E2E.RunApps.StartAsync(config, config.Target, null, CancellationToken.None, services: services);
 
     private static ServiceValues Services(object frontend) =>
         new(new Dictionary<string, object>(StringComparer.Ordinal) { ["frontend"] = frontend });

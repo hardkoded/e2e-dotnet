@@ -352,6 +352,9 @@ internal sealed record RunOptions
     /// </summary>
     internal List<IAppProcesses>? SharedServices { get; init; }
 
+    /// <summary>What the services of <see cref="SharedServices"/> reported, which the multi-target run records: one may end between two targets.</summary>
+    internal System.Collections.Concurrent.ConcurrentQueue<E2EException>? SharedServiceFailures { get; init; }
+
     /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
     internal HostReservations? SharedReservations { get; init; }
 
@@ -713,7 +716,13 @@ internal static partial class Runner
                     {
                         shared.Add(
                             await RunApps
-                                .HoldServicesAsync(config, activeTargets, signal, options.ForceSignal)
+                                .HoldServicesAsync(
+                                    config,
+                                    activeTargets,
+                                    signal,
+                                    options.SharedServiceFailures!.Enqueue,
+                                    options.ForceSignal
+                                )
                                 .ConfigureAwait(false)
                         );
                     }

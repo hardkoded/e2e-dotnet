@@ -5,6 +5,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -738,8 +739,14 @@ internal static partial class TargetApps
         {
             ServerValue server => server.Url,
             JsonObject json => json["url"] is JsonValue text && text.TryGetValue<string>(out var url) ? url : null,
+            JsonElement { ValueKind: JsonValueKind.Object } element => element.TryGetProperty("url", out var property)
+            && property.ValueKind == JsonValueKind.String
+                ? property.GetString()
+                : null,
             IReadOnlyDictionary<string, string> map => map.GetValueOrDefault("url"),
             IReadOnlyDictionary<string, object?> map => map.GetValueOrDefault("url") as string,
+            // An `ExpandoObject` is this kind of dictionary only.
+            IDictionary<string, object?> map => map.TryGetValue("url", out var entry) ? entry as string : null,
             _ => value
                 .GetType()
                 .GetProperty("Url", BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase)

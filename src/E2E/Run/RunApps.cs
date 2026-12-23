@@ -360,12 +360,21 @@ internal static class RunApps
         E2EConfig config,
         IReadOnlyList<TargetConfig> targets,
         CancellationToken cancellationToken,
+        Action<E2EException> serviceFailed,
         CancellationToken force = default
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(targets);
-        return await AcquireServicesAsync(config, targets, null, cancellationToken, force: force).ConfigureAwait(false);
+        return await AcquireServicesAsync(
+                config,
+                targets,
+                null,
+                cancellationToken,
+                force: force,
+                serviceFailed: serviceFailed
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>The distinct service views of <paramref name="targets"/> over <paramref name="services"/>, in target order.</summary>
