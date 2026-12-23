@@ -38,7 +38,7 @@ public sealed class RunAppsTests
     }
 
     [Fact]
-    public async Task Starts_the_command_again_when_the_app_has_ended()
+    public async Task Fails_the_target_once_its_app_has_exited_instead_of_starting_it_again()
     {
         var config = E2EConfig.Parse(
             $$"""
@@ -52,23 +52,62 @@ public sealed class RunAppsTests
         );
         var first = await E2E.RunApps.StartAsync(config, config.Target, null, CancellationToken.None);
         Assert.True(await AppProgram.IsReachable(first.App.Url!));
-        while (await AppProgram.IsReachable(first.App.Url!))
-        {
-            await Task.Delay(100);
-        }
 
-        // The listener closes a moment before the process is reaped, so a call in that gap still finds the ended app running and returns the
-        // target it already holds. The next call starts a new one, and only that one counts.
-        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var failures = E2E.RunApps.FailuresOf(config);
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = failures.SignalFor(config.Target.Name).Register(() => failed.TrySetResult());
+        await failed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            E2E.RunApps.StartAsync(config, config.Target, null, CancellationToken.None)
+        );
+        Assert.Equal("APP_UNREACHABLE", failure.Code);
+        Assert.Contains("exited with code 0 after becoming ready", failure.Message);
+
+        // The next run starts it afresh.
+        await E2E.RunApps.StopAsync(config, _ => { });
+        E2E.RunApps.ForgetFailures(config);
         var second = await E2E.RunApps.StartAsync(config, config.Target, null, CancellationToken.None);
-        while (ReferenceEquals(second, first) && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100);
-            second = await E2E.RunApps.StartAsync(config, config.Target, null, CancellationToken.None);
-        }
-
-        Assert.NotSame(first, second);
         Assert.True(await AppProgram.IsReachable(second.App.Url!));
+        await E2E.RunApps.StopAsync(config, _ => { });
+    }
+
+    [Fact]
+    public async Task Skips_the_queued_tests_of_a_discovered_run_once_a_service_reports_a_failure()
+    {
+        Action? crash = null;
+        var queue = Define.DefineService(context => Crashable(context, value => crash = value));
+        var config = E2EConfig
+            .Parse(
+                """{ "targets": [{ "app": { "url": "http://127.0.0.1:3000" } }] }""",
+                Directory.CreateTempSubdirectory("e2e-runapps-").FullName,
+                _ => null
+            )
+            .WithService("queue", queue);
+        DiscoveredTest Test(string title) => new("tests." + title, "tests", "a", title, []);
+        var ran = new List<string>();
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [Test("running"), Test("queued")], async test =>
+        {
+            ran.Add(test.Title);
+            crash!();
+            await new TaskCompletionSource().Task;
+        });
+
+        Assert.Equal(["running"], ran);
+        Assert.Equal(
+            [E2E.Reports.ResultStatus.Interrupted, E2E.Reports.ResultStatus.Skipped],
+            outcome.Report.Run.Results.Select(result => result.Status)
+        );
+        Assert.Equal(["APP_UNREACHABLE"], outcome.Report.Run.Errors.Select(error => error.Code));
+        Assert.Equal(3, outcome.ExitCode);
+    }
+
+    private static async IAsyncEnumerable<object> Crashable(ServiceStartContext context, Action<Action> expose)
+    {
+        await Task.Yield();
+        expose(() => context.Fail(new InvalidOperationException("the queue disconnected")));
+        yield return new object();
     }
 
     [Fact]

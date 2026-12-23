@@ -48,6 +48,7 @@ internal static class Provision
                 async Task<IAppProcesses> Start(CancellationToken scope, Action exited)
                 {
                     var declared = hooks();
+                    var reports = new FailureReports(label);
                     var process = new ManagedProcess(
                         label,
                         command,
@@ -61,11 +62,19 @@ internal static class Provision
                             Starting = declared.Starting,
                             Ready = declared.Ready,
                             // The pool lets go first, so an attempt opened on hearing of the exit starts the command afresh.
-                            Exited = exited,
-                            UnexpectedExit = cause => declared.CommandExited?.Invoke(targetNames, cause),
+                            Exited = () =>
+                            {
+                                reports.Expect();
+                                exited();
+                            },
+                            UnexpectedExit = cause =>
+                            {
+                                declared.CommandExited?.Invoke(targetNames, cause);
+                                reports.Report(cause);
+                            },
                         }
                     );
-                    var started = new StartedProcess(process);
+                    var started = new StartedProcess(process, reports);
                     try
                     {
                         await debug
@@ -98,13 +107,25 @@ internal static class Provision
     }
 
     // Everything one call started, released in reverse.
-    private sealed class HeldProcesses : IAppProcesses
+    private sealed class HeldProcesses : IReportingProcesses
     {
         private readonly List<IAppProcesses> _held = [];
 
         public bool Running => _held.TrueForAll(unit => unit.Running);
 
+        public Task Pending => Task.WhenAll(_held.OfType<IReportingProcesses>().Select(unit => unit.Pending));
+
         public void Add(IAppProcesses unit) => _held.Add(unit);
+
+        public IDisposable? Observe(Action<E2EException> observer)
+        {
+            foreach (var unit in _held.OfType<IReportingProcesses>())
+            {
+                _ = unit.Observe(observer);
+            }
+
+            return null;
+        }
 
         public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {
@@ -117,9 +138,13 @@ internal static class Provision
         }
     }
 
-    private sealed class StartedProcess(ManagedProcess process) : IAppProcesses
+    private sealed class StartedProcess(ManagedProcess process, FailureReports reports) : IReportingProcesses
     {
         public bool Running => process.Running;
+
+        public Task Pending => reports.Pending;
+
+        public IDisposable? Observe(Action<E2EException> observer) => reports.Observe(observer);
 
         public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {

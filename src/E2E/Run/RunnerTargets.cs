@@ -29,6 +29,9 @@ internal static partial class Runner
         var prepared = new PreparedEngines();
         var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
+        // One record of failed targets for the whole run: a server two targets share fails both.
+        var targetFailures = RunApps.FailuresOf(config);
+        targetFailures.Targets = config.Targets;
         try
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
@@ -66,6 +69,7 @@ internal static partial class Runner
         }
         finally
         {
+            RunApps.ForgetFailures(config);
             // The engines the run prepared are finished on every exit path, after the last target: a failure is a cleanup failure of the run.
             await prepared
                 .FinishAsync(
@@ -291,9 +295,6 @@ internal static partial class Runner
                     yield return ErrorSerializer.ExitCodeForCategory(error.Category);
                 }
 
-                break;
-            case ResultStatus.Interrupted:
-                yield return 130;
                 break;
         }
 

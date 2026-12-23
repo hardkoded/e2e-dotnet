@@ -551,7 +551,7 @@ internal static partial class Runner
                 options.TargetScopedResults ? workerTarget.Name : null
             );
 
-        void AddInterrupted(InMemoryTest test, int index) =>
+        void AddInterrupted(InMemoryTest test, int index, ReportAttempt? attempt = null) =>
             AddSkipped(
                 new ReportResult
                 {
@@ -562,6 +562,7 @@ internal static partial class Runner
                     TargetId = workerTarget.Name,
                     Platform = workerTarget.Platform,
                     Status = ResultStatus.Interrupted,
+                    Attempts = attempt is null ? [] : [attempt],
                 }
             );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
@@ -666,6 +667,51 @@ internal static partial class Runner
             || declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
         );
         TargetConfig[] activeTargets = targetHasTests && config.Targets.Count > 0 ? [config.Targets[0]] : [];
+
+        // A target whose server exited, or whose service reported a failure, runs no more tests (upstream's `appExited` in `scheduler.ts`): the
+        // test running ends interrupted, the queued ones are skipped, and the failure is one run error, unless no test depended on it any more.
+        var targetFailures = RunApps.FailuresOf(config);
+        var targetName = activeTargets.FirstOrDefault()?.Name ?? workerTarget.Name;
+        var laterTargets = (options.AllTargets ?? [])
+            .SkipWhile(target => target.Name != targetName)
+            .Skip(1)
+            .Select(target => target.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var testsDone = false;
+        using var failureObservation = targetFailures.Observe(failure =>
+        {
+            var pending = failure.TargetNames.Any(name =>
+                laterTargets.Contains(name) || (name == targetName && !Volatile.Read(ref testsDone))
+            );
+            if (!pending)
+            {
+                return;
+            }
+
+            var configured = Redactor.For(config.AllSecrets);
+            string redact(string text) => Secrecy.RedactError(configured.Redact(text));
+            strayBetweenErrors.Enqueue(
+                (
+                    ReportError.Of(ErrorSerializer.Serialize(failure.Error, config.ProjectRoot, redact)),
+                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure.Error).Category)
+                )
+            );
+        });
+        // What the target's tests run under: the run's signal, and the target's failure.
+        using var targetStopped = CancellationTokenSource.CreateLinkedTokenSource(
+            signal,
+            targetFailures.SignalFor(targetName)
+        );
+        using var targetInterrupt = CancellationTokenSource.CreateLinkedTokenSource(
+            interrupt.Token,
+            targetFailures.SignalFor(targetName)
+        );
+        bool TargetCut() =>
+            targetFailures.For(targetName) is not null
+            && !cancellationToken.IsCancellationRequested
+            && !options.InterruptSignal.IsCancellationRequested;
+        ReportAttempt InterruptedAttempt() =>
+            new() { Id = Guid.CreateVersion7().ToString(), Status = Internal.AttemptStatus.Interrupted };
         if (options.MaxFailures is { } beforeLimit && failed >= beforeLimit)
         {
             // The failure limit was reached on an earlier target: report this target's runnable tests as left out, and start no service or app.
@@ -689,19 +735,12 @@ internal static partial class Runner
             {
                 try
                 {
-                    var services = await RunApps
-                        .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal, cause =>
-                        {
-                            var configured = Redactor.For(config.AllSecrets);
-                            string redact(string text) => Secrecy.RedactError(configured.Redact(text));
-                            strayBetweenErrors.Enqueue(
-                                (
-                                    ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact)),
-                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(cause).Category)
-                                )
-                            );
-                        })
-                        .ConfigureAwait(false);
+                    // A target an earlier one's failure took down starts nothing.
+                    var services = targetFailures.For(targetName) is null
+                        ? await RunApps
+                            .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
+                            .ConfigureAwait(false)
+                        : ServiceValues.Empty;
                     var mergedAgents = config.Agents.ToDictionary(
                         pair => pair.Key,
                         pair => pair.Value.CreateOptions(),
@@ -802,6 +841,24 @@ internal static partial class Runner
                     continue;
                 }
 
+                if (targetFailures.SkipReasonFor(targetName) is { } unavailable)
+                {
+                    AddSkipped(
+                        new ReportResult
+                        {
+                            Id = Guid.CreateVersion7().ToString(),
+                            File = test.File ?? options.Tests.File,
+                            TitlePath = [test.Title],
+                            DeclarationIndex = index,
+                            TargetId = workerTarget.Name,
+                            Platform = workerTarget.Platform,
+                            Status = ResultStatus.Skipped,
+                            Skip = new ReportSkip("infrastructure-unavailable", unavailable),
+                        }
+                    );
+                    continue;
+                }
+
                 if (
                     serialOf.ContainsKey(index)
                     && !options.InterruptSignal.IsCancellationRequested
@@ -839,8 +896,13 @@ internal static partial class Runner
                         resultsRoot,
                         // The serial host's interrupt signal: the run's abort (a model failure) and the failure limit cancel it, so the
                         // unit stops admitting members and group retries. The member in flight keeps its own step signal.
-                        interrupt.Token,
-                        signal,
+                        targetInterrupt.Token,
+                        targetStopped.Token,
+                        TargetCut,
+                        () =>
+                            targetFailures.SkipReasonFor(targetName) is { } reason
+                                ? new SkipInfo("infrastructure-unavailable", reason)
+                                : null,
                         AddSkipped,
                         serialGroups.Add,
                         (document, resolved, failure, cleanup) =>
@@ -872,12 +934,12 @@ internal static partial class Runner
                             .ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
-                        when (options.InterruptSignal.IsCancellationRequested
+                        when ((options.InterruptSignal.IsCancellationRequested || TargetCut())
                             && !cancellationToken.IsCancellationRequested
                         )
                     {
-                        // The interrupt cut the group short: its members that had no result end interrupted.
-                        interrupted = true;
+                        // The interrupt, or the target's failure, cut the group short: its members that had no result end interrupted.
+                        interrupted |= options.InterruptSignal.IsCancellationRequested;
                         foreach (
                             var member in unit.Where(pair => !results.Exists(result => result.TestId == pair.Test.Id))
                         )
@@ -891,7 +953,7 @@ internal static partial class Runner
                         continue;
                     }
 
-                    interrupted |= group.Status == ResultStatus.Interrupted;
+                    interrupted |= group.Status == ResultStatus.Interrupted && !TargetCut();
                     errors.AddRange(unitErrors);
                     exitCodes.AddRange(
                         unitErrors.Select(failure =>
@@ -1000,7 +1062,7 @@ internal static partial class Runner
                         IReadOnlyList<Exception> cleanup;
                         // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
                         var hookFailure = await realms
-                            .EnterScopesAsync(realm, registeredTests[index], signal)
+                            .EnterScopesAsync(realm, registeredTests[index], targetStopped.Token)
                             .ConfigureAwait(false);
                         if (hookFailure is not null)
                         {
@@ -1019,7 +1081,7 @@ internal static partial class Runner
                                 ),
                                 workers,
                                 workerTarget,
-                                signal
+                                targetStopped.Token
                             )
                             .ConfigureAwait(false);
 
@@ -1063,7 +1125,18 @@ internal static partial class Runner
                         {
                             break;
                         }
+
+                        // An attempt the target's failure broke ends interrupted, and is not retried.
+                        if (TargetCut())
+                        {
+                            targetStopped.Token.ThrowIfCancellationRequested();
+                        }
                     }
+                }
+                catch (OperationCanceledException) when (TargetCut())
+                {
+                    AddInterrupted(test, index, InterruptedAttempt());
+                    continue;
                 }
                 catch (OperationCanceledException)
                     when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -1195,6 +1268,9 @@ internal static partial class Runner
         }
         finally
         {
+            // No test is left to lose: an exit from here on fails nothing on this target.
+            Volatile.Write(ref testsDone, true);
+
             // A scope still entered ends with the run, before the worker's fixtures its hooks may name.
             exitCodes.AddRange(FailureCodes(await realms.LeaveAsync(realm).ConfigureAwait(false), config));
             // The worker's fixtures end with the worker, after the last test and before what the run prepared: a failure is a cleanup failure of the run.
@@ -1209,6 +1285,12 @@ internal static partial class Runner
                 )
                 .ConfigureAwait(false);
             sharing.Withdraw();
+            // A run of several targets keeps its failures for the targets after this one.
+            if (options.SharedPrepared is null)
+            {
+                RunApps.ForgetFailures(config);
+            }
+
             // The engines the run prepared are finished on every exit path, as upstream's run does: a failure is a cleanup failure of the run.
             // A multi-target run shares them across its targets: it ends this target's worker here and finishes them after the last one.
             var finishScope = new FinishScope
@@ -1508,6 +1590,8 @@ internal static partial class Runner
         var abandoned = false;
         bool Interrupted() =>
             abandoned || cancellationToken.IsCancellationRequested || forceToken.IsCancellationRequested;
+        var targetFailures = RunApps.FailuresOf(config);
+        IDisposable? failureObservation = null;
         try
         {
             var selection = await HostTestFilters
@@ -1522,21 +1606,38 @@ internal static partial class Runner
                 .Select(name => config.Targets.FirstOrDefault(target => target.Name == name))
                 .OfType<TargetConfig>()
                 .ToList();
+            // The target each test runs on: the body runs once, on the first target that runs it.
+            var targetOf = (selection.Pairs ?? [])
+                .Where(pair => pair.Disposition == Disposition.Run)
+                .GroupBy(pair => selection.Keys![pair.Test.Id], StringComparer.Ordinal)
+                .ToDictionary(group => group.Key, group => group.First().Target.Name, StringComparer.Ordinal);
+            var finished = new HashSet<string>(StringComparer.Ordinal);
+            var testsDone = false;
+            // A target whose server exited, or whose service reported a failure, runs no more tests, and the failure is one run error, unless no
+            // test depended on it any more (upstream's `appExited`). One reported as the run stops its services is a run error too.
+            failureObservation = targetFailures.Observe(failure =>
+            {
+                lock (finished)
+                {
+                    if (
+                        testsDone
+                        || targetOf.Any(entry =>
+                            !finished.Contains(entry.Key) && failure.TargetNames.Contains(entry.Value)
+                        )
+                    )
+                    {
+                        serviceFailures.Enqueue(failure.Error);
+                    }
+                }
+            });
+
             // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
             // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
             if (activeTargets.Count > 0)
             {
                 started = true;
                 var services = await RunApps
-                    .StartServicesAsync(
-                        config,
-                        activeTargets,
-                        null,
-                        cancellationToken,
-                        cleanup.Add,
-                        forceToken,
-                        serviceFailures.Enqueue
-                    )
+                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
                     .ConfigureAwait(false);
                 var configAgents = config.Agents.ToDictionary(
                     pair => pair.Key,
@@ -1556,6 +1657,11 @@ internal static partial class Runner
                         break;
                     }
 
+                    if (targetFailures.For(target.Name) is not null)
+                    {
+                        continue;
+                    }
+
                     await RunApps
                         .StartAsync(config, target, null, cancellationToken, cleanup.Add, services)
                         .ConfigureAwait(false);
@@ -1567,18 +1673,38 @@ internal static partial class Runner
                 var skipped = selection.Excluded.TryGetValue(test.Key, out var reason);
                 // A test that had not started when the run was interrupted ends interrupted, without an attempt.
                 var cut = !skipped && Interrupted();
+                var target = targetOf.GetValueOrDefault(test.Key);
+                var unavailable = !skipped && !cut && target is not null ? targetFailures.SkipReasonFor(target) : null;
+                var exited = false;
                 ReportError? failed = null;
-                if (!skipped && !cut)
+                if (!skipped && !cut && unavailable is null)
                 {
+                    var signal = target is null ? CancellationToken.None : targetFailures.SignalFor(target);
                     try
                     {
-                        await body(test).ConfigureAwait(false);
+                        var running = body(test);
+                        // A body left behind by its target's failure is nobody's to observe.
+                        _ = running.ContinueWith(
+                            static task => _ = task.Exception,
+                            TaskContinuationOptions.OnlyOnFaulted
+                        );
+                        await running.WaitAsync(signal).ConfigureAwait(false);
+                        exited = signal.IsCancellationRequested;
+                    }
+                    catch (Exception) when (signal.IsCancellationRequested && !Interrupted())
+                    {
+                        exited = true;
                     }
                     catch (Exception error) when (error is not OperationCanceledException)
                     {
                         failed = ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact));
                         failedAny = true;
                     }
+                }
+
+                lock (finished)
+                {
+                    finished.Add(test.Key);
                 }
 
                 results.Add(
@@ -1590,27 +1716,36 @@ internal static partial class Runner
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = !skipped,
                         Status =
-                            skipped ? ResultStatus.Skipped
-                            : cut ? ResultStatus.Interrupted
+                            skipped || unavailable is not null ? ResultStatus.Skipped
+                            : cut || exited ? ResultStatus.Interrupted
                             : failed is null ? ResultStatus.Passed
                             : ResultStatus.Failed,
-                        Skip = skipped ? new ReportSkip("filtered", reason!) : null,
+                        Skip =
+                            skipped ? new ReportSkip("filtered", reason!)
+                            : unavailable is not null ? new ReportSkip("infrastructure-unavailable", unavailable)
+                            : null,
                         Attempts =
-                            skipped || cut
+                            skipped || cut || unavailable is not null
                                 ? []
                                 :
                                 [
                                     new ReportAttempt
                                     {
                                         Id = Guid.CreateVersion7().ToString(),
-                                        Status = failed is null
-                                            ? Internal.AttemptStatus.Passed
+                                        Status =
+                                            exited ? Internal.AttemptStatus.Interrupted
+                                            : failed is null ? Internal.AttemptStatus.Passed
                                             : Internal.AttemptStatus.Failed,
                                         Error = failed,
                                     },
                                 ],
                     }
                 );
+            }
+
+            lock (finished)
+            {
+                testsDone = true;
             }
         }
         catch (OperationCanceledException) when (Interrupted())
@@ -1630,6 +1765,9 @@ internal static partial class Runner
             {
                 await RunApps.StopAsync(config, cleanup.Add, forceToken).ConfigureAwait(false);
             }
+
+            failureObservation?.Dispose();
+            RunApps.ForgetFailures(config);
         }
 
         // A service that reported a failure after it yielded fails the run (upstream's `failed` hook of `startServices`).
@@ -1752,6 +1890,8 @@ internal static partial class Runner
         public bool Launcher { get; init; }
 
         internal override bool LaunchesSerialGroup => Launcher;
+
+        internal override bool CutsOnTargetFailure => false;
 
         /// <summary>A serial group's launching session and a suite hook's short attempt run no test, so <c>failOnAppError</c> is not checked for them.</summary>
         internal override bool RunsTestAttempt => !LaunchesSerialGroup && !ReferenceEquals(registered, SuiteHooks);

@@ -5,12 +5,15 @@
 namespace E2E;
 
 /// <summary>The failure one running service reported, told to every observer, those that join later too.</summary>
-internal sealed class FailureReports
+internal sealed class FailureReports(string name = "")
 {
     private readonly Lock _gate = new();
     private readonly List<Action<E2EException>> _observers = [];
     private E2EException? _failure;
     private TaskCompletionSource? _expected;
+
+    /// <summary>The service or app command that reports.</summary>
+    public string Name { get; } = name;
 
     /// <summary>Completes once the report of an exit already seen has been told to the observers; complete while none is expected.</summary>
     public Task Pending

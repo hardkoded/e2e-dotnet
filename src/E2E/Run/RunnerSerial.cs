@@ -98,6 +98,8 @@ internal static partial class Runner
         string resultsRoot,
         CancellationToken interrupt,
         CancellationToken signal,
+        Func<bool> targetCut,
+        Func<SkipInfo?> targetSkip,
         Action<ReportResult> emit,
         Action<ReportSerialGroup> emitGroup,
         Action<Report1Document?, ResolvedConfig?, Exception?, IReadOnlyList<Exception>> memberDone
@@ -122,7 +124,7 @@ internal static partial class Runner
 
         public CancellationToken InterruptSignal => interrupt;
 
-        public SkipInfo? InterruptReason => null;
+        public SkipInfo? InterruptReason => targetSkip();
 
         public bool CanRetry => true;
 
@@ -203,19 +205,37 @@ internal static partial class Runner
                     ? group.Fixture.PlannedVideo
                     : null,
             };
-            var (_, document, _, resolved, error, cleanup) = await fixture
-                .RunAsync(
-                    test,
-                    attemptIndex + 1,
-                    new AttemptHooks(
-                        realms.HooksFor(realm, registered, "beforeEach"),
-                        realms.HooksFor(realm, registered, "afterEach")
-                    ),
-                    workers,
-                    workerTarget,
-                    signal
-                )
-                .ConfigureAwait(false);
+            Report1Document? document;
+            ResolvedConfig? resolved;
+            Exception? error;
+            IReadOnlyList<Exception> cleanup;
+            try
+            {
+                (_, document, _, resolved, error, cleanup) = await fixture
+                    .RunAsync(
+                        test,
+                        attemptIndex + 1,
+                        new AttemptHooks(
+                            realms.HooksFor(realm, registered, "beforeEach"),
+                            realms.HooksFor(realm, registered, "afterEach")
+                        ),
+                        workers,
+                        workerTarget,
+                        signal
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (targetCut())
+            {
+                // The target's failure cut the member: it ends interrupted, and the group with it.
+                return new ReportAttempt
+                {
+                    Id = Ids.Uuidv7(),
+                    StartedAt = DateTimeOffset.UtcNow,
+                    Status = AttemptStatus.Interrupted,
+                };
+            }
+
             memberDone(document, resolved, error, cleanup);
             var attempt = document?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault();
             if (attempt is null)

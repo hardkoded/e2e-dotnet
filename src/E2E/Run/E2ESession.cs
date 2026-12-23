@@ -1711,6 +1711,24 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>Takes the first stray rejection that landed and has not been taken, which the cut body fails with.</summary>
     internal Exception? TakeStray() => _strays.TryDequeue(out var cause) ? cause : null;
 
+    private CancellationTokenRegistration _targetFailed;
+
+    /// <summary>
+    /// Cuts the test when its target fails, as upstream interrupts the test running: its operations are cancelled, and the attempt fails with
+    /// the target's error (.NET-only shape: a test framework owns the run, so the test fails where upstream's ends interrupted).
+    /// </summary>
+    internal void CutOnTargetFailure(TargetFailures failures, string target) =>
+        _targetFailed = failures
+            .SignalFor(target)
+            .Register(() =>
+            {
+                if (failures.ErrorFor(target) is { } error)
+                {
+                    OnStray(error);
+                    _ = _budget.AbortAsync();
+                }
+            });
+
     private void OnStray(Exception cause)
     {
         lock (_strayGate)
@@ -2563,6 +2581,7 @@ public sealed class E2ESession : IAsyncDisposable
     // Tells the executors that hold state for the attempt it is over.
     private void EndAttempt()
     {
+        _targetFailed.Dispose();
         _strayAttempt?.Dispose();
         _published?.Dispose();
         try
