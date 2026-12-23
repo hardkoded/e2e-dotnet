@@ -1223,6 +1223,7 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    [SlopwatchSuppress("SW003", "As upstream: the first session ended with its app, so its close may refuse")]
     public async Task Logs_a_warning_with_recent_output_when_a_shared_server_exits_and_restarts_it_for_the_next_session()
     {
         var port = FreePort();
