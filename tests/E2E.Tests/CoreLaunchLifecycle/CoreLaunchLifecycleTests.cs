@@ -177,14 +177,8 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         finally
         {
             resume.Open();
-            try
-            {
-                await runtime.DisposeAsync();
-            }
-            catch (AggregateException)
-            {
-                // The cut-off attempt's own end is not what this test checks.
-            }
+            // The cut-off attempt's own end is not what this test checks.
+            await Record.ExceptionAsync(() => runtime.DisposeAsync().AsTask());
         }
     }
 
