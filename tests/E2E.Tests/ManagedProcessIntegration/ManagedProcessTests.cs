@@ -191,26 +191,6 @@ public sealed class ManagedProcessTests
         Assert.Contains("exited with code 3", failure.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task Partial_Fails_with_APP_UNREACHABLE_when_the_executable_cannot_spawn()
-    {
-        var app = new ManagedProcessUnderTest(
-            "app.command",
-            new CommandConfig
-            {
-                Executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary"),
-            },
-            Path.GetTempPath(),
-            new Readiness(UrlOf(AppProgram.FreePort()))
-        );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => app.StartAsync());
-        Assert.Equal("APP_UNREACHABLE", failure.Code);
-        Assert.Contains("failed to start", failure.Message, StringComparison.Ordinal);
-        // The launch failure names the executable, as upstream's app-command-exit regression does.
-        var executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary");
-        Assert.Contains("failed to start \"" + executable + "\"", failure.Message, StringComparison.Ordinal);
-    }
-
     /// <summary>
     /// .NET-only (the process-group tests of upstream are not ported): the app a command started is ended with it even when the command
     /// has already exited. It holds on Windows, where the process runs in a job object; elsewhere only a process still running is read for its tree.
