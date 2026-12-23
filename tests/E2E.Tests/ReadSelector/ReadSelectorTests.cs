@@ -35,6 +35,12 @@ public sealed class ReadSelectorTests
         "role=option[selected=false][name=\"[checked]\"] >> css=b",
         "role=option[name=\"[checked]\"] >> e2e-state={\"selected\":false} >> css=b"
     )]
+    [InlineData("role=checkbox[\"checked\"=true]", "role=checkbox >> e2e-state={\"checked\":true}")]
+    [InlineData(
+        "role=checkbox[name=/[/][checked]/][checked=false]",
+        "role=checkbox[name=/[/][checked]/] >> e2e-state={\"checked\":false}"
+    )]
+    [InlineData("role=button[name=\"checked\"]", "role=button[name=\"checked\"]")]
     // Playwright refuses these, so they stay as written.
     [InlineData("role=button[checked]", "role=button[checked]")]
     [InlineData("role=option[selected=mixed]", "role=option[selected=mixed]")]

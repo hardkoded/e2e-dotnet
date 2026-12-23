@@ -431,6 +431,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
   state, not a getter the page defines on it. So do `GetByRole` with `Checked`
   or `Selected`, and a raw selector under a role locator or a `visible` query.
+  There, a page that replaces or deletes the browser's own prototype getters, or
+  a filter quoted inside another selector (`internal:has="..."`), can still
+  decide the match.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than

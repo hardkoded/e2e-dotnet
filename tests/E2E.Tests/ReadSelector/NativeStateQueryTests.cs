@@ -22,6 +22,19 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _engine = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
+        try
+        {
+            await SetUpPageAsync();
+        }
+        catch
+        {
+            await _engine.DisposeAsync();
+            throw;
+        }
+    }
+
+    private async Task SetUpPageAsync()
+    {
         var page = WebEngine.SurfaceOf(_engine)!.Page();
         await page.SetContentAsync(
             """
@@ -29,7 +42,7 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
               <input type="checkbox" aria-label="Liar" data-testid="liar">
               <input type="checkbox" aria-label="Real" data-testid="real" checked>
               <input type="checkbox" aria-label="Some" data-testid="some">
-              <div role="checkbox" aria-checked="true" aria-label="Aria" data-testid="aria">x</div>
+              <div role="checkbox" aria-checked="TRUE" aria-label="Aria" data-testid="aria">x</div>
               <select size="2" aria-label="Plan"><option data-testid="basic">Basic</option><option selected data-testid="pro">Pro</option></select>
               <div role="tablist"><button role="tab" aria-selected="true" data-testid="tab">A</button></div>
             </main>
@@ -69,6 +82,28 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
         Assert.Equal(["pro"], await IdsAsync(ByRole("option", new RoleOptions { Selected = true })));
         Assert.Equal(["basic"], await IdsAsync(ByRole("option", new RoleOptions { Selected = false })));
         Assert.Equal(["tab"], await IdsAsync(ByRole("tab", new RoleOptions { Selected = true })));
+    }
+
+    [Fact]
+    public async Task Reads_the_native_states_for_a_raw_selector_under_a_visible_query()
+    {
+        var main = LocatorExpression.ForRole("main", null, new RoleOptions { Visible = true });
+        Assert.Equal(
+            ["real", "aria"],
+            await IdsAsync(WebLocators.SelectorNode("role=checkbox[\"checked\"=true]", main))
+        );
+    }
+
+    [Fact]
+    public async Task Reads_the_elements_property_when_the_page_deleted_the_prototype_getter()
+    {
+        // Deleted before the first query creates the engine; the control's own property is then all there is to read.
+        await WebEngine
+            .SurfaceOf(_engine)!
+            .Page()
+            .EvaluateAsync("() => { delete HTMLInputElement.prototype.checked; }");
+        Assert.Equal(["liar", "aria"], await IdsAsync(ByRole("checkbox", new RoleOptions { Checked = true })));
+        Assert.Equal(["pro"], await IdsAsync(ByRole("option", new RoleOptions { Selected = true })));
     }
 
     [Theory]

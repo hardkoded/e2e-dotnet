@@ -59,9 +59,7 @@ internal static partial class ReadSelector
         (
             expression is { Kind: "custom", Type: "selector" }
             && expression.CustomValue?.AsString() is { } selector
-            && WebLocators
-                .SelectorParts(selector)
-                .Any(part => NativeStateRoleSelector().IsMatch(QuotedValue().Replace(part, "")))
+            && WebLocators.SelectorParts(selector).Any(part => NativeStateRoleSelector().IsMatch(BlankValues(part)))
         ) || Children(expression).Any(HasStateRoleSelector);
 
     /// <summary>
@@ -83,8 +81,18 @@ internal static partial class ReadSelector
             expression.HasNot,
         }.OfType<LocatorExpression>();
 
+    // A selector part with its quoted and /regex/ values blanked at their own length, so a match found in it is at the same place in the
+    // part. A quoted state name ("checked"=true), which Playwright takes, is no value and stays.
+    private static string BlankValues(string part) =>
+        QuotedValue()
+            .Replace(part, quoted =>
+                quoted.Value[1..^1] is "checked" or "selected" && part.AsSpan(0, quoted.Index).TrimEnd().EndsWith("[")
+                    ? quoted.Value
+                    : new string('_', quoted.Length)
+            );
+
     [GeneratedRegex(
-        @"^\s*\*?(internal:)?role\s*=.*\[\s*(checked|selected)\s*[=\]]",
+        @"^\s*\*?(internal:)?role\s*=.*\[\s*[""']?(checked|selected)[""']?\s*[=\]]",
         RegexOptions.Singleline,
         matchTimeoutMilliseconds: 1000
     )]
@@ -92,7 +100,7 @@ internal static partial class ReadSelector
 
     // A quoted or /regex/ attribute value of a role selector, which may spell a state filter without being one.
     [GeneratedRegex(
-        @"""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|(?<==\s*)/(?:\\.|[^/\\])*/",
+        @"""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|(?<==\s*)/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\\[])*/",
         RegexOptions.None,
         matchTimeoutMilliseconds: 1000
     )]
@@ -137,8 +145,7 @@ internal static partial class ReadSelector
         for (var i = 0; i < parts.Count; i++)
         {
             var part = parts[i];
-            // Quoted and /regex/ values blanked at their own length, so a match found here is at the same place in the part.
-            var blanked = QuotedValue().Replace(part, quoted => new string('_', quoted.Length));
+            var blanked = BlankValues(part);
             var head = RoleSelectorHead().Match(blanked);
             if (!head.Success)
             {
@@ -192,7 +199,7 @@ internal static partial class ReadSelector
     private static partial Regex RoleSelectorHead();
 
     [GeneratedRegex(
-        @"\[\s*(?<key>checked|selected)\s*(=\s*(?<value>[^\]\s]+)\s*)?\]",
+        @"\[\s*(?<quote>[""']?)(?<key>checked|selected)\k<quote>\s*(=\s*(?<value>[^\]\s]+)\s*)?\]",
         RegexOptions.ExplicitCapture,
         matchTimeoutMilliseconds: 1000
     )]
@@ -226,7 +233,7 @@ internal static partial class ReadSelector
               const type = inputType(el);
               if (type === "checkbox" || type === "radio") return inputChecked(el);
             }
-            const checked = getAttribute.call(el, "aria-checked");
+            const checked = (getAttribute.call(el, "aria-checked") || "").toLowerCase();
             return checked === "mixed" ? "mixed" : checked === "true";
           };
           const selectedOf = (el) =>
