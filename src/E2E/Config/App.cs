@@ -386,9 +386,14 @@ internal static partial class TargetApps
             return null;
         }
 
-        string? relative = projectRoot is null
-            ? null
-            : Path.GetRelativePath(projectRoot, Path.Combine(projectRoot, appPath));
+        // Without a project root the path is keyed as before (upstream's portableAppPath without its projectRoot argument is
+        // the no-projectRoot normalization the port's engines have always used).
+        if (projectRoot is null)
+        {
+            return NormalizeAppPath(appPath);
+        }
+
+        string? relative = Path.GetRelativePath(projectRoot, Path.Combine(projectRoot, appPath));
         string posix;
         if (
             relative is not null
