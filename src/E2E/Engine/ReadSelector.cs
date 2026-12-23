@@ -4,6 +4,7 @@
 
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace E2E.Engine;
 
@@ -14,7 +15,7 @@ namespace E2E.Engine;
 /// both happen before the page runs again. A later protocol call takes those reads back from the very elements the query returned, as
 /// values or as handles to pin.
 /// </summary>
-internal static class ReadSelector
+internal static partial class ReadSelector
 {
     /// <summary>Playwright selector engine name; <c>e2e-read=&lt;json&gt;</c> reads every match under one locate's token (upstream's <c>READ_SELECTOR_ENGINE</c>).</summary>
     public const string ReadSelectorEngine = "e2e-read";
@@ -41,6 +42,64 @@ internal static class ReadSelector
             token
         );
     }
+
+    /// <summary>
+    /// Whether <paramref name="expression"/> filters on <c>checked</c> or <c>selected</c> with a raw <c>role=</c> selector that Playwright
+    /// can match away from the page's main world. Such a locator must not end in <c>e2e-read</c>: a main-world engine in a chain moves the
+    /// whole query there, where Playwright's role selector reads those states through getters the page may define on a control. An
+    /// expression that needs a main-world engine anyway, a semantic query, keeps <c>e2e-read</c>. .NET-only: upstream's Chromium engine
+    /// matches these selectors itself, through the native getters.
+    /// </summary>
+    public static bool FiltersNativeState(LocatorExpression expression) =>
+        HasStateRoleSelector(expression) && !HasQuery(expression);
+
+    private static bool HasStateRoleSelector(LocatorExpression expression) =>
+        (
+            expression is { Kind: "custom", Type: "selector" }
+            && expression.CustomValue?.AsString() is { } selector
+            && WebLocators.SelectorParts(selector).Any(NativeStateRoleSelector().IsMatch)
+        ) || Children(expression).Any(HasStateRoleSelector);
+
+    // Every other kind is a query, which is composed onto a main-world engine of ours.
+    private static bool HasQuery(LocatorExpression expression) =>
+        expression.Kind is not ("custom" or "union" or "filter" or "index") || Children(expression).Any(HasQuery);
+
+    private static IEnumerable<LocatorExpression> Children(LocatorExpression expression) =>
+        new[]
+        {
+            expression.Parent,
+            expression.Source,
+            expression.Left,
+            expression.Right,
+            expression.Has,
+            expression.HasNot,
+        }.OfType<LocatorExpression>();
+
+    [GeneratedRegex(
+        @"^\s*(internal:)?role=.*\[\s*(checked|selected)\s*[=\]]",
+        RegexOptions.Singleline,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex NativeStateRoleSelector();
+
+    /// <summary>
+    /// Reads elements a query already returned, for a locator that <see cref="FiltersNativeState"/>: the same reader as the engine's, run
+    /// in the main world over the handles in <c>elements</c>, in one task. Null for an element that left its document since the query, which
+    /// the caller queries again. Evaluated on the first handle, so it runs in the frame the handles belong to.
+    /// </summary>
+    public static readonly string ReadElementsFunction = $$"""
+        (first, arg) => {
+          const readerOf = () => {
+        {{ReadSemantics.EscapedAttributeKey}}
+        {{ReadSemantics.Prelude}}
+        {{ReadSemantics.NodeMode}}
+            return nodeOf;
+          };
+          const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
+          return arg.elements.map((element) =>
+            connected.call(element) ? readerOf()(element, arg.testIdAttribute) : null);
+        }
+        """;
 
     // Where the engine records reads on an element: a Map from locate token to read under a registry symbol, like the observation's ref
     // stamp: no attribute, nothing a key listing shows, not removable by application code, and gone with the element. The take function

@@ -865,7 +865,7 @@ internal static class WebLocators
     }
 
     /// <summary>The parts of a Playwright selector, which <c>&gt;&gt;</c> chains outside any quotes.</summary>
-    private static List<string> SelectorParts(string selector)
+    internal static List<string> SelectorParts(string selector)
     {
         var parts = new List<string>();
         var start = 0;

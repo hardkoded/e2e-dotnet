@@ -533,6 +533,24 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Aligns_raw_role_checked_and_selected_states_when_the_page_defines_its_own_getters_on_the_control()
+    {
+        await SetContentAsync(
+            """<input type="checkbox" aria-label="Box" data-testid="box"><select size="2" aria-label="Plan"><option data-testid="basic">Basic</option><option selected data-testid="pro">Pro</option></select>""",
+            """
+            () => {
+              Object.defineProperty(document.querySelector('[data-testid=box]'), 'checked', { configurable: true, get: () => true });
+              Object.defineProperty(document.querySelector('[data-testid=basic]'), 'selected', { configurable: true, get: () => true });
+            }
+            """
+        );
+        Assert.Equal(0, await _page.Locator("role=checkbox[checked=true]").CountAsync());
+        Assert.Empty(await RawIdsAsync("role=checkbox[checked=true]"));
+        Assert.Equal(1, await _page.Locator("role=option[selected=true]").CountAsync());
+        Assert.Equal(["pro"], await RawIdsAsync("role=option[selected=true]"));
+    }
+
+    [Fact]
     public async Task Leaves_the_text_of_a_visibility_collapse_descendant_out_of_a_role_name_as_Playwright_does()
     {
         await SetContentAsync(

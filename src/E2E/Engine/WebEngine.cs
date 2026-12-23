@@ -2902,43 +2902,70 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // returned, and their reads are taken back from those very handles: what was read and what is acted on are one set of
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
-                var reading = projected.Locator.Locator(read.Selector);
-                if (observed is not null)
+                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
+                // matches are read through their handles.
+                var nativeState = ReadSelector.FiltersNativeState(expression);
+                var reading = nativeState ? projected.Locator : projected.Locator.Locator(read.Selector);
+                WebNode?[] taken;
+                while (true)
                 {
-                    handles = await ObservedFrame
-                        .ProbeMatchesAsync(observed.Target, reading, budget)
-                        .ConfigureAwait(false);
-                }
-                else if (projected.DisplayValue is not null || projected.Name is not null)
-                {
-                    handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
+                    if (observed is not null)
+                    {
+                        handles = await ObservedFrame
+                            .ProbeMatchesAsync(observed.Target, reading, budget)
+                            .ConfigureAwait(false);
+                    }
+                    else if (nativeState || projected.DisplayValue is not null || projected.Name is not null)
+                    {
+                        handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
+                    }
+
+                    // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
+                    var json =
+                        handles is null
+                            ? await budget
+                                .WithinAsync(
+                                    reading.EvaluateAllAsync<System.Text.Json.JsonElement>(
+                                        ReadSelector.TakeReadsFunction,
+                                        new { token = read.Token }
+                                    )
+                                )
+                                .ConfigureAwait(false)
+                        : handles.Count == 0 ? default
+                        : await budget
+                            .WithinAsync(
+                                handles[0]
+                                    .EvaluateAsync<System.Text.Json.JsonElement>(
+                                        nativeState
+                                            ? ReadSelector.ReadElementsFunction
+                                            : ReadSelector.TakeReadsFunction,
+                                        new
+                                        {
+                                            token = read.Token,
+                                            testIdAttribute = _testIdAttribute,
+                                            elements = handles,
+                                        }
+                                    )
+                            )
+                            .ConfigureAwait(false);
+                    taken =
+                        json.ValueKind == System.Text.Json.JsonValueKind.Array
+                            ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
+                            : [];
+                    if (!nativeState || !taken.Any(raw => raw is null))
+                    {
+                        break;
+                    }
+
+                    // A match left the document between the query and the read: query again, within the locate's budget.
+                    foreach (var handle in handles ?? [])
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+
+                    handles = null;
                 }
 
-                // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
-                var json =
-                    handles is null
-                        ? await budget
-                            .WithinAsync(
-                                reading.EvaluateAllAsync<System.Text.Json.JsonElement>(
-                                    ReadSelector.TakeReadsFunction,
-                                    new { token = read.Token }
-                                )
-                            )
-                            .ConfigureAwait(false)
-                    : handles.Count == 0 ? default
-                    : await budget
-                        .WithinAsync(
-                            handles[0]
-                                .EvaluateAsync<System.Text.Json.JsonElement>(
-                                    ReadSelector.TakeReadsFunction,
-                                    new { token = read.Token, elements = handles }
-                                )
-                        )
-                        .ConfigureAwait(false);
-                var taken =
-                    json.ValueKind == System.Text.Json.JsonValueKind.Array
-                        ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
-                        : [];
                 if (taken.Any(raw => raw is null))
                 {
                     throw new TestException(
@@ -2948,6 +2975,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 }
 
                 var reads = taken.Select(raw => raw!).ToList();
+                // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
+                if (nativeState && observed is null && projected is { DisplayValue: null, Name: null })
+                {
+                    foreach (var handle in handles ?? [])
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+
+                    handles = null;
+                }
+
                 DropReferenceTags(reads, true);
                 foreach (var raw in reads)
                 {
