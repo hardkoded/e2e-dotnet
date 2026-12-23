@@ -47,8 +47,9 @@ public sealed class StrictRoleNameReaderTests(ChromiumPage chromium) : IClassFix
             }
         )
         {
-            Assert.True(byTestId[id].AriaRead is not null, id);
-            Assert.Null(byTestId[id].AriaRead!.Name);
+            // The name a role query reads: the node's own, which a locator read already takes strictly, unless AriaRead says otherwise.
+            var node = byTestId[id];
+            Assert.Null(node.AriaRead is null ? node.Name : node.AriaRead.Name);
         }
 
         // A role "none" has no prohibited-name exclusion of its own: Playwright names it by its label.

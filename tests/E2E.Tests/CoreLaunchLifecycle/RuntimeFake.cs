@@ -23,6 +23,7 @@ internal sealed class RuntimeFake
             Name = "fake",
             Version = "1",
             Platform = "fake",
+            AppIdentity = (_, _) => "test-app",
             Start = async options =>
             {
                 Interlocked.Increment(ref _starts);
