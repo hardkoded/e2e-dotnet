@@ -60,10 +60,8 @@ internal static class RunApps
     private static readonly ConcurrentDictionary<string, ServiceValues> ServiceRunValues = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, IAppProcesses> ServiceRunHolds = new(StringComparer.Ordinal);
 
-    // The failure callback of the run that first started a set, for a later restart by a caller that has none (the fixture).
-    private static readonly ConcurrentDictionary<string, Action<E2EException>> ServiceRunFailed = new(
-        StringComparer.Ordinal
-    );
+    // The targets each config's current run can no longer run.
+    private static readonly ConcurrentDictionary<string, TargetFailures> RunFailures = new(StringComparer.Ordinal);
 
     // One values instance per config's running services for as long as they do not change, so caches keyed on the instances keep them.
     private static readonly Dictionary<string, ServiceValues> ServicesOfCache = new(StringComparer.Ordinal);
@@ -96,11 +94,13 @@ internal static class RunApps
             return target;
         }
 
+        var failures = FailuresOf(config);
         var key = KeyOf(config, target);
         var gate = Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            failures.ThrowIfFailed(target.Name);
             if (RunHolds.TryGetValue(key, out var held))
             {
                 if (held.Running && Resolved.TryGetValue(key, out var running))
@@ -108,7 +108,15 @@ internal static class RunApps
                     return running.Target;
                 }
 
-                // The app ended since (it crashed, or was stopped): start it again, on a new port when it asked for a free one.
+                // The app ended since. One that exited on its own fails the target, once its report is in (upstream's `commandExited`).
+                if (held is IReportingProcesses reporting)
+                {
+                    await Task.WhenAny(reporting.Pending, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken))
+                        .ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    failures.ThrowIfFailed(target.Name);
+                }
+
                 RunHolds.TryRemove(key, out _);
                 Resolved.TryRemove(key, out _);
                 await held.StopAsync(_ => { }).ConfigureAwait(false);
@@ -125,6 +133,17 @@ internal static class RunApps
                 )
                 .ConfigureAwait(false);
             RunHolds[key] = processes;
+            if (processes is IReportingProcesses started)
+            {
+                // Observed until the command stops, which ends the watch of its process. The config's record is read as the exit is
+                // reported: another run of the config may have replaced it.
+                _ = started.Observe(error =>
+                {
+                    var current = FailuresOf(config);
+                    current.Report(new TargetFailure(CommandDependents(config, current.Targets, target), error));
+                });
+            }
+
             return resolved;
         }
         finally
@@ -263,8 +282,7 @@ internal static class RunApps
         Action<string>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
-        CancellationToken force = default,
-        Action<E2EException>? serviceFailed = null
+        CancellationToken force = default
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -276,17 +294,29 @@ internal static class RunApps
             return ServiceValues.Empty;
         }
 
+        var failures = FailuresOf(config);
         var key = RunServicesKey(config, targets);
         var gate = Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            void ThrowIfFailed()
+            {
+                foreach (var target in targets)
+                {
+                    failures.ThrowIfFailed(target.Name);
+                }
+            }
+
+            // A target that failed stays failed for the run: its services are not started again.
+            ThrowIfFailed();
             if (ServiceRunHolds.TryGetValue(key, out var existing) && !existing.Running)
             {
-                // A service ended since (its process exited): start the set again, as a dead app command is started again.
+                // The stop waits for the report of an exit already seen.
                 ServiceRunHolds.TryRemove(key, out _);
                 ServiceRunValues.TryRemove(key, out _);
                 await existing.StopAsync(stopFailed ?? (_ => { }), force).ConfigureAwait(false);
+                ThrowIfFailed();
             }
 
             if (ServiceRunHolds.ContainsKey(key) && ServiceRunValues.TryGetValue(key, out var running))
@@ -297,43 +327,24 @@ internal static class RunApps
                 }
 
                 // A run that joins services already held hears of their failures too.
-                if (serviceFailed is not null && ServiceRunHolds.TryGetValue(key, out var joined))
+                if (ServiceRunHolds.TryGetValue(key, out var joined))
                 {
-                    ((ServiceLease)joined).Observe(serviceFailed);
+                    ((ServiceLease)joined).Observe(failures.ServiceFailed);
                 }
 
                 return running;
             }
 
-            if (serviceFailed is not null)
-            {
-                ServiceRunFailed[key] = serviceFailed;
-            }
-            else
-            {
-                ServiceRunFailed.TryGetValue(key, out serviceFailed);
-            }
-
-            ServiceLease lease;
-            try
-            {
-                lease = await AcquireServicesAsync(
-                        config,
-                        targets,
-                        notice,
-                        cancellationToken,
-                        stopFailed,
-                        force,
-                        serviceFailed: serviceFailed
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch
-            {
-                // No hold to tear down, so nothing else would drop the callback.
-                ServiceRunFailed.TryRemove(key, out _);
-                throw;
-            }
+            var lease = await AcquireServicesAsync(
+                    config,
+                    targets,
+                    notice,
+                    cancellationToken,
+                    stopFailed,
+                    force,
+                    serviceFailed: failures.ServiceFailed
+                )
+                .ConfigureAwait(false);
             ServiceRunHolds[key] = lease;
             ServiceRunValues[key] = lease.Values;
             // Before any app command starts (upstream's `checkAgentTools` in `runner.ts`): the hold above stays the run's, so
@@ -360,7 +371,7 @@ internal static class RunApps
         E2EConfig config,
         IReadOnlyList<TargetConfig> targets,
         CancellationToken cancellationToken,
-        Action<E2EException> serviceFailed,
+        Action<string, E2EException> serviceFailed,
         CancellationToken force = default
     )
     {
@@ -467,7 +478,7 @@ internal static class RunApps
         CancellationToken force = default,
         bool cancelOnCallerCancel = true,
         Action<string>? warning = null,
-        Action<E2EException>? serviceFailed = null,
+        Action<string, E2EException>? serviceFailed = null,
         bool failOnExit = false
     )
     {
@@ -511,7 +522,7 @@ internal static class RunApps
                     {
                         var needed = new List<PooledService>();
                         var died = new CancellationTokenSource();
-                        var failures = new FailureReports();
+                        var failures = new FailureReports(service.Name);
                         var watching = new List<CancellationTokenRegistration>();
                         Exception? diedOf = null;
                         var diedGate = new Lock();
@@ -767,13 +778,14 @@ internal static class RunApps
             if (ServiceRunHolds.TryRemove(key, out var held))
             {
                 ServiceRunValues.TryRemove(key, out _);
-                ServiceRunFailed.TryRemove(key, out _);
                 await held.StopAsync(failure =>
                         Console.Error.WriteLine("e2e: stopping a service failed: " + failure.Message)
                     )
                     .ConfigureAwait(false);
             }
         }
+
+        RunFailures.Clear();
     }
 
     /// <summary>
@@ -803,7 +815,6 @@ internal static class RunApps
             if (ServiceRunHolds.TryRemove(key, out var services))
             {
                 ServiceRunValues.TryRemove(key, out _);
-                ServiceRunFailed.TryRemove(key, out _);
                 await services.StopAsync(onFailure, force).ConfigureAwait(false);
             }
         }
@@ -812,6 +823,44 @@ internal static class RunApps
         {
             ServicesOfCache.Remove(ConfigKey(config));
         }
+    }
+
+    /// <summary>The target failures of the config's current run.</summary>
+    public static TargetFailures FailuresOf(E2EConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        return RunFailures.GetOrAdd(ConfigKey(config), _ => new TargetFailures(config));
+    }
+
+    /// <summary>Ends the config's run: the next one starts with no failed target.</summary>
+    public static void ForgetFailures(E2EConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        RunFailures.TryRemove(ConfigKey(config), out _);
+    }
+
+    // Every target that shares the process of `target`'s command (upstream's `commandExited` names them all). A command on a free port starts
+    // a process of its own for each target, so only that target lost one.
+    private static IReadOnlyList<string> CommandDependents(
+        E2EConfig config,
+        IReadOnlyList<TargetConfig> targets,
+        TargetConfig target
+    )
+    {
+        var apps = targets
+            .Select(each => (each.Name, App: TargetApps.ResolveTargetApp(each.Name, each.App, config.ProjectRoot)))
+            .Where(each => each.App.PortRequest is null)
+            .ToList();
+        var declared = DeclaredProcesses.DeclaredCommands(apps);
+        foreach (var (_, _, _, _, targetNames) in declared)
+        {
+            if (targetNames.Contains(target.Name))
+            {
+                return [.. targetNames];
+            }
+        }
+
+        return [target.Name];
     }
 
     private static ServiceSetupStep ServiceStep(string name) => new(name, "service \"" + name + "\"");
@@ -931,7 +980,13 @@ internal static class RunApps
     {
         if (!Resolved.TryGetValue(key, out var resolved))
         {
-            var app = AppPorts.AllocateTargetPorts(target.Name, target.App, config.ProjectRoot);
+            var app = AppPorts.AllocateTargetPorts(
+                target.Name,
+                target.App,
+                config.ProjectRoot,
+                identity: target.Identity,
+                environment: target.Environment
+            );
             resolved = (target.WithApp(target.App.WithUrl(app.Base?.Href)), app);
         }
 
@@ -995,18 +1050,21 @@ internal static class RunApps
     ) : IAppProcesses
     {
         private int _stopped;
-        private readonly Dictionary<Action<E2EException>, IDisposable[]> _observing = [];
+        private readonly Dictionary<Action<string, E2EException>, IDisposable[]> _observing = [];
 
         public ServiceValues Values { get; } = values;
 
         /// <summary>Tells <paramref name="observer"/> of the failures of the held services until the lease stops.</summary>
-        public void Observe(Action<E2EException> observer)
+        public void Observe(Action<string, E2EException> observer)
         {
             lock (_observing)
             {
                 if (!_observing.ContainsKey(observer))
                 {
-                    _observing[observer] = [.. held.Select(part => part.Failures.Observe(observer))];
+                    _observing[observer] =
+                    [
+                        .. held.Select(part => part.Failures.Observe(failure => observer(part.Failures.Name, failure))),
+                    ];
                 }
             }
         }
@@ -1074,13 +1132,17 @@ internal static class RunApps
     }
 
     // One app command hold, with the services it read kept until it stops, however often it is stopped (upstream's `stopAll` once).
-    private sealed class AppHoldingServices(IAppProcesses app, IReadOnlyList<PooledService> kept) : IAppProcesses
+    private sealed class AppHoldingServices(IAppProcesses app, IReadOnlyList<PooledService> kept) : IReportingProcesses
     {
         private readonly Lock _gate = new();
         private readonly List<Exception> _failures = [];
         private Task? _stopping;
 
         public bool Running => app.Running;
+
+        public Task Pending => (app as IReportingProcesses)?.Pending ?? Task.CompletedTask;
+
+        public IDisposable? Observe(Action<E2EException> observer) => (app as IReportingProcesses)?.Observe(observer);
 
         public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
         {

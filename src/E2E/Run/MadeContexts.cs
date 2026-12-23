@@ -66,7 +66,14 @@ internal sealed record SessionTargetRuntime(
             definition is not null ? TargetApps.ValidateIdentity(target.Name, definition, target.App)
             : handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
             : TargetApps.ValidateIdentity(target.Name, engine!, target.App);
-        var resolvedApp = TargetApps.ResolveTargetApp(target.Name, target.App, projectRoot, appIdentity: appIdentity);
+        var resolvedApp = TargetApps.ResolveTargetApp(
+            target.Name,
+            target.App,
+            projectRoot,
+            appIdentity: appIdentity,
+            identity: target.Identity,
+            environment: target.Environment
+        );
         var hookApp = definition is not null || handle is not null ? TargetApps.EngineAppInfoOf(resolvedApp) : null;
         var identity =
             definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)

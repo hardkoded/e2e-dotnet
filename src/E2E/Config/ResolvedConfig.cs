@@ -39,6 +39,12 @@ internal sealed record ResolvedTarget(
     EngineHandle? EngineHandle = null
 )
 {
+    /// <summary>The target's identity (upstream's <c>identity</c>): keys the replay cache and saved session entries. Null when unset.</summary>
+    public string? Identity { get; init; }
+
+    /// <summary>What the target is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>environment</c>).</summary>
+    public string Environment { get; init; } = "test";
+
     /// <summary>
     /// Engine fixture scopes shared by all targets in the config (upstream's <c>fixtureScopes</c>). On a target without the fixture, the scope is
     /// <see cref="FixtureScope.Worker"/> if <c>isolation: 'worker'</c> is set on every engine with the fixture, and <see cref="FixtureScope.Test"/> otherwise.
@@ -613,6 +619,8 @@ internal sealed record ResolvedConfig
                 new ResolvedEngine(engine.Name, NoCapabilities(), engine.Secrets, null, null)
             )
             {
+                Identity = target.Identity,
+                Environment = target.Environment,
                 AppIdentity = appIdentity,
                 EngineDefinition = engine,
                 FailOnAppError = target.FailOnAppError,
@@ -636,6 +644,8 @@ internal sealed record ResolvedConfig
                 declared
             )
             {
+                Identity = target.Identity,
+                Environment = target.Environment,
                 AppIdentity = appIdentity,
                 FailOnAppError = target.FailOnAppError,
             };
@@ -643,6 +653,8 @@ internal sealed record ResolvedConfig
 
         return new ResolvedTarget(target.Name, target.Platform, target.App, null)
         {
+            Identity = target.Identity,
+            Environment = target.Environment,
             FailOnAppError = target.FailOnAppError,
         };
     }

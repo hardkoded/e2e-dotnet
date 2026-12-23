@@ -326,7 +326,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// The app a capture's location names. The pinned app goes by the target's declared <c>app.identity</c>: a recording anchors on the
+    /// The app a capture's location names. The pinned app goes by the target's declared <c>identity</c>: a recording anchors on the
     /// location, and the bundle id of a build flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache
     /// key already matched. Any other app in the foreground keeps its own id, so a step never replays there. The identity loses its colons,
     /// which would let the location parse as a URL. Upstream's <c>locationApp</c>.

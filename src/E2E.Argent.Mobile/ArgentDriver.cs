@@ -8,8 +8,8 @@ using E2E.Mobile;
 
 namespace E2E.Argent.Mobile;
 
-/// <summary>Starts the daemon in <paramref name="StateDir"/> from the lease's environment, and expects it to list simulator <paramref name="Udid"/> (upstream's <c>DriverRequest</c>).</summary>
-internal sealed record DriverRequest(string StateDir, string Udid);
+/// <summary>Starts the daemon in <paramref name="StateDir"/> from the lease's environment, and expects it to list device <paramref name="DeviceId"/> of <paramref name="Platform"/> (upstream's <c>DriverRequest</c>).</summary>
+internal sealed record DriverRequest(string StateDir, MobilePlatform Platform, string DeviceId);
 
 /// <summary>What the driver asks of agent-device: start the daemon of a state directory, and list its devices. A test swaps it for a fake (upstream's tests mock <c>ensureDaemon</c> and <c>createAgentDeviceClient</c> of the <c>agent-device</c> module).</summary>
 internal interface IDriverClient
@@ -20,8 +20,12 @@ internal interface IDriverClient
         CancellationToken cancellationToken
     );
 
-    /// <summary>The ids of the iOS devices the daemon of <paramref name="stateDirectory"/> lists.</summary>
-    Task<IReadOnlyList<string>> ListIosDeviceIdsAsync(string stateDirectory, CancellationToken cancellationToken);
+    /// <summary>The ids of the platform's devices the daemon of <paramref name="stateDirectory"/> lists.</summary>
+    Task<IReadOnlyList<string>> ListDeviceIdsAsync(
+        string stateDirectory,
+        MobilePlatform platform,
+        CancellationToken cancellationToken
+    );
 }
 
 /// <summary>
@@ -45,11 +49,13 @@ internal static class ArgentDriver
         {
             // A client only attaches to a running daemon, so start it here.
             await client.EnsureDaemonAsync(request.StateDir, environment, cancellationToken).ConfigureAwait(false);
-            var devices = await client.ListIosDeviceIdsAsync(request.StateDir, cancellationToken).ConfigureAwait(false);
-            if (!devices.Contains(request.Udid))
+            var devices = await client
+                .ListDeviceIdsAsync(request.StateDir, request.Platform, cancellationToken)
+                .ConfigureAwait(false);
+            if (!devices.Contains(request.DeviceId))
             {
                 throw new InvalidOperationException(
-                    $"agent-device does not list Argent Cloud simulator {request.Udid}; it lists {(devices.Count == 0 ? "nothing" : string.Join(", ", devices))}"
+                    $"agent-device does not list Argent Cloud device {request.DeviceId}; it lists {(devices.Count == 0 ? "nothing" : string.Join(", ", devices))}"
                 );
             }
         }
@@ -91,8 +97,9 @@ internal sealed class AgentDeviceDriverClient : IDriverClient
         CancellationToken cancellationToken
     ) => await AgentDeviceDaemon.LocalAsync(stateDirectory, cancellationToken, environment).ConfigureAwait(false);
 
-    public async Task<IReadOnlyList<string>> ListIosDeviceIdsAsync(
+    public async Task<IReadOnlyList<string>> ListDeviceIdsAsync(
         string stateDirectory,
+        MobilePlatform platform,
         CancellationToken cancellationToken
     )
     {
@@ -105,7 +112,11 @@ internal sealed class AgentDeviceDriverClient : IDriverClient
             DaemonTransport = "auto",
         }.Connect();
         var response = await client
-            .CallAsync(DeviceMethods.DevicesList, new JsonObject { ["platform"] = "ios" }, cancellationToken)
+            .CallAsync(
+                DeviceMethods.DevicesList,
+                new JsonObject { ["platform"] = platform == MobilePlatform.Ios ? "ios" : "android" },
+                cancellationToken
+            )
             .ConfigureAwait(false);
         var ids = new List<string>();
         if (response is JsonArray devices)

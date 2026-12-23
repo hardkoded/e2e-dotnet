@@ -30,7 +30,24 @@ internal static partial class Runner
         var reservations = ReservationsOf(prepared, ScheduledAllocations(options, config));
         var finishCodes = new List<int>();
         var services = new List<IAppProcesses>();
-        var serviceFailures = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
+        // One record of failed targets for the whole run: a server two targets share fails both.
+        var targetFailures = RunApps.FailuresOf(config);
+        targetFailures.Targets = config.Targets;
+        // What no target's run saw: a server that exited, or a service that failed, between two of them while a target was still to run.
+        var betweenTargets = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
+        var next = 0;
+        using var failureObservation = targetFailures.Observe(failure =>
+        {
+            if (
+                !options.InterruptSignal.IsCancellationRequested
+                && config
+                    .Targets.Skip(Volatile.Read(ref next))
+                    .Any(target => failure.TargetNames.Contains(target.Name) && TargetIsPlanned(options, target))
+            )
+            {
+                betweenTargets.Enqueue(failure.Error);
+            }
+        });
         try
         {
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
@@ -60,10 +77,11 @@ internal static partial class Runner
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
                     SharedServices = services,
-                    SharedServiceFailures = serviceFailures,
                     SharedReservations = reservations,
                 };
+                Volatile.Write(ref next, index);
                 var outcome = await RunAsync(perTarget, cancellationToken).ConfigureAwait(false);
+                Volatile.Write(ref next, index + 1);
                 failed = outcome.Failures;
                 outcomes.Add((target, runtime, outcome));
             }
@@ -88,6 +106,7 @@ internal static partial class Runner
                     .ConfigureAwait(false);
             }
 
+            RunApps.ForgetFailures(config);
             // The engines the run prepared are finished on every exit path, after the last target: a failure is a cleanup failure of the run.
             await prepared
                 .FinishAsync(
@@ -120,8 +139,7 @@ internal static partial class Runner
         var runErrors = models.SelectMany(model => model.Run.Errors).ToList();
         var first = models[0];
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
-        // What no target's run saw: a service that ended between two of them.
-        foreach (var cause in serviceFailures)
+        foreach (var cause in betweenTargets)
         {
             var configured = Redactor.For(config.AllSecrets);
             var error = ReportError.Of(
@@ -266,7 +284,13 @@ internal static partial class Runner
             // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`
             // (the app is not running yet, so it has no assigned port).
             var app = TargetApps.EngineAppInfoOf(
-                TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+                TargetApps.ResolveTargetApp(
+                    target.Name,
+                    target.App,
+                    config.ProjectRoot,
+                    identity: target.Identity,
+                    environment: target.Environment
+                )
             );
 
             // A prepare that fails ends the run, as upstream's `recordFailure(cause, 'launch')` does; the run's finish still releases what it started.
@@ -329,9 +353,6 @@ internal static partial class Runner
                     yield return ErrorSerializer.ExitCodeForCategory(error.Category);
                 }
 
-                break;
-            case ResultStatus.Interrupted:
-                yield return 130;
                 break;
         }
 

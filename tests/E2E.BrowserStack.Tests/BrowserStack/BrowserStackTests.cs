@@ -358,6 +358,58 @@ public sealed class BrowserStackTests
         );
     }
 
+    [Fact]
+    public void Partial_Refuses_localIdentifier_without_local_with_INVALID_CONFIG()
+    {
+        var options = Options with { LocalIdentifier = "ci-1" };
+        Assert.Equal(
+            "BrowserStackDevices: `localIdentifier` requires `local: true`",
+            Invalid(() => Provider(options)).Message
+        );
+    }
+
+    [Fact]
+    public async Task With_local_True_the_lease_environment_carries_the_proxy_url()
+    {
+        await Provider(Options with { Local = true }).AcquireAsync(Request(), CancellationToken.None);
+
+        var endpoint = Assert.Single(_leases.Acquired).Lease.Env["BROWSERSTACK_WEBDRIVER_ENDPOINT"];
+        Assert.StartsWith("http://127.0.0.1:", endpoint);
+        Assert.EndsWith("/", endpoint);
+    }
+
+    [Fact]
+    public async Task Refuses_a_cleartext_remote_WebDriver_endpoint_When_local_True()
+    {
+        var env = new Dictionary<string, string?>(Env)
+        {
+            ["BROWSERSTACK_WEBDRIVER_ENDPOINT"] = "http://hub.example.com/wd/hub/",
+        };
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Provider(Options with { Local = true }).AcquireAsync(Request(env: env), CancellationToken.None)
+        );
+
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Contains("cleartext http", error.Message);
+        Assert.Empty(_leases.Acquired);
+    }
+
+    [Fact]
+    public async Task Closes_the_local_proxy_after_release()
+    {
+        var provider = Provider(Options with { Local = true });
+        var lease = await provider.AcquireAsync(Request(), CancellationToken.None);
+        var endpoint = Assert.Single(_leases.Acquired).Lease.Env["BROWSERSTACK_WEBDRIVER_ENDPOINT"];
+
+        await provider.ReleaseAsync(lease, Context(), CancellationToken.None);
+
+        await Assert.ThrowsAnyAsync<Exception>(async () =>
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            await http.GetAsync(endpoint + "session");
+        });
+    }
+
     [Theory]
     [InlineData("Project")]
     [InlineData("Build")]

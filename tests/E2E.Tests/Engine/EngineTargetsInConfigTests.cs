@@ -46,7 +46,7 @@ public sealed class EngineTargetsInConfigTests
         Assert.Equal("toy", target.Engine?.Name);
         Assert.Equal("ios", target.Platform);
         Assert.Null(target.App.Url);
-        Assert.Null(target.App.Identity);
+        Assert.Null(target.Identity);
     }
 
     [Fact]

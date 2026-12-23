@@ -656,7 +656,10 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
                 ids.Length,
                 await _page.GetByRole(AriaRole.Tab, new() { Name = name, Exact = true }).CountAsync()
             );
-            Assert.Equal(ids, await LocatedIdsAsync(ByRole("tab", name)));
+            var located = await LocateNodesAsync(ByRole("tab", name));
+            Assert.Equal(ids, located.Select(node => node.TestId!));
+            // Playwright matches the role query in this port; the located node's name is the reader's.
+            Assert.All(located, node => Assert.Equal("Events", node.Name));
         }
     }
 

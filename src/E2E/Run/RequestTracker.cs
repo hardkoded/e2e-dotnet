@@ -16,6 +16,9 @@ public sealed record TrackRequestsOptions
     /// <summary>
     /// Eagerly buffer bounded <c>http(s)</c> response bodies as responses arrive, so the response's <c>BodyAsync</c>, <c>TextAsync</c>,
     /// and <c>JsonAsync</c> keep working after the page navigates or evicts its network buffer. Defaults to <c>true</c>.
+    /// Only bodies of up to 512 KiB are kept, 16 MiB per tracker in all until <see cref="RequestTracker.Clear"/>. Redirects,
+    /// other URL schemes, attachments, event streams, and bodies declared above 512 KiB are not captured. A body that was not
+    /// kept is read from the browser when asked for, which can fail once the browser has evicted it.
     /// </summary>
     public bool CaptureBodies { get; init; } = true;
 }
@@ -194,7 +197,8 @@ public sealed class RequestTracker : IAsyncDisposable
 
     /// <summary>
     /// Waits for the next unconsumed matching request. It is cursor-based: it sees requests recorded before the call, and each call
-    /// takes a later one.
+    /// takes a later one. With the default <see cref="TrackedRequestStage.Settled"/> stage a still pending request is passed over
+    /// until it settles, so successive waits need not return requests in the order they started.
     /// </summary>
     public Task<TrackedRequest> WaitForAsync(
         TrackedRequestWaitOptions? options = null,

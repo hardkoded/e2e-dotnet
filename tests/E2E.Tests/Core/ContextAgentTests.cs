@@ -201,7 +201,8 @@ public sealed class ContextAgentTests : IAsyncLifetime
             engine,
             Cached(brain, cacheDir) with
             {
-                App = new LaunchApp { Url = FakeApp.Url, Identity = "shop" },
+                App = new LaunchApp { Url = FakeApp.Url },
+                Identity = "shop",
                 Cwd = _dir,
                 Env = new Dictionary<string, string?>(),
             }
@@ -212,7 +213,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         await local.Screen.GetByRole("status", "Paid").WaitForAsync();
         await local.DisposeAsync();
 
-        var preview = new LaunchApp { Url = "https://preview.example.com", Identity = "shop" };
+        var preview = new LaunchApp { Url = "https://preview.example.com" };
         var readOnly = Cached(brain, cacheDir) with
         {
             Cache = new CacheConfig
@@ -228,7 +229,9 @@ public sealed class ContextAgentTests : IAsyncLifetime
             engine,
             new PrepareOptions
             {
-                App = preview with { Environment = "test" },
+                App = preview,
+                Identity = "shop",
+                Environment = "test",
                 Cwd = readOnly.Cwd,
                 Env = readOnly.Env,
                 Agents = readOnly.Agents,
