@@ -78,15 +78,16 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
             <label data-testid="password">Password <input type="password" value="hunter2"></label>
             <button disabled><span data-testid="save">Save</span></button>
             <button role="checkbox"><span data-testid="flag">Flag question</span></button>
-            <label>Plan <select><option>Any</option><option data-testid="sold-out" disabled> Sold out</option></select></label>
+            <label>Plan <select><option>Any</option><option data-testid="sold-out" disabled>Sold out</option></select></label>
             <label><input type="checkbox" checked><span role="switch checkbox" aria-checked="false"><span data-testid="switch">Dark</span></span></label>
             <div role="switch" aria-checked="false" aria-disabled="true" tabindex="0"><span data-testid="bluetooth">Bluetooth</span></div>
+            <label role="switch" aria-checked="true" data-testid="sms"><input type="checkbox" disabled hidden>SMS reminders</label>
             <label>Country <div role="combobox" tabindex="0" data-testid="country">Japan</div><input value="Other"></label>
             """
         );
         var quantity = await ReadAsync("quantity");
         AssertValue(quantity, "value", "4");
-        Assert.False(quantity.GetProperty("checked").GetBoolean());
+        AssertNull(quantity, "checked");
         AssertBool(quantity, "disabled", false);
         AssertBool(quantity, "readonly", true);
         Assert.False(await chromium.Page.GetByTestId("quantity").IsEditableAsync());
@@ -99,7 +100,7 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         AssertNull(password, "value");
         var save = await ReadAsync("save");
         AssertNull(save, "value");
-        Assert.False(save.GetProperty("checked").GetBoolean());
+        AssertNull(save, "checked");
         AssertBool(save, "disabled", true);
         AssertNull(save, "readonly");
         var flag = await ReadAsync("flag");
@@ -107,12 +108,15 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         Assert.False(flag.GetProperty("checked").GetBoolean());
         var soldOut = await ReadAsync("sold-out");
         AssertNull(soldOut, "value");
-        Assert.False(soldOut.GetProperty("checked").GetBoolean());
+        AssertNull(soldOut, "checked");
         AssertBool(soldOut, "disabled", true);
         AssertNull(soldOut, "readonly");
         var bluetooth = await ReadAsync("bluetooth");
-        Assert.False(bluetooth.GetProperty("checked").GetBoolean());
+        AssertNull(bluetooth, "checked");
         AssertBool(bluetooth, "disabled", false);
+        var sms = await ReadAsync("sms");
+        AssertBool(sms, "checked", false);
+        AssertBool(sms, "disabled", true);
         var switchNode = await ReadAsync("switch");
         Assert.True(switchNode.GetProperty("checked").GetBoolean());
         var country = await ReadAsync("country");
@@ -125,6 +129,8 @@ public sealed class ALabelOrAButtonAroundAControlTests(ChromiumPage chromium) : 
         Assert.True(await chromium.Page.GetByTestId("save").IsDisabledAsync());
         Assert.False(await chromium.Page.GetByTestId("flag").IsCheckedAsync());
         Assert.True(await chromium.Page.GetByTestId("sold-out").IsDisabledAsync());
+        Assert.False(await chromium.Page.GetByTestId("sms").IsCheckedAsync());
+        Assert.True(await chromium.Page.GetByTestId("sms").IsDisabledAsync());
     }
 
     [Fact]

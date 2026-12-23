@@ -1451,14 +1451,6 @@ internal static class ReadSemantics
           // A native checkbox or radio, known by tag and namespace, not `instanceof`: a control adopted from another
           // frame keeps that frame's prototypes.
           const isNativeCheckable = (el) => isHtml(el) && tagOf(el).toLowerCase() === "input" && (el.type === "checkbox" || el.type === "radio");
-          // A native checkbox or radio reports its own state; aria-checked
-          // fills in only where the element has no native state.
-          const checkedStateOf = (el) => {
-            if (isNativeCheckable(el)) return checkedOf(el);
-            return getAttr(el, "aria-checked") === "true";
-          };
-          // Whether the element reports a checked state at all: a native checkbox or radio, or an aria-checked attribute.
-          const checkedReportedOf = (el) => isNativeCheckable(el) || getAttr(el, "aria-checked") !== null;
           // The roles Playwright's role selector reads `aria-checked` on.
           // The roles that take aria-expanded.
           const ARIA_EXPANDED_ROLES = ["application", "button", "checkbox", "combobox", "gridcell", "link", "listbox", "menuitem", "row",
@@ -1525,14 +1517,13 @@ internal static class ReadSemantics
           const readTargetOf = (el) => {
             const editable = (at) => isHtml(at) && at.isContentEditable;
             const climbable = (at) => localOf(at) === "button" || ["button", "checkbox", "radio"].indexOf(explicitRole(at) ?? "") !== -1;
-            const widget = (at) => climbable(at) || explicitRole(at) === "switch";
             let target = el;
             if (!elMatches(el, "input, textarea, select") && !editable(el)) {
               for (let at = el; at !== null; at = parentElOf(at)) {
                 if (climbable(at)) { target = at; break; }
               }
             }
-            if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || widget(target) || editable(target)) return target;
+            if (elMatches(target, "a, input, textarea, button, select, option, optgroup") || explicitRole(target) === "link" || climbable(target) || editable(target)) return target;
             if (isValueWidget(target)) return target;
             const label = elClosest(target, "label");
             const control = label === null || !isHtml(label) || labelControlOf === undefined ? null : labelControlOf.call(label);
@@ -1768,11 +1759,6 @@ internal static class ReadSemantics
             // the followed control is a checkable role with no state reported.
             let checked = followed.checked;
             if (checked === null && target !== el && ARIA_CHECKED_ROLES.indexOf(implicitRole(target) ?? "") !== -1) checked = false;
-            let checkedReported = checkedReportedOf(el);
-            if (target !== el) checkedReported = checkedReportedOf(target) || checked !== null;
-            // The node's checked state is a boolean in this engine's node contract; upstream
-            // keeps null for elements with no checked state (follow-up #4316).
-            if (checked === null) checked = false;
             let disabled = target === el ? disabledOf(el) : disabledOf(target);
             let readonly = target === el ? readOnlyOf(el, role) : readOnlyOf(target, roleOf(target));
             const type = (getAttr(el, "type") || "").toLowerCase();
@@ -1806,7 +1792,6 @@ internal static class ReadSemantics
               level: levelOf(el, role),
               disabled: disabled,
               checked: checked,
-              checkedReported: checkedReported,
               mixed: isMixed(el, role),
               // Playwright's toBeEmpty: an input or textarea by its value as it is, any other element by its trimmed text content.
               empty: !secure && ((localOf(el) === "input" || localOf(el) === "textarea") && isHtml(el) ? valueOf(el) === "" : (textContentOf(el) ?? "").trim() === ""),
@@ -2103,7 +2088,7 @@ internal static class ReadSemantics
                 // A placeholder root saves reading the document element's innerText on every filtered locate.
                 const placeholderRoot = {
                   role: null, name: null, text: null, domText: null, labels: null, value: null, selection: null, testId: null,
-                  placeholder: null, inputPurpose: null, level: null, disabled: false, checked: false, checkedReported: false,
+                  placeholder: null, inputPurpose: null, level: null, disabled: false, checked: null,
                   mixed: false, empty: null, expandedAbsent: true, expanded: false, selected: false, pressed: false, focused: false,
                   hidden: true, secure: false, readonly: null, frame: false, attributes: {}, wholeHref: null, rect: null, origin: null,
                 };
