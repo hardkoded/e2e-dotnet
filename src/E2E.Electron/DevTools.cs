@@ -53,6 +53,9 @@ internal sealed record PageReadOptions
 
     /// <summary>A second projection of the same document, for a read whose own is not the one a trace shows (<c>tree</c>).</summary>
     public ReadModeOptions? Screen { get; init; }
+
+    /// <summary>Whether the read answers <see cref="PageRead.Valued"/>, the elements a display-value query can match.</summary>
+    public bool Valued { get; init; }
 }
 
 /// <summary>The nodes one projection of a document listed. Upstream's <c>PageNodes</c>.</summary>
@@ -93,6 +96,9 @@ internal sealed class PageRead : PageNodes
 
     /// <summary>Selectors the page could not parse, with why.</summary>
     public Dictionary<string, string> Invalid { get; set; } = [];
+
+    /// <summary>The ids of the listed elements that show a value of their own (an input, text area, or select), when the read asked for them.</summary>
+    public List<string>? Valued { get; set; }
 }
 
 /// <summary>
@@ -261,12 +267,12 @@ internal class DevTools
     };
 
     /// <summary>
-    /// The read, as one function expression of <c>(options, selectors, screen)</c>. Its answer is encoded for transfer
+    /// The read, as one function expression of <c>(options, selectors, screen, valued)</c>. Its answer is encoded for transfer
     /// (<see cref="Transfer.EncodeJsonTransfer"/>), one string that crosses the protocol in one piece; Electron is Chromium, which takes
     /// non-ASCII text faster as base64. Upstream's <c>PAGE_READ</c>.
     /// </summary>
     private static readonly string s_pageRead = $$"""
-        (options, selectors, screen) => {
+        (options, selectors, screen, valued) => {
           const readSemantics = {{ReadSemantics.Function}};
           const encodeJsonTransfer = {{Transfer.EncodeJsonTransfer}};
           const queryAll = {{NodeOps.QueryAll}};
@@ -291,6 +297,14 @@ internal class DevTools
           const part = (read) => ({ nodes: read.nodes, ids: read.ids, truncated: read.truncated });
           const data = { ...part(read), title: document.title, viewport: { width: innerWidth, height: innerHeight }, selected, invalid };
           if (screen !== null) data.screen = part(readSemantics(document.documentElement, { ...options, mode: screen, registry }));
+          if (valued) {
+            const refs = globalThis[Symbol.for(registry)];
+            data.valued = read.ids.filter((id) => {
+              const element = refs?.get(id)?.deref();
+              const control = element?.namespaceURI === 'http://www.w3.org/1999/xhtml' ? element.localName : '';
+              return control === 'input' ? element.type !== 'checkbox' && element.type !== 'radio' : control === 'textarea' || control === 'select';
+            });
+          }
           return encodeJsonTransfer(data, true);
         }
         """;
@@ -665,7 +679,7 @@ internal class DevTools
             await before(page).ConfigureAwait(false);
         }
 
-        var wire = options with { Screen = null };
+        var wire = options with { Screen = null, Valued = false };
         var evaluated = await page
             .Session.SendAsync(
                 "Runtime.callFunctionOn",
@@ -683,6 +697,7 @@ internal class DevTools
                                 ? JsonSerializer.SerializeToElement(screen, s_wire)
                                 : (JsonElement?)null,
                         },
+                        new { value = options.Valued },
                     },
                     returnByValue = true,
                 }

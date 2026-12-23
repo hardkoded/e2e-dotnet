@@ -23,6 +23,11 @@ public sealed class ReadSelectorTests
     [InlineData("role=button[name=\"a\"][checked=true]", true)]
     [InlineData("[role=option][selected]", false)]
     [InlineData("css=input[data-role=toggle][checked]", false)]
+    [InlineData("css=li >> internal:has=\"role=checkbox[checked]\"", true)]
+    [InlineData("internal:has=\"role=option[selected]\"", true)]
+    [InlineData("css=li >> internal:has=\"css=span >> role=checkbox[checked]\"", true)]
+    [InlineData("role=button[name=\"role=checkbox[checked]\"]", false)]
+    [InlineData("css=li >> internal:has=\"Hello\"", false)]
     public void Detects_a_raw_role_state_filter(string selector, bool expected)
     {
         Assert.Equal(expected, ReadSelector.FiltersNativeState(WebLocators.SelectorNode(selector)));
@@ -45,6 +50,19 @@ public sealed class ReadSelectorTests
     [InlineData("role=button[checked]", "role=button[checked]")]
     [InlineData("role=option[selected=mixed]", "role=option[selected=mixed]")]
     [InlineData("css=input[checked]", "css=input[checked]")]
+    [InlineData(
+        "css=li >> internal:has=\"role=checkbox[checked]\"",
+        "css=li >> internal:has=\"role=checkbox >> e2e-state={\"checked\":true}\""
+    )]
+    [InlineData(
+        "internal:has=\"role=option[selected]\"",
+        "internal:has=\"role=option >> e2e-state={\"selected\":true}\""
+    )]
+    [InlineData(
+        "css=li >> internal:has=\"css=span >> role=checkbox[checked]\"",
+        "css=li >> internal:has=\"css=span >> role=checkbox >> e2e-state={\"checked\":true}\""
+    )]
+    [InlineData("css=li >> internal:has=\"Hello\"", "css=li >> internal:has=\"Hello\"")]
     public void Moves_a_raw_role_state_filter_to_the_native_state_engine(string selector, string expected)
     {
         Assert.Equal(expected, ReadSelector.WithNativeState(selector));

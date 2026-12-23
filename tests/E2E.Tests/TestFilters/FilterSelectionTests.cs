@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Reports;
 using E2E.Tests.Select;
 using static E2E.Tests.Select.SelectKit;
 using Filters = E2E.TestFilters;
@@ -16,14 +17,14 @@ namespace E2E.Tests.TestFilters;
 public sealed class FilterSelectionTests
 {
     /// <summary>What <c>FilterSelection</c> is handed for the collection under the config, judging a ref git cannot measure from, so a lookup would throw; and the notices it wrote.</summary>
-    private static (FilterSelectionOptions Options, List<string> Notices) OptionsOf(
+    private static (FilterSelectionOptions Options, List<RunNotice> Notices) OptionsOf(
         Collection col,
         ResolvedConfig cfg,
         SelectionFilters? selectionFilters = null,
         CancellationToken cancellationToken = default
     )
     {
-        var notices = new List<string>();
+        var notices = new List<RunNotice>();
         return (
             new FilterSelectionOptions
             {
@@ -50,7 +51,16 @@ public sealed class FilterSelectionTests
         Assert.Null(kept.Changes);
         Assert.Empty(kept.Relevance);
         Assert.Same(first, kept.Selection);
-        Assert.Equal(["warning: --changed-since: the config has no filters, so every test runs"], notices);
+        Assert.Equal(
+            [
+                new RunNotice(
+                    new FilterNoticeSource(),
+                    NoticeLevel.Warning,
+                    "--changed-since: the config has no filters, so every test runs"
+                ),
+            ],
+            notices
+        );
 
         using var interrupt = new CancellationTokenSource();
         await interrupt.CancelAsync();
@@ -77,7 +87,16 @@ public sealed class FilterSelectionTests
         Assert.Equal(new ReportChanges(Skipped: "--last-failed"), kept.Changes);
         Assert.Empty(kept.Relevance);
         Assert.Same(first, kept.Selection);
-        Assert.Equal(["--last-failed: the tests the last run owes run without filters"], notices);
+        Assert.Equal(
+            [
+                new RunNotice(
+                    new FilterNoticeSource(),
+                    NoticeLevel.Info,
+                    "--last-failed: the tests the last run owes run without filters"
+                ),
+            ],
+            notices
+        );
         Assert.Equal(0, calls);
     }
 }

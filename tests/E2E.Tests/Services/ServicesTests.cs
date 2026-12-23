@@ -1500,13 +1500,19 @@ public sealed class ServicesTests
         Assert.Equal([E2E.Reports.ResultStatus.Passed], outcome.Report.Run.Results.Select(result => result.Status));
         Assert.Equal(1, calls);
         Assert.False(File.Exists(events));
-        Assert.Single(notices, notice =>
-            notice.Contains("didn't get the variables from its env function", StringComparison.Ordinal)
-        );
         Assert.Equal(["app service \"app\""], setups);
-        Assert.Contains(
-            $"service: service \"app\": reusing the process already serving http://127.0.0.1:{port}/",
-            notices
+        Assert.Collection(
+            notices,
+            notice =>
+                Assert.Equal(
+                    $"service:service(app):Info: reusing the process already serving http://127.0.0.1:{port}/",
+                    notice
+                ),
+            notice =>
+                Assert.Matches(
+                    @"\Aservice:service\(app\):Warning: the process at \S+ didn't get the variables from its env function",
+                    notice
+                )
         );
     }
 

@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -32,7 +33,7 @@ internal sealed class ManagedProcessHooks
 
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
-    public Action<string>? Notice { get; init; }
+    public Action<string, NoticeLevel>? Notice { get; init; }
 
     /// <summary>
     /// The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, called as soon as the exit is
@@ -623,7 +624,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 _hooks.Notice?.Invoke(
                     prefix
                         + "reuseExisting is ignored in CI, starting the "
-                        + (prefix.Length == 0 ? "server" : "command")
+                        + (prefix.Length == 0 ? "server" : "command"),
+                    NoticeLevel.Warning
                 );
             }
 
@@ -635,7 +637,10 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 if (reuse)
                 {
                     _reusedExisting = true;
-                    _hooks.Notice?.Invoke(prefix + "reusing the process already serving " + Shown(readyUrl));
+                    _hooks.Notice?.Invoke(
+                        prefix + "reusing the process already serving " + Shown(readyUrl),
+                        NoticeLevel.Info
+                    );
                     return;
                 }
 
@@ -757,7 +762,8 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                         + Seconds(startupTimeout - remaining)
                         + "s: "
                         + waitingFor
-                        + logNote
+                        + logNote,
+                    NoticeLevel.Info
                 );
             }
 

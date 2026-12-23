@@ -184,7 +184,7 @@ public sealed class E2EHost : IAsyncDisposable
 
             // The target's services start before the host opens, and a served app's URL is the service's.
             var acquisition = await RunApps
-                .AcquireAsync(config, declared, notice, cancellationToken)
+                .AcquireAsync(config, declared, notice is null ? null : (line, _) => notice(line), cancellationToken)
                 .ConfigureAwait(false);
             var (target, processes) = acquisition;
             apps = processes;

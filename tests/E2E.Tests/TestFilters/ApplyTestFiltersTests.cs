@@ -5,6 +5,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using E2E.Reports;
 using static E2E.Tests.TestFilters.TestFiltersKit;
 using Filters = E2E.TestFilters;
 
@@ -75,7 +76,10 @@ public sealed partial class ApplyTestFiltersTests
         var applied = await Filters.ApplyTestFilters([all, later], candidates, scope);
         Assert.Equal(0, calls);
         Assert.Equal(["all"], steps);
-        Assert.Equal(["later: no tests left to judge"], notices);
+        Assert.Equal(
+            [new RunNotice(new FilterNoticeSource("later"), NoticeLevel.Info, "no tests left to judge")],
+            notices
+        );
         Assert.Equal(["all"], applied.Decisions.Select(decision => decision.Name));
         Assert.Equal(2, applied.Excluded.Count);
     }
@@ -151,13 +155,15 @@ public sealed partial class ApplyTestFiltersTests
             [
                 .. applied.Excluded.Select(pair => pair.Key + pair.Value.Reason),
                 .. applied.Decisions.Select(decision => decision.Note),
-                .. notices,
+                .. notices.Select(notice => notice.Message),
                 redacted,
             ]
         );
         Assert.DoesNotContain(SecretKey, written, StringComparison.Ordinal);
         Assert.DoesNotContain(Password, written, StringComparison.Ordinal);
-        Assert.Matches(@"\Aareas: diffing with key <secret:[^>]+>\z", Assert.Single(notices));
+        var logged = Assert.Single(notices);
+        Assert.Equal((new FilterNoticeSource("areas"), NoticeLevel.Info), (logged.Source, logged.Level));
+        Assert.Matches(@"\Adiffing with key <secret:[^>]+>\z", logged.Message);
         Assert.Matches(@"\Apassword <secret:[^>]+>\z", redacted);
         Assert.Matches(@"\Athe key <secret:[^>]+> says so\z", applied.Excluded[IdOf(candidates, "a")].Reason);
         Assert.Matches(@"\Asigned in with <secret:[^>]+>\z", applied.Decisions[0].Note!);
@@ -223,7 +229,7 @@ public sealed partial class ApplyTestFiltersTests
         var cut = $"Gateway failed: no key {string.Concat(Enumerable.Repeat("\U0001F600", 1000))}…";
         Assert.Equal(cut, applied.Excluded[IdOf(candidates, "a")].Reason);
         Assert.Equal(cut, applied.Decisions[0].Note);
-        Assert.Equal([$"areas: {cut}"], notices);
+        Assert.Equal([new RunNotice(new FilterNoticeSource("areas"), NoticeLevel.Info, cut)], notices);
         Assert.Equal(1024, applied.Decisions[0].Note!.EnumerateRunes().Count());
 
         // At the bound, nothing is cut.
@@ -258,7 +264,16 @@ public sealed partial class ApplyTestFiltersTests
         }
 
         Assert.Equal(2, logs.Count);
-        Assert.Equal(["warning: jev failed, so it leaves nothing out: no diff"], notices);
+        Assert.Equal(
+            [
+                new RunNotice(
+                    new FilterNoticeSource("jev"),
+                    NoticeLevel.Warning,
+                    "failed, so it leaves nothing out: no diff"
+                ),
+            ],
+            notices
+        );
     }
 
     [Fact]
@@ -295,7 +310,7 @@ public sealed partial class ApplyTestFiltersTests
         Assert.Equal([new FilterDecision("areas", 3, note, FilterOutcome.Failed)], applied.Decisions);
         Assert.Empty(applied.Excluded);
         Assert.Empty(applied.Relevance);
-        Assert.Equal([$"warning: areas {note}"], notices);
+        Assert.Equal([new RunNotice(new FilterNoticeSource("areas"), NoticeLevel.Warning, note)], notices);
         return note;
     }
 
@@ -488,7 +503,7 @@ public sealed partial class ApplyTestFiltersTests
         var note = applied.Decisions[0].Note ?? "";
         Assert.Matches(@"\Afailed, so it leaves nothing out: git diff failed with <secret:[^>]+> x+…\z", note);
         Assert.Equal(1024, note.EnumerateRunes().Count());
-        Assert.Equal([$"warning: areas {note}"], notices);
+        Assert.Equal([new RunNotice(new FilterNoticeSource("areas"), NoticeLevel.Warning, note)], notices);
         Assert.Equal(
             [new FilterDecision("areas", 2, note, FilterOutcome.Failed), new FilterDecision("later", 2)],
             applied.Decisions
@@ -525,7 +540,7 @@ public sealed partial class ApplyTestFiltersTests
         var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         Assert.Equal("interrupted while filter \"slow\" ran", error.Message);
         log("still asking about a");
-        Assert.Equal(["slow: asking about a"], notices);
+        Assert.Equal([new RunNotice(new FilterNoticeSource("slow"), NoticeLevel.Info, "asking about a")], notices);
 
         // No call began.
         var calls = 0;

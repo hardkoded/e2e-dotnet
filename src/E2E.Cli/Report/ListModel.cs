@@ -247,7 +247,7 @@ internal sealed class RunningTest(
 }
 
 /// <summary>The setup step in flight, ticking in the live window: <c>starting service "postgres"</c> (upstream's <c>SetupInFlight</c>). <c>Narrated</c> once a notice printed under it.</summary>
-internal sealed record SetupInFlight(string Verb, string Subject, long StartedMs)
+internal sealed record SetupInFlight(SetupStep Step, string Verb, string Subject, long StartedMs)
 {
     public bool Narrated { get; set; }
 }

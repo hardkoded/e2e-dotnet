@@ -6,6 +6,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using E2E.Engine;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -208,7 +209,8 @@ internal sealed class PreparedEngines
     /// </summary>
     public async Task<PreparedWorkers<TWorkerData>> PrepareWorkersAsync<TWorkerData>(
         Engine<TWorkerData> engine,
-        EnginePrepareOptions options
+        EnginePrepareOptions options,
+        Action<string, NoticeLevel>? notice = null
     )
     {
         ArgumentNullException.ThrowIfNull(engine);
@@ -270,8 +272,9 @@ internal sealed class PreparedEngines
         var demand = Demand(slots, result.Limit);
         if (result.Workers.Count > demand && demand > 0)
         {
-            options.OnNotice(
-                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}"
+            (notice ?? ((line, _) => options.OnNotice(line)))(
+                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}",
+                NoticeLevel.Warning
             );
         }
 

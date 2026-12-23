@@ -13,6 +13,7 @@ using E2E.Cli.SessionTools;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Mobile;
+using E2E.Reports;
 using ModelContextProtocol.Protocol;
 
 namespace E2E.Cli.Session;
@@ -464,7 +465,8 @@ internal class SessionHost : IDisposable
     /// <summary>Logs a line for the operator and the client, redacted with every secret value the process knows.</summary>
     private void Log(string level, string message) => _options.Log(level, _secrets.Redact(message));
 
-    private void ServiceExited(string message) => Log("warning", "service: " + message);
+    private void ServiceNotice(string message, NoticeLevel level) =>
+        Log(level == NoticeLevel.Warning ? "warning" : "info", "service: " + message);
 
     private async Task<OpenSessionResult> OpenSessionAsync(
         string id,
@@ -569,7 +571,7 @@ internal class SessionHost : IDisposable
                 // The host holds the config's services for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
                 var testAcquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, ServiceExited)
+                    .AcquireAsync(config, target, ServiceNotice, abort.Token)
                     .ConfigureAwait(false);
                 var hostTarget = testAcquisition.Target;
                 testHold = testAcquisition.Processes;
@@ -685,7 +687,7 @@ internal class SessionHost : IDisposable
 
                 // The target's services start before the session opens, and a served app's URL is the service's.
                 var acquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, ServiceExited)
+                    .AcquireAsync(config, target, ServiceNotice, abort.Token)
                     .ConfigureAwait(false);
                 (target, apps) = acquisition;
                 var sessionServices = acquisition.Services;

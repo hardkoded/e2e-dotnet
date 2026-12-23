@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -279,8 +280,8 @@ internal sealed class ServiceHooks
     /// <summary>The project root each start context gets; null leaves the current directory.</summary>
     public string? ProjectRoot { get; init; }
 
-    /// <summary>A service's notice, with its name in front of the message.</summary>
-    public Action<string>? Notice { get; init; }
+    /// <summary>A service's notice: its name, the line, and its level.</summary>
+    public Action<string, string, NoticeLevel>? Notice { get; init; }
 
     /// <summary>A service reported a failure after it yielded: its name, and the failure attributed to it.</summary>
     public Action<string, E2EException>? Failed { get; init; }
@@ -499,6 +500,7 @@ internal sealed class RunServices : IAppProcesses
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
         var live = new LiveState();
+        Action<string> notice = message => hooks.Notice?.Invoke(name, message, NoticeLevel.Info);
         var context = new ServiceStartContext(controller.Token, needed)
         {
             Publishing = live.Publish,
@@ -510,7 +512,8 @@ internal sealed class RunServices : IAppProcesses
                     hooks.Exited?.Invoke(name);
                 }
             },
-            Notice = message => hooks.Notice?.Invoke("service \"" + name + "\": " + message),
+            Notice = notice,
+            LeveledNotice = (notice, (message, level) => hooks.Notice?.Invoke(name, message, level)),
             Fail = cause =>
             {
                 if (live.TryFail())

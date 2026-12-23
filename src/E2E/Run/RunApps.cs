@@ -63,7 +63,7 @@ internal static class RunApps
     public static async Task<TargetConfig> StartAsync(
         E2EConfig config,
         TargetConfig target,
-        Action<string>? notice,
+        Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
         ServiceValues? services = null
@@ -84,9 +84,8 @@ internal static class RunApps
     public static async Task<AppAcquisition> AcquireAsync(
         E2EConfig config,
         TargetConfig target,
-        Action<string>? notice,
-        CancellationToken cancellationToken,
-        Action<string>? warning = null
+        Action<string, NoticeLevel>? notice,
+        CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -97,7 +96,6 @@ internal static class RunApps
                 notice,
                 cancellationToken,
                 cancelOnCallerCancel: false,
-                warning: warning,
                 failOnExit: true
             )
             .ConfigureAwait(false);
@@ -125,7 +123,7 @@ internal static class RunApps
     public static async Task<ServiceValues> StartServicesAsync(
         E2EConfig config,
         IReadOnlyList<TargetConfig> targets,
-        Action<string>? notice,
+        Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
         CancellationToken force = default
@@ -314,12 +312,11 @@ internal static class RunApps
     private static async Task<ServiceLease> AcquireServicesAsync(
         E2EConfig config,
         IReadOnlyList<TargetConfig> targets,
-        Action<string>? notice,
+        Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
         CancellationToken force = default,
         bool cancelOnCallerCancel = true,
-        Action<string>? warning = null,
         Action<string, E2EException>? serviceFailed = null,
         bool failOnExit = false
     )
@@ -328,7 +325,7 @@ internal static class RunApps
         // needs it, and each service after the ones it needs. Only the services the targets see and their needs start.
         var resolved = ResolvedServices.Resolve(config.ServiceEntries);
         var toStart = ResolvedServices.ToStart(resolved, targets.SelectMany(target => target.Needs));
-        var say = notice ?? (message => Console.Error.WriteLine("e2e: " + message));
+        var say = notice ?? ((message, _) => Console.Error.WriteLine("e2e: " + message));
         var hooks = new ServiceHooks
         {
             Starting = name => RunEvents.Emit(new SetupEvent(ServiceStep(name), SetupState.Started)),
@@ -338,7 +335,7 @@ internal static class RunApps
                 ),
             StopFailed = failure =>
             {
-                say("cleanup after a failed start: " + failure.Message);
+                say("cleanup after a failed start: " + failure.Message, NoticeLevel.Warning);
                 stopFailed?.Invoke(failure);
             },
         };
@@ -515,6 +512,15 @@ internal static class RunApps
         // The config's secrets, then what only the process knows: provider-resolved values and model keys.
         string Shown(string text) => Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text));
 
+        // The line a failed service's event carries: its source already says which service it is (upstream prefixes it in `noticeLine`).
+        static string Unnamed(string name, string message)
+        {
+            var named = "service \"" + name + "\"";
+            return message.StartsWith(named, StringComparison.Ordinal)
+                ? message[named.Length..].TrimStart(':', ' ')
+                : message;
+        }
+
         // The hooks of one service's start: a failure it reports later takes it, and what needs it, out of the pool.
         ServiceHooks Watched(Action<Exception?> exit, FailureReports failures) =>
             new()
@@ -529,18 +535,26 @@ internal static class RunApps
                     failures.Expect();
                     exit(null);
                 },
-                Notice = message =>
+                Notice = (name, message, level) =>
                 {
                     var shown = Shown(message);
-                    say(shown);
-                    RunEvents.Emit(new NoticeEvent("service", shown));
+                    var named = ReportFormat.NoticeLine(new RunNotice(new ServiceNoticeSource(name), level, shown));
+                    say(named, level);
+                    RunEvents.Emit(new NoticeEvent("service", level, new ServiceNoticeSource(name), shown));
                 },
-                Failed = (_, cause) =>
+                Failed = (name, cause) =>
                 {
                     exit(cause);
                     var shown = Shown(cause.Message);
-                    (warning ?? say)(shown);
-                    RunEvents.Emit(new NoticeEvent("service", shown));
+                    say(shown, NoticeLevel.Warning);
+                    RunEvents.Emit(
+                        new NoticeEvent(
+                            "service",
+                            NoticeLevel.Warning,
+                            new ServiceNoticeSource(name),
+                            Unnamed(name, shown)
+                        )
+                    );
                     failures.Report(cause);
                 },
             };
