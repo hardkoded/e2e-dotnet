@@ -736,7 +736,7 @@ internal static partial class Runner
         try
         {
             // Eager `checkAgentTools` (upstream `runner.ts`): the config's agents with this run's in-memory agents merged over
-            // them are called with the started services once, before any app command or attempt, so a factory that throws is
+            // them are called with the started services once, before any attempt, so a factory that throws is
             // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
             // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
             E2EException? factoryFailure = null;
@@ -1651,8 +1651,7 @@ internal static partial class Runner
             var selection = await HostTestFilters
                 .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
-            // Only targets with tests to run start the services they need (upstream's active targets); each target's app command still
-            // starts, with the services it sees among the ones that started.
+            // Only targets with tests to run start the services they need (upstream's active targets).
             var activeTargets = (selection.Pairs ?? [])
                 .Where(pair => pair.Disposition == Disposition.Run)
                 .Select(pair => pair.Target.Name)
@@ -1690,7 +1689,7 @@ internal static partial class Runner
                 }
             });
 
-            // Services start before the app commands, because a command's `env` function can read their values; a run that selected no test starts
+            // Services start before the tests; a run that selected no test starts
             // neither (upstream's `hasWork`). A service that fails to stop after a failed start is a cleanup error of the run.
             if (activeTargets.Count > 0)
             {

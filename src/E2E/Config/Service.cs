@@ -59,7 +59,7 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
 }
 
 /// <summary>
-/// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
+/// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the tests and stopped at the
 /// end of the run (upstream's <c>Service</c>, <c>types/services.ts</c>). One instance is shared across the run. Build one with
 /// <see cref="Define.DefineService{TValue}"/>.
 /// </summary>

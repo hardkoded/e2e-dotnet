@@ -45,16 +45,6 @@ internal sealed class ManagedProcessHooks
     public Action<EngineException>? UnexpectedExit { get; init; }
 }
 
-/// <summary>Started processes whose unexpected exits a holder can observe (.NET-only: upstream's runner passes <c>commandExited</c> once).</summary>
-internal interface IReportingProcesses : IAppProcesses
-{
-    /// <summary>Completes once the report of an exit already seen has been told to the observers.</summary>
-    Task Pending { get; }
-
-    /// <summary>Observes the exits of the processes, those already reported too (.NET-only: a pooled process reports to every holder).</summary>
-    IDisposable? Observe(Action<E2EException> observer);
-}
-
 /// <summary>What one started process, or everything a run or a session started, is released by (upstream's <c>AppProcesses</c>).</summary>
 internal interface IAppProcesses
 {
@@ -625,7 +615,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         var clock = Stopwatch.StartNew();
         if (readyUrl is not null)
         {
-            // Upstream's two reuse notices name no process. `app.command` keeps its label while the port still has it (#4276).
+            // Upstream's two reuse notices name no process.
             var prefix = _label == "the server" ? "" : _label + ": ";
             var reuse = _command.ReuseExisting == true && !_hooks.Ci;
             if (_command.ReuseExisting == true && !reuse)

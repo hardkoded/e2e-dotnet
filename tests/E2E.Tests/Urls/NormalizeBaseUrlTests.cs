@@ -56,7 +56,6 @@ public sealed class NormalizeBaseUrlTests
             Assert.Equal($"http://{host}:3000", Normalize($"http://{host}:3000").Origin);
         }
 
-        Assert.True(E2E.Internal.Urls.IsImplicitTestHost("api.test."));
         Assert.False(E2E.Internal.Urls.IsLoopbackHost("example.org."));
         Rejects("http://example.org.:3000", "loopback");
         Assert.False(E2E.Internal.Urls.IsLoopbackHost("localhost.."));

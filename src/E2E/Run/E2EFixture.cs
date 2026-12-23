@@ -517,7 +517,7 @@ public abstract class E2EFixture
 
         var cacheMode = CacheMode;
 
-        // The app command of the target starts before the first test and serves every later one; its URL is on the port the app was started on.
+        // The target's services start before the first test and serve every later one; a served app's URL is the service's.
         var baseUrl = BaseUrl;
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
@@ -525,7 +525,7 @@ public abstract class E2EFixture
         var definition = declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
-        // Services start before the app commands, so the app boots with them ready, and the test reads their values.
+        // Services start before the tests, and each test reads their values.
         // A test a host runs (open_session {test}) takes the services the host acquired for that open, as upstream's test runs with the
         // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
         var hostConfig = SessionHandover.HostConfig;
@@ -549,7 +549,7 @@ public abstract class E2EFixture
                 declared
             );
         }
-        // The factories of the agents this session runs are called now, before the app command starts, so a factory that
+        // The factories of the agents this session runs are called now, before the session opens, so a factory that
         // throws fails the attempt with no app started (upstream's `checkAgentTools` in `runner.ts`, over the config's agents
         // with the run's own in-memory agents merged over them; here the fixture's agents are that merge). The session
         // resolves the same agents at launch and reads the tools this call built.

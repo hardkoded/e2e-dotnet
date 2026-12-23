@@ -12,7 +12,7 @@ internal sealed class FailureReports(string name = "")
     private E2EException? _failure;
     private TaskCompletionSource? _expected;
 
-    /// <summary>The service or app command that reports.</summary>
+    /// <summary>The service that reports.</summary>
     public string Name { get; } = name;
 
     /// <summary>Completes once the report of an exit already seen has been told to the observers; complete while none is expected.</summary>

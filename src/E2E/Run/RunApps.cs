@@ -86,8 +86,7 @@ internal static class RunApps
         TargetConfig target,
         Action<string>? notice,
         CancellationToken cancellationToken,
-        Action<string>? warning = null,
-        Action<string>? serviceWarning = null
+        Action<string>? warning = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -98,7 +97,7 @@ internal static class RunApps
                 notice,
                 cancellationToken,
                 cancelOnCallerCancel: false,
-                warning: serviceWarning ?? warning,
+                warning: warning,
                 failOnExit: true
             )
             .ConfigureAwait(false);

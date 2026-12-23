@@ -425,14 +425,9 @@ internal sealed class SharedProcesses
 
     /// <summary>One hold, with what the shared start returned (upstream's <c>acquire</c> returns that object itself).</summary>
     internal sealed class Hold(SharedProcesses pool, string key, SharedEntry shared, IAppProcesses processes)
-        : IReportingProcesses
+        : IAppProcesses
     {
         public IAppProcesses Processes => processes;
-
-        public Task Pending => (processes as IReportingProcesses)?.Pending ?? Task.CompletedTask;
-
-        public IDisposable? Observe(Action<E2EException> observer) =>
-            (processes as IReportingProcesses)?.Observe(observer);
 
         private int _released;
 

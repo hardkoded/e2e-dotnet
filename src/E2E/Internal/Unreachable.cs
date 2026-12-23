@@ -8,7 +8,7 @@ namespace E2E.Internal;
 
 /// <summary>
 /// Browser and network failure codes that mean nothing answered at the navigation target (upstream's <c>unreachable.ts</c> of <c>@e2e-dev/dom</c>). Browser
-/// engines classify these as <c>APP_UNREACHABLE</c>, so the runner attaches its <c>app.url</c> / <c>app.command</c> hint without parsing browser text.
+/// engines classify these as <c>APP_UNREACHABLE</c>, so the runner attaches its <c>app.url</c> or service hint without parsing browser text.
 /// </summary>
 internal static partial class Unreachable
 {

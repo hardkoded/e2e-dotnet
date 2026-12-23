@@ -17,7 +17,7 @@ namespace E2E.Engine;
 public interface IPreparableEngine : IEngine
 {
     /// <summary>
-    /// Runs once per run and target, before any worker, app command, and the run's clock start. Download dependencies or boot devices
+    /// Runs once per run and target, before any worker and the run's clock start. Download dependencies or boot devices
     /// here, for exactly <see cref="EnginePrepareInfo.Slots"/> worker slots, and report progress through <see cref="EnginePrepareInfo.Log"/>.
     /// No launch timeout applies: <paramref name="cancellationToken"/> cancels on an interrupt only, because a first-run download is as
     /// long as the network makes it. A failure ends the run before any test: an <see cref="E2EException"/> keeps its code, a cancel stays
