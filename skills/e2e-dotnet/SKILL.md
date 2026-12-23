@@ -163,7 +163,10 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Page functions, routes, and the clock:** a function given to `EvaluateAsync`
   or an init script with no argument gets one `undefined` argument. An object
   an `EvaluateAsync` result reaches twice arrives as two equal copies; a very
-  large result of shared objects is `INVALID_ARGUMENT`. A
+  large result of shared objects is `INVALID_ARGUMENT`. A result that nests
+  deeper than 512 levels is read without a depth limit when the target is a
+  `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
+  levels, so a result nested deeper fails with `EVALUATE_FAILED`. A
   `WaitForRequestAsync` result changes to the request a route's `ContinueAsync`
   sent. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`

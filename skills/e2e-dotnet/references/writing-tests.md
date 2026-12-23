@@ -429,9 +429,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   a position in the selector applies to the matches of every `Within` match
   together. `FrameScreen.Locator` takes no options.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
-  state, not a getter the page defines on it. `GetByRole` with `Checked` or
-  `Selected`, and such a selector under a role query or a `visible` query, still
-  see the page's getter.
+  state, not a getter the page defines on it. So do `GetByRole` with `Checked`
+  or `Selected`, and a raw selector under a role locator or a `visible` query.
+  There, a page that replaces or deletes the browser's own prototype getters, or
+  a filter quoted inside another selector (`internal:has="..."`), can still
+  decide the match.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
@@ -444,7 +446,9 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   agent never see it. On the web, inert content, such as the page behind a
   modal `<dialog>`, still matches a role query, as in Playwright, though
   `Screen.TreeAsync()` leaves it out (see Inert content in
-  docs/reference/web.mdx). On a device or a desktop app a role query skips every node
+  docs/reference/web.mdx). The web tree lists what
+  `aria-owns` names under its owner, unless that element sits in a hidden,
+  inert, or `aria-hidden` part of the page. On a device or a desktop app a role query skips every node
   the engine marks hidden, which can include one scrolled out of view (see
   Visibility in `mobile.md` and `macos.md`); `GetByText` and `GetByTestId` still
   match it. Unlike upstream, any other box with no size reads as visible.

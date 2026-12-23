@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using E2E.Internal;
 
@@ -153,14 +154,35 @@ internal static class Evaluation
             }
             """;
 
+    // .NET-only: a typed target's deserialization recurses once per nesting level, and a .NET stack overflow cannot be
+    // caught, so a result nested deeper than MaxTypedDepth is refused for a typed target (issue #4300).
+    internal const int MaxTypedDepth = 512;
+
     /// <summary>
     /// Options that read an evaluation result into a caller's type. A .NET-only concern: JavaScript strings are UTF-16 and may hold a
     /// lone surrogate, which <c>System.Text.Json</c> refuses to read as a <see cref="string"/>, so strings are read leniently.
+    /// A result nests as deep as the page allows, like upstream's JSON, so these options read it without a depth limit.
     /// </summary>
     public static readonly JsonSerializerOptions ResultOptions = new(JsonDefaults.Options)
     {
+        MaxDepth = int.MaxValue,
         Converters = { new LoneSurrogateStringConverter() },
     };
+
+    /// <summary>Options that read an evaluation result into a typed target, bounded at <see cref="MaxTypedDepth"/>.</summary>
+    public static readonly JsonSerializerOptions TypedResultOptions = new(JsonDefaults.Options)
+    {
+        MaxDepth = MaxTypedDepth,
+        Converters = { new LoneSurrogateStringConverter() },
+    };
+
+    /// <summary>Whether <paramref name="targetType"/> reads a result as JSON, without a depth limit.</summary>
+    private static bool ReadsAsJson(Type targetType) =>
+        targetType == typeof(JsonElement) || targetType == typeof(object) || targetType == typeof(JsonNode);
+
+    /// <summary>The options that read an evaluation result element into <paramref name="targetType"/>.</summary>
+    public static JsonSerializerOptions OptionsFor(Type targetType) =>
+        ReadsAsJson(targetType) ? ResultOptions : TypedResultOptions;
 
     internal sealed class LoneSurrogateStringConverter : JsonConverter<string>
     {
