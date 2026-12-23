@@ -150,7 +150,7 @@ CI mode is on when `CI` is set (not `0` or `false`): the replay cache is
 - For Electron on Linux CI, run `xvfb-run --auto-servernum dotnet test`. Leave
   Chromium's frame rate limit on. The engine handles mouse input in hidden
   windows.
-- Let `app.command` start the app (topic `setup`), pass the provider's API key
+- Start the app with a `server()` service or a pipeline step (topic `setup`), pass the provider's API key
   from the CI secrets, and commit `.e2e/cache/` so recorded steps replay with
   no model call. Subscriptions are for local runs.
 - Upload `.e2e/report.json` and `.e2e/results/` so a test that passed on retry

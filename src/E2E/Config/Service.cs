@@ -59,7 +59,7 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
 }
 
 /// <summary>
-/// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
+/// A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the tests and stopped at the
 /// end of the run (upstream's <c>Service</c>, <c>types/services.ts</c>). One instance is shared across the run. Build one with
 /// <see cref="Define.DefineService{TValue}"/>.
 /// </summary>
@@ -116,7 +116,7 @@ public sealed class Service
 
 /// <summary>
 /// The values the configured services yielded, keyed by name (upstream's <c>ServiceValues</c>, <c>types/services.ts</c>): what the
-/// <c>services</c> fixture holds and what an <c>app.command.env</c> function receives. A service the config sets to nothing has no entry.
+/// <c>services</c> fixture holds and what a <c>server()</c> function receives. A service the config sets to nothing has no entry.
 /// </summary>
 public sealed class ServiceValues : IReadOnlyDictionary<string, object>
 {
@@ -227,17 +227,6 @@ public sealed class ServiceValues : IReadOnlyDictionary<string, object>
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
-
-/// <summary>
-/// The function that builds <c>app.command.env</c> from the services (upstream's <c>env</c> function, <c>types.ts</c> <c>CommandConfig</c>).
-/// The run calls it once for each distinct set of services its targets see, after the services start and before any app command starts, and
-/// checks what it returns like an <c>env</c> object.
-/// A null value is dropped, so the app keeps the variable it inherits. <paramref name="cancellationToken"/> is cancelled when the run is.
-/// </summary>
-public delegate Task<IReadOnlyDictionary<string, string?>> CommandEnv(
-    ServiceValues services,
-    CancellationToken cancellationToken
-);
 
 /// <summary>Config file helpers (upstream's <c>config/define.ts</c>).</summary>
 public static partial class Define

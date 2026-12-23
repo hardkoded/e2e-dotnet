@@ -281,13 +281,11 @@ internal static partial class Runner
                 continue;
             }
 
-            // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`
-            // (the app is not running yet, so it has no assigned port).
+            // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`.
             var app = TargetApps.EngineAppInfoOf(
                 TargetApps.ResolveTargetApp(
                     target.Name,
                     target.App,
-                    config.ProjectRoot,
                     identity: target.Identity,
                     environment: target.Environment
                 )

@@ -464,9 +464,6 @@ internal class SessionHost : IDisposable
     /// <summary>Logs a line for the operator and the client, redacted with every secret value the process knows.</summary>
     private void Log(string level, string message) => _options.Log(level, _secrets.Redact(message));
 
-    // A shared app command that exited on its own, as a warning with the command's recent output.
-    private void AppExited(string message) => Log("warning", "app: " + message);
-
     private void ServiceExited(string message) => Log("warning", "service: " + message);
 
     private async Task<OpenSessionResult> OpenSessionAsync(
@@ -569,10 +566,10 @@ internal class SessionHost : IDisposable
                 var (tests, runner) = loadedTests;
                 testName = SessionTests.SelectOne(runner, tests, testName, assembly);
 
-                // The host holds the config's services and the target's app command for the test, as for any session: the test's fixture
+                // The host holds the config's services for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
                 var testAcquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, AppExited, ServiceExited)
+                    .AcquireAsync(config, target, null, abort.Token, ServiceExited)
                     .ConfigureAwait(false);
                 var hostTarget = testAcquisition.Target;
                 testHold = testAcquisition.Processes;
@@ -686,9 +683,9 @@ internal class SessionHost : IDisposable
                     _sessions.ClaimEngine(id, target.Name);
                 }
 
-                // The target's app command starts before the session opens, and the URL is on the port it was started on.
+                // The target's services start before the session opens, and a served app's URL is the service's.
                 var acquisition = await RunApps
-                    .AcquireAsync(config, target, null, abort.Token, AppExited, ServiceExited)
+                    .AcquireAsync(config, target, null, abort.Token, ServiceExited)
                     .ConfigureAwait(false);
                 (target, apps) = acquisition;
                 var sessionServices = acquisition.Services;
@@ -855,7 +852,7 @@ internal class SessionHost : IDisposable
                 gateway: _hints.Gateway
             );
 
-            // The app as the session resolved it: the declared URL on the port its command was started on, keyed on the identity the
+            // The app as the session resolved it: the declared URL or the service's, keyed on the identity the
             // engine that opened it pinned, read back from that engine as it stands now (a test may have replaced it).
             var appIdentity =
                 handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
@@ -868,8 +865,6 @@ internal class SessionHost : IDisposable
                     is null
                     ? declared.App
                     : target.App,
-                config.ProjectRoot,
-                Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null,
                 appIdentity,
                 identity: target.Identity,
                 environment: target.Environment
@@ -970,8 +965,7 @@ internal class SessionHost : IDisposable
                 await apps.StopAsync(failure =>
                         Log(
                             "warning",
-                            "stopping the app command of the session that failed to open also failed: "
-                                + failure.Message
+                            "stopping the services of the session that failed to open also failed: " + failure.Message
                         )
                     )
                     .ConfigureAwait(false);
@@ -1123,7 +1117,7 @@ internal class SessionHost : IDisposable
                 lines.Add($"Cleanup{hook}: " + Tools.CodedMessage(failure));
             }
 
-            // The app command stops with the last session that holds it, after the engine is done with it.
+            // A service stops with the last session that holds it, after the engine is done with it.
             await live
                 .Apps.StopAsync(failure => lines.Add("Cleanup: " + Tools.CodedMessage(failure)))
                 .ConfigureAwait(false);
@@ -1592,7 +1586,7 @@ internal class SessionHost : IDisposable
         /// <summary>Whether the session opened a pinned app (<c>app.open()</c>) on startup.</summary>
         public bool OpenedApp { get; set; }
 
-        /// <summary>The hold on the target's app command, released when the session closes.</summary>
+        /// <summary>The hold on the target's services, released when the session closes.</summary>
         public IAppProcesses Apps { get; } = apps;
 
         public E2ESession Session => Attempt.Session;

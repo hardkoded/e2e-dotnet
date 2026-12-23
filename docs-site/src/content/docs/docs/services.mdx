@@ -3,7 +3,7 @@ title: Services
 description: "Start dependencies such as an email API before your app runs with e2e services, and use them from your .NET tests."
 ---
 
-A service starts a dependency your app needs, like an email API, an OAuth provider, or a database. Services start before your app starts and stop after your app stops. You can use them in a test run and `e2e explore`, and in [`e2e mcp` and `E2EHost.OpenAsync`](#services-in-e2e-mcp-and-e2ehostopenasync). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
+A service starts a dependency your app needs, like an email API, an OAuth provider, or a database. Services start before the tests and stop after them. You can use them in a test run and `e2e explore`, and in [`e2e mcp` and `E2EHost.OpenAsync`](#services-in-e2e-mcp-and-e2ehostopenasync). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
 
 A service is code, so the config file cannot hold one. Set it on the config in code, as you set a secret provider.
 
@@ -71,7 +71,7 @@ Without `Port`, each start picks a free one; pass it to the process with `ArgsFu
 | `ReuseExisting` | `false`; needs `Port`; ignored in CI |
 | `AutoStart`, `Needs` | as for any service |
 
-The server is ready once `ReadyPath` answers with a 200 to 499 status. The process starts without a shell and gets only the variables `app.command` would get. A null value in `Env` is dropped. The functions receive the port and the values of the services in `Needs`, and get `StartupTimeout` together; the readiness probe then gets its own.
+The server is ready once `ReadyPath` answers with a 200 to 499 status. The process starts without a shell and gets only `PATH`, `HOME`, the temp variables, `SystemRoot`, `COMSPEC`, `Env`, and what `InheritEnv` names. A null value in `Env` is dropped. The functions receive the port and the values of the services in `Needs`, and get `StartupTimeout` together; the readiness probe then gets its own.
 
 - `INVALID_CONFIG`: an option that is not valid, neither a fixed port nor a function, or a function that throws.
 - `APP_ALREADY_RUNNING`: `ReadyPath` already answers and `ReuseExisting` is not set.
@@ -81,7 +81,7 @@ When a server exits on its own after it is ready, `e2e mcp` logs a warning and t
 
 ## When a server exits during a run
 
-A target depends on a service when the service starts on its own, when the target lists it in `needs` or names it in `app.service`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests. An `app.command` that exits does the same for the targets that declare it.
+A target depends on a service when the service starts on its own, when the target lists it in `needs` or names it in `app.service`, or when a service it lists needs it. Once a server exits, or a service calls `Fail`, the targets that depend on it run no more tests.
 
 Under NUnit, xUnit, and TUnit:
 
@@ -116,7 +116,7 @@ var config = E2EConfig
 ```
 
 - The service's value must have a string `url`: a `ServerValue`, a dictionary or JSON object with `"url"`, or an object with a `Url` property. It must be an `http` or `https` URL.
-- A target declares exactly one of `app.url` and `app.service`, and no `app.command` or `app.readyUrl` beside `app.service`. The service must be in `services`.
+- A target declares exactly one of `app.url` and `app.service`. The service must be in `services`.
 - A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
 - The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set the target's `identity` to override it. The target's `environment` defaults to `test`.
 - `context.create()` cannot open another target that uses `app.service` yet ([#4276](https://github.com/hardkoded/e2e-dotnet/issues/4276)).
@@ -131,7 +131,7 @@ Services start in the order you add them and stop in reverse order. A name set t
 
 ## Start a service for some targets
 
-Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value. A run starts only the services its targets that have tests to run see or need; an app command for another target still starts with the services it sees among those.
+Pass `autoStart: false` to `Define.DefineService` for a service only some targets use: `Define.DefineService(Start, null, null, false)`. List the service in the `needs` object of a target that uses it; the object's keys are the service names (like `needs: { email }`). A service with `autoStart: false` starts only when a target that runs tests lists it in `needs`, and only the targets that list it see its value. A run starts only the services its targets that have tests to run see or need.
 
 ```csharp
 var payments = Define.DefineService(Start, null, null, false);
@@ -176,27 +176,38 @@ A service with `autoStart: false` starts when a target that runs tests lists it 
 
 ## Pass the service to the app
 
-`app.command.env` can be a function of the services. A config file holds only an object, so set the function in code with `WithCommandEnv`:
+Serve the app from a [`server()` service](#run-a-server-as-a-service) that lists the dependency in `Needs`, and read its value in `EnvFunction`:
 
 ```csharp
-config = config.WithCommandEnv(
-    "web",
-    (services, ct) =>
-        Task.FromResult<IReadOnlyDictionary<string, string?>>(
-            new Dictionary<string, string?>
+var mail = Services.Mail();
+config = config
+    .WithService("mail", mail)
+    .WithService(
+        "app",
+        Define.Server(
+            new ServerOptions
             {
-                ["PORT"] = "{port}",
-                ["MAIL_URL"] = services.Get<Email>("mail").Url,
+                Executable = "node",
+                Args = ["app.mjs"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["mail"] = mail },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["MAIL_URL"] = context.Services.Get<Email>("mail").Url,
+                        }
+                    ),
             }
         )
-);
+    );
 ```
 
-The run calls the function once for each distinct set of services its targets see, after the services start and before the app command starts, even when several targets share the same function, and checks what it returns like an `env` object: `{port}` expands, and a `null` value is dropped so the app keeps the variable it inherits. Targets whose commands match start one process when their functions return the same variables. A target needs an `app.command` without an `env` object to take a function.
-
+- `Needs` holds the same object the config has under that name.
+- The function runs each time the server starts, and a `null` value is dropped so the app keeps the variable it inherits.
 - An `E2EException` the function throws keeps its code. Any other error is `INVALID_CONFIG`.
-- A function that does not return within the command's `startupTimeout` fails with `APP_UNREACHABLE`, and the services stop.
-- A process the runner did not start (`reuseExisting`) keeps the environment it was started with.
+- A server the runner did not start (`ReuseExisting`) keeps the environment it was started with.
 
 ## Use the service in tests
 

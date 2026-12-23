@@ -13,25 +13,28 @@ Reading emails needs a full-access key. Create a full-access [Resend API key](ht
 
 ## Configure e2e
 
-Register the key with `ProviderKeys.RegisterProviderKey` so e2e redacts it from reports and from what the run sends the model. Then pass it to your app with `inheritEnv` on `app.command`:
+Register the key with `ProviderKeys.RegisterProviderKey` so e2e redacts it from reports and from what the run sends the model. Then pass it to your app with `InheritEnv` on the `server()` service that starts it:
 
-```json title="e2e.config.json"
-{
-  "targets": [{
-    "name": "web",
-    "platform": "web",
-    "app": {
-      "url": "http://127.0.0.1:0",
-      "command": {
-        "executable": "node",
-        "args": ["app/server.mjs"],
-        "inheritEnv": ["RESEND_API_KEY"],
-        "env": { "PORT": "{port}" }
-      }
-    }
-  }]
-}
+```csharp
+var config = E2EConfig.Load("e2e.config.json")
+    .WithService(
+        "app",
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "node",
+                Args = ["app/server.mjs"],
+                InheritEnv = ["RESEND_API_KEY"],
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?> { ["PORT"] = context.Port.ToString() }
+                    ),
+            }
+        )
+    );
 ```
+
+The target opens it with `"app": { "service": "app" }` in `e2e.config.json`.
 
 ```csharp title="SignupTests.cs"
 using System.Net.Http.Json;

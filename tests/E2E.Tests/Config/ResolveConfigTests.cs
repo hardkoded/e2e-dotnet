@@ -1301,133 +1301,26 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Accepts_a_command_only_beside_a_URL_to_poll_and_defaults_readyUrl_to_it()
-    {
-        var noUrl = Assert.Throws<ConfigurationException>(() => App("""{ "command": { "executable": "node" } }"""));
-        Assert.Contains("without a URL to poll", noUrl.Message, StringComparison.Ordinal);
-        var withUrl = Resolved("""{ "url": "http://localhost:3000", "command": { "executable": "node" } }""");
-        Assert.Equal("node", withUrl.Command!.Executable);
-        Assert.Equal("http://localhost:3000/", withUrl.ReadyUrl);
-        Assert.Equal(
-            "http://localhost:9/health",
-            Resolved("""{ "command": { "executable": "node" }, "readyUrl": "http://localhost:9/health" }""").ReadyUrl
-        );
-        var empty = Assert.Throws<ConfigurationException>(() =>
-            App("""{ "url": "http://localhost:3000", "command": { "executable": "" } }""")
-        );
-        Assert.Contains("command.executable is required", empty.Message, StringComparison.Ordinal);
-    }
-
-    /// <summary>Partial: JSON has no <c>secrets.get()</c> handle, so the message that names one for a string is not reachable. A value that is not a string is quoted as written.</summary>
-    [Fact]
-    public void Partial_Takes_only_strings_in_a_commands_args_and_env()
-    {
-        const string url = """ "url": "http://localhost:3000" """;
-        var arg = Assert.Throws<ConfigurationException>(() =>
-            App($$"""{ {{url}}, "command": { "executable": "node", "args": ["server.mjs", 3000] } }""")
-        );
-        Assert.Equal("INVALID_CONFIG", arg.Code);
-        Assert.Equal("target \"web\" app.command.args[1] must be a string, got 3000", arg.Message);
-
-        // A null value is a variable that is unset: the process starts without it.
-        var env = Resolved(
-            $$"""{ {{url}}, "command": { "executable": "node", "env": { "PORT": "3000", "UNSET": null } } }"""
-        ).Command!.Env;
-        Assert.Equal("3000", Assert.Single(env!).Value);
-        Assert.Equal("PORT", Assert.Single(env!).Key);
-        var list = Assert.Throws<ConfigurationException>(() =>
-            App($$"""{ {{url}}, "command": { "executable": "node", "env": ["PORT=3000"] } }""")
-        );
-        Assert.Equal("target \"web\" app.command.env must be an object of variable name to string", list.Message);
-        var number = Assert.Throws<ConfigurationException>(() =>
-            App($$"""{ {{url}}, "command": { "executable": "node", "env": { "PORT": 3000 } } }""")
-        );
-        Assert.Equal("INVALID_CONFIG", number.Code);
-        Assert.Equal("target \"web\" app.command.env.PORT must be a string, got 3000", number.Message);
-    }
-
-    [Fact]
-    public void Takes_inheritEnv_names_and_trailing_star_prefixes_on_an_app_command_refusing_a_bare_star_and_a_star_anywhere_else()
-    {
-        static string Declare(string patterns) =>
-            $$"""{ "url": "http://localhost:3000", "command": { "executable": "node", "inheritEnv": {{patterns}} } }""";
-        Assert.Equal(
-            ["DATABASE_URL", "STRIPE_*"],
-            Resolved(Declare("""["DATABASE_URL", "STRIPE_*"]""")).Command!.InheritEnv
-        );
-        var notArray = Assert.Throws<ConfigurationException>(() => App(Declare("\"DATABASE_URL\"")));
-        Assert.Equal("INVALID_CONFIG", notArray.Code);
-        Assert.Equal("target \"web\" app.command.inheritEnv must be an array of variable names", notArray.Message);
-        var bare = Assert.Throws<ConfigurationException>(() => App(Declare("""["*"]""")));
-        Assert.Equal(
-            "target \"web\" app.command.inheritEnv[0] cannot be \"*\": it would pass every variable to the app, model keys included; list the names or prefixes it needs",
-            bare.Message
-        );
-        foreach (
-            var (entry, shown) in new[]
-            {
-                ("", "\"\""),
-                ("STR*PE", "\"STR*PE\""),
-                ("*_KEY", "\"*_KEY\""),
-                ("STRIPE_**", "\"STRIPE_**\""),
-                ("A=B", "\"A=B\""),
-                (" DATABASE_URL", "\" DATABASE_URL\""),
-            }
-        )
-        {
-            var error = Assert.Throws<ConfigurationException>(() =>
-                App(Declare($$"""["DATABASE_URL", "{{entry}}"]"""))
-            );
-            Assert.Equal("INVALID_CONFIG", error.Code);
-            Assert.Equal(
-                $"target \"web\" app.command.inheritEnv[1] must be a variable name or a prefix ending in * (such as \"STRIPE_*\"), got {shown}",
-                error.Message
-            );
-        }
-
-        var number = Assert.Throws<ConfigurationException>(() => App(Declare("[42]")));
-        Assert.Equal("target \"web\" app.command.inheritEnv[0] must be a string, got 42", number.Message);
-    }
-
-    [Fact]
     public void Rejects_an_app_or_command_key_the_contract_does_not_know_naming_the_nearest()
     {
         const string url = "http://localhost:3000";
-        var app = Assert.Throws<ConfigurationException>(() => App($$"""{ "url": "{{url}}", "readyURL": "{{url}}" }"""));
+        var app = Assert.Throws<ConfigurationException>(() => App($$"""{ "url": "{{url}}", "linkbase": "{{url}}" }"""));
         Assert.Equal("INVALID_CONFIG", app.Code);
-        Assert.Equal("target \"web\" app has unknown key \"readyURL\"; did you mean \"readyUrl\"?", app.Message);
-        var arg = Assert.Throws<ConfigurationException>(() =>
-            App($$"""{ "url": "{{url}}", "command": { "executable": "node", "arg": ["server.mjs"] } }""")
-        );
-        Assert.Equal("INVALID_CONFIG", arg.Code);
-        Assert.Equal("target \"web\" app.command has unknown key \"arg\"; did you mean \"args\"?", arg.Message);
-        var ready = Assert.Throws<ConfigurationException>(() =>
-            App($$"""{ "url": "{{url}}", "command": { "executable": "node", "readyUrl": "{{url}}" } }""")
-        );
-        Assert.EndsWith(
-            "app.command has unknown key \"readyUrl\"; expected one of executable, args, cwd, env, inheritEnv, startupTimeout, shutdownTimeout, log, reuseExisting",
-            ready.Message,
-            StringComparison.Ordinal
-        );
+        Assert.Equal("target \"web\" app has unknown key \"linkbase\"; did you mean \"linkBase\"?", app.Message);
     }
 
-    [Fact]
-    public void Rejects_a_declared_readyUrl_that_is_not_an_http_s_URL()
+    /// <summary>.NET-only: the JSON keys the port removed name what replaces them.</summary>
+    [Theory]
+    [InlineData("command", """{ "executable": "node" }""")]
+    [InlineData("readyUrl", "\"http://localhost:3000/health\"")]
+    public void Refuses_a_removed_app_key_naming_server(string key, string value)
     {
-        foreach (var bad in new[] { "not a url", "ftp://x/" })
-        {
-            var error = Assert.Throws<ConfigurationException>(() =>
-                App($$"""{ "url": "http://localhost:3000", "readyUrl": "{{bad}}" }""")
-            );
-            Assert.Contains("app.readyUrl must be an http(s) URL", error.Message, StringComparison.Ordinal);
-        }
-
-        Assert.Equal(
-            "http://localhost:3000/health",
-            Resolved(
-                """{ "url": "http://localhost:3000", "command": { "executable": "x" }, "readyUrl": "http://localhost:3000/health" }"""
-            ).ReadyUrl
+        var error = Assert.Throws<ConfigurationException>(() =>
+            App($$"""{ "url": "http://localhost:3000", "{{key}}": {{value}} }""")
         );
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.StartsWith($"target \"web\" app.{key} was removed:", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Define.Server", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1466,7 +1359,6 @@ public sealed class ResolveConfigTests
         var resolved = TargetApps.ResolveTargetApp(
             target.Name,
             target.App,
-            Root,
             identity: target.Identity,
             environment: target.Environment
         );
@@ -1478,7 +1370,6 @@ public sealed class ResolveConfigTests
         var resolved2 = TargetApps.ResolveTargetApp(
             target2.Name,
             target2.App,
-            Root,
             identity: target2.Identity,
             environment: target2.Environment
         );
@@ -1492,7 +1383,6 @@ public sealed class ResolveConfigTests
                 .ResolveTargetApp(
                     "web",
                     AppOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Target.App,
-                    Root,
                     appIdentity: "dev.shop.app"
                 )
                 .Identity
@@ -1503,7 +1393,6 @@ public sealed class ResolveConfigTests
                 .ResolveTargetApp(
                     "web",
                     AppOn("android", """{ "appPath": "./build/shop.apk" }""").Target.App,
-                    Root,
                     appIdentity: "./build/shop.apk"
                 )
                 .Identity
@@ -1734,25 +1623,9 @@ public sealed class ResolveConfigTests
 
     /// <summary>The bundle id cases declare an ios target, since the port's web app takes no <c>bundleId</c>.</summary>
     [Fact]
-    public void Digests_the_app_a_target_declares_replacing_command_env_values_by_name()
+    public void Digests_the_app_a_target_declares()
     {
         static string Declare(string platform, string app) => Digest(AppOn(platform, app));
-        var a = Declare(
-            "web",
-            """{ "url": "http://localhost:3000", "command": { "executable": "x", "env": { "TOKEN": "aaa" } } }"""
-        );
-        var b = Declare(
-            "web",
-            """{ "url": "http://localhost:3000", "command": { "executable": "x", "env": { "TOKEN": "bbb" } } }"""
-        );
-        Assert.Equal(a, b);
-        Assert.NotEqual(
-            a,
-            Declare(
-                "web",
-                """{ "url": "http://localhost:3000", "command": { "executable": "x", "env": { "OTHER": "aaa" } } }"""
-            )
-        );
         Assert.NotEqual(
             Declare("web", """{ "url": "http://localhost:3000" }"""),
             Declare("web", """{ "url": "http://localhost:4000" }""")
@@ -1982,15 +1855,15 @@ public sealed class ResolveConfigTests
 
     /// <summary>The target's app on <paramref name="platform"/>, resolved.</summary>
     internal static ResolvedApp ResolvedOn(string platform, string app) =>
-        TargetApps.ResolveTargetApp("web", AppOn(platform, app).Target.App, Root);
+        TargetApps.ResolveTargetApp("web", AppOn(platform, app).Target.App);
 
     /// <summary>The config with one web target declaring <paramref name="app"/>.</summary>
     internal static E2EConfig App(string app, string? root = null) =>
         E2EConfig.Parse($$"""{ "targets": [{ "app": {{app}} }] }""", root ?? Root, Env());
 
-    /// <summary>The one web target's app resolved, as <c>commandOf</c> and <c>resolveApp</c> of upstream's test read it.</summary>
-    internal static ResolvedApp Resolved(string app, string? root = null, int? port = null) =>
-        TargetApps.ResolveTargetApp("web", App(app, root).Target.App, root ?? Root, port);
+    /// <summary>The one web target's app resolved, as <c>resolveApp</c> of upstream's test reads it.</summary>
+    internal static ResolvedApp Resolved(string app, string? root = null) =>
+        TargetApps.ResolveTargetApp("web", App(app, root).Target.App);
 
     private static Func<string, string?> Env(params (string Name, string Value)[] values)
     {

@@ -47,57 +47,11 @@ public sealed class ReadingAnExistingConfigTests
     }
 
     [Fact]
-    // Partial: a command is a key of app, and a commented-out one is a comment in JSON.
+    // Partial: upstream looks for server( in e2e.config.ts; a JSON config names the service that code declares, and a comment is a comment.
     public void Partial_Tells_a_command_the_runner_starts_from_a_commented_out_one()
     {
-        Assert.True(
-            Ci.ConfigStartsApp(Config("""{ "app": { "command": { "executable": "dotnet", "args": ["run"] } } }"""))
-        );
-        Assert.True(
-            Ci.ConfigStartsApp(Config("""{ "targets": [{ "app": { "command": { "executable": "dotnet" } } }] }"""))
-        );
-        Assert.False(Ci.ConfigStartsApp(Config("{ \"app\": {\n // \"command\": { \"executable\": \"dotnet\" }\n } }")));
-    }
-
-    [Fact]
-    // Partial: a command is a key of app in a JSON config, where upstream reads the text of e2e.config.ts.
-    public void Partial_Finds_a_package_json_script_the_config_runs_as_a_command_outside_comments()
-    {
-        Assert.True(
-            Ci.ConfigRunsScript(
-                Config(
-                    """{ "targets": [{ "app": { "command": { "executable": "npm", "args": ["run", "start"] } } }] }"""
-                ),
-                "start"
-            )
-        );
-        Assert.True(
-            Ci.ConfigRunsScript(
-                Config("""{ "app": { "command": { "executable": "pnpm", "args": [ "run", "start" ] } } }"""),
-                "start"
-            )
-        );
-        Assert.False(
-            Ci.ConfigRunsScript(
-                Config("""{ "app": { "command": { "executable": "npm", "args": ["run", "start:prod"] } } }"""),
-                "start"
-            )
-        );
-        Assert.False(
-            Ci.ConfigRunsScript(
-                Config(
-                    """{ "app": { "command": { "executable": "npm", "args": ["run", "dev"], "reuseExisting": true } } }"""
-                ),
-                "start"
-            )
-        );
-        Assert.False(
-            Ci.ConfigRunsScript(
-                Config(
-                    "{ \"app\": {\n // \"command\": { \"executable\": \"npm\", \"args\": [\"run\", \"start\"] }\n } }"
-                ),
-                "start"
-            )
-        );
+        Assert.True(Ci.ConfigStartsApp(Config("""{ "app": { "service": "app" } }""")));
+        Assert.True(Ci.ConfigStartsApp(Config("""{ "targets": [{ "app": { "service": "app" } }] }""")));
+        Assert.False(Ci.ConfigStartsApp(Config("{ \"app\": {\n // \"service\": \"app\"\n } }")));
     }
 }

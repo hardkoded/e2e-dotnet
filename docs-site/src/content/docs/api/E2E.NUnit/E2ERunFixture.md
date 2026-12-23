@@ -1,6 +1,6 @@
 ---
 title: "E2ERunFixture"
-description: "A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; NUnit has no such owner). Derive a [SetUpFixt..."
+description: "A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; NUnit has no such owner). Derive a [SetUpFixture..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public abstract class E2ERunFixture
 ```
 
 
-A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; NUnit has no such owner). Derive a
-`[SetUpFixture]` from it, outside any namespace so it covers the whole assembly, and the app commands that the targets declare stop
+A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; NUnit has no such owner). Derive a
+`[SetUpFixture]` from it, outside any namespace so it covers the whole assembly, and the services the tests started stop
 when the last test of the assembly is done, not when the test process exits, and the reporters run (see `E2E.Reports.Reporter`):
 
 
@@ -149,6 +149,6 @@ public Task StopAppCommandsAsync()
 
 
 Finishes the engines the run prepared, ends the run's events and runs the reporters that [Config](#E2E_NUnit_E2ERunFixture_Config) lists in `reporters` once `report.json` is final, then stops
-the app commands that the tests of this process started, and deletes the sessions that setup tests saved (see `E2ESetupAttribute`).
+the services that the tests of this process started, and deletes the sessions that setup tests saved (see `E2ESetupAttribute`).
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

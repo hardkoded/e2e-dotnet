@@ -577,7 +577,7 @@ internal static partial class Init
         var projectName = pkg.FileName is null ? ProjectNameOf(cwd) : Path.GetFileNameWithoutExtension(pkg.FileName);
         var repositoryRoot = Ci.FindRepositoryRoot(cwd, root);
 
-        // A new config's web target starts an app init recognizes, such as Next.js or Vite, with the project's own scripts.
+        // A new config's web target opens an app init recognizes, such as Next.js or Vite, at its dev server's URL.
         ScaffoldApp? app = null;
         if (
             !existingConfig
@@ -595,7 +595,7 @@ internal static partial class Init
                     break;
                 case UnsupportedFramework unsupported:
                     log.Warn(
-                        $"Found {unsupported.Framework}, but {unsupported.Reason}; set app.url and app.command in {E2EConfig.FileName}, see {DocsUrl.Root}{unsupported.Docs}"
+                        $"Found {unsupported.Framework}, but {unsupported.Reason}; set app.url in {E2EConfig.FileName}, see {DocsUrl.Root}{unsupported.Docs}"
                     );
                     break;
             }
@@ -885,7 +885,6 @@ internal static partial class Init
                 model,
                 existingConfig ? File.ReadAllText(Path.Combine(cwd, E2EConfig.FileName)) : null,
                 [.. engines.Select(id => Engines.GetEnginePreset(id).Target())],
-                scaffold?.StartsApp == true,
                 declared,
                 junit,
                 log
@@ -969,6 +968,10 @@ internal static partial class Init
             }
 
             steps.AddRange(existingConfig ? [] : ContinueSteps(engines, model));
+            if (app is not null)
+            {
+                steps.Add(StartStep(app));
+            }
             // Init cannot see an agent's own sign-in, so that step alone does not hold the command back.
             if (steps.All(step => step == signInStep))
             {
@@ -987,6 +990,11 @@ internal static partial class Init
                     : "";
             log.Outro("Next: " + string.Join(", then ", [.. steps, appUrl + command]));
             return Done(InitResult.Scaffolded, 0);
+        }
+
+        if (app is not null)
+        {
+            before.Add(StartStep(app));
         }
 
         log.Outro("Next: " + string.Join(", then ", [.. before, framework.TestCommand]));
@@ -1060,23 +1068,13 @@ internal static partial class Init
         }
     }
 
-    /// <summary>The line init prints for a detected app (upstream's <c>describeApp</c>): the framework, the command the target runs, and its URL.</summary>
+    /// <summary>The line init prints for a detected app (upstream's <c>describeApp</c>): the framework, its URL, and the command that starts it.</summary>
     private static string DescribeApp(FrameworkApp app, string manager) =>
-        $"Found {app.Framework}: the web target starts {Ci.RunScriptCommand(manager, app.Dev)} on {app.Url}";
+        $"Found {app.Framework}: the web target opens {app.Url}; start it with {Ci.RunScriptCommand(manager, app.Dev)} before the tests";
 
-    /// <summary>
-    /// The production build an existing config serves in CI (upstream's <c>servedBuild</c>): the build script of an app init
-    /// recognizes, when the config runs its start script. The pipeline builds it before the tests, since the start script serves
-    /// only a build. A new config never serves one: the JSON config cannot switch on <c>CI</c>, so its target runs the dev script.
-    /// </summary>
-    private static string? ServedBuild(string? appFolder, JsonObject? config) =>
-        appFolder is not null
-        && config is not null
-        && Ci.ReadFrameworkManifest(appFolder) is { } manifest
-        && Frameworks.ProductionScripts(manifest) is { } scripts
-        && Ci.ConfigRunsScript(config, scripts.Start)
-            ? scripts.Build
-            : null;
+    // .NET-only: upstream's runner starts a detected app from the `server()` it scaffolds; a JSON config cannot declare one.
+    private static string StartStep(ScaffoldApp app) =>
+        "start your app with " + Ci.RunScriptCommand(app.Manager, app.App.Dev);
 
     /// <summary>
     /// Plans the pipeline's jobs from the config's targets and writes it, then says what the user still has to do for it to
@@ -1094,7 +1092,6 @@ internal static partial class Init
         ScaffoldModel? model,
         string? existingConfigText,
         IReadOnlyList<JsonObject> newTargets,
-        bool newStartsApp,
         IReadOnlyList<string> declared,
         bool junit,
         InitLog log
@@ -1171,9 +1168,8 @@ internal static partial class Init
                 : Ci.GatewaysInConfig(config);
         var secrets = gateways.SelectMany(gateway => gateway.Keys?.Take(1) ?? []).ToList();
         var absoluteProject = Path.Combine(cwd, projectFile);
-        var webBuild = jobs.Web is not null ? ServedBuild(appFolder, config) : null;
         var appDir =
-            appFolder is null || (ios is IosBuild.Custom && android is AndroidBuild.Custom && webBuild is null)
+            appFolder is null || (ios is IosBuild.Custom && android is AndroidBuild.Custom)
                 ? ""
                 : Ci.PosixRelative(repositoryRoot, appFolder);
         var context = new WorkflowContext(
@@ -1186,8 +1182,7 @@ internal static partial class Init
             manager,
             yarnBerry,
             junit,
-            appFolder is null || manager != "npm" || Ci.HasNpmLockfile(appFolder, repositoryRoot),
-            webBuild
+            appFolder is null || manager != "npm" || Ci.HasNpmLockfile(appFolder, repositoryRoot)
         );
         var absolute = Path.Combine(repositoryRoot, file.File);
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(absolute)!);
@@ -1278,12 +1273,11 @@ internal static partial class Init
             );
         }
 
-        // A new config starts only an app init detected; otherwise it has no app.command.
-        var startsApp = existingConfigText is null ? newStartsApp : config is not null && Ci.ConfigStartsApp(config);
-        if (jobs.Web is not null && !startsApp)
+        // A JSON config starts no app itself; only one that names a service, which code declares, does.
+        if (jobs.Web is not null && !(config is not null && Ci.ConfigStartsApp(config)))
         {
             log.Warn(
-                "Nothing starts the app in CI: set app.command in " + E2EConfig.FileName + " so the runner starts it"
+                "Nothing starts the app in CI: add a step that starts it before the tests, or serve it from a Define.Server service named in app.service"
             );
         }
 

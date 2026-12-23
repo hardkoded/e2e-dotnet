@@ -23,8 +23,8 @@ internal sealed record Readiness(string? ReadyUrl = null)
 
 /// <summary>
 /// What the runner tells a managed process about the run: whether CI mode is active (where <c>reuseExisting</c> is ignored), the environment the
-/// run resolves against (what <c>inheritEnv</c> copies from; default the process environment), where to narrate run-level progress such as a
-/// reused app, and where to report the process starting and becoming ready.
+/// run resolves against (what <c>inheritEnv</c> copies from; default the process environment), and where to narrate run-level progress such as a
+/// reused app.
 /// </summary>
 internal sealed class ManagedProcessHooks
 {
@@ -33,12 +33,6 @@ internal sealed class ManagedProcessHooks
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
     public Action<string>? Notice { get; init; }
-
-    /// <summary>The label, and the URL the readiness probe polls; null for a command that is ready when it exits.</summary>
-    public Action<string, string?>? Starting { get; init; }
-
-    /// <summary>The label, the readiness URL (null for a command that is ready when it exits), how long the start took, and whether the process attached to one already serving the URL instead of spawning.</summary>
-    public Action<string, string?, TimeSpan, bool>? Ready { get; init; }
 
     /// <summary>
     /// The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, called as soon as the exit is
@@ -49,22 +43,6 @@ internal sealed class ManagedProcessHooks
 
     /// <summary>The owned command exited after URL readiness and before <see cref="ManagedProcess.StopAsync"/> was requested, with the output it left (upstream's <c>unexpectedExit</c>).</summary>
     public Action<EngineException>? UnexpectedExit { get; init; }
-
-    /// <summary>
-    /// A shared app command exited on its own, after the pool let go of it: the names of the targets that declare it, and why (upstream's
-    /// <c>commandExited</c>).
-    /// </summary>
-    public Action<IReadOnlyList<string>, EngineException>? CommandExited { get; init; }
-}
-
-/// <summary>Started processes whose unexpected exits a holder can observe (.NET-only: upstream's runner passes <c>commandExited</c> once).</summary>
-internal interface IReportingProcesses : IAppProcesses
-{
-    /// <summary>Completes once the report of an exit already seen has been told to the observers.</summary>
-    Task Pending { get; }
-
-    /// <summary>Observes the exits of the processes, those already reported too (.NET-only: a pooled process reports to every holder).</summary>
-    IDisposable? Observe(Action<E2EException> observer);
 }
 
 /// <summary>What one started process, or everything a run or a session started, is released by (upstream's <c>AppProcesses</c>).</summary>
@@ -239,11 +217,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var startedAt = Stopwatch.StartNew();
-        var url = _readiness.ReadyUrl;
-        _hooks.Starting?.Invoke(_label, url);
         await LaunchAsync(cancellationToken).ConfigureAwait(false);
-        _hooks.Ready?.Invoke(_label, url, startedAt.Elapsed, _reusedExisting);
     }
 
     /// <summary>Gracefully terminates the process, then force-kills its tree. A reused process was never ours to stop. Safe to call before start and more than once. A cancelled <paramref name="force"/> skips the wait for a graceful exit (upstream's <c>force</c>).</summary>
@@ -641,7 +615,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         var clock = Stopwatch.StartNew();
         if (readyUrl is not null)
         {
-            // Upstream's two reuse notices name no process. `app.command` keeps its label while the port still has it (#4276).
+            // Upstream's two reuse notices name no process.
             var prefix = _label == "the server" ? "" : _label + ": ";
             var reuse = _command.ReuseExisting == true && !_hooks.Ci;
             if (_command.ReuseExisting == true && !reuse)

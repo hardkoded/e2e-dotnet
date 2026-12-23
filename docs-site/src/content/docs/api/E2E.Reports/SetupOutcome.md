@@ -1,6 +1,6 @@
 ---
 title: "SetupOutcome"
-description: "How a setup step ended other than plainly done (upstream's SetupOutcome): Reused when a service or app command attached to a process already serving its URL..."
+description: "How a setup step ended other than plainly done (upstream's SetupOutcome): Failed and TimedOut for a test filter (upstream's FilterOutcome)."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public enum SetupOutcome
 ```
 
 
-How a setup step ended other than plainly done (upstream's `SetupOutcome`): `Reused` when a service or app command attached to a process
-already serving its URL instead of spawning; `Failed` and `TimedOut` for a test filter (upstream's `FilterOutcome`).
+How a setup step ended other than plainly done (upstream's `SetupOutcome`): `Failed` and `TimedOut` for a test filter
+(upstream's `FilterOutcome`).
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Run/Events.cs)
 
@@ -32,19 +32,7 @@ already serving its URL instead of spawning; `Failed` and `TimedOut` for a test 
 
 
 ```csharp
-Failed = 1
-```
-
-
-**Value:** [SetupOutcome](./)
-
-<a id="E2E_Reports_SetupOutcome_Reused"></a>
-
-### Reused
-
-
-```csharp
-Reused = 0
+Failed = 0
 ```
 
 
@@ -56,7 +44,7 @@ Reused = 0
 
 
 ```csharp
-TimedOut = 2
+TimedOut = 1
 ```
 
 

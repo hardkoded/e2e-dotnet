@@ -51,8 +51,8 @@ public static partial class Urls
         {
             throw Invalid(
                 explicitScheme && !IsHttp(text)
-                    ? "app URL must be http(s), or a file: URL of a file on this machine: " + raw
-                    : "invalid app URL: " + raw
+                    ? "app URL must be http(s), or a file: URL of a file on this machine"
+                    : "invalid app URL"
             );
         }
 
@@ -73,47 +73,25 @@ public static partial class Urls
 
         if (url.Scheme == "file")
         {
-            return FileBase(url, raw);
+            return FileBase(url);
         }
 
         if (url.Scheme is not ("http" or "https"))
         {
-            throw Invalid("app URL must be http(s), or a file: URL of a file on this machine: " + raw);
+            throw Invalid("app URL must be http(s), or a file: URL of a file on this machine");
         }
 
         if (url.Scheme == "http" && !IsLoopbackHost(url.Host))
         {
-            throw Invalid("plain HTTP is allowed only for loopback hosts: " + raw);
+            throw Invalid("plain HTTP is allowed only for loopback hosts");
         }
 
-        if (url.Port == 0 && !IsLoopbackAddress(url.Host))
+        if (url.Port == 0)
         {
-            throw Invalid(
-                "port 0 asks the run for a free port and takes only the loopback address the command will bind, 127.0.0.1 or [::1]; a name like localhost may resolve to another one: "
-                    + raw
-            );
+            throw Invalid("port 0 is not supported; pass a concrete port");
         }
 
         return Describe(url);
-    }
-
-    /// <summary>
-    /// Normalizes an app URL a session will use as given, one set in code. Port 0 asks the run to start the app on a free port with
-    /// <c>app.command</c>, and a session holds the URL the app is already served on, so it is <c>INVALID_CONFIG</c>.
-    /// </summary>
-    internal static NormalizedBaseUrl NormalizeAppUrl(string raw, string where)
-    {
-        var url = NormalizeBaseUrl(raw);
-        if (RequestsFreePort(url))
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + " asks for a free port (port 0), which only app.command can start an app on: give the URL the app is served on"
-            );
-        }
-
-        return url;
     }
 
     /// <summary>The base URL as a test reads it (upstream's <c>baseUrlOf</c>): <paramref name="href"/> without its trailing slash, so <c>$"{BaseUrl}/path"</c> joins with one slash.</summary>
@@ -128,9 +106,6 @@ public static partial class Urls
         var parsed = new Uri(url);
         return $"{parsed.Scheme}://{parsed.Host}{(parsed.IsDefaultPort ? "" : ":" + parsed.Port.ToString(System.Globalization.CultureInfo.InvariantCulture))}{parsed.AbsolutePath}";
     }
-
-    /// <summary>True when the URL was declared with port 0: the run picks a free port on its address and substitutes it.</summary>
-    internal static bool RequestsFreePort(NormalizedBaseUrl url) => new Uri(url.Href).Port == 0;
 
     /// <summary>The port the base URL is served on: the explicit one, else the scheme's default; none for a file. Upstream's <c>portOf</c>.</summary>
     internal static int? PortOf(NormalizedBaseUrl url) => IsFileBase(url) ? null : new Uri(url.Href).Port;
@@ -160,7 +135,7 @@ public static partial class Urls
     /// machine's file, and so is a directory: a browser lists it with a link to its parent, and from there to every file the user can
     /// read. The file may not exist when the config loads. Upstream's <c>fileBase</c>.
     /// </summary>
-    private static NormalizedBaseUrl FileBase(Uri url, string raw)
+    private static NormalizedBaseUrl FileBase(Uri url)
     {
         // WHATWG reads localhost in a file URL as this machine and drops it from the serialization.
         if (string.Equals(url.Host, "localhost", StringComparison.OrdinalIgnoreCase))
@@ -171,15 +146,14 @@ public static partial class Urls
         if (url.Host.Length > 0)
         {
             throw Invalid(
-                "a file app URL names a file on this machine, with no host, such as file:///path/to/index.html: " + raw
+                "a file app URL names a file on this machine, with no host, such as file:///path/to/index.html"
             );
         }
 
         if (FileScope(url, url) != FileScopeKind.Inside)
         {
             throw Invalid(
-                "a file app URL names one file this machine can reach, not a directory, such as file:///path/to/index.html: "
-                    + raw
+                "a file app URL names one file this machine can reach, not a directory, such as file:///path/to/index.html"
             );
         }
 
@@ -380,7 +354,7 @@ public static partial class Urls
         {
             try
             {
-                return FileBase(url, raw);
+                return FileBase(url);
             }
             catch (ConfigurationException)
             {
@@ -391,10 +365,6 @@ public static partial class Urls
         return url.Scheme is ("http" or "https") ? Describe(url) : null;
     }
 
-    /// <summary>The base URL re-serialized on another port; everything else is kept.</summary>
-    internal static NormalizedBaseUrl WithPort(NormalizedBaseUrl url, int port) =>
-        Describe(new UriBuilder(url.Href) { Port = port }.Uri);
-
     /// <summary>True for loopback hosts where plain HTTP is allowed.</summary>
     public static bool IsLoopbackHost(string hostname)
     {
@@ -404,10 +374,6 @@ public static partial class Urls
             || host is "::1" or "[::1]"
             || IsLoopbackV4(host);
     }
-
-    /// <summary>True when environment may default to <c>test</c> (loopback, <c>.localhost</c>, and <c>.test</c> hosts).</summary>
-    public static bool IsImplicitTestHost(string hostname) =>
-        IsLoopbackHost(hostname) || WithoutRootDot(hostname).EndsWith(".test", StringComparison.Ordinal);
 
     /// <summary>
     /// The registrable-domain approximation (upstream's <c>siteOf</c>): the last two labels of a host, or the last three when the last
@@ -494,12 +460,6 @@ public static partial class Urls
 
     private static string SerializeForComparison(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.AbsoluteUri : url;
-
-    /// <summary>
-    /// True for a literal loopback address, <c>127.x.x.x</c> or <c>[::1]</c>. A free port is free on one address family
-    /// only, so a port-0 URL must name the address the command binds rather than a name that may resolve to either.
-    /// </summary>
-    private static bool IsLoopbackAddress(string hostname) => hostname == "[::1]" || IsLoopbackV4(hostname);
 
     // A final DNS root dot does not change a hostname's reserved-domain status.
     // Keep the URL itself unchanged so origin serialization remains WHATWG-based.

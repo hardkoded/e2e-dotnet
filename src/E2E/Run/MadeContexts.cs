@@ -51,14 +51,13 @@ internal sealed record SessionTargetRuntime(
         TargetConfig target,
         IEngine? engine,
         EngineHandle? handle,
-        Engine<object>? definition,
-        string projectRoot
+        Engine<object>? definition
     )
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.App.Command is not null || target.App.Service is not null)
+        if (target.App.Service is not null)
         {
-            // context.create() on another target refuses an app.command or app.service target before resolving its app, as upstream checks it first.
+            // context.create() on another target refuses an app.service target before resolving its app, as upstream checks it first.
             return new SessionTargetRuntime(target, engine, handle, definition, null, null);
         }
 
@@ -69,7 +68,6 @@ internal sealed record SessionTargetRuntime(
         var resolvedApp = TargetApps.ResolveTargetApp(
             target.Name,
             target.App,
-            projectRoot,
             appIdentity: appIdentity,
             identity: target.Identity,
             environment: target.Environment
@@ -325,13 +323,6 @@ internal sealed class MadeContexts : IContextMaker
                     "UNKNOWN_TARGET",
                     $"context.create() needs a configured target name, got {LocatorExpect.Quote(requested)}"
                 );
-            if (destination.Target.App.Command is not null)
-            {
-                throw new ConfigurationException(
-                    "UNSUPPORTED_CAPABILITY",
-                    $"context.create() cannot start app.command on another target \"{destination.Target.Name}\": start the app separately"
-                );
-            }
             if (destination.Target.App.Service is not null)
             {
                 throw new ConfigurationException(

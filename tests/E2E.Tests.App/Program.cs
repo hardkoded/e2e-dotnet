@@ -7,7 +7,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 
-// The program the app-command tests start, standing in for the `node -e` scripts of upstream's managed-process tests.
+// The program the server() tests start, standing in for the `node -e` scripts of upstream's managed-process tests.
 //   serve <port> [ignore-sigterm]  answers every request with 200 on 127.0.0.1 until it is stopped
 //   serve-for <port> <ms>          serves for that long, then exits
 //   spawn <port>                   starts `serve <port>` as a child, then exits at once
@@ -257,8 +257,12 @@ static async Task<int> Serve(int port, bool ignoreSigterm)
                     seen.Append(Encoding.ASCII.GetString(buffer, 0, read));
                 }
 
+                // As upstream's startup server.cjs: `/never-ready` answers 503, which no readiness probe accepts.
+                var status = seen.ToString().StartsWith("GET /never-ready ", StringComparison.Ordinal)
+                    ? "503 Service Unavailable"
+                    : "200 OK";
                 await stream.WriteAsync(
-                    Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                    Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
                 );
             }
         });

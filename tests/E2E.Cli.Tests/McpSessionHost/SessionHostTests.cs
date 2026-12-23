@@ -574,76 +574,6 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Names_the_app_command_it_started_and_the_port_it_assigned_without_args_or_env_values()
-    {
-        // The test app runs under the dotnet muxer (`dotnet test` sets DOTNET_HOST_PATH; the other tests start `dotnet` from PATH), as an apphost may be refused by the machine.
-        var executable = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host
-            ? host
-            : "dotnet";
-        var command = new JsonObject
-        {
-            ["executable"] = executable,
-            ["args"] = new JsonArray(
-                Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
-                "serve",
-                "{port}",
-                "--token=arg-secret-5678"
-            ),
-            ["env"] = new JsonObject { ["DATABASE_URL"] = "postgres://app:db-pass-1234@127.0.0.1:55432/app" },
-            ["inheritEnv"] = new JsonArray("STRIPE_*"),
-            ["log"] = "app log.txt",
-        };
-        var app = new JsonObject
-        {
-            ["url"] = "http://127.0.0.1:0",
-            ["readyUrl"] = "http://127.0.0.1:{port}/health?token=query-secret-42",
-            ["command"] = command,
-        };
-        var started = Host(
-            new FakeEngine(),
-            config: new JsonObject
-            {
-                ["targets"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["name"] = "web",
-                        ["platform"] = "web",
-                        ["app"] = app,
-                    }
-                ),
-            }.ToJsonString()
-        );
-        var text = await started.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
-        var port = Regex
-            .Match(
-                text,
-                @"App: http://127\.0\.0\.1:(\d+)/ \(port \1, assigned for the declared port 0\)\.",
-                RegexOptions.None,
-                TimeSpan.FromSeconds(5)
-            )
-            .Groups[1]
-            .Value;
-        Assert.NotEmpty(port);
-        Assert.Contains(
-            $"Process: app.command {JsonSerializer.Serialize(executable, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })} (ready at http://127.0.0.1:{port}/health; env DATABASE_URL; inherits STRIPE_*; log app log.txt). e2e starts no other app process for this session;",
-            text,
-            StringComparison.Ordinal
-        );
-        Assert.DoesNotContain("db-pass-1234", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("arg-secret-5678", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("query-secret-42", text, StringComparison.Ordinal);
-        await started.CloseAsync("done");
-
-        var external = Host(new FakeEngine());
-        Assert.Contains(
-            "Process: none; the target declares no app.command, so the app runs outside e2e.",
-            await external.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
-            StringComparison.Ordinal
-        );
-        await external.CloseAsync("done");
-    }
-
-    [Fact]
     public async Task Catalogs_a_pointer_verb_only_for_the_action_kind_the_engine_declares()
     {
         var host = Host(new FakeEngine { Kinds = ["tap", "doubleTap", "hover", "dragTo"] });
@@ -1290,56 +1220,6 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.DoesNotContain("start_recording", opened, StringComparison.Ordinal);
         var closed = await plain.CloseAsync("done");
         Assert.DoesNotContain("Recording", closed, StringComparison.Ordinal);
-    }
-
-    /// <summary>Upstream's <c>logs a warning with recent output when a shared app command exits and restarts it for the next session</c>.</summary>
-    [Fact]
-    public async Task Logs_a_warning_with_recent_output_when_a_shared_app_command_exits_and_restarts_it_for_the_next_session()
-    {
-        var port = FreePort();
-        var url = "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture);
-        var app = JsonSerializer.Serialize(Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"));
-        var shared = Host(
-            new FakeEngine(),
-            maxSessions: 2,
-            config: $$"""
-            { "targets": [{ "name": "web", "platform": "web", "app": { "url": "{{url}}",
-              "command": { "executable": "dotnet", "args": [{{app}}, "serve-crash", "{{port}}"], "log": "app.log" } } }] }
-            """
-        );
-        var first = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
-        try
-        {
-            await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
-            await UntilAsync(() =>
-            {
-                lock (_logs)
-                {
-                    return _logs.Any(entry =>
-                        entry.StartsWith("warning: app:", StringComparison.Ordinal)
-                        && entry.Contains("exited with code 1 after becoming ready", StringComparison.Ordinal)
-                        && entry.Contains("fatal: boom from shared app", StringComparison.Ordinal)
-                    );
-                }
-            });
-            File.Delete(Path.Combine(_dir, "crash"));
-            var second = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
-            Assert.Equal("app\napp\n", await File.ReadAllTextAsync(Path.Combine(_dir, "startup.log")));
-            await shared.CloseAsync("done", second);
-        }
-        finally
-        {
-            try
-            {
-                await shared.CloseAsync("done", first);
-            }
-#pragma warning disable CA1031 // Upstream's `.catch(() => undefined)`: the first session may already be gone.
-            catch (Exception)
-#pragma warning restore CA1031
-            {
-                _ = first;
-            }
-        }
     }
 
     private static int FreePort()

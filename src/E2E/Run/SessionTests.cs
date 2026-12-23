@@ -650,7 +650,7 @@ internal static class SessionHandover
     }
 
     /// <summary>
-    /// The target as the host started its app command, with its URL on the port the app was served on, or null when no host asked. The test's
+    /// The target as the host started its services, with a served app's URL, or null when no host asked. The test's
     /// fixture runs against that app and starts none of its own (.NET-only: upstream runs the test in the host's process, on the app the host started).
     /// </summary>
     public static TargetConfig? HostTarget

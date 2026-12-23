@@ -73,7 +73,7 @@ Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken
 ```
 
 
-Runs once per run and target, before any worker, app command, and the run's clock start. Download dependencies or boot devices
+Runs once per run and target, before any worker and the run's clock start. Download dependencies or boot devices
 here, for exactly [Slots](/api/E2E.Engine/EnginePrepareInfo/#E2E_Engine_EnginePrepareInfo_Slots) worker slots, and report progress through [Log](/api/E2E.Engine/EnginePrepareInfo/#E2E_Engine_EnginePrepareInfo_Log).
 No launch timeout applies: `cancellationToken` cancels on an interrupt only, because a first-run download is as
 long as the network makes it. A failure ends the run before any test: an [E2EException](/api/E2E/E2EException/) keeps its code, a cancel stays

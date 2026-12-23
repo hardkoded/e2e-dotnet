@@ -365,7 +365,7 @@ public IReadOnlyDictionary<string, Service> Services { get; }
 
 
 The services the run starts, in key order (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
-`DefineService<T>`. They start before the app commands and stop in reverse after them, one instance shared by
+`DefineService<T>`. They start before the tests and stop in reverse, one instance shared by
 every test.
 
 **Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
@@ -645,34 +645,6 @@ the store states its own trust.
 
 **Returns:** [E2EConfig](./)
 
-<a id="E2E_E2EConfig_WithCommandEnv_"></a>
-<a id="E2E_E2EConfig_WithCommandEnv_System_String_E2E_CommandEnv_"></a>
-
-### WithCommandEnv(string, CommandEnv)
-
-
-```csharp
-public E2EConfig WithCommandEnv(string target, CommandEnv env)
-```
-
-
-A copy of the config whose target `target` starts its app command with the variables `env` returns
-(upstream's `app.command.env` as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-it once for each distinct set of services its targets see, after the services start and before any app command starts, and checks what
-it returns like an `env` object, with
-`{port}` expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
-`INVALID_CONFIG` for a target that is not in the config, one with no `app.command`, or one whose command already sets an
-`env` object.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `target` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `env` | [CommandEnv](/api/E2E/CommandEnv/) |  |
-
-**Returns:** [E2EConfig](./)
-
 <a id="E2E_E2EConfig_WithCredential_"></a>
 <a id="E2E_E2EConfig_WithCredential_System_String_System_String_E2E_SecretProvider_"></a>
 
@@ -893,7 +865,7 @@ public E2EConfig WithToolFactories(IReadOnlyDictionary<string, AgentToolFactory>
 A copy of the config whose agent `agent` (the run's agent when null) also offers the tools `factories`
 build from the config's services (upstream's `agents.default.tools` entries of the form `({ services }) => defineTool(...)`), a
 factory replacing a declared tool of its name. .NET-only as a method: the config file cannot hold a function. Each factory is called with
-the services once they start, before any app command starts; see [AgentToolFactory](/api/E2E/AgentToolFactory/).
+the services once they start, before any session opens; see [AgentToolFactory](/api/E2E/AgentToolFactory/).
 
 **Parameters**
 

@@ -47,7 +47,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-the app command, secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -133,7 +133,7 @@ targets run on one engine object, and its worker shuts down after its tests.
    `debugging`). On the web engine the page also lists each step's requests,
    with the start of a 4xx or 5xx body (kept only with a kept trace); fix every line that evidence covers, not only the failed one.
    Look live over `e2e mcp` only for a screen the evidence leaves out; never
-   re-walk the flow from the start. If the app command exits on its own while
+   re-walk the flow from the start. If a server exits on its own while
    sessions are open, `e2e mcp` logs a warning and starts it again for the next
    session; reopen the older sessions to reach the restarted app (topic `mcp`).
 
@@ -205,7 +205,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   `cleanupTimeout`);
   without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
   it on another configured target (its engine, app, and permissions; that
-  target may not declare `app.command`, and `Session` cannot be restored
+  target may not declare `app.service`, and `Session` cannot be restored
   there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default` or `video`. It closes with the test, or with
@@ -295,15 +295,15 @@ targets run on one engine object, and its worker shuts down after its tests.
   waits for `ReadyPath` (default `/`), and yields a `ServerValue` (`Url`,
   `Port`). Without `Port` it takes a free one each run. A web target opens it
   with `"app": { "service": "frontend" }` in place of `url` (exactly one of the
-  two, and no `command` or `readyUrl` beside `service`): the run starts the
+  two): the run starts the
   service even with `autoStart: false`, and the replay cache and sessions key on
   `service:<name>`. Any service whose value has a string `url` works. In `e2e mcp` an exit
   after ready is a warning, and the next session starts it again.
-- **A server that exits during a test run** (also an `app.command`, or a
+- **A server that exits during a test run** (or a
   service that calls `Fail`) is not started again. The running test fails with
   `APP_UNREACHABLE`, and so does every later test on a target that depends on
   it. Fix the server (set its `Log`) and run again.
-- **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint follows the target's `app.command`: without `reuseExisting` it says to check the target's `app.command` output and `app.url` (set `app.command.log` if output is not captured); with `reuseExisting` it says the process serving the target's `app.url` still needs to run, and `app.command.log` captures only a command the runner started. A target with a base but no command keeps the no-command hint (start the app there, point the target's app.url at where it runs, or give the target an app.command so the runner starts it).
+- **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
   A reporter's `RunStartedEvent` carries them, and each ordinary attempt emits

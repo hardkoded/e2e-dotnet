@@ -61,20 +61,20 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         var appStart = $"app start {port} http://alpha.test";
 
         Assert.Equal(["start alpha", "start beta", "env", appStart], EventLines());
-        Assert.Contains("Services: alpha, beta.", first, StringComparison.Ordinal);
+        Assert.Contains("Services: alpha; beta; app.", first, StringComparison.Ordinal);
 
         var second = await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
 
-        Assert.Equal(["start alpha", "start beta", "env", appStart, "env"], EventLines());
+        Assert.Equal(["start alpha", "start beta", "env", appStart], EventLines());
 
         await host.CloseAsync("done", SessionId(first));
 
-        Assert.Equal(["start alpha", "start beta", "env", appStart, "env"], EventLines());
+        Assert.Equal(["start alpha", "start beta", "env", appStart], EventLines());
 
         await host.CloseAsync("done", SessionId(second));
 
         Assert.Equal(
-            ["start alpha", "start beta", "env", appStart, "env", "app stop", "stop beta", "stop alpha"],
+            ["start alpha", "start beta", "env", appStart, "app stop", "stop beta", "stop alpha"],
             EventLines()
         );
     }
@@ -301,7 +301,18 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
 
         Assert.Equal("INVALID_CONFIG", failure.Code);
         Assert.Contains("alpha is not ready", failure.Message, StringComparison.Ordinal);
-        Assert.Equal(["start alpha", "start beta", "stop beta", "stop alpha"], EventLines());
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "env",
+                $"app start {port} http://alpha.test",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
     }
 
     [Fact]
@@ -438,8 +449,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             {
                 await WaitForAsync(() => EventLines().Contains("app stopping"));
                 await SendOpenSessionAsync(server, 4, "fake");
-                await WaitForAsync(() => EventLines().Count(line => line == "env") == 2);
-                await Task.Delay(100);
+                await Task.Delay(300);
                 await server.SendAsync(
                     new
                     {
@@ -493,7 +503,6 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                 "env",
                 $"app start {port} http://alpha.test",
                 "app stopping",
-                "env",
                 "app stop",
                 "stop beta",
                 "stop alpha",
@@ -534,7 +543,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         Assert.True(await server.ExitWithinAsync(TimeSpan.FromSeconds(20)) == 0, server.Stderr);
         var appStart = $"app start {port} http://alpha.test";
         Assert.Equal(
-            ["start alpha", "start beta", "env", appStart, "env", "app stop", "stop beta", "stop alpha"],
+            ["start alpha", "start beta", "env", appStart, "app stop", "stop beta", "stop alpha"],
             EventLines()
         );
         Assert.False(IsServing(port));
@@ -700,8 +709,8 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
 
     /// <summary>
-    /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and an app command that log to <c>events.log</c> in the project.
-    /// <paramref name="failing"/> names a service that throws as it starts.
+    /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and a <c>server()</c> app that needs <c>alpha</c>, all logging to
+    /// <c>events.log</c> in the project. <paramref name="failing"/> names a service that throws as it starts.
     /// </summary>
     private E2EConfig LoggingConfig(int port, string? failing, bool held = false, bool ready = true)
     {
@@ -711,17 +720,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
         var config = E2EConfig.Parse(
             $$"""
-            { "targets": [{ "name": "{{(held ? "fake" : "kiosk")}}", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",{{(ready ? "" : " \"readyUrl\": \"http://127.0.0.1:1/\",")}}
-              "command": { "executable": {{JsonSerializer.Serialize(executable)}},
-                "args": {{JsonSerializer.Serialize(
-                new[]
-                {
-                    held ? "serve-events-hold" : "serve-events",
-                    port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    Path.Combine(_dir, "events.log"),
-                }
-            )}},
-                {{(held ? "\"startupTimeout\": 60000, \"shutdownTimeout\": 15000" : "\"shutdownTimeout\": 2000")}}, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+            { "targets": [{ "name": "{{(held ? "fake" : "kiosk")}}", "platform": "web", "app": { "service": "app" } }] }
             """,
             _dir,
             _ => null
@@ -731,20 +730,44 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
             config = config.WithTarget("independent", new FakeEngine().Handle);
         }
 
+        var alpha = Logged("alpha", failing);
         return config
-            .WithService("alpha", Logged("alpha", failing))
+            .WithService("alpha", alpha)
             .WithService("beta", Logged("beta", failing))
-            .WithCommandEnv(held ? "fake" : "kiosk", (services, _) =>
-            {
-                Log("env");
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?>
+            .WithService(
+                "app",
+                Define.Server(
+                    new ServerOptions
                     {
-                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
+                        Executable = executable,
+                        Args =
+                        [
+                            held ? "serve-events-hold" : "serve-events",
+                            port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Path.Combine(_dir, "events.log"),
+                        ],
+                        Port = port,
+                        ReadyPath = ready ? "/" : "/never-ready",
+                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                        StartupTimeout = held ? TimeSpan.FromSeconds(60) : null,
+                        ShutdownTimeout = TimeSpan.FromSeconds(held ? 15 : 2),
+                        // As upstream's heldAppProject: only the target that opens the app holds it.
+                        AutoStart = !held,
+                        InheritEnv = ["DOTNET_ROOT"],
+                        EnvFunction = (context, _) =>
+                        {
+                            Log("env");
+                            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                                new Dictionary<string, string?>
+                                {
+                                    ["PORT"] = context.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                    ["ALPHA_URL"] = context.Services.Get<Alpha>("alpha").Url,
+                                }
+                            );
+                        },
                     }
-                );
-            });
+                )
+            );
     }
 
     private Service Logged(string name, string? failing) => Define.DefineService(_ => Run(name, failing));

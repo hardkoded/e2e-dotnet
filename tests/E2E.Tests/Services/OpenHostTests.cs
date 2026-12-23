@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Tests.ManagedProcess;
@@ -36,7 +35,7 @@ public sealed class OpenHostTests : IDisposable
     }
 
     [Fact]
-    public async Task Starts_services_before_the_app_command_hands_them_to_a_session_and_stops_the_app_and_then_the_services_at_close()
+    public async Task Starts_services_before_the_app_server_hands_them_to_a_session_and_stops_the_app_and_then_the_services_at_close()
     {
         var port = AppProgram.FreePort();
         var host = await OpenAsync(LoggingConfig(port));
@@ -121,7 +120,7 @@ public sealed class OpenHostTests : IDisposable
     }
 
     [Fact]
-    public async Task Stops_the_services_and_starts_no_app_command_when_a_tool_factory_throws()
+    public async Task Stops_the_services_it_started_when_a_tool_factory_throws()
     {
         var port = AppProgram.FreePort();
         var config = LoggingConfig(port)
@@ -140,7 +139,18 @@ public sealed class OpenHostTests : IDisposable
             failure.Message,
             StringComparison.Ordinal
         );
-        Assert.Equal(["start alpha", "start beta", "stop beta", "stop alpha"], EventLines());
+        Assert.Equal(
+            [
+                "start alpha",
+                "start beta",
+                "env",
+                $"app start {port} http://alpha.test",
+                "app stop",
+                "stop beta",
+                "stop alpha",
+            ],
+            EventLines()
+        );
     }
 
     [Theory]
@@ -153,7 +163,7 @@ public sealed class OpenHostTests : IDisposable
     [InlineData(
         "env",
         "INVALID_CONFIG",
-        "target \"kiosk\" app.command.env threw: env is down",
+        "service \"app\": server() env threw: env is down",
         "start alpha|start beta|env|stop beta|stop alpha"
     )]
     public async Task Stops_the_services_that_started_when_the_host_fails_to_open_because(
@@ -199,40 +209,44 @@ public sealed class OpenHostTests : IDisposable
         );
 
     /// <summary>
-    /// A config whose <c>alpha</c> and <c>beta</c> services and app command log to <c>events.log</c>, as upstream's <c>loggingConfig</c> does.
-    /// The app runs <c>serve-events</c> on <paramref name="port"/>. <paramref name="failing"/> names a service that throws as it starts, or
-    /// <c>env</c> for an env function that throws.
+    /// A config whose <c>alpha</c> and <c>beta</c> services and <c>server()</c> app log to <c>events.log</c>, as upstream's
+    /// <c>loggingConfig</c> does. The app runs <c>serve-events</c> on <paramref name="port"/> and needs <c>alpha</c>.
+    /// <paramref name="failing"/> names a service that throws as it starts, or <c>env</c> for an env function that throws.
     /// </summary>
     private E2EConfig LoggingConfig(int port, string? failing = null)
     {
-        var url = $"http://127.0.0.1:{port}";
-        var config = Config(
-                $$"""
-                { "url": "{{url}}", "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
-                  "args": {{JsonSerializer.Serialize(
-                    new[] { "serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), Log }
-                )}},
-                  "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } }
-                """
-            )
-            .WithService("alpha", Define.DefineService(_ => Logged("alpha", failing)))
-            .WithService("beta", Define.DefineService(_ => Logged("beta", failing)));
-        return config.WithCommandEnv("kiosk", (services, _) =>
-        {
-            File.AppendAllText(Log, "env\n");
-            if (failing == "env")
+        var alpha = Define.DefineService(_ => Logged("alpha", failing));
+        var app = Define.Server(
+            new ServerOptions
             {
-                throw new InvalidOperationException("env is down");
-            }
-
-            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
+                Executable = AppProgram.Executable,
+                Args = ["serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), Log],
+                Port = port,
+                Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                InheritEnv = ["DOTNET_ROOT"],
+                EnvFunction = (context, _) =>
                 {
-                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
-                }
-            );
-        });
+                    File.AppendAllText(Log, "env\n");
+                    if (failing == "env")
+                    {
+                        throw new InvalidOperationException("env is down");
+                    }
+
+                    return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["ALPHA_URL"] = context.Services.Get<Alpha>("alpha").Url,
+                        }
+                    );
+                },
+            }
+        );
+        return Config("""{ "service": "app" }""")
+            .WithService("alpha", alpha)
+            .WithService("beta", Define.DefineService(_ => Logged("beta", failing)))
+            .WithService("app", app);
     }
 
     private async IAsyncEnumerable<object> Logged(string name, string? failing)

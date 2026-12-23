@@ -90,23 +90,6 @@ The bundle id (iOS) or package (Android) of an installed app a device target lau
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_AppConfig_Command_"></a>
-<a id="E2E_AppConfig_Command"></a>
-
-### Command
-
-
-```csharp
-public CommandConfig? Command { get; init; }
-```
-
-
-The command that starts the app (upstream's `app.command`), started before the first test and stopped when the process ends.
-`{port}` in [Args](/api/E2E/CommandConfig/#E2E_CommandConfig_Args) and [Env](/api/E2E/CommandConfig/#E2E_CommandConfig_Env) is the port the app is served on. A
-[Url](#E2E_AppConfig_Url) with port 0 asks for a free one, and needs this.
-
-**Value:** [CommandConfig](/api/E2E/CommandConfig/)
-
 <a id="E2E_AppConfig_LaunchArgumentValues_"></a>
 <a id="E2E_AppConfig_LaunchArgumentValues"></a>
 
@@ -174,21 +157,6 @@ browser grants (Playwright's), and every page of the attempt holds the grant; he
 
 **Value:** [IReadOnlyDictionary&lt;string, AppPermissionState&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
-<a id="E2E_AppConfig_ReadyUrl_"></a>
-<a id="E2E_AppConfig_ReadyUrl"></a>
-
-### ReadyUrl
-
-
-```csharp
-public string? ReadyUrl { get; init; }
-```
-
-
-The URL that answers once [Command](#E2E_AppConfig_Command) has started the app (upstream's `app.readyUrl`). Unset, [Url](#E2E_AppConfig_Url).
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_AppConfig_Service_"></a>
 <a id="E2E_AppConfig_Service"></a>
 
@@ -203,7 +171,7 @@ public string? Service { get; init; }
 The name of a service whose value has a string `url`, such as a `Define.Server` (upstream's `app.service`): the app
 opens that URL, and the run starts the service first, even with `autoStart: false`. A web target declares exactly one of
 [Url](#E2E_AppConfig_Url) and this. The replay cache and saved sessions key on `service:<name>`, not on the URL, unless the
-target's `identity` is set.
+target's [Identity](/api/E2E/TargetConfig/#E2E_TargetConfig_Identity) is set.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
