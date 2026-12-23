@@ -1,6 +1,6 @@
 ---
 title: "Service"
-description: "A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the end of the run (u..."
+description: "A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the tests and stopped at the end of the run (upstream..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class Service
 ```
 
 
-A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the app commands and stopped at the
+A dependency of the app under test (like an email API, an OAuth provider, or a database) started before the tests and stopped at the
 end of the run (upstream's `Service`, `types/services.ts`). One instance is shared across the run. Build one with
 `DefineService<T>`.
 

@@ -41,7 +41,7 @@ public string? BaseUrl { get; }
 ```
 
 
-The resolved base URL of the target's app, with the port the run allocated when `app.url` declared port 0 and no trailing
+The resolved base URL of the target's app, with no trailing
 slash, so `$"{BaseUrl}/api/users"` joins with one slash; null when the test declares none. `OpenAsync` still
 resolves a relative URL against `app.url` as declared: a base path that ends in `/` is kept, and one without it is replaced.
 

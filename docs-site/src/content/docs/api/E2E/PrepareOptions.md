@@ -132,7 +132,7 @@ The environment the config and its secrets resolve against; default the process 
 
 
 ```csharp
-public string? Environment { get; init; } = "test";
+public string? Environment { get; init; }
 ```
 
 

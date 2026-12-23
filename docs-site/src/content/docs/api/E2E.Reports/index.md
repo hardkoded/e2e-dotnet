@@ -15,7 +15,6 @@ Public types in the `E2E.Reports` namespace.
 | Type | Summary |
 | --- | --- |
 | [AppLogRecord](/api/E2E.Reports/AppLogRecord/) | One line the app logged (upstream's AppLogRecord). |
-| [AppSetupStep](/api/E2E.Reports/AppSetupStep/) | Upstream's { kind: 'app' } step. Url is the one its readiness probe polls, with a free port already assigned and without userinfo or query; null for a command that is ready when it exits. |
 | [ArtifactProducer](/api/E2E.Reports/ArtifactProducer/) | Who made an artifact (upstream's ArtifactRecord['producer']). |
 | [ArtifactRecord](/api/E2E.Reports/ArtifactRecord/) | A file or link an attempt kept (upstream's ArtifactRecord, run/records.ts). |
 | [AttemptFinishedEvent](/api/E2E.Reports/AttemptFinishedEvent/) | Upstream's attempt-finished fact: an attempt of an ordinary or setup test ended, before the next retry starts and before the test's test-finished, which carries every attempt in full. An attempt has none when it never began, as when a beforeAll hook failed before the test's session opened; the final report records that skip. |
@@ -78,7 +77,7 @@ Public types in the `E2E.Reports` namespace.
 | [SerialGroupEvent](/api/E2E.Reports/SerialGroupEvent/) | Upstream's serial-group fact: a finished serial group, emitted before its members' test-finished results. Member results carry SerialGroupId and no attempts of their own: their steps, durations, and errors live in the group record. |
 | [ServiceSetupStep](/api/E2E.Reports/ServiceSetupStep/) | Upstream's { kind: 'service' } step. |
 | [SetupEvent](/api/E2E.Reports/SetupEvent/) | Upstream's setup fact: the work before the tests start. Upstream has two members of one type, started and finished; here DurationMs and Outcome are set only when State is Finished. |
-| [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres", target "web" command). |
+| [SetupStep](/api/E2E.Reports/SetupStep/) | What one setup step is about (upstream's SetupStep, run/events.ts). collect loads the test files; filter is one test filter, by its name; prepare is one target's engine provisioning; service and app are the processes the run owns, labelled the way the runner names them (service "postgres"). |
 | [SkipInfo](/api/E2E.Reports/SkipInfo/) | Why a test or an attempt skipped (upstream's SkipInfo). |
 | [StepCacheRecord](/api/E2E.Reports/StepCacheRecord/) | How an agent step used the cache (upstream's StepCacheRecord). |
 | [StepEvent](/api/E2E.Reports/StepEvent/) | One thing a step did (upstream's StepEvent). |
@@ -127,7 +126,7 @@ Public types in the `E2E.Reports` namespace.
 | [PolicyDecision](/api/E2E.Reports/PolicyDecision/) | Whether a policy allowed a proposal. |
 | [ResultKind](/api/E2E.Reports/ResultKind/) | Whether a result is a test or a setup. |
 | [ResultStatus](/api/E2E.Reports/ResultStatus/) | How a test ended, over all its attempts. A pass after an earlier attempt is Flaky, and a retry that was interrupted keeps the Failed or TimedOut verdict of the attempt before it. |
-| [SetupOutcome](/api/E2E.Reports/SetupOutcome/) | How a setup step ended other than plainly done (upstream's SetupOutcome): Reused when a service or app command attached to a process already serving its URL instead of spawning; Failed and TimedOut for a test filter (upstream's FilterOutcome). |
+| [SetupOutcome](/api/E2E.Reports/SetupOutcome/) | How a setup step ended other than plainly done (upstream's SetupOutcome): Failed and TimedOut for a test filter (upstream's FilterOutcome). |
 | [SetupState](/api/E2E.Reports/SetupState/) | Whether a SetupEvent opens its step or closes it. |
 | [SkipCause](/api/E2E.Reports/SkipCause/) | The cause of a skip. |
 | [StepActivity](/api/E2E.Reports/StepActivity/) | The work a running agent step can be waiting on (upstream's StepActivity). |
