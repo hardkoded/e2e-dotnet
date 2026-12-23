@@ -1790,9 +1790,30 @@ internal sealed partial class ListReporter
                 $" {_pc.Dim(Format.Pointer)} {Format.Bounded(DisplayPath(file))}:{_pc.Dim($"{source.Line}:{source.Column}")}"
             )
         );
-        foreach (var line in CodeFrame.Render(file, source.Line, source.Column, _pc))
+        // The lines are read and redacted (when the run has a redactor) before the frame is rendered, so the caret is computed
+        // from the redacted line.
+        string[]? lines = null;
+        try
         {
-            Print("    " + (_redact?.Invoke(line) ?? line));
+            lines = File.ReadAllLines(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lines = null;
+        }
+
+        if (lines is not null && _redact is not null)
+        {
+            for (var i = 0; i < lines.Length; i++)
+            {
+                lines[i] = _redact(lines[i]);
+            }
+        }
+
+        var frameLines = lines is null ? [] : CodeFrame.Render(lines, source.Line, source.Column, _pc);
+        foreach (var line in frameLines)
+        {
+            Print("    " + line);
         }
     }
 
