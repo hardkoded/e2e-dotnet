@@ -145,6 +145,7 @@ public enum OperationOrigin { Test, Agent }
 | `Observation` | `ObserveAsync` | The judgment tier, prompt snapshots, trace replay. |
 | `Logs` | the handle reports the app's console as `EngineEvent.Console` events, each with its `ScreenId` (and `FirstScreen`) where the handle has screens | [`App.Logs`](/reference/context/#app-logs-and-errors) and [`WindowScreen.Logs`](/reference/context/#screen-logs-and-errors). Upstream's `logs: true` on the handle. |
 | `Errors` | the handle reports each error the app did not catch as `EngineEvent.PageError` events with their `Error` parts, each with its `ScreenId` (and `FirstScreen`) where the handle has screens | [`App.Errors`](/reference/context/#app-logs-and-errors) and [`WindowScreen.Errors`](/reference/context/#screen-logs-and-errors). Upstream's `errors: true` on the handle. |
+| `DomClasses` | located nodes are DOM elements (`EngineSpec.DomClasses`, `EngineSessionHandle.DomClasses`) | A `ToHaveScreenshotAsync` `Mask` covers a match that has a box, hidden ones too, outside a frame. Upstream's `domClasses: true` on the handle. |
 | `ViewportIntersection` | `MeasuresViewport`, `ViewportIntersectionAsync` | `Expect.That(locator).ToBeInViewportAsync()`. Named `viewport-intersection` in `requires`. |
 | `Actions` | `PerformAsync`, `ActionKinds` | Node actions of the declared kinds. |
 | `Location` | `LocateAsync` | Locator resolution by the engine. Core always resolves queries through it. |

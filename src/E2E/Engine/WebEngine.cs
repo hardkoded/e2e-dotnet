@@ -604,7 +604,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         | EngineCapabilities.Upload
         | EngineCapabilities.State
         | EngineCapabilities.Logs
-        | EngineCapabilities.Errors;
+        | EngineCapabilities.Errors
+        | EngineCapabilities.DomClasses;
 
     /// <inheritdoc />
     bool IEngine.AddressesScreens => true;
@@ -2790,11 +2791,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     )
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException && !(fullPage && RefusedCapture(ex)))
             {
                 return null;
             }
         }
+
+        // Upstream's `refusedCapture`: a full page the browser will not paint fails the observation, so a caller can fall back to the viewport.
+        private static bool RefusedCapture(Exception cause) =>
+            cause is EngineException { Code: EngineErrorCodes.UnsupportedCapability };
 
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the

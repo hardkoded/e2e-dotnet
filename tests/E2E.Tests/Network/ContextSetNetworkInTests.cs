@@ -86,7 +86,7 @@ public sealed class ContextSetNetworkInTests
                 await browser.SetNetworkAsync(WebNetworkState.Online);
             }
 
-            await browser.GotoAsync("/form");
+            await GotoOnceTheErrorPageSettlesAsync(browser, "/form");
             Assert.Equal("Fixture Form", await browser.TitleAsync());
             Assert.Equal(Online, await ReadingAsync(session));
         });
@@ -276,6 +276,27 @@ public sealed class ContextSetNetworkInTests
     /// What the open page sees of the network: <c>navigator.onLine</c>, and whether a request to the app is answered. The request
     /// skips the HTTP cache, which answers offline in some browsers.
     /// </summary>
+    // Back online, the browser may still be loading its error page, or reloading it by itself, and that navigation interrupts a goto made at
+    // the same moment (seen on CI in Chromium and Firefox). Only that interruption is tried again.
+    private static async Task GotoOnceTheErrorPageSettlesAsync(Browser browser, string url)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await browser.GotoAsync(url);
+                return;
+            }
+            catch (EngineException ex)
+                when (attempt < 5
+                    && ex.Message.Contains("is interrupted by another navigation", StringComparison.Ordinal)
+                )
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt));
+            }
+        }
+    }
+
     private static async Task<Reading> ReadingAsync(IEngineSession session)
     {
         var value = await ((IBrowserSession)session).EvaluateAsync(

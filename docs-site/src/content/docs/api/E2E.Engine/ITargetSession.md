@@ -102,6 +102,21 @@ Captures immutable app state for a session envelope; null without the state capa
 
 **Value:** [Func&lt;OperationContext, Task&lt;EngineStorageData&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_ITargetSession_DomClasses_"></a>
+<a id="E2E_Engine_ITargetSession_DomClasses"></a>
+
+### DomClasses
+
+
+```csharp
+bool DomClasses { get; }
+```
+
+
+Whether located nodes are DOM elements (upstream's `domClasses`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_ITargetSession_Environment_"></a>
 <a id="E2E_Engine_ITargetSession_Environment"></a>
 

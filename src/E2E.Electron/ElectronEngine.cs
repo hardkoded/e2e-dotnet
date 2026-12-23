@@ -64,6 +64,7 @@ public static class ElectronEngine
                 // Each window's console calls and uncaught errors, and the main process's console.
                 Logs = true,
                 Errors = true,
+                DomClasses = true,
                 Keyboard = new EngineKeyboardSpec
                 {
                     Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),

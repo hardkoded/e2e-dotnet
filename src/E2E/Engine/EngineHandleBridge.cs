@@ -61,6 +61,7 @@ public static class EngineHandleBridge
                     : new EnginePointerActions { Kinds = pointer },
             Logs = engine.Logs,
             Errors = engine.Errors,
+            DomClasses = engine.DomClasses,
             MeasureViewportIntersection = engine.ViewportIntersection is { } intersect
                 ? (node, call) => intersect(node, Operation(call))
                 : null,

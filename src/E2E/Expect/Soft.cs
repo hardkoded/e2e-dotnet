@@ -10,8 +10,8 @@ namespace E2E;
 
 /// <summary>
 /// The locator matchers of <see cref="LocatorExpect"/>, but an
-/// <c>ASSERTION_FAILED</c> is kept on the session instead of thrown, and the
-/// test body runs on. Any other error, such as <c>LOCATOR_AMBIGUOUS</c>, still throws.
+/// <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c> is kept on the session instead of thrown, and the
+/// test body runs on. Any other error, such as <c>INVALID_ARGUMENT</c>, still throws.
 /// </summary>
 public sealed class SoftLocatorExpect
 {
@@ -160,7 +160,7 @@ public sealed class SoftLocatorExpect
 
 /// <summary>
 /// The screen matchers of <see cref="ScreenExpect"/>, but an
-/// <c>ASSERTION_FAILED</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
+/// <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
 /// </summary>
 public sealed class SoftScreenExpect
 {
@@ -188,7 +188,7 @@ public sealed class SoftScreenExpect
 
 /// <summary>
 /// The browser matchers of <see cref="BrowserExpect"/>, but an
-/// <c>ASSERTION_FAILED</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
+/// <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c> is kept on the session instead of thrown, as <see cref="SoftLocatorExpect"/> does.
 /// </summary>
 public sealed class SoftBrowserExpect
 {
@@ -239,6 +239,13 @@ public sealed class SoftBrowserExpect
 /// </summary>
 internal sealed class SoftFailures
 {
+    // Upstream's KEPT_CODES.
+    private static readonly HashSet<string> KeptCodes = new(StringComparer.Ordinal)
+    {
+        "ASSERTION_FAILED",
+        "LOCATOR_AMBIGUOUS",
+    };
+
     private readonly List<TestException> _failures = [];
     private readonly Action<TestException>? _handler;
     private readonly Lock _gate = new();
@@ -265,21 +272,27 @@ internal sealed class SoftFailures
         }
     }
 
-    /// <summary>Awaits <paramref name="matcher"/> and keeps its <c>ASSERTION_FAILED</c>. Any other error still throws.</summary>
+    /// <summary>Awaits <paramref name="matcher"/> and keeps its <c>ASSERTION_FAILED</c> or <c>LOCATOR_AMBIGUOUS</c>. Any other error still throws.</summary>
     public async Task KeepAsync(Task matcher)
     {
         try
         {
             await matcher.ConfigureAwait(false);
         }
-        catch (TestException ex) when (ex.Code == "ASSERTION_FAILED" && Keep(ex)) { }
+        catch (TestException ex)
+        {
+            if (!Keep(ex))
+            {
+                throw;
+            }
+        }
     }
 
     public bool Keep(TestException error)
     {
         lock (_gate)
         {
-            if (!_open)
+            if (!_open || !KeptCodes.Contains(error.Code))
             {
                 return false;
             }
@@ -478,7 +491,7 @@ public sealed class SoftValueExpectation<T>
         {
             await _expect.ToPassAsync(options, cancellationToken).ConfigureAwait(false);
         }
-        catch (TestException ex) when (ex.Code == "ASSERTION_FAILED")
+        catch (TestException ex)
         {
             if (!_failures.Keep(ex))
             {
@@ -493,6 +506,12 @@ public sealed class SoftValueExpectation<T>
         {
             matcher();
         }
-        catch (TestException ex) when (ex.Code == "ASSERTION_FAILED" && _failures.Keep(ex)) { }
+        catch (TestException ex)
+        {
+            if (!_failures.Keep(ex))
+            {
+                throw;
+            }
+        }
     }
 }

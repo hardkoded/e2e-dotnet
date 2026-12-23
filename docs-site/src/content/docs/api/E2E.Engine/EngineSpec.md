@@ -90,6 +90,21 @@ Reports the engine's readiness checks.
 
 **Value:** [Func&lt;EngineDoctorInfo, Task&lt;IReadOnlyList&lt;EngineDoctorCheck&gt;&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSpec_DomClasses_"></a>
+<a id="E2E_Engine_EngineSpec_DomClasses"></a>
+
+### DomClasses
+
+
+```csharp
+public bool? DomClasses { get; init; }
+```
+
+
+Whether located nodes are DOM elements, so `toHaveScreenshot`'s `mask` covers a hidden match that keeps its box.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSpec_EndAttempt_"></a>
 <a id="E2E_Engine_EngineSpec_EndAttempt"></a>
 

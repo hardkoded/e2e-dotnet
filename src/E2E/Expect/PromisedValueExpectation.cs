@@ -185,7 +185,7 @@ public sealed class PromisedValueExpectation
                 token.ThrowIfCancellationRequested();
                 return matcher(new ValueExpectation<object?>(settledWith, _negated, _message, _kind));
             }
-            catch (TestException ex) when (ex.Code == "ASSERTION_FAILED" && _failures?.Keep(ex) == true)
+            catch (TestException ex) when (_failures?.Keep(ex) == true)
             {
                 return default;
             }

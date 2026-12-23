@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Reports;
@@ -42,6 +43,60 @@ public sealed class WebPlatformIntegrationTests
     public async Task Ported_scenario_passes(string title)
     {
         Assert.Null(await RunAsync(Scenarios[title]));
+    }
+
+    [Fact]
+    public async Task Scrolls_a_locator_screenshot_into_view_again_once_later_content_pushes_it_out_of_the_viewport()
+    {
+        using var site = await FixtureApp.StartAsync();
+        var project = Path.Combine(Path.GetTempPath(), "e2e-pushed-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(project);
+        try
+        {
+            await using var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                    BaseUrl = site.Url,
+                    TestTitle = "pushed",
+                    TargetName = "chromium",
+                    ProjectRoot = project,
+                    SnapshotTestFileOf = _ => "tests/pushed.e2e.ts",
+                    UpdateSnapshots = true,
+                    AssertionTimeout = TimeSpan.FromSeconds(4),
+                }
+            );
+            await session.App.OpenAsync();
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      document.documentElement.style.overflowAnchor = 'none';
+                      document.body.innerHTML = '<div id="spacer" style="height: 2000px"></div><section data-testid="card" style="width: 200px; height: 100px; background: rgb(0, 0, 255)"></section>';
+                      addEventListener('scroll', () => { document.getElementById('spacer').style.height = '4000px'; }, { once: true });
+                    }
+                    """
+                );
+
+            await Expect.That(session.Screen.GetByTestId("card")).ToHaveScreenshotAsync("card.png");
+
+            var file = Assert.Single(
+                Directory.GetFiles(Path.Combine(project, "tests", "pushed.e2e.ts-snapshots"), "card-*")
+            );
+            var bytes = await File.ReadAllBytesAsync(file);
+            Assert.Equal(
+                (200, 100),
+                (
+                    BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16)),
+                    BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20))
+                )
+            );
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
     }
 
     [Fact]

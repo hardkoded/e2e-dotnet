@@ -108,6 +108,22 @@ Releases what the handle holds. Required: a handle without it can never be close
 
 **Value:** [Func&lt;EngineDisposeOptions, Task&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
+<a id="E2E_Engine_EngineSessionHandle_DomClasses_"></a>
+<a id="E2E_Engine_EngineSessionHandle_DomClasses"></a>
+
+### DomClasses
+
+
+```csharp
+public bool? DomClasses { get; init; }
+```
+
+
+Located nodes are DOM elements: `toHaveScreenshot`'s `mask` covers a match that has a box, hidden ones too, as Playwright's
+in-page overlays cover elements. A match inside a nested document is still skipped while hidden. Upstream's `domClasses`.
+
+**Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_EngineSessionHandle_Errors_"></a>
 <a id="E2E_Engine_EngineSessionHandle_Errors"></a>
 
