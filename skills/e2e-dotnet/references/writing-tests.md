@@ -428,6 +428,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   runs the selector inside another locator (Playwright's `row.locator(css)`);
   a position in the selector applies to the matches of every `Within` match
   together. `FrameScreen.Locator` takes no options.
+  A `role=` selector with `[checked]` or `[selected]` reads the control's native
+  state, not a getter the page defines on it. `GetByRole` with `Checked` or
+  `Selected`, and such a selector under a role query or a `visible` query, still
+  see the page's getter.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
