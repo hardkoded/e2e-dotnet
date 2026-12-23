@@ -442,7 +442,7 @@ internal sealed class Browser
     }
 
     /// <summary>
-    /// Waits for a response on the active tab that <paramref name="predicate"/> accepts. The predicate runs per response until one
+    /// Waits for a response in any tab that <paramref name="predicate"/> accepts. The predicate runs per response until one
     /// returns <c>true</c>; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to
     /// the action timeout; zero waits for the test timeout. A body read inside the predicate is bounded by the wait, not by the action
     /// timeout, and a read of a response the wait passed over that is still running when the wait ends fails with <c>CANCELLED</c>.
@@ -469,7 +469,7 @@ internal sealed class Browser
     }
 
     /// <summary>
-    /// Waits for a request on the active tab whose complete URL matches the glob <paramref name="pattern"/>, and resolves when the page
+    /// Waits for a request in any tab whose complete URL matches the glob <paramref name="pattern"/>, and resolves when the page
     /// sends it, before any response arrives. The glob grammar is the one of <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>.
     /// The timeout bounds the match, and defaults to the action timeout; zero waits for the test timeout.
     /// </summary>
@@ -530,6 +530,8 @@ internal sealed class Browser
     /// <summary>
     /// Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
     /// or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+    /// A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+    /// <see cref="RequestTracker.Clear"/> starts a new history.
     /// </summary>
     public Task<RequestTracker> TrackRequestsAsync(
         TrackRequestsOptions? options = null,
