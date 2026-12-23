@@ -741,10 +741,16 @@ public sealed class ContextAppsAndSettingsTests
     {
         var h = Harness.Create(app: app => app with { LinkBase = "myapp://" });
         var handle = await Started(h);
-        Assert.Equal(
-            link.Contains("example") ? "myapp://example/test" : "myapp://reset",
-            Urls.NavigationLabel(link, "myapp://")
-        );
+        // Upstream navigationLabel: with a base, relative paths are kept as written and cut at the query and fragment.
+        var expected = link switch
+        {
+            "myapp://reset?token=SECRET#HASH" => "myapp://reset",
+            "myapp://user:secret@example/test" => "myapp://example/test",
+            "/reset?token=SECRET#HASH" => "/reset",
+            "/reset#HASH" => "/reset",
+            _ => "/user:secret@example/test",
+        };
+        Assert.Equal(expected, Urls.NavigationLabel(link, "myapp://"));
         // The cold start of the pinned app succeeds; only the link's open fails.
         h.Fake.Respond(DeviceMethods.AppsOpen, args =>
             args?["url"] is null
@@ -1932,8 +1938,11 @@ public sealed class ContextAppsAndSettingsTests
             "https://app.example.com/magic",
             Urls.NavigationLabel("https://user:pw@app.example.com/magic?token=s3cret#frag")
         );
-        Assert.Equal("myapp://verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
-        Assert.Equal("myapp://orders/42", Urls.NavigationLabel("/example-credential@orders/42", "myapp://"));
+        Assert.Equal("/verify", Urls.NavigationLabel("/verify?token=s3cret#frag", "myapp://"));
+        Assert.Equal(
+            "/example-credential@orders/42",
+            Urls.NavigationLabel("/example-credential@orders/42", "myapp://")
+        );
         // Clipboard text is often a code or token the test copied, never a configured secret the ledger would redact.
         Assert.Equal("6 chars", await LabelOf(() => device.SetClipboardAsync("482913")));
     }
