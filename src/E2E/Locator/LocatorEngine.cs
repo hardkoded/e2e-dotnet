@@ -348,11 +348,19 @@ internal sealed class LocatorEngine
     /// Translates an engine error into the runner-owned public taxonomy (upstream's <c>translateLocatorError</c>), naming
     /// <paramref name="expression"/> in the message when one is given. A missing or ambiguous frame also carries the locator's details.
     /// </summary>
-    internal static Exception TranslateLocatorError(Exception cause, LocatorExpression? expression = null)
+    /// <param name="cause">What the engine threw.</param>
+    /// <param name="expression">The locator as written, when the caller knows it.</param>
+    /// <param name="waited">True when the wait ran out on the engine's last retry, so a stale node's message says why.</param>
+    internal static Exception TranslateLocatorError(
+        Exception cause,
+        LocatorExpression? expression = null,
+        bool waited = false
+    )
     {
         var translated = ErrorSerializer.TranslateEngineError(
             cause,
-            expression is null ? "" : ": " + expression.Describe()
+            expression is null ? "" : ": " + expression.Describe(),
+            waited
         );
         return
             expression is not null
@@ -696,7 +704,7 @@ internal sealed class LocatorEngine
             catch (EngineException ex) when (retried is not null && !token.IsCancellationRequested && reads.CutOff(ex))
             {
                 // A retry the deadline cut off saw nothing new: the wait ends on the failure it was retrying.
-                throw TranslateLocatorError(retried, expression);
+                throw TranslateLocatorError(retried, expression, waited: true);
             }
             catch (EngineException ex)
                 when (missingFrame == MissingFrame.Empty
@@ -719,7 +727,9 @@ internal sealed class LocatorEngine
             }
             catch (EngineException ex) when (!token.IsCancellationRequested)
             {
-                var translated = TranslateLocatorError(ex, expression);
+                // A retryable error whose deadline expired was cut off while waiting for its retry, so it says why.
+                var waited = ex.Retryable && reads.Deadline.Expired(Clock.GetUtcNow());
+                var translated = TranslateLocatorError(ex, expression, waited);
                 if (ReferenceEquals(translated, ex))
                 {
                     throw;

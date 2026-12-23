@@ -546,16 +546,20 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     public string Version => EngineVersion;
 
     /// <summary>
-    /// The browser, viewport, locale, timezone, and touchscreen of this engine, which change what the agent sees, so a replay recorded with
-    /// one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of <c>defineWebEngine</c>.
+    /// The browser, viewport, locale, timezone, touchscreen, color scheme, and reduced motion of this engine, which change what the agent sees,
+    /// so a replay recorded with one never serves another. Null for the default settings. Upstream's <c>replayProfile</c> of
+    /// <c>defineWebEngine</c>.
     /// </summary>
     public JsonObject? ReplayProfile(object? overrides = null)
     {
         var settings = ContextSettings(_options, overrides);
         var viewport = settings.Viewport;
+        var colorScheme = _options.ColorScheme;
+        var reducedMotion = _options.ReducedMotion;
         var defaultSize = viewport is { Width: 1280, Height: 720 };
         var defaultBrowser = _options.BrowserName == BrowserName.Chromium && _options.Touchscreen != true;
-        if (defaultBrowser && defaultSize && settings.Locale is null && settings.TimezoneId is null)
+        var defaultMedia = colorScheme is null && reducedMotion is null;
+        if (defaultBrowser && defaultSize && defaultMedia && settings.Locale is null && settings.TimezoneId is null)
         {
             return null;
         }
@@ -579,6 +583,25 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         if (_options.Touchscreen == true)
         {
             profile["touchscreen"] = true;
+        }
+
+        if (colorScheme is { } scheme)
+        {
+            profile["colorScheme"] = scheme switch
+            {
+                WebColorScheme.Light => "light",
+                WebColorScheme.Dark => "dark",
+                _ => "no-preference",
+            };
+        }
+
+        if (reducedMotion is { } motion)
+        {
+            profile["reducedMotion"] = motion switch
+            {
+                WebReducedMotion.Reduce => "reduce",
+                _ => "no-preference",
+            };
         }
 
         return profile;
@@ -9833,7 +9856,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 new SemanticNodeStates(
                     Secure: dto.Secure ? true : null,
                     Hidden: dto.Hidden ? true : null,
-                    Checked: dto.CheckedReported ? dto.Checked : null,
+                    Checked: dto.Checked,
                     Disabled: dto.Disabled ? true : null,
                     Selected: dto.Selected ? true : null,
                     Expanded: dto.ExpandedAbsent ? null : dto.Expanded,
@@ -10210,9 +10233,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public bool Disabled { get; set; }
 
-        public bool Checked { get; set; }
-
-        public bool CheckedReported { get; set; }
+        public bool? Checked { get; set; }
 
         public bool Expanded { get; set; }
 
